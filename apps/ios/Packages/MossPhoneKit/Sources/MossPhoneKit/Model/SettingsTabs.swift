@@ -6,6 +6,8 @@ import Foundation
 public enum SettingsPage: Hashable, Sendable {
     /// This phone's own things: the hosts (switch, add, remove), this phone's pairing, Screen, Unpair and About.
     case phone
+    /// What this build is.
+    case about
     case shard
     /// One section of the engine's list, opened at its top or at one setting (`focus`, from a search).
     case tab(String, focus: String?)
@@ -38,7 +40,7 @@ extension SettingsModel {
     nonisolated public static let phoneTabTitle = "This phone"
 
     /// The rows of this phone's own tab that a search finds (they are not in the engine's list).
-    nonisolated public static let phoneRows = ["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "Version", "Built"]
+    nonisolated public static let phoneRows = ["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair"]
 
     /// A tab's symbol: the desktop's own line icons (a plugin's own section and a bot's have one each).
     nonisolated public static func tabSymbol(for sectionId: String) -> MossIcon {
@@ -97,7 +99,7 @@ extension SettingsModel {
     }
 
     /// The fields on one plugin's page.
-    public func fields(ofPlugin id: String) -> [SettingsEntry] { tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
+    public func fields(ofPlugin id: String) -> [SettingsEntry] { there != nil ? sections.first { $0.id == "plugin:" + id }?.entries ?? [] : tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
     /// Whether a plugin's row opens a page: everything but one this build can't run yet.
     public func opens(_ plugin: HostPlugin) -> Bool { !plugin.notYet }
 
@@ -129,7 +131,7 @@ extension SettingsModel {
     /// A setting's current value as plain words (never a secret).
     public func valueText(_ entry: SettingsEntry) -> String {
         switch entry.knownKind {
-        case .secret: return entry.set == true ? "Set" : "Not set"
+        case .secret: return entry.set == true ? "Saved" : "Not set"
         case .choice: return displayTitle(forChoice: entry)
         default: return entry.value?.displayText ?? "—"
         }

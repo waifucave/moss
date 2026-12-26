@@ -49,6 +49,7 @@ runSessionHostConformance((opts): SessionHostHarness => {
     watch: (fn) => host.watch(fn),
     setAsleep: (id, asleep) => host.setAsleep(id, asleep),
     botsThatWrote: (id) => host.botsThatWrote(id),
+    personWrote: (id) => host.personWrote(id),
   };
 });
 
@@ -321,6 +322,57 @@ describe("DurableSessionHost on disk", () => {
     expect(resolvedOf(again, "b_alpha")).toEqual([]);
   });
 
+  test("a reminder reaches the other window, survives a restart and ends when the person writes", async () => {
+    const { host, home } = durable();
+    const d = new FakeSessionDriver();
+    const id = "s_code";
+    host.open({ id, kind: "coding", computer: "Studio", backend: "fake" }, d);
+    await host.sendUser(id, user("Make a list"));
+    await flush();
+    d.emit({ type: "agent_text", text: "Ready. Shall I sort it?" });
+    d.end();
+    await flush();
+    const seq = host.history(id).find((r) => r.type === "driver" && r.event.type === "agent_text")!.seq;
+    const question = { seq, start: 7, end: 23 };
+    const seen: SessionView[] = [];
+    host.watch((v) => seen.push(v));
+    host.rememberInput(id, question);
+    await flush();
+    expect(seen.at(-1)).toMatchObject({ inputQuestion: question, needsYou: { cards: 0, questions: 0 } });
+    host.showInputQuestions(false);
+    expect(host.get(id)?.inputQuestion).toBeUndefined();
+    host.showInputQuestions(true);
+    expect(host.list()[0]?.inputQuestion).toEqual(question);
+    expect(durable(home).host.get(id)?.inputQuestion).toEqual(question);
+    await host.deliver(id, fromBot);
+    await flush();
+    expect(host.get(id)?.inputQuestion).toEqual(question);
+    await host.sendUser(id, user("Sort by date", 2));
+    await flush();
+    expect(host.get(id)?.inputQuestion).toBeUndefined();
+    expect(durable(home).host.get(id)?.inputQuestion).toBeUndefined();
+  });
+
+  test("putting a reminder away names that reply alone and an old judgement can't restore it", async () => {
+    const { host, home } = durable();
+    const id = "s_code", driver = new FakeSessionDriver();
+    host.open({ id, kind: "coding", computer: "Studio", backend: "fake" }, driver);
+    await host.sendUser(id, user("Check the two copies"));
+    await flush();
+    driver.emit({ type: "agent_text", text: "Which copy?" });
+    driver.end();
+    await flush();
+    const seq = host.history(id).find((r) => r.type === "driver" && r.event.type === "agent_text")!.seq;
+    const question = { seq, start: 0, end: 11 };
+    host.rememberInput(id, question);
+    host.setOwn(id, { dismissQuestion: seq - 1 });
+    expect(host.get(id)?.inputQuestion).toEqual(question);
+    host.setOwn(id, { dismissQuestion: seq });
+    const again = durable(home).host;
+    again.rememberInput(id, question);
+    expect(again.get(id)?.inputQuestion).toBeUndefined();
+  });
+
   test("a coding session's blocking question: an engine stop or a crash resolves it with its cause and \"Needs you\" stops counting it; the person's Stop does not set the cause", async () => {
     const { home, host } = durable();
     const d = new FakeSessionDriver();
@@ -490,7 +542,7 @@ describe("DurableSessionHost on disk", () => {
 
   test("an agent that keeps its notes gets them with its next turn: one given while it works too, and over a restart those of a turn that took none", async () => {
     const { home, clock, host } = durable();
-    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); d.turn = (i, c) => { got.push([i.text, ...(i.text.startsWith("/") ? [] : c.takeNotes?.() ?? []).map((n) => n.text)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
+    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); const said = (i: TurnInput) => ("text" in i ? i.text : ""); d.turn = (i, c) => { got.push([said(i), ...(said(i).startsWith("/") ? [] : c.takeNotes?.() ?? []).map(said)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
     const note = (text: string): DeliveredInput => ({ from: "note", label: "Project", text, by: { kind: "core" } });
     const spec = { id: "c_lead", kind: "coding" as const, computer: "Studio", backend: "codex", root: "home/Studio/a" };
     const d1 = keeper();
@@ -848,6 +900,21 @@ describe("DurableSessionHost when things go wrong", () => {
     const capped = new DurableSessionHost({ home, clock, warn: () => {} }).botsThatWrote("s_code");
     expect(capped.length).toBeLessThanOrEqual(WROTE_BOTS_MAX);
     expect(new Set(capped).size).toBe(capped.length);
+  });
+
+  test("that the person wrote into a bot's session is kept over a restart, once it was stopped too; a message of its bot never makes it so", async () => {
+    const { home, clock, host } = durable();
+    const start = (h: DurableSessionHost, id: string) => h.open({ id, kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "moss-code", root: "home/Studio/project1" }, new FakeSessionDriver());
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    for (const id of ["s_mine", "s_bots"]) { start(host, id); await host.deliver(id, { from: "bot", bot: "alpha", session: "b_alpha", text: "the task" }); }
+    await host.sendUser("s_mine", { text: "do it this way", device: "d1", sentAt: clock.now(), clientMessageId: "m1" });
+    const wrote = (h: DurableSessionHost) => ["s_mine", "s_bots"].map((id) => h.personWrote(id));
+    expect(wrote(host)).toEqual([true, false]);
+    for (const id of ["s_mine", "s_bots"]) await host.stop(id, "stopped");
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    expect(wrote(again)).toEqual([true, false]);
+    await again.close();
   });
 
   test("a meta written by a newer MOSS stops the start rather than be skipped", async () => {
@@ -2223,6 +2290,22 @@ describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
     await flush();
     expect(d.turns).toHaveLength(1);
     expect(host.get("b_alpha")?.status).toBe("idle");
+  });
+
+  test("a message right after a Stop isn't said into the turn that is ending: it is the next turn's", async () => {
+    const { host } = durable();
+    class Steered extends FakeSessionDriver { steered: string[] = []; canSteer(): boolean { return true; } async steer(i: { text: string }): Promise<"refused"> { this.steered.push(i.text); return "refused"; } }
+    const d = new Steered();
+    host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake" }, d);
+    await host.sendUser("s_one", user("Run the tests"));
+    await flush();
+    const stop = host.interrupt("s_one", { by: "user" }), next = host.sendUser("s_one", user("Only the fast ones"));
+    await flush();
+    await Promise.all([stop, next]);
+    await flush();
+    expect(d.steered).toEqual([]);
+    expect(d.turns.map((t) => (t.input as { text: string }).text)).toEqual(["Run the tests", "Only the fast ones"]);
+    await host.close();
   });
 
   test("an agent's report that started the stopped turn is delivered with the person's next message, once", async () => {

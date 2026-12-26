@@ -212,6 +212,13 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var sent: [(String, String, [String])] = []
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
+    var replies: [(text: String, to: String, on: HeldBubble?)] = []
+    var reactions: [String] = []
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64 { replies.append((text, message, on)); return 1 }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { reactions.append("\(message) \(piece) \(emoji ?? "-") \(words)") }
+    func thread(session: String, message: String) async throws -> LinkPage {
+        LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
+    }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
@@ -221,7 +228,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// in an older one.
     var pages: [Int64?: LinkPage]?
     var pagesRead: [Int64?] = []
+    /// When set, the conversation's log by its places, a page of it being so many events, as an engine gives it.
+    var log: [LinkItem]?
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        if let log {
+            pagesRead.append(beforeSeq)
+            let end = min(beforeSeq.map { Int($0) } ?? log.count, log.count), start = max(0, end - Int(limit))
+            return LinkPage(session: "s1", items: (start..<end).map { (UInt64($0), log[$0]) }, hasMore: start > 0)
+        }
         if let pages { pagesRead.append(beforeSeq); return pages[beforeSeq] ?? LinkPage(session: "s1", items: [], hasMore: false) }
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
@@ -243,7 +257,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         throw notOffered()
     }
     func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
-    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
+    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
+        if let p = pages?[beforeSeq], p.session == session { return p }
+        return LinkPage(session: session, items: [], hasMore: false)
+    }
     func stop(session: String) async throws {}
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
@@ -292,6 +310,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     }
     func secretSave(name: String, purpose: String, value: String) async throws { privateWrites += 1 }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { privateWrites += 1; return accept }
+    func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        privateWrites += 1
+        return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
+    }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
@@ -544,6 +566,44 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
     }
 
+    /// A bot's message corrected and taken back while its conversation is open: the screens hear both at once.
+    func testABotsMessageIsCorrectedAndTakenBackLive() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: .message(ChatMessage(id: "s1#5", role: .agent, text: "It leaves at 9:14.", at: 1))))
+        conn.push(.sessionItem(session: "s1", seq: 6, item: .corrected(of: 5, text: "It leaves at 9:40.")))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .reacted(of: 5, mine: true, piece: "1", emoji: "👍")))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .delivery(messages: [5], change: .takenBack, why: nil)))
+        conn.push(.sessionItem(session: "s1", seq: 8, item: .message(ChatMessage(id: "s1#8", role: .note, text: "The end", at: 2))))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func ended() -> Bool { seen.contains { if case .message(_, let m) = $0 { return m.id == "s1#8" }; return false } }
+        while !ended(), let e = await it.next() { seen.append(e) }
+        XCTAssertTrue(seen.contains(.corrected(subject: "s1", id: "s1#5", text: "It leaves at 9:40.")))
+        XCTAssertTrue(seen.contains(.reacted(subject: "s1", id: "s1#5", mine: true, piece: "1", emoji: "👍")))
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .takenBack)))
+    }
+
+    /// An answer to a message, a reaction to one bubble, and a whole thread go to the environment and come back as the bot's conversation has them.
+    func testAReplyAReactionAndAThread() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        _ = try await c.bots()
+        try await c.send(session: "s1", text: "at what time?", clientMessageId: "c-1", images: [], files: ["bots/a/x"], replyTo: "m5-aaaaa", on: HeldBubble(piece: "1", words: "Shall I?"))
+        try await c.send(session: "s1", text: "hello", clientMessageId: "c-2", images: [], files: [], replyTo: nil, on: nil)
+        XCTAssertEqual(conn.replies.map { [$0.text, $0.to, $0.on?.piece, $0.on?.words] }, [["at what time? [File #1]", "m5-aaaaa", "1", "Shall I?"]])
+        XCTAssertEqual(conn.sent.map(\.1), ["hello"])
+        try await c.react(session: "s1", message: "m5-aaaaa", piece: "1", emoji: "👍", words: "Shall I?")
+        XCTAssertEqual(conn.reactions, ["m5-aaaaa 1 👍 Shall I?"])
+        let thread = try await c.thread(session: "s1", message: "m5-aaaaa")
+        XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()
@@ -574,6 +634,18 @@ final class ClientTests: XCTestCase {
         let begun = try await c.act(session: "c1", .sideChat)
         XCTAssertEqual(begun, "c10")
         do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not known to have gone") } catch {}
+        // A new session from an answer: the same, a version of the chat isn't it.
+        conn.sessionRows = []
+        conn.onHostCall = { conn.sessionRows = [SessionRow(id: "c11", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, branchOf: "c1"),
+                                                SessionRow(id: "c12", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, chat: true, version: ChatVersion(root: "c1", from: "c1", at: 3), branchOf: "c1")] }
+        let went = try await c.act(session: "c1", .branch(4, .worktree))
+        XCTAssertEqual(went, "c11")
+        func sent() throws -> NSDictionary { try JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last { $0.0 == "session.branch" }).1.utf8)) as! NSDictionary }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "worktree", "seq": 4])
+        conn.onHostCall = nil
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
+        do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
@@ -660,6 +732,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(mine.map(\.text), ["Which folder?\nWork\n\nWhat should it do?\nAnything", "Work", "Skipped"])
     }
 
+    /// A coding session's answer is told nowhere but in the end of its question: it stands with the question, on a page and live.
+    func testACodingSessionsAnswerStandsWithItsQuestion() async throws {
+        let conn = FakeConnection()
+        let asked = ChatMessage(id: "c1#1", role: .question, text: "Which one?", at: 1, question: AskedQuestion(callId: "q", parts: [.init(text: "Which one?", options: ["Postgres"])]))
+        conn.pages = [nil: LinkPage(session: "c1", items: [(1, .message(asked)), (2, .questionResolved(callId: "q", state: .answered, answers: [.init(question: "Which one?", answer: "Postgres")]))], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.history(session: "c1", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.first?.question?.given, [.init(question: "Which one?", answer: "Postgres")])
+        XCTAssertEqual(page.messages.first?.question?.state, .answered)
+    }
+
     func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
@@ -676,6 +759,30 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(older.messages.first?.text, "Earlier")
         _ = try await reader.conversation(bot: "alpha", before: 9, limit: 60)
         XCTAssertEqual(conn.pagesRead, [nil, nil, 10, 10])
+    }
+
+    /// 300 calls since the last message, on an engine that gives them as they are: read on back to the messages before them.
+    func testAPageIsReadOnBackToAMessageOrToWhatIsShown() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.log = (0..<130).map { .message(ChatMessage(id: "s1#\($0)", role: $0 % 2 == 0 ? .user : .agent, text: "m\($0)", at: Int64($0))) } + Array(repeating: .other, count: 900)
+        let (c, _) = client(conn)
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.map(\.text), (70..<130).map { "m\($0)" })
+        XCTAssertEqual(page.messages.last?.role, .bot)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertEqual([page.low, page.high], [70, 1029])
+        XCTAssertEqual(conn.pagesRead.count, 16)
+        // Read again: only as far back as what is shown.
+        conn.pagesRead = []
+        conn.log! += Array(repeating: .other, count: 90)
+        let again = try await c.conversation(bot: "alpha", before: nil, limit: 60, from: nil, back: 1029)
+        XCTAssertEqual(conn.pagesRead, [nil, 1060])
+        XCTAssertEqual([again.low, again.high], [1000, 1119])
+        XCTAssertTrue(again.messages.isEmpty)
+        // Further back from where the conversation begins, though the newest page was read since.
+        let older = try await c.conversation(bot: "alpha", before: 70, limit: 60, from: 70, back: nil)
+        XCTAssertEqual(older.messages.map(\.text), (10..<70).map { "m\($0)" })
     }
 
     func testPagesByPlaceForTheScreensTime() async throws {
@@ -942,6 +1049,8 @@ final class ClientTests: XCTestCase {
         let (c, _) = client(conn)
         try await c.send(session: "s1", text: "Look", clientMessageId: "m1", images: ["staged/1.png"], files: ["bots/a/f.pdf"])
         XCTAssertEqual(conn.sent.first?.1, "Look [Image #1] [File #1]")
+        try await c.send(session: "s1", text: "", clientMessageId: "m2", images: ["staged/2.png"], files: [])
+        XCTAssertEqual(conn.sent.last?.1, "[Image #1]", "a picture without a word")
     }
 
     func testUnpairForgetsEveryComputerAndWipesTheStore() async throws {
@@ -1001,6 +1110,26 @@ final class ClientTests: XCTestCase {
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
         conn.hostRefusal = .rpc(code: -32010, words: "", dataJSON: nil)
         do { _ = try await c.host(.reads); XCTFail("an older MOSS keeps these to its window") } catch is HostSettingsNotOffered {}
+    }
+
+    func testAKeyForASettingGoesOnceOverTheLiveLinkAndNotAtAllToAnOlderMoss() async throws {
+        let conn = FakeConnection()
+        conn.helloFeatures = ["settings.list"]
+        let (c, _) = client(conn)
+        _ = await c.pairedComputer
+        let value = UUID().uuidString, id = "plugin:moss/github.token"
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("an older MOSS is sent no key") } catch is KeyNeedsUpdate {}
+        XCTAssertEqual(conn.privateWrites, 0)
+        conn.helloFeatures = ["settings.list", "settings.secret"]
+        let saved = try await c.saveSettingKey(computer: "Studio", id: id, value: value)
+        XCTAssertEqual(saved.set, true); XCTAssertNil(saved.value)
+        let removed = try await c.saveSettingKey(computer: "Studio", id: id, value: nil)
+        XCTAssertEqual(removed.set, false)
+        conn.linkState = .down
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("never held for a dial") } catch is NotSaved {}
+        XCTAssertEqual(conn.privateWrites, 2)
+        XCTAssertTrue(conn.settingsSetCalls.isEmpty)
+        XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
     }
 
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {

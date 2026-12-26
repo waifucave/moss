@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { areasFor, CI_AREA_NAMES, type ReadFile } from "../ci-changes";
+import { areasFor, CI_AREA_NAMES, QUIET_UNITS, type ReadFile } from "../ci-changes";
 import { readStepMap } from "./acceptance-scope";
 import { ON_GITHUB } from "./acceptance-units";
 import { changedJobs, lockBringsNothing, macLine, macReach, STANDING_MAC_UNITS } from "./mac-jobs";
@@ -22,14 +22,14 @@ const job = (p: { jobs: Array<{ id: string; checks: number; macos: number }> }, 
 const edited = (from: string, to: string) => { expect(ciText.split(from).length, from).toBeGreaterThan(1); return { base: { [CI]: ciText }, head: { [CI]: ciText.replace(from, to) } }; };
 
 describe("the acceptance units on Macs", () => {
-  test("a change to the shared harness runs every unit on Linux and the standing ones on Macs; a line of it that names macOS runs every one there", () => {
+  test("a change to the shared harness runs every unit but the quiet ones on Linux (own-left.test.ts) and the standing ones on Macs; a line of it that names macOS runs every one on both", () => {
     const f = "scripts/acceptance/ui-steps.ts";
     const p = own([f], { base: { [f]: "const a = 1;\n" }, head: { [f]: "const a = 2;\n" } });
-    expect(job(p, "acceptance-linux")!.checks).toBe(ON_GITHUB.length);
+    expect(job(p, "acceptance-linux")!.checks).toBe(ON_GITHUB.length - QUIET_UNITS.length);
     expect(p.own.mac.units).toEqual(ON_GITHUB.filter((u) => STANDING_MAC_UNITS.includes(u)));
     expect(job(p, "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
     const mac = own([f], { base: { [f]: "const a = 1;\n" }, head: { [f]: 'const a = process.platform === "darwin" ? 2 : 1;\n' } });
-    expect(job(mac, "acceptance")!.macos).toBe(ON_GITHUB.length);
+    expect([job(mac, "acceptance")!.macos, job(mac, "acceptance-linux")!.checks]).toEqual([ON_GITHUB.length, ON_GITHUB.length]);
     // the same word in a line the change leaves alone does not
     const old = 'const b = process.platform === "darwin";\n';
     expect(job(own([f], { base: { [f]: `const a = 1;\n${old}` }, head: { [f]: `const a = 2;\n${old}` } }), "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
@@ -37,9 +37,9 @@ describe("the acceptance units on Macs", () => {
 
   test("a unit's own step file, and a unit the lane names, run on a Mac as well as on Linux", () => {
     const p = own(["scripts/acceptance/computers-step.ts"]);
-    // (helpers use this file too, so every unit runs, and its own unit is on a Mac beside the standing ones)
+    // (helpers use this file too, so every unit but the quiet ones runs, and its own unit is on a Mac beside the standing ones)
     expect(p.own.mac.units).toEqual(ON_GITHUB.filter((u) => u === "computers" || STANDING_MAC_UNITS.includes(u)));
-    expect([job(p, "acceptance-packaged")!.macos, job(p, "acceptance-linux")!.checks]).toEqual([1, ON_GITHUB.length]);
+    expect([job(p, "acceptance-packaged")!.macos, job(p, "acceptance-linux")!.checks]).toEqual([1, ON_GITHUB.length - QUIET_UNITS.length]);
     // a step file no helper uses selects its unit alone, on both
     const map = readStepMap(root);
     const [file, units] = [...map.byFile].find(([, u]) => u.length < 4 && u.every((x) => ON_GITHUB.includes(x)))!;
@@ -60,7 +60,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
   const macs = (p: { jobs: Array<{ id: string; macos: number }> }) => p.jobs.filter((j) => j.macos > 0).map((j) => [j.id, j.macos]);
   const LINUX = ["acceptance-linux", "packages", "gallery", "link", "scripts", "cli-linux", "typecheck"];
 
-  test("everything still runs on Linux and Windows; on Macs only the jobs whose definition changed", () => {
+  test("everything still runs on Linux, and on Windows all but the installed suites (own-left.test.ts); on Macs only the jobs whose definition changed", () => {
     const gallery = own([CI], edited("name: gallery ${{ matrix.shard }} of 10", "name: gallery ${{ matrix.shard }} of ten"));
     expect(gallery.own.mode).toBe("full");
     // (the parity rows' macOS leg, a minute long, is all that is left)
@@ -68,7 +68,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     const scoped = planForFiles([CI]);
     expect(job(gallery, "core-linux-own")!.checks).toBe(job(scoped, "core-linux")!.checks);
     for (const id of LINUX) expect([id, job(gallery, id)!.checks]).toEqual([id, job(scoped, id)!.checks]);
-    expect(gallery.windows).toBe(scoped.windows);
+    expect([gallery.windows, gallery.own.left.length]).toEqual([scoped.windows - 23, 2]);
     const installers = own([CI], edited('what: "dmg, zip"', 'what: "dmg and zip"'));
     expect(macs(installers)).toEqual([["installers", 1], ["parity-mac", 1]]);
     const acceptance = own([CI], edited("name: acceptance · ${{ matrix.unit }}", "name: acceptance: ${{ matrix.unit }}".replace(": $", " - $")));

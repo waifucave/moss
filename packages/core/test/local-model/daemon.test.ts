@@ -8,7 +8,7 @@ import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, ty
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
-import { cleanUp, stagedFolder } from "./helpers";
+import { cleanUp, madeUpModel, stagedFolder } from "./helpers";
 
 setDefaultTimeout(60_000);
 
@@ -54,7 +54,7 @@ async function appConn(path: string, token: string) {
     chmodSync(server, 0o755);
     const net = new MemoryNetwork();
     daemon = await startDaemon({
-      home, localModelDir: dir, secrets: new FileSecretStore(join(root, "secrets.json")), appPeer: "none",
+      home, localModelDir: dir, localModelFiles: { model: madeUpModel() }, secrets: new FileSecretStore(join(root, "secrets.json")), appPeer: "none",
       links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
       parts: { userHome: join(root, "Studio-user"), agents: false },
     });

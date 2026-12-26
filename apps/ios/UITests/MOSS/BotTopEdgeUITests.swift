@@ -27,7 +27,8 @@ final class BotTopEdgeUITests: XCTestCase {
         // three channels so a neutral bubble of similar brightness fails too.
         func isCoral(_ x: Int, _ y: Int, dark: Bool) -> Bool {
             let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
-            let rgb = dark ? [240, 105, 76] : [236, 66, 30]
+            // (The person's bubble keeps one colour in both looks since 2026-12-24.)
+            let rgb = [236, 66, 30]
             return rgb.indices.allSatisfy { abs(Int(data[i + $0]) - rgb[$0]) <= 18 }
         }
         func redness(_ x: Int, _ y: Int) -> Double {

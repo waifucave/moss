@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { conversationChrome, faceMotion, shardMotion } from "@waifucave/moss-plugin-sdk/ui";
 import { BotList } from "../../../../../apps/moss/src/window/list/BotList";
 import { Conversation } from "../../../../../apps/moss/src/window/conversation/Conversation";
+import { Bell } from "../../../../../apps/moss/src/window/Bell";
+import { SideButton } from "../../../../../apps/moss/src/window/SideStrip";
 import type { BotRow, Message, MossBridge } from "../../../../../apps/moss/src/shared/view";
 import { at, bot, user } from "../../conversation/gallery/fixtures";
 import { installOwnIcons } from "./own-icons";
@@ -56,7 +58,8 @@ createRoot(root).render(isCode
   ? <CodeConversation items={messages.map(m => (m.from === "bot" ? bot : user)(m.at, m.text))} />
   : <div className="window">
       <BotList view={{ bots, cards: [], connection: { kind: "connected" }, pieces: {} }} page={{ bot: "Fern" }} onPage={noop} />
-      <div className="middle"><Conversation bot={bots[0]!} cards={[]} panelOpen={false} onSettings={noop} onPanel={noop} /></div>
+      <div className="middle"><Conversation bot={bots[0]!} cards={[]} panelOpen={false} onSettings={noop} onPanel={noop}
+        corner={<><Bell cards={[]} bots={bots} /><SideButton open={false} onOpen={noop} /></>} /></div>
     </div>);
 
 document.addEventListener("bar-weight", event => {

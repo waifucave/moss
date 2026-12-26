@@ -60,14 +60,14 @@ export class FakeBotRecords implements BotRecords {
     return this.#records.has(id) ? this.#view(id) : undefined;
   }
 
-  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
+  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; ownWork?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (textOf(input.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
     if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
-      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}),
+      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}), ...(input.ownWork !== undefined ? { ownWork: input.ownWork } : {}),
       ...(input.face !== undefined ? { face: input.face } : {}),
     };
     // As the real store: a new bot's look is worked out from its name once and kept as its own (bots/face.ts).
@@ -104,7 +104,7 @@ export class FakeBotRecords implements BotRecords {
     if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const next: BotRecord = { ...held.record };
     if (patch.name !== undefined) next.name = patch.name;
-    for (const k of ["model", "effort", "visualAnswers", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "visualAnswers", "ownWork", "greeting", "face"] as const) {
       const v = patch[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;

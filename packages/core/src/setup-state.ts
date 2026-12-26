@@ -12,7 +12,7 @@
 import { SESSIONS_METHODS, type SetupState } from "@waifucave/moss-protocol";
 import { ContractError } from "./contracts/common";
 import { isLocalModel } from "./local-model/address";
-import { effectiveDefault, hasProviderOf, settledDefault, setupMissing, type DefaultAnswer, type ProvidersRead, type Recommendation } from "./default-model";
+import { aloneDefault, effectiveDefault, hasProviderOf, settledDefault, setupMissing, type DefaultAnswer, type ProvidersRead, type Recommendation } from "./default-model";
 import { handler, type MethodHandler } from "./rpc/handler";
 import type { CredentialPresence } from "./runtime-sdk/host/selection/runtime-selection";
 import type { PluginAuth } from "./runtime-sdk/plugin-auth";
@@ -79,6 +79,8 @@ export interface SetupDeps {
   clearModel(): void;
   /** The model MOSS runs itself, where this computer has it: what answers with nothing set up. */
   localModel?(): { model: string; name: string } | undefined;
+  /** While it would be there but its files aren't yet: where they stand, in a sentence. */
+  localNotHere?(): string | undefined;
   /** Exception (iv): what the named default moves to, and whether this home was looked at for it (once, for good). */
   movedDefault?(): { looked: boolean; to?: Recommendation };
   writeLooked?(): void;
@@ -148,7 +150,7 @@ export class SetupService {
     const providers = [...this.#present].sort();
     const recommended: Record<string, Recommendation> = {};
     for (const p of providers) {
-      const r = this.deps.recommend(p);
+      const r = this.deps.recommend(p) ?? (providers.length === 1 ? aloneDefault(p) : undefined);
       if (r !== undefined) recommended[p] = r;
     }
     const missing = setupMissing(this.#present, answer);
@@ -162,6 +164,7 @@ export class SetupService {
       ...(Object.keys(recommended).length > 0 ? { recommended } : {}),
       ...(this.#read.local !== undefined && Object.keys(this.#read.local).length > 0 ? { local: Object.fromEntries(Object.entries(this.#read.local).filter(([p]) => this.#present.has(p))) } : {}),
       ...((own) => (own === undefined ? {} : { localModel: { model: own.model, name: own.name } }))(this.deps.localModel?.()),
+      ...((why) => (why === undefined ? {} : { localNotHere: why }))(this.deps.localNotHere?.()),
       dismissed: this.deps.dismissed(),
     };
   }

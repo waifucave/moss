@@ -16,6 +16,16 @@ object SampleData {
     const val computerName = "Studio"
     const val phoneName = "Phone"
 
+    /** What Alpha did by itself: the last look didn't finish; two that did something, with quiet ones between and after. */
+    val looks: List<OwnWorkLook> = listOf(
+        OwnWorkLook(now - 3_600_000L, "failed"),
+        OwnWorkLook(now - 5 * 3_600_000L, "did", "Three routes to Lisbon for March", "I looked at March: three ways to Lisbon."),
+        OwnWorkLook(now - 10 * 3_600_000L, "nothing"),
+        OwnWorkLook(now - 27 * 3_600_000L, "did", "Sort the notes from Tuesday’s call into the project folder"),
+        OwnWorkLook(now - 33 * 3_600_000L, "stopped"),
+        OwnWorkLook(now - 58 * 3_600_000L, "failed"),
+    ) + (0 until 7).map { OwnWorkLook(now - (75 + it * 24) * 3_600_000L, "nothing") }
+
     val bots: List<Bot> = listOf(
         Bot("alpha", "Alpha", model = "fireworks/kimi-k3", effort = "medium", face = BotFaceSpec(color = "coral"), state = BotState.idle, computer = computerName, mainSession = "s_alpha"),
         Bot("luna", "Luna", model = "anthropic/claude-sonnet", state = BotState.thinking, computer = computerName, mainSession = "s_luna"),
@@ -69,6 +79,19 @@ object SampleData {
         ChatMessage("sc2", role, "Yes. I found it in two pages and fixed both.", ago(560)),
     )
 
+    /** Commands, paths and links inside sentences (the iPhone's `codeWords`). */
+    val codeWords: List<ChatMessage> = listOf(
+        ChatMessage("cw1", MessageRole.user, "Did the tests pass?", ago(600)),
+        ChatMessage("cw2", MessageRole.agent, """
+            I ran `bun test` in `packages/core` and all of it passed.
+
+            The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+            - Run `pnpm install` once.
+            - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """.trimIndent(), ago(560)),
+    )
+
     /** The bots the person pinned: the phone keeps this itself (the engine has no such field). */
     val pinned: List<String> = listOf("luna", "juniper", "tansy")
 
@@ -89,6 +112,43 @@ object SampleData {
             asked(5, "Can I send the invoice now?"), closed(5, QuestionState.EngineStopped),
             asked(6, "Archive last month's receipts?"), closed(6, QuestionState.Closed),
         )
+    }
+
+    private const val PLAN_TEXT = """## Dark mode for the settings page
+
+1. Move the colours of `settings.css` onto the theme's tokens. Today eleven of them are written out.
+2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
+3. Test both, and take pictures of every tab.
+4. Read every tab once with a screen reader, and mend what it says of the switch.
+5. Look for colours written out on the other pages, and list them. Mending those is a piece of its own.
+6. Say in the release notes where the switch is.
+
+The page's layout stays as it is. What I am least sure of: the charts keep colours of their own, and two of them can't be read on a dark ground. I would give them a light panel for now."""
+    /** A coding session's finished plan, waiting; and one the person sent back with words. */
+    val plan = AskQuestion("ask_plan", listOf(AskQuestion.Part("Plan", "Start with this plan?", listOf(AskQuestion.Option("Start"), AskQuestion.Option("Keep planning")), plan = PLAN_TEXT)))
+    val codePlan: List<ChatMessage> = run {
+        val part = AskedQuestion.Part("Plan", "Start with this plan?", listOf("Start", "Keep planning"), plan = PLAN_TEXT)
+        listOf(
+            ChatMessage("p1", MessageRole.user, "Give the settings page a dark mode", ago(900)),
+            ChatMessage("p2", MessageRole.question, part.text, ago(700), question = AskedQuestion("call_plan", text = part.text, parts = listOf(part))),
+            ChatMessage("p3", MessageRole.question, "", ago(640), question = AskedQuestion("call_plan", text = "", state = QuestionState.Answered, closing = true, given = listOf(QuestionAnswer(part.text, "Look at the charts too.")))),
+            ChatMessage("p4", MessageRole.agent, "I looked at the charts as well. Here is the plan again, with them in it.", ago(600)),
+        )
+    }
+
+    /** Questions of a coding session that are over, each way the phone draws them. */
+    val codeQuestionsOver: List<ChatMessage> = run {
+        val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)
+        val time = AskedQuestion.Part("Time", "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", listOf("At two (Recommended)", "At four", "Only at weekends"))
+        fun over(n: Int, parts: List<AskedQuestion.Part>, state: QuestionState, vararg answers: Pair<AskedQuestion.Part, String>) = listOf(
+            ChatMessage("ca$n", MessageRole.question, parts[0].text, ago(3000L - n * 300), question = AskedQuestion("call_c$n", text = parts[0].text, parts = parts)),
+            ChatMessage("cc$n", MessageRole.question, "", ago(2990L - n * 300), question = AskedQuestion("call_c$n", text = "", state = state, closing = true, given = answers.map { QuestionAnswer(it.first.text, it.second) })))
+        over(1, listOf(time), QuestionState.Answered, time to "At two (Recommended)") +
+            over(2, listOf(where, time), QuestionState.Answered, where to "Studio, Laptop, the old one in the attic", time to "After the photos, and only when the laptop is at home") +
+            over(3, listOf(where, time), QuestionState.Answered, time to "At four") +
+            over(4, listOf(where), QuestionState.Skipped) +
+            over(5, listOf(where), QuestionState.Withdrawn) +
+            over(6, listOf(time), QuestionState.Answered, time to "Not at a fixed hour. " + "First the photos, then the documents, and the rest only when both are done and nothing else runs. ".repeat(6).trim())
     }
 
     /** A reply with every Markdown block the phone draws, for the screen pictures. */
@@ -240,7 +300,7 @@ object SampleData {
         ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
             delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
         ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
-        ChatMessage("d7", MessageRole.note, DeliveryWords.agentNotStarted("Codex", "The tool was refused: the person declined it."), ago(60)),
+        ChatMessage.agentNotStarted("d7", "codex", "The tool was refused: the person declined it.", ago(60)),
     )
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
@@ -257,7 +317,9 @@ object SampleData {
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
-            // A background agent's message while it works, then each way an agent's end is told.
+            ChatMessage.agentOpened("m9a", "c2", "claude-code", "Settings page", ago(119)),
+            ChatMessage("m9b", MessageRole.bot, "I put Claude Code on the settings page.", ago(118)),
+            // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
             ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
             ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
             ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),
@@ -276,6 +338,11 @@ object SampleData {
     /** The approval level each sample coding session keeps (`SessionView.level`). */
     val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
     val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    /** The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3". */
+    val nested: List<SessionRow> get() = sessions.map { row ->
+        val over = mapOf("c3" to "c2", "c4" to "c3")[row.id]
+        row.copy(needsYou = null, placed = over != null, under = over)
+    }
     private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),
@@ -381,6 +448,45 @@ object SampleData {
         browserCard(6, "Allow MOSS to use Google Chrome?", "macOS asks you for two permissions first.", "opensky:browser-extension",
             CardOption("setup", CardOption.Kind.approve, "Set up access"), CardOption("builtin", CardOption.Kind.approve, "Use MOSS's browser"), CardOption("no", CardOption.Kind.deny, "Not now", more = true)),
     )
+    /** Connecting the person's own apps on a Mac, and a service with a sign-in, as the engine sends them (`registry/ok-cards.ts`' `connectCard`). */
+    val connectCards = listOf(
+        Card("card_connect0007", "plugin-ok", computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Connect Apple Calendar?"), "reason" to SealedValue.Text("macOS asks next, on Beta. Choose Allow Full Access."), "detail" to SealedValue.Text("Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."), "computer" to SealedValue.Text("Beta")),
+            options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+            say = CardSay("Connect Apple Calendar?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect Apple Calendar?", line = "Alpha wants to find an evening when you are free.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
+            access = "app", accessRow = "connector:apple-calendar"),
+        Card("card_connect0008", "plugin-ok", computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "8".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Connect iMessage history?"), "reason" to SealedValue.Text("This switch lets MOSS Connect read your whole disk."), "detail" to SealedValue.Text("Reads the messages kept on your Mac. System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads only your messages. This is on Beta."), "computer" to SealedValue.Text("Beta")),
+            options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+            say = CardSay("Connect iMessage history?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect iMessage history?", line = "Alpha wants to see what Lin wrote about Friday.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
+            access = "app", accessRow = "connector:imessage-history"),
+        Card("card_connect0009", "plugin-ok", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Connect Linear?"), "reason" to SealedValue.Text("You sign in at Linear next."), "detail" to SealedValue.Text("Finds, writes and updates your Linear issues, projects and comments.")),
+            options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+            say = CardSay("Connect Linear?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect Linear?", line = "Alpha wants to read the issue you named.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
+            access = "app", accessRow = "connector:linear"),
+        Card("card_connect0010", "plugin-ok", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Set up Google?"), "reason" to SealedValue.Text("The steps are in Settings, Plugins, Google, on Beta."), "detail" to SealedValue.Text("Gmail, Google Calendar and Google Drive, through a Google app of your own. Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing. This is on Beta.")),
+            options = listOf(CardOption("approve", CardOption.Kind.approve, "Set up"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+            say = CardSay("Set up Google?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Set up Google?", line = "Alpha wants to read your calendar for tomorrow.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
+            access = "app", accessRow = "connector:google"),
+    )
+    val setUpTokenCard = Card("card_connect0011", "plugin-ok", computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "b".repeat(64),
+        fields = linkedMapOf("title" to SealedValue.Text("Set up GitHub?"), "reason" to SealedValue.Text("The steps are in Settings, Plugins, GitHub, on Studio."), "detail" to SealedValue.Text("Your repositories, issues and pull requests on GitHub, with a token of your own. You make a token on GitHub's page, which is filled in already, and paste it here. This is on Studio.")),
+        options = listOf(CardOption("approve", CardOption.Kind.approve, "Set up"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+        say = CardSay("Set up GitHub?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Set up GitHub?", line = "Alpha wants to search your GitHub repository.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
+        access = "app", accessRow = "connector:github")
+    /** The same of a bot on Laptop, seen from a phone that is with Studio. */
+    val setUpThereCard = setUpTokenCard.let { it.copy(computer = "Laptop", fields = LinkedHashMap(it.fields + ("reason" to SealedValue.Text("The steps are in Settings, Plugins, GitHub, on Laptop.")))) }
+    /** The fields of the connectors set up by hand. The keys are made up and never held: only whether one is kept. */
+    fun setUpFields(token: Boolean) = listOf(
+        SettingsEntry("plugin:moss/github.token", "plugin:moss/github", "Token", apps = listOf("moss", "moss-code"), kind = "secret", set = token, belongs = SettingBelongs.Person, change = SettingChange.yes),
+        SettingsEntry("plugin:moss/slack.appId", "plugin:moss/slack", "App id", apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("made-up-app"), belongs = SettingBelongs.Person, change = SettingChange.yes),
+        SettingsEntry("plugin:moss/slack.appSecret", "plugin:moss/slack", "App secret", apps = listOf("moss", "moss-code"), kind = "secret", set = true, belongs = SettingBelongs.Person, change = SettingChange.yes),
+        SettingsEntry("plugin:moss/meta.appId", "plugin:moss/meta", "App id", apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text(""), belongs = SettingBelongs.Person, change = SettingChange.yes))
+    /** Made-up pictures for the two apps: a calendar's and a speech bubble's. */
+    val CONNECT_ICONS = mapOf("connector:apple-calendar" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABUElEQVR42u3XwY3DIBAFULfgarjntKKEHFINRVDOlMNhC/ABiRBpvPJa8QSyGyXM/MO/JfL8h4Fk+v46TZYzAQAAXV9wNaGGalJNrilvTuZZiGdzrwDw/IAySIhn/heAOFDxfeJfAObBVl16G+ZnADSU3yJ0AURF5cXtcHTgFaXxLQCkGIAeATjF5dc4CSAYAAgSABkAIAkgGQBIEkA2AJAlgGIkAAAAABhgWZZtipH8dAYAAAAAAAD0ApzPl1/5lM8AAAAAwCEIAAAAAAC4BQAAAADgEAQAAAAAANwCAAAAADoBsoEDMEsAyQBAkgDIAABJAMEAQJAAnAEAJwE0bYOBbwHa970H4BWvvm8BuCUqLB/vdT0C0HYj0FFPCWBWgkDcpRtAw3aIj/q1AKwHIw226r6lWyvA9ndC4AekD/nvkHkW4tlcT6deAHUBgHWAK+E9ITvbNaqBAAAAAElFTkSuQmCC",
+        "connector:imessage-history" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABLElEQVR42u3bwQ2DMAxAUVZgmtx7ZIaOwxAZx4cOwxBINIcgVZVIC60TJ/mWfESNX1sEiT3cHveh5xwAAODUBS7kHFJCLiHXkFvhXONaJK7NaQBM8QO2SlLimv8C4Csq/D39LwBjZd966tcwXgFoofhXhFMAvqHik3+Hoxve1mhO3wBIwwDyCcA1XPyeLgUwdwAwpwCkAwBJASwdACwpAJVn+6uh+O5wCGCi8AwQugBaYR4gV5gEyB2mAEqFCYDSURTASgBQAsBaAJATwGoAAAAAAAAAAM8BAPAuAAD7AewIsSfIrnCDAN2eC1RzMnS0eGNng7pHY5kKAMA8gPEeAV2ACpok8jZIGMuVFhmapGiTo1GSVlmapWmXZ2CCkRmGphibY3CS0VkAOgd4AhcKVs/8rnoAAAAAAElFTkSuQmCC")
     /** A made-up app's icon: a page with lines, 64 px. */
     const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
 
@@ -436,6 +542,62 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** What a bot remembers, with the words. */
+    val memory = listOf(
+        com.waifucave.moss.phone.model.BotMemoryFile("about-you.md", ago(3_600)) to "Prefers short answers. Up at seven, no messages after ten in the evening.",
+        com.waifucave.moss.phone.model.BotMemoryFile("people.md", ago(260_000)) to "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.",
+        com.waifucave.moss.phone.model.BotMemoryFile("release-checklist.md", ago(7_200)) to "Run the checks first. Write the notes before the build. Never on a Friday evening.",
+    )
+    /** Agents that bots started: the iPhone's own sample. */
+    val botAgents: List<SessionRow> = listOf(
+        SessionRow("a1", bot = "luna", computer = computerName, title = "Read the receipts into one table", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20), backend = "claude-code"),
+        SessionRow("a2", bot = "luna", computer = computerName, title = "Check the totals against the bank", status = SessionStatus.idle, startedAt = ago(9000), updatedAt = ago(2400), backend = "codex"),
+        SessionRow("a3", bot = "juniper", computer = computerName, title = "Watch the timetable for changes", status = SessionStatus.prompting, startedAt = ago(5000), updatedAt = ago(60), backend = "opencode"),
+        SessionRow("a4", bot = "luna", computer = computerName, title = "Tidy the scans folder", status = SessionStatus.failed, startedAt = ago(30000), updatedAt = ago(18000), backend = "opencode"),
+        SessionRow("a5", bot = "wren", computer = computerName, title = "Fix the broken links in the docs", status = SessionStatus.idle, startedAt = ago(40000), updatedAt = ago(26000), backend = "codex"),
+        SessionRow("a6", bot = "luna", computer = computerName, title = "Rename the invoices by date", status = SessionStatus.idle, startedAt = ago(90000), updatedAt = ago(86000), backend = "claude-code"),
+        SessionRow("a7", bot = "luna", computer = computerName, title = "Find last year's tax folder", status = SessionStatus.idle, startedAt = ago(190000), updatedAt = ago(180000), backend = "codex"),
+    )
+    /** Ember's chat: replies to older messages, a reaction of the bot's, a corrected message and one taken back. The iPhone's own sample. */
+    val threadConversation: List<ChatMessage> = run {
+        val all = mutableListOf(
+            ChatMessage("ember-1", MessageRole.user, "Can you book us the train to the coast on Friday?", ago(5400)),
+            ChatMessage("ember-2", MessageRole.bot, "Booked: the 9:40, coach 4, seats 31 and 32.", ago(5300)),
+            ChatMessage("ember-3", MessageRole.bot, "Your dentist can also see you on Tuesday at 11.", ago(5200)),
+            ChatMessage("ember-4", MessageRole.user, "Is one of the two by the window?", ago(5100)),
+            ChatMessage("ember-5", MessageRole.bot, "Both are now: I changed them to seats 35 and 36.", ago(5000), edited = true),
+            ChatMessage("ember-6", MessageRole.user, "Tuesday works, thanks!", ago(4900), reaction = "\uD83D\uDC4D"),
+            ChatMessage("ember-7", MessageRole.bot, "", ago(4800), takenBack = true),
+            ChatMessage("ember-8", MessageRole.bot, "It's in your calendar.", ago(4700)),
+            ChatMessage("ember-9", MessageRole.bot, "The 9:40 leaves from platform 3, not 5.", ago(4600)),
+        )
+        for ((i, to, first) in listOf(Triple(3, 1, 1), Triple(4, 3, 1), Triple(5, 2, 2), Triple(8, 4, 1)))
+            all[i] = all[i].answers(ReplyLink(all[to].id, all[first].id, ReplyLink.Said(all[to].role == MessageRole.user, all[to].text)))
+        all
+    }
+    /** Cards as the engine words them now: a short question, one sentence, what it is done to in view, everything else behind Details. */
+    val kindCards: Map<String, Card> = run {
+        val labels = mapOf("title" to "Request", "what" to "Tool", "command" to "Command", "paths" to "Files", "computer" to "Environment", "reason" to "Why", "detail" to "Details", "source" to "From", "rule" to "What Always keeps")
+        fun card(n: Int, kind: String, title: String, line: String, fields: Map<String, SealedValue>, options: List<CardOption>, acts: List<String>, always: String? = null, children: List<CardChild> = emptyList()) =
+            Card("card_kind000$n", kind, computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "$n".repeat(64),
+                fields = linkedMapOf<String, SealedValue>("title" to SealedValue.Text(title)) + fields + ("computer" to SealedValue.Text(computerName)), options = options, children = children,
+                say = CardSay(title, labels, always, setOf("title", "computer"), title, line, acts))
+        fun two(yes: String = "Allow", no: String = "Deny") = listOf(CardOption("approve", CardOption.Kind.approve, yes), CardOption("deny", CardOption.Kind.deny, no))
+        val three = listOf(CardOption("approve", CardOption.Kind.approve, "Allow"), CardOption("always", CardOption.Kind.approve, "Always allow", true), CardOption("deny", CardOption.Kind.deny, "Deny"))
+        linkedMapOf(
+            "command" to card(1, "tool", "Run a command?", "Alpha wants to delete the old build folder.",
+                mapOf("command" to SealedValue.Code("rm -rf build", "sh"), "reason" to SealedValue.Text("The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed."),
+                    "detail" to SealedValue.Rows(listOf(SealedValue.Row("Working folder", "/home/ada/site")))), three, listOf("command"), "Always: Alpha may run exactly this command on Studio, in any folder"),
+            "file" to card(2, "tool", "Change a file?", "Alpha wants to write your packing list.",
+                mapOf("paths" to SealedValue.Code("/home/ada/Documents/packing.txt"), "reason" to SealedValue.Text("This file is outside the folders its tools may write to.")),
+                listOf(CardOption("once", CardOption.Kind.approve, "Just this file"), CardOption("folder", CardOption.Kind.approve, "Any file in Documents"), CardOption("deny", CardOption.Kind.deny, "Deny")), listOf("paths")),
+            "mail" to card(3, "tool", "Send an email?", "Ember wants to send the answer to your dentist.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("To", "The practice"), SealedValue.Row("Subject", "Tuesday at 11")))), two("Send", "Don't send"), emptyList()),
+            "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
+            "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),
+                children = listOf(CardChild("office", "Office", true), CardChild("office-sheets", "Office: spreadsheets", true), CardChild("office-mail", "Office: sends mail", false))),
+            "app" to accessCards[0].copy(id = "card_kind0006", say = accessCards[0].say!!.copy(title = "Use Notebook?", line = "Alpha wants to use this app on Studio.", acts = emptyList())),
+        )
+    }
     /** A connector an agent proposed from its session: the card as the engine makes it (`Suggest`). */
     val proposalCards = listOf(
         Card("card_proposal001", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),
@@ -503,7 +665,7 @@ object SampleData {
                 CardOption("allow_always", CardOption.Kind.approve, "Always allow", rememberAlways = true),
                 CardOption("deny", CardOption.Kind.deny, "Deny"),
             )),
-        Card("card_9f8e7d6c", "tool", computer = computerName, session = "c2", origin = "agent",
+        Card("card_9f8e7d6c", "agent-permission", computer = computerName, session = "c2", origin = "agent",
             issuedAt = ago(600), expiresAt = now + 900_000, hash = "b".repeat(64),
             fields = linkedMapOf(
                 "title" to SealedValue.Text("Delete a folder?"),
@@ -531,8 +693,8 @@ object SampleData {
     )
 
     val backends: List<AgentBackend> = listOf(
-        AgentBackend("moss-code", "MOSS Code", true), AgentBackend("claude-code", "Claude Code", true),
-        AgentBackend("codex", "Codex", true), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true),
+        AgentBackend("moss-code", "MOSS Code", true, BranchesFrom.answer, true), AgentBackend("claude-code", "Claude Code", true, BranchesFrom.answer, true),
+        AgentBackend("codex", "Codex", true, BranchesFrom.answer, true), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true, BranchesFrom.end, true),
     )
 
     /** A model with six efforts, the last "persistent": what the slider's six stops show. */
@@ -665,6 +827,17 @@ object SampleData {
                         SettingChoice(SettingValue.Text("direct"), "Direct only"),
                     ),
                     value = SettingValue.Text("n0"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "ui.appearance",
+                    section = "appearance",
+                    title = "Light or dark",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(SettingChoice(SettingValue.Text("light"), "Light"), SettingChoice(SettingValue.Text("dark"), "Dark"), SettingChoice(SettingValue.Text("system"), "System")),
+                    value = SettingValue.Text("system"),
                     change = SettingChange.yes,
                     asOf = ago(10),
                 ),

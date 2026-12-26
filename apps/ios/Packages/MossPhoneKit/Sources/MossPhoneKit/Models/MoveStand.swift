@@ -35,8 +35,10 @@ public struct MoveStand: Decodable, Equatable, Sendable {
     public var copy: String?
     public var root: String?
     public var why: String?
+    /// What its agent's own program keeps apart and can't go along, in words.
+    public var left: [String]?
 
-    private enum Key: String, CodingKey { case state, computer, asking, agent, note, place, worktree, size, free, things, step, percent, copy, root, why }
+    private enum Key: String, CodingKey { case state, computer, asking, agent, note, place, worktree, size, free, things, step, percent, copy, root, why, left }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         func text(_ k: Key) throws -> String? { try c.decodeIfPresent(String.self, forKey: k) }
@@ -46,7 +48,7 @@ public struct MoveStand: Decodable, Equatable, Sendable {
         asking = try c.decodeIfPresent(Bool.self, forKey: .asking); agent = try text(.agent); note = try text(.note); place = try text(.place)
         worktree = try c.decodeIfPresent(Bool.self, forKey: .worktree); size = try c.decodeIfPresent(Int64.self, forKey: .size); free = try c.decodeIfPresent(Int64.self, forKey: .free)
         things = try c.decodeIfPresent([Thing].self, forKey: .things); step = try text(.step); percent = try c.decodeIfPresent(Int.self, forKey: .percent)
-        copy = try text(.copy); root = try text(.root); why = try text(.why)
+        copy = try text(.copy); root = try text(.root); why = try text(.why); left = try c.decodeIfPresent([String].self, forKey: .left)
     }
     public init(_ state: State, _ computer: String) { self.state = state; self.computer = computer }
 

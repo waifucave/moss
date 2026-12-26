@@ -37,7 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SIGNATURE_SUFFIX, signFeed, verifyFeed } from "../../packages/update-feed/src/index";
 import { keychain, signingKey } from "./feed-key";
-import { attachDmg, detachDmg, spawnRunner } from "./disk-image";
+import { mountDmg, spawnRunner, unmountDmg } from "./disk-image";
 import { nameScan } from "./name-scan";
 import { APP_KEYS, appArtifacts, appOfInstaller, engineArtifacts, RELEASE_OSES, type AppKey } from "./artifacts";
 import { renderPackageManagers, CASKS } from "./package-managers";
@@ -274,8 +274,8 @@ export interface ShippedOpeners {
 export const REAL_SHIPPED_OPENERS: ShippedOpeners = {
   extractZip: (zip, dest) => (spawnSync("ditto", ["-x", "-k", zip, dest]).status ?? 1) === 0,
   mountDmg: (dmg, mountpoint) => {
-    if (!attachDmg(dmg, mountpoint, spawnRunner).ok) return undefined;
-    return () => { detachDmg(mountpoint, spawnRunner); };
+    if (!mountDmg(dmg, mountpoint, spawnRunner).ok) return undefined;
+    return () => { const gone = unmountDmg(mountpoint, spawnRunner); if (!gone.ok) console.error(`the release's dmg stays mounted at ${mountpoint}: ${gone.why}`); };
   },
 };
 

@@ -419,6 +419,37 @@ class ViewModelTest {
         assertNull(m.question)
     }
 
+    /** What is picked and written on a question that waits stands when the person opens another session and comes back: the conversation is made anew
+     *  then. Answered, nothing of it is left. */
+    @Test fun aWaitingQuestionsAnswerStandsWhenAnotherSessionWasOpened() = runTest {
+        val c = fake(); val drafts = HostDraftStore()
+        suspend fun open(id: String, host: String = "default") =
+            ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == id }), c, hostID = host, draftStore = drafts).also { it.loadComposer() }
+        val first = open("c4"); first.codeRunOf(first.question!!).write("Teal, like the sea")
+        open("c2")
+        val elsewhere = open("c4", "other-host")
+        assertEquals("another environment's question has its own", "", elsewhere.codeRunOf(elsewhere.question!!).own)
+        val again = open("c4"); val q = again.question!!
+        assertEquals("Teal, like the sea", again.codeRunOf(q).own)
+        assertTrue(again.answerQuestion("ask_1", mapOf("Which colour should the new tag have?" to "Teal")))
+        assertNull("answered: nothing is left", drafts.answer("default", "c4"))
+        assertEquals("the card keeps its answer until it has gone", "Teal, like the sea", again.codeRunOf(q).own)
+        assertNull(drafts.answer("default", "c4"))
+        drafts.clear("other-host")
+        assertNull(drafts.answer("other-host", "c4"))
+    }
+
+    /** A bot's question of several: the picks, and which of them have their answer, stand while the person is with another bot; skipped, they go. */
+    @Test fun aBotsPicksStandWhenAnotherBotWasOpened() = runTest {
+        val c = fake(Scenario.severalQuestions); val drafts = HostDraftStore(); val luna = SampleData.bots.first { it.id == "luna" }
+        suspend fun open() = ConversationModel(ConversationModel.Source.OfBot(luna), c, draftStore = drafts).also { it.loadComposer() }
+        val first = open(); assertNull(first.runOf(first.question!!).press(1, 0))
+        val again = open(); val run = again.runOf(again.question!!)
+        assertTrue(run.draft.isPicked(1, 0)); assertEquals(setOf(0), run.ended)
+        assertTrue(again.skipQuestion("ask_two"))
+        assertNull(drafts.answer("default", luna.mainSession))
+    }
+
     /** An answer or a skip carries the call the composer drew: for another call it is refused, and nothing is sent. */
     @Test fun anAnswerForAnotherCallIsRefused() = runTest {
         val c = fake()
@@ -503,6 +534,25 @@ class ViewModelTest {
         m.apply(EngineEvent.Message("s_luna", ChatMessage("x1", MessageRole.question, "", SampleData.now,
             question = AskedQuestion("call_nowhere", text = "", state = QuestionState.Skipped, closing = true))))
         assertEquals(7, m.messages.count { it.question != null })
+    }
+
+    /** A coding session's answer stands with its question: every part keeps what was given for it, several choices as one text. */
+    @Test fun aCodingSessionsAnswerStandsWithItsQuestion() = runTest {
+        val rows = foldQuestions(SampleData.codeQuestionsOver).mapNotNull { it.question }
+        assertEquals(6, rows.size)
+        assertEquals(listOf(1, 2, 1, 0, 0, 1), rows.map { it.given!!.size })
+        val (where, time) = rows[1].parts
+        assertEquals("Studio, Laptop, the old one in the attic", where.given(rows[1].given!![0].answer))
+        assertEquals("At two", time.given("At two (Recommended)"))
+        assertEquals("in the order they were offered", "Studio, Laptop, a third", where.given("Laptop, Studio, a third"))
+        assertEquals("own words that begin as a choice does", "Studio and Laptop", where.given("Studio and Laptop"))
+    }
+
+    /** A finished plan is answered as any question is, and says in a word what came of it. */
+    @Test fun aPlanSaysWhatCameOfIt() {
+        val part = requireNotNull(foldQuestions(SampleData.codePlan).mapNotNull { it.question }.single().parts.single())
+        assertTrue(requireNotNull(part.plan).startsWith("## Dark mode"))
+        assertEquals(listOf("Started", "Kept planning", "Look at the charts too."), listOf("Start", "Keep planning", "Look at the charts too.").map(part::given))
     }
 
     @Test fun listenerSeesTheSnapshotOfARunningTurn() = runTest {

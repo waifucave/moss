@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "usage-codex",
   "name": "Codex usage",
-  "description": "Your Codex plan windows and token counts for the Usage tab: it runs `codex app-server` as you to ask Codex for its own plan windows, and reads the numbers in Codex's session files. It reads nothing of Codex's sign-in.",
+  "description": "Shows your Codex plan limits and token counts under Usage. It asks Codex itself and reads the numbers in its session files, and nothing of its sign-in.",
   "engines": { "moss": "^1.0.0" },
   "host": {
     "entry": "host/index.ts",

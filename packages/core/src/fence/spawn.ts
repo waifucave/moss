@@ -364,3 +364,6 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
   if (timedOut) return { kind: "timeout", stdout, stderr, shell };
   return { kind: "exited", code, stdout, stderr, shell };
 }
+
+/** A command with no sandbox (`open-level.ts`): the shell the person's bots have, its own process group, its limit and its output as a fenced one's. macOS and Linux. */
+export const OPEN_SPAWNER: FencedSpawner = { available: true, run: (r) => runCommand(r, { shell: "sh", argv: ["/bin/bash", "-c", r.command] }) };

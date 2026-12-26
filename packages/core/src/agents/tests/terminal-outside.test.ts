@@ -14,9 +14,9 @@ import { agentToolJudge, type AgentToolJudged } from "../plugin-reach";
 const FACTS: AgentSessionFacts = { id: "code_x", kind: "coding", backend: "moss-code", computer: "Studio", root: "/work/shop" };
 const LINE = "brew install jq && echo \"done\"";
 
-function at(level: Level, verdict: "safe" | "risky" | "unavailable" = "unavailable", facts = FACTS) {
+function at(level: Level, verdict: "safe" | "risky" | "unavailable" = "unavailable", facts = FACTS, os: "macos" | "windows" = "windows") {
   const reviewed: ApprovalRequest[] = [];
-  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, reviewer: async (r) => { reviewed.push(r); return verdict; } });
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => os, reviewer: async (r) => { reviewed.push(r); return verdict; } });
   const judge = agentToolJudge(botApprovalCheck(broker, { levelOf: () => level, commandsSandboxed: true, readRulesHeld: () => true }));
   const card = new Promise<Card | undefined>((resolve) => { broker.watch((e) => { if (e.type === "requested") resolve(e.card); }); setTimeout(() => resolve(undefined), 150); });
   const open = () => judge(facts, { computer: "Studio", origin: "user", session: facts }, { served: "Bash", input: { command: LINE }, callId: "c1", outsideTab: { cwd: "/work/shop" } });
@@ -37,14 +37,16 @@ describe("a terminal in the person's own shell", () => {
   });
 
   for (const level of ["ask-risky", "accept-edits"] as const) {
-    test(`${level}: the reviewer's yes runs it, and it was told that the command is outside the sandbox`, async () => {
-      const j = at(level, "safe");
-      expect((await j.open()).allowed).toBe(true);
-      expect(await j.card).toBeUndefined();
-      const said = reviewInputOf(j.reviewed[0]!);
-      expect(said).toMatchObject({ class: "bash", command: LINE, unsandboxed: true, cwd: "/work/shop" });
-      expect((said as { justification: string }).justification).toContain("outside the sandbox");
-    });
+    for (const os of ["macos", "windows"] as const) {
+      test(`${level} on ${os}: the reviewer's yes runs it, and it was told of the terminal tab`, async () => {
+        const j = at(level, "safe", FACTS, os);
+        expect((await j.open()).allowed).toBe(true);
+        expect(await j.card).toBeUndefined();
+        const input = reviewInputOf(j.reviewed[0]!);
+        expect(input).toMatchObject({ class: "bash", command: LINE, open: true, cwd: "/work/shop" });
+        expect((input as { justification: string }).justification).toContain("in a terminal tab the user sees");
+      });
+    }
     for (const verdict of ["risky", "unavailable"] as const) {
       test(`${level}: the reviewer's ${verdict} is a card with the exact line, and the person's no refuses it`, async () => {
         const j = at(level, verdict);

@@ -1,5 +1,6 @@
 // The panel frames the host half holds a channel to (one per open panel, any tab), what each last said about itself,
 // the files waiting for an editor that isn't up yet, and which frame a bot's call goes to.
+import { hashOf } from "../shared/last-saved";
 import type { Channel } from "@waifucave/moss-plugin-sdk";
 import { appById, PENDING_OPEN_MS, type AppId, type OfficeApp } from "../shared/apps";
 import { WHO_EVENT, type OpenAnswer, type PanelState, type ToPanel } from "../shared/wire";
@@ -16,7 +17,7 @@ export interface Frame {
 
 /** A file to open in an editor once its panel's editor is up: the latest one per editor. `guard`: what is known of the file's
  *  content (host/files.ts `Prepared`): its `id` goes with the open, and `accept` is called once the panel has taken the open. */
-export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number; notes?: string[]; blocked?: string; guard?: { id: string; accept(): void } }
+export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number; /** The session that asked: another's panel takes the file only while nothing is open in it. */ by?: string; notes?: string[]; blocked?: string; guard?: { id: string; accept(): void } }
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
@@ -101,6 +102,7 @@ export class Frames {
     const key = this.pending(own) ? own : frame.app;
     const p = this.pending(key);
     if (p === undefined || frame.state?.dirty === true || frame.state?.hidden === true) return;
+    if (p.by !== undefined && (frame.state?.session ?? frame.session) !== p.by && (frame.state?.name ?? frame.state?.target) !== undefined) return;
     this.#pending.delete(key);
     try {
       await this.#send(frame, p, { at: p.at });
@@ -111,7 +113,7 @@ export class Frames {
   }
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
-    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}), ...(file.notes !== undefined && file.notes.length > 0 ? { notes: file.notes } : {}), ...(file.blocked !== undefined ? { blocked: file.blocked } : {}), ...(file.guard !== undefined ? { openId: file.guard.id } : {}) };
+    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path, was: hashOf(file.bytes) } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}), ...(file.notes !== undefined && file.notes.length > 0 ? { notes: file.notes } : {}), ...(file.blocked !== undefined ? { blocked: file.blocked } : {}), ...(file.guard !== undefined ? { openId: file.guard.id } : {}) };
     const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
     // Only the panel's own word that its editor shows the file counts as an open.
     if (a?.opened === true) {

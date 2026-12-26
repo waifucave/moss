@@ -16,7 +16,7 @@ struct PairingLinkOpening: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { hold($0.absoluteString) }
+            .onOpenURL { if $0.isFileURL { PhoneDoors.shared.take($0) } else { hold($0.absoluteString) } }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let u = $0.webpageURL { hold(u.absoluteString) } }
             .onChange(of: checked) { _, _ in drain() }
             .alert("Already paired", isPresented: $alreadyPaired) {

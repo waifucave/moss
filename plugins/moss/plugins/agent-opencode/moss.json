@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "OpenCode",
-  "description": "OpenCode CLI (`opencode acp`) as an agent bots can delegate to.",
+  "description": "OpenCode for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

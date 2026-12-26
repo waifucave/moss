@@ -252,7 +252,7 @@ export class PluginUpdater {
         throw new ContractError("invalid", `the new version isn't valid${errors.length > 0 ? `: ${errors.join("; ")}` : ""}`);
       }
       if (v.plugin.id !== r.id) throw new ContractError("invalid", `the new version is ${JSON.stringify(v.plugin.id)}, not ${r.id}`);
-      if (expectHash !== undefined && v.treeHash !== expectHash) throw new ContractError("invalid", `the download's tree hash (${v.treeHash}) isn't the one its index lists (${expectHash})`);
+      if (expectHash !== undefined && v.treeHash !== expectHash) throw new ContractError("invalid", "the download isn't the one its index lists, so it wasn't installed");
       const says = manifestVersion(root);
       if (says !== to) throw new ContractError("invalid", `the download says it is version ${JSON.stringify(says ?? null)}, not ${to} as listed`);
       // What it adds that asks for a new OK, against the OK'd tree: then its OK card asks again once it is in place.

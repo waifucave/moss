@@ -1,4 +1,4 @@
-// The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
+// The Creative plugin's components: the four panels (Vector, PDF, Design, Photo), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
@@ -114,6 +114,7 @@ const panelFor = (id: AppId) => {
 export const VectorPanel = panelFor("vectorcraft");
 export const PdfPanel = panelFor("pdfcraft");
 export const DesignPanel = panelFor("figcraft");
+export const PhotoPanel = panelFor("photocraft");
 
 /** The Files panel's preview of a file the plugin opens: its name and a button that opens it in its panel. */
 export function CreativePreview({ props }: { props: { path: string; mediaType: string } }) {
@@ -130,6 +131,10 @@ export function PdfOpen({ props }: { props: { path: string; extension?: string }
 
 export function DesignOpen({ props }: { props: { path: string; extension?: string } }) {
   return <OpenIn app={appById("figcraft")} path={props.path} wayIn />;
+}
+
+export function PhotoOpen({ props }: { props: { path: string; extension?: string } }) {
+  return <OpenIn app={appById("photocraft")} path={props.path} wayIn />;
 }
 
 function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined; path: string; mediaType?: string; wayIn?: boolean }) {
@@ -210,6 +215,9 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
 
+  // Files that wait for a place are unsaved work: the panel isn't put to sleep, and closing it or quitting asks first.
+  useHoldAwake(view.made !== undefined);
+
   const started = view.fetched === "ready" && view.editor !== "idle";
   const lib = view.library;
   return (
@@ -246,6 +254,18 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
       {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{LIBRARY.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <LibraryToolbar view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
+        {view.made !== undefined ? (
+          <div className="creative__ask" role="dialog" aria-label={view.made.text} data-library-made="">
+            <p role="status">{view.made.text}</p>
+            <button type="button" className="creative__ask-main" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? "Save them…" : "Save it…"}</button>
+            <button type="button" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>Don't save</button>
+          </div>
+        ) : view.lost !== undefined ? (
+          <div className="creative__ask" role="dialog" aria-label={view.lost} data-library-lost="">
+            <p role="status">{view.lost}</p>
+            <button type="button" className="creative__ask-main" onClick={() => ctl.lostRead()}>OK</button>
+          </div>
+        ) : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
           {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? "Opening your library…"}</div> : null}
         </div>
@@ -344,6 +364,7 @@ const viewFor = (id: AppId) => {
 export const PdfView = viewFor("pdfcraft");
 export const VectorView = viewFor("vectorcraft");
 export const DesignView = viewFor("figcraft");
+export const PhotoView = viewFor("photocraft");
 
 /** A file of the person's own, in no session (`file.edit`): the panel's editor, with its first save where the page says. */
 export function CreativeEdit({ app, props, editor }: { app: CreativeApp; props: EditProps; editor?: EditorLike }) {
@@ -381,3 +402,4 @@ const editFor = (id: AppId) => {
 export const PdfEdit = editFor("pdfcraft");
 export const VectorEdit = editFor("vectorcraft");
 export const DesignEdit = editFor("figcraft");
+export const PhotoEdit = editFor("photocraft");

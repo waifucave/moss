@@ -49,7 +49,11 @@ export function renameDirect(from: string, to: string, mode: "exclusive" | "swap
   if (lib().symbols.renamex_np!(cstr(from), cstr(to), mode === "swap" ? RENAME_SWAP : RENAME_EXCL) !== 0) throw new ExportIoError(`rename_${mode}_refused`, errno());
 }
 
-/** Remove EVERY extended attribute of an open file, the sticky Time Machine exclusion included. */
+/** macOS's own mark on every file that a program it follows writes: which program it was, as a number. Nobody can take it off (removing it succeeds and it
+ *  stays), so a Mac where MOSS is followed could export nothing. It holds nothing of the person's or the workspace's, and stays on this Mac. */
+const SYSTEM_MARK = "com.apple.provenance\0";
+
+/** Remove EVERY extended attribute of an open file, the sticky Time Machine exclusion included; only macOS's own mark can stay. */
 export function stripExtendedAttributes(fd: number): void {
   const symbols = lib().symbols;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -73,10 +77,18 @@ export function attributeNameBuffers(list: Buffer): Buffer[] {
   for (let i = 0; i < list.length; i++) if (list[i] === 0) { out.push(Buffer.from(list.subarray(start, i + 1))); start = i + 1; }
   return out;
 }
+/** Whether these names hold any beside macOS's own mark. */
+export const besideSystemMark = (list: Buffer): boolean => attributeNameBuffers(list).some((name) => name.toString("latin1") !== SYSTEM_MARK);
 export function hasExtendedAttributes(fd: number): boolean {
-  const size = Number(lib().symbols.flistxattr!(fd, null, 0n, 0));
-  if (size < 0) throw new ExportIoError("xattr_list_refused", errno());
-  return size > 0;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const size = Number(lib().symbols.flistxattr!(fd, null, 0n, 0));
+    if (size < 0) throw new ExportIoError("xattr_list_refused", errno());
+    if (size === 0) return false;
+    const names = Buffer.alloc(size), got = Number(lib().symbols.flistxattr!(fd, names, BigInt(size), 0));
+    if (got >= 0) return besideSystemMark(names.subarray(0, got));
+    if (errno() !== 34 /* ERANGE: the list grew */) throw new ExportIoError("xattr_list_refused", errno());
+  }
+  throw new ExportIoError("xattr_list_unstable");
 }
 
 /** Open `name` (one component) relative to a held directory, never following a link. Throws with the errno. */

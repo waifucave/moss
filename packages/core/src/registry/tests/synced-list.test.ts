@@ -108,13 +108,13 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
   // Each computer's secret store, kept across its restarts (the registry's signing key and the stream's digest key).
   const secretsOf = new Map<string, MemorySecretStore>();
   /** `background`: started as the daemon starts it (its first look not waited for). */
-  const open = async (name: string, home = temp(`moss-sync-${name}-`), o: { background?: boolean; recordIo?: RecordIo } = {}): Promise<Computer> => {
+  const open = async (name: string, home = temp(`moss-sync-${name}-`), o: { background?: boolean; recordIo?: RecordIo; bundledDirs?: string[] } = {}): Promise<Computer> => {
     const d = c.devices.get(name)!;
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const secrets = secretsOf.get(name) ?? new MemorySecretStore();
     secretsOf.set(name, secrets);
     const opened = await openPluginRegistry({
-      mossHome: home, os: "macos", broker, secrets, unsigned: false, settleMs: 50, ...(o.recordIo ? { recordIo: o.recordIo } : {}),
+      mossHome: home, os: "macos", broker, secrets, unsigned: false, settleMs: 50, ...(o.recordIo ? { recordIo: o.recordIo } : {}), ...(o.bundledDirs ? { bundledDirs: o.bundledDirs } : {}),
       indexes: { cacheDir: join(home, "plugins-state", "index-cache"), fetch },
     });
     if (!opened.indexes!.urls().includes(INDEX)) opened.indexes!.add(INDEX);
@@ -248,6 +248,28 @@ describe("the synced plugin list on the record stream", () => {
     expect([meta.by, meta.ts > offAt]).toEqual([b.d.id, true]);
     // A switch is never an OK: B's luna still waits for its card.
     expect(b.opened.registry.get("luna")!.state).toBe("found");
+  });
+
+  test("a part macOS allowed on A stays A's alone, while an ordinary part's switch goes to B", async () => {
+    const bundled = temp("moss-sync-bundled-");
+    const put = (dir: string, m: object) => { mkdirSync(join(bundled, dir), { recursive: true }); writeFileSync(join(bundled, dir, "moss.json"), JSON.stringify({ manifest: 1, name: "Part", engines: { moss: "^1.0.0" }, ...m })); };
+    put("moss", { id: "moss", name: "MOSS", version: "1.0.0" });
+    put("moss/plugins/deck", { enabledByDefault: false });
+    put("moss/plugins/mac-diary", { enabledByDefault: false, helper: { of: "moss/deck", asks: "diary" } });
+    const w = await world(["Alpha", "Beta"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha", undefined, { bundledDirs: [bundled] }), b = await w.open("Beta", undefined, { bundledDirs: [bundled] });
+    await w.link(a, b);
+    const on = (c: Computer) => ["moss/mac-diary", "moss/deck"].map((id) => c.opened.registry.get(id)?.enabled);
+    expect([on(a), on(b)]).toEqual([[false, false], [false, false]]);
+    a.opened.registry.setSwitches("moss/mac-diary", { enabled: true });
+    a.opened.registry.setSwitches("moss/deck", { enabled: true });
+    await waitFor("the ordinary part on B", () => on(b)[1] === true);
+    expect([on(a), on(b)]).toEqual([[true, true], [false, true]]);
+    // B's own change comes back to A, which keeps its own part on.
+    b.opened.registry.setSwitches("moss/deck", { enabled: false });
+    await waitFor("the ordinary part off on A", () => on(a)[1] === false);
+    expect([on(a), on(b)]).toEqual([[true, false], [false, false]]);
   });
 
   test("removing on A removes on B, and B keeps the plugin's data", async () => {

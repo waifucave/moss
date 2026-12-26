@@ -16,7 +16,7 @@
 // the bridge's tools are answered by MOSS's own broker without a card (rule 2), and Codex's entry is `approve`
 // (`bridge/attached.ts`).
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ExecSession, MossExecTools } from "../../contracts/exec-tools";
 import { IMAGE_MIME, VIEW_IMAGE_MAX } from "../../tree/door";
@@ -34,7 +34,7 @@ export const GROUP_DESCRIPTIONS: Readonly<Record<GroupToolName, string>> = {
   write_stdin: "Sends input to a command exec_command left running, in the environment it runs in, or reads its new output.",
   apply_patch: "Applies a patch to files in the environment you are attached to (where this session runs when you are not). Its paths are that environment's, outside its home too. `environment_id` patches elsewhere for this one call; the attachment stays.",
   view_image: "Shows a picture file from the environment you are attached to (where this session runs when you are not). `environment_id` is for this one call; the attachment stays.",
-  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten.",
+  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten. On a phone it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
 };
 
 const ENVIRONMENT_ARG = { type: "string", description: "Act in this environment (its environment_id, from list_environments) for this call only; the session stays attached where it is." };
@@ -59,7 +59,8 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
       session_id: { type: "number", description: "The running command's session id, from exec_command." },
       chars: { type: "string", description: "What to write to its input; empty to only read new output." },
       eof: { type: "boolean", description: "End its input after chars, so a command that reads until the end of its input (sort, cat) can finish." },
-      yield_time_ms: { type: "number" }, max_output_tokens: { type: "number" },
+      yield_time_ms: { type: "number", description: "How long to wait for output before answering with what there is." },
+      max_output_tokens: { type: "number", description: "The most output to return." },
     },
     required: ["session_id"], additionalProperties: false,
   },
@@ -76,7 +77,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
 };
 
 /** The bots' approval check for a call of a group tool, as the daemon gives it (`BridgeToolSource.judge`). */
-export type GroupJudge = (call: { served: string; input: Record<string, unknown>; callId: string }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
+export type GroupJudge = (call: { served: string; input: Record<string, unknown>; callId: string; /** Where a command starts on this computer. */ cwd?: string }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
 
 export interface GroupOptions {
   /** MOSS's session id. */
@@ -203,7 +204,7 @@ export class HarnessGroup {
       case "exec_command": return { kind: "command", label, value: clip(String(input["cmd"] ?? "").split("\n")[0]!.trim() || "command", 120) };
       case "apply_patch": return { kind: "edit", label, value: "files patched" };
       case "view_image": return { kind: "image", label, value: clip(String(input["path"] ?? "picture"), 120) };
-      case "transfer_files": return { kind: "transfer", label, value: clip(`${String(input["from"] ?? "")} → ${String(input["to"] ?? "")}`, 120) };
+      case "transfer_files": return { kind: "transfer", label, value: clip(input["delete"] === true ? `${String(input["from"] ?? "")} deleted` : `${String(input["from"] ?? "")} → ${String(input["to"] ?? "")}`, 120) };
       case "attach_environment": return { kind: "computer", label: "attached", value: clip(String(input["environment_id"] ?? input["list_index"] ?? "environment"), 120) };
       default: return undefined;
     }
@@ -217,15 +218,15 @@ export class HarnessGroup {
       await mkdir(this.#o.spillDir, { recursive: true });
       await writeFile(file, t, { mode: 0o600 });
     } catch {
-      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} characters; the rest couldn't be saved)`;
+      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
     }
     return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
   }
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const exec = this.#o.exec;
-    // A phone has a browser only: a command, a patch or a picture there answers one line, before any check or card.
-    if (tool === "exec_command" || tool === "apply_patch" || tool === "view_image") {
+    // A phone has no shell: a command there answers one line, before any check or card. A patch and a picture are its MOSS folder's.
+    if (tool === "exec_command") {
       const own = input["environment_id"];
       const line = this.#o.routing.door.phoneLineFor(typeof own === "string" && own !== "" ? own : undefined);
       if (line !== undefined) return text(line, true);
@@ -235,7 +236,8 @@ export class HarnessGroup {
         if (exec === undefined) return text("exec_command isn't available here.", true);
         // Judged as the shell it runs in here: on Windows PowerShell unless bash is named (exec-tools' own default), so its rule
         // and its card are PowerShell's; elsewhere, and for another computer (whose holder judges it again there), Bash.
-        const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId);
+        const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId,
+          this.#where(input) !== this.#o.self ? undefined : typeof input["workdir"] === "string" && input["workdir"] !== "" ? resolve(this.#o.folder, input["workdir"]) : this.#o.folder);
         if (verdict !== undefined) return verdict;
         const where = this.#callComputer(input);
         if (typeof where === "object") return text(where.refused, true);
@@ -273,8 +275,8 @@ export class HarnessGroup {
     }
   }
 
-  async #judge(served: string, input: Record<string, unknown>, callId: string): Promise<GroupResult | undefined> {
-    const v = await this.#o.judge({ served, input, callId });
+  async #judge(served: string, input: Record<string, unknown>, callId: string, cwd?: string): Promise<GroupResult | undefined> {
+    const v = await this.#o.judge({ served, input, callId, ...(cwd === undefined ? {} : { cwd }) });
     return v.allowed ? undefined : text(v.message, true);
   }
 

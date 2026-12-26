@@ -32,10 +32,11 @@ describe("the bundled model plugins", () => {
   test("each is a valid child of `moss`: data with its endpoint and key placement, or code with its adapter", async () => {
     const { report } = await pluginFromFolder(join(BUNDLED_CHILDREN_DIR, ".."), { bundled: true });
     const models = report.children.filter((c) => c.folder.startsWith("model-"));
-    expect(models.length).toBe(220);
+    // MOSS Cloud beside them, which the SDK's catalog doesn't know (its own tests are in its folder).
+    expect(models.length).toBe(221);
     const bad = models.filter((c) => !c.ok || c.report.manifest === undefined).map((c) => c.folder);
     expect(bad).toEqual([]);
-    for (const c of models) {
+    for (const c of models.filter((m) => m.folder !== "model-moss-cloud")) {
       const id = c.folder.slice("model-".length);
       const provider = sdk.providers.find((p) => p.id === id)!;
       const entry = c.report.manifest!.contributes!.models![0]!;

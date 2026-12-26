@@ -5,7 +5,7 @@
 // `joined.test.ts` runs it on an in-memory link with a stand-in helper; `joined-real.row.ts` (CI only) with the built `moss-link` on
 // loopback and the real `moss-screen`. Nothing here draws a window; the pictures are counted, not decoded.
 import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, STREAM_EVENT_NOTIFICATION, type ScreenDisplay, type WritableSocket } from "@waifucave/moss-protocol";
 import { ScreenViewer, type Decoders, type ViewerOptions } from "../../../plugin-sdk/src/screen-viewer";
 import { catalogPointDecl } from "../../../plugin-sdk/src/catalogs/index";
@@ -15,6 +15,7 @@ import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
 import type { AgentBackend } from "../../src/contracts/agent-backend";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
+import { KeychainValues, memoryVault, MossSecretStore } from "../../src/secrets/moss-secret-store";
 import type { ScreenHelperStart } from "../../src/screen/helper";
 
 type Json = Record<string, unknown>;
@@ -75,12 +76,16 @@ export interface JoinedOptions {
 
 export interface JoinedEngine { daemon: RunningDaemon; app: AppConn; home: string }
 
-/** The watching engine ("Desk") and the watched one ("Studio"), paired and linked. */
-export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngine; studio: JoinedEngine; stop(): Promise<void> }> {
+/** The watching engine ("Desk") and the watched one ("Studio"), paired and linked. `again`: an engine stopped and started on its home. */
+export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngine; studio: JoinedEngine; again(e: JoinedEngine): Promise<JoinedEngine>; stop(): Promise<void> }> {
   const net = new MemoryNetwork();
   const running: JoinedEngine[] = [];
+  /** Each engine's keys, which outlast it. */
+  const keys = new Map<string, ReturnType<typeof memoryVault>>();
   const start = async (name: string, helper: ScreenHelperStart | undefined): Promise<JoinedEngine> => {
     const home = join(o.root, name);
+    const vault = keys.get(name) ?? memoryVault();
+    keys.set(name, vault);
     const user = join(o.root, `${name}-user`);
     mkdirSync(user, { recursive: true });
     const links: NonNullable<Parameters<typeof startDaemon>[0]>["links"] = {
@@ -88,7 +93,7 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
       handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: "macos" },
     };
     const daemon = await startDaemon({
-      home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none", links,
+      home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets: new MossSecretStore({ home, values: new KeychainValues(vault), status: { backend: "memory", plaintext: false, state: "unlocked" } }), agentProvider: null, appPeer: "none", links,
       parts: {
         userHome: user,
         node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
@@ -111,6 +116,12 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
       await e.daemon.stop();
     }
   };
+  const again = async (e: JoinedEngine): Promise<JoinedEngine> => {
+    running.splice(running.indexOf(e), 1);
+    e.app.close();
+    await e.daemon.stop();
+    return start(basename(e.home), basename(e.home) === "Studio" ? o.helper : undefined);
+  };
   try {
     const desk = await start("Desk", undefined);
     const studio = await start("Studio", o.helper);
@@ -122,7 +133,7 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
     if (said !== "accepted") throw new Error(`the add card's yes: ${String(said)}`);
     const names = async (e: JoinedEngine) => (await e.app.call<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join();
     await waitFor("both engines listing each other", async () => (await names(desk)) === "Desk,Studio" && (await names(studio)) === "Desk,Studio");
-    return { desk, studio, stop };
+    return { desk, studio, again, stop };
   } catch (e) {
     await stop();
     throw e;

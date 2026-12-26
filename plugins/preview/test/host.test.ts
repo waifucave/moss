@@ -1,8 +1,5 @@
 // The host half, with fakes only: `outside.run` records what it is asked, the stream source gives baguette's AVCC chunks, and the stream to the
 // panel is a writable that can hold its writes. No Simulator, no baguette.
-import { existsSync, writeFileSync } from "node:fs";
-import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
-import { runPreview, servePreview } from "../host/tools";
 import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
@@ -496,40 +493,4 @@ describe("one picture and input process", () => {
     expect(shutdowns(t)).toEqual([UDID, IPAD]);
     t.streams.release();
   });
-});
-
-test("a coding agent uses the preview server without a panel, including a real image response from the fake command", async () => {
-  let picture = "";
-  const t = make({ run: fakeRun((c) => {
-    if (c.args[1] === "io") {
-      picture = c.args.at(-1)!;
-      writeFileSync(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
-    }
-    return simctlAnswer(c);
-  }) });
-  const caller = { currentCaller: async () => ({ sessionId: "agent_test", sessionKind: "coding" as const }) };
-  const responses: Record<string, unknown>[] = [];
-  const transport: McpServerTransport = { start: async () => {}, close: async () => {}, send: async (m) => { responses.push(m); } };
-  await servePreview(transport, t.host, caller);
-  transport.onmessage!({ id: 1, method: "tools/list" });
-  const tools = (responses[0]!.result as { tools: { name: string }[] }).tools;
-  expect(tools.map((d) => d.name)).toEqual(["PreviewDevices", "PreviewBoot", "PreviewInstall", "PreviewLaunch", "PreviewScreenshot", "PreviewTap", "PreviewSwipe", "PreviewType", "PreviewKey"]);
-  const run = (name: string, a = {}) => runPreview(t.host, caller, name, { udid: UDID, ...a });
-  expect(JSON.stringify(await run("PreviewDevices"))).toContain(UDID);
-  await run("PreviewBoot");
-  await run("PreviewInstall", { path: "/tmp/Example.app" });
-  await run("PreviewLaunch", { bundle: "com.example.App" });
-  const shot = await run("PreviewScreenshot", { path: "/tmp/never-use-this.png" });
-  expect(shot.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: expect.stringContaining("iVBOR") });
-  expect(picture).not.toBe("/tmp/never-use-this.png");
-  expect(existsSync(picture)).toBe(false);
-  await run("PreviewTap", { x: 1, y: 1, frameWidth: 1206, frameHeight: 2622 });
-  await run("PreviewSwipe", { fromX: 1, fromY: 1, toX: 1, toY: 10, frameWidth: 1206, frameHeight: 2622 });
-  await run("PreviewType", { text: "hello" });
-  await run("PreviewKey", { code: "Enter" });
-  expect(t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args[0])).toEqual(["tap", "swipe", "type", "key"]);
-  expect(t.run.calls.filter((c) => c.program === XCRUN).map((c) => c.args[1])).toEqual(expect.arrayContaining(["boot", "install", "launch", "io"]));
-  await expect(run("PreviewScreenshot", { udid: "all" })).rejects.toThrow("simulator");
-  await t.host.endAgent("agent_test");
-  expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
 });

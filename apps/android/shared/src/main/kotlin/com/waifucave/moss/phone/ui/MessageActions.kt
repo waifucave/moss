@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -61,31 +62,29 @@ internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit
 }
 
 @Composable
-internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    if (message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank()) {
+internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null,
+    /** An answer a side chat can be begun about. */ ask: (() -> Unit)? = null,
+    /** An answer a new session can go on from. */ branch: (() -> Unit)? = null,
+    /** Its pieces are held one by one ([Held]): here is only the pull to the left. */ holds: Boolean = false,
+    /** And that pull answers the piece it began on. */ pull: (HeldPlace?) -> Unit = {}, content: @Composable () -> Unit) {
+    if (message.takenBack || message.question != null || message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank() && message.files.isEmpty() || message.opened != null) {
         content()
         return
     }
     val haptic = LocalHapticFeedback.current
-    val clipboard = LocalClipboardManager.current
     var menu by remember(message.id) { mutableStateOf(false) }
-    var selecting by remember(message.id) { mutableStateOf(false) }
     var offset by remember(message.id) { mutableFloatStateOf(0f) }
     val startReply by rememberUpdatedState(reply)
+    val pulled by rememberUpdatedState(pull)
+    val places = remember(message.id) { HeldPlaces() }
     val plain = remember(message.text) { MessageQuote.split(message.text).second }
     val context = androidx.compose.ui.platform.LocalContext.current
-    /** An answer with a table goes with its page as well: pasted where tables are, it is one; anywhere else it is its words. */
-    fun copy() {
-        val page = if (message.role == MessageRole.user) null else MarkdownTables.page(plain)
-        if (page == null) clipboard.setText(AnnotatedString(plain))
-        else context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newHtmlText("Message", plain, page))
-    }
+    fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
     Box(Modifier.semantics {
             customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction("Edit") { e(); true } }, CustomAccessibilityAction("Reply") { startReply(message); true },
-                CustomAccessibilityAction("Copy") { copy(); true },
-                CustomAccessibilityAction("Select text") { selecting = true; true })
+                CustomAccessibilityAction("Copy") { copy(); true }, ask?.let { a -> CustomAccessibilityAction(SideAsk.ABOUT) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(Branches.TITLE) { b(); true } })
         }
-        .pointerInput(message.id, message.text, "menu") {
+        .then(if (holds) Modifier else Modifier.pointerInput(message.id, message.text, "menu") {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -93,7 +92,8 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 menu = true
                 waitForUpOrCancellation()?.consume()
             }
-        }
+        })
+        .onGloballyPositioned { places.message = it }
         .pointerInput(message.id, message.text) {
             val threshold = 60.dp.toPx()
             awaitEachGesture {
@@ -116,21 +116,26 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 try {
                     move(drag.position.x)
                     val ended = horizontalDrag(drag.id) { change -> move(change.position.x); change.consume() }
-                    if (ended && gone <= -threshold) startReply(message)
+                    if (ended && gone <= -threshold) { if (holds) pulled(places.at(down.position)) else startReply(message) }
                 } finally { offset = 0f }
             }
         }) {
-        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
+        Box(Modifier.graphicsLayer { translationX = offset }) { CompositionLocalProvider(LocalHeldPlaces provides places) { content() } }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (edit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit() })
             DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
             DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
-            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; selecting = true })
+            if (ask != null) DropdownMenuItem(text = { Text(SideAsk.ABOUT) }, onClick = { menu = false; ask() })
+            if (branch != null) DropdownMenuItem(text = { Text(Branches.TITLE) }, onClick = { menu = false; branch() })
         }
     }
-    if (selecting) AlertDialog(onDismissRequest = { selecting = false }, title = { Text("Select text") },
-        text = { SelectionContainer { Text(plain, Modifier.verticalScroll(rememberScrollState())) } },
-        confirmButton = { TextButton(onClick = { selecting = false }) { Text("Done") } })
+}
+
+/** An answer with a table goes with its page as well: pasted where tables are, it is one; anywhere else it is its words. */
+internal fun copyMessage(context: android.content.Context, words: String, mine: Boolean) {
+    val page = if (mine) null else MarkdownTables.page(words)
+    context.getSystemService(android.content.ClipboardManager::class.java)
+        ?.setPrimaryClip(if (page == null) android.content.ClipData.newPlainText("Message", words) else android.content.ClipData.newHtmlText("Message", words, page))
 }
 
 /** Under a message with versions: which of them is shown, with an arrow to each side. */

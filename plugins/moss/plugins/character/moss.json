@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Avatar",
-  "description": "MOSS Code's avatar: one figure at a time, shown in a panel beside your sessions and, when you turn it on, on your screen. It follows what your sessions are doing (thinking, working, asking, done) and, when MOSS Voice speaks, moves its mouth with it. Figures come from avatar packs, and renderer plugins draw them by their format; both plug into this plugin's own points.",
+  "description": "MOSS Code's avatar: one figure beside your sessions and, when you turn it on, on your screen. It follows what your sessions are doing and moves its mouth when MOSS Voice speaks. Figures come from avatar packs.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -25,7 +25,7 @@
     "figure": {
       "type": "string",
       "title": "Figure",
-      "description": "The figure shown: a pack's (`pack:<plugin>#<entry>`), or one of your own models kept with this plugin (`own:<format>:<file>`). Empty: the first pack a renderer draws.",
+      "description": "The figure shown. Empty: the first one that can be drawn.",
       "default": ""
     },
     "onScreen": {
@@ -38,13 +38,13 @@
     "followBots": {
       "type": "boolean",
       "title": "Follow your bots",
-      "description": "The figure also follows what your bots are doing, on the screen, and takes their calls to its tools (an expression, a motion), not only your coding sessions'.",
+      "description": "The figure also follows what your bots are doing, not only your coding sessions, and your bots can change its expression and move it.",
       "default": true
     },
     "ownModels": {
       "type": "string",
       "title": "Your own models",
-      "description": "The models of your own this plugin keeps in its own data (added in its Settings section, or moved from an earlier MOSS), as a list. They are shared with this plugin's own pages, where the bundled 2D and 3D renderers draw; a renderer plugin of another publisher can't draw them yet.",
+      "description": "Your own models, kept with this plugin.",
       "default": ""
     }
   },

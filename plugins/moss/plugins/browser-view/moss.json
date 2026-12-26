@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Browser",
-  "description": "The browser panel: tabs, back, forward and reload, the address bar, and the frame the MOSS Browser's live view fills.",
+  "description": "The Browser panel: tabs, the address bar and the live page.",
   "engines": {
     "moss": "^1.0.0"
   },

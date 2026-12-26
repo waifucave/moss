@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Devin (cloud)",
-  "description": "Devin's cloud (`devin acp --cloud`) as an agent bots can delegate to. Listed, not started yet.",
+  "description": "Devin's agent in the cloud. MOSS can't start it yet.",
   "engines": {
     "moss": "^1.0.0"
   },

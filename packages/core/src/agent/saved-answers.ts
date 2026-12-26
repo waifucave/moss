@@ -16,7 +16,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { sdkAllowRulesFor } from "../runtime-sdk/mode-options";
 import { updateSdkSettings, writeJsonAtomic } from "../sdk-files";
-import { ensureGlobalGitExclude } from "./git-exclude";
+import { ensureGlobalGitExclude, ensureGlobalGitExcludeLater } from "./git-exclude";
 
 /** A saved answer that was refused — the approval itself still resolves (the caller logs this). */
 export class SavedAnswerRefused extends Error {
@@ -61,9 +61,10 @@ const canonical = (p: string): string => {
  *  - `<root>/.moss` or the file itself is a symbolic link (a planted link must never redirect the
  *    write — the same guard the retired `permissions.local.json` writer had);
  *  - the file exists but is not a JSON object (a hand-edited file is never clobbered).
- * Atomic (temp + rename), deduped, every other key preserved. Then the global git exclude (best-effort).
+ * Atomic (temp + rename), deduped, every other key preserved. Then the global git exclude (best-effort): waited for on the command line, and after the return
+ * in the engine (`engine`), whose thread doesn't wait for git.
  */
-export function saveAnswerInProject(opts: { root: string; mossHome: string; trusted: boolean }, mossRule: string): { path: string; rules: string[] } {
+export function saveAnswerInProject(opts: { root: string; mossHome: string; trusted: boolean; engine?: true }, mossRule: string): { path: string; rules: string[] } {
   if (!opts.trusted) throw new SavedAnswerRefused(`${opts.root} is not a trusted folder, so an "in this folder" answer is not saved there`);
   const root = canonical(opts.root);
   const home = canonical(opts.mossHome);
@@ -94,6 +95,7 @@ export function saveAnswerInProject(opts: { root: string; mossHome: string; trus
     ? current.permissions as Record<string, unknown>
     : {};
   writeJsonAtomic(path, { ...current, permissions: { ...permissions, allow: withAllowed(permissions.allow, rules) } });
-  ensureGlobalGitExclude(root);
+  if (opts.engine === true) void ensureGlobalGitExcludeLater(root);
+  else ensureGlobalGitExclude(root);
   return { path, rules };
 }

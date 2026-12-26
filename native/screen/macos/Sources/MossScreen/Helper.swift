@@ -207,6 +207,7 @@ final class Helper: @unchecked Sendable {
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
         let startKbps = min(maxKbps, Pacer.startKbps)
         var enc: H264Encoder?
+        let began = nowMs()
         if !isStills {
             let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
             let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
@@ -220,6 +221,7 @@ final class Helper: @unchecked Sendable {
                 return
             }
         }
+        let encoderMs = nowMs() - began
         let cap = ScreenCapture()
         lock.lock()
         encoder = enc
@@ -242,6 +244,7 @@ final class Helper: @unchecked Sendable {
         captureFps = isStills ? 2 : fps
         captureDisplay = d.id
         followFailure(of: cap)
+        let asked = nowMs()
         do {
             try begin(cap)
         } catch {
@@ -253,6 +256,7 @@ final class Helper: @unchecked Sendable {
         if displaySlept { nudge() }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
+                     "encoderMs": Int(encoderMs), "captureMs": Int(nowMs() - asked),
                      "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
         if isStills { startStillsTimer() } else { startRefineTimer() }
         startStatsTimer()

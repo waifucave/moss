@@ -461,6 +461,8 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
     expect(t).toContain("packages/core/src/agents/tests/plugin-reach.test.ts");
     // a file nothing reads: none, and the job says so and passes
     expect(coreReadsTests(["VERSIONS.json.nothing"])).toEqual([]);
+    // A test that names the file from its own folder: join(import.meta.dir, "../src/…").
+    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"])).toContain("packages/core/test/hook-shim-exemption.test.ts");
   });
 
   // The scans are found from the tests' own text (test-reads.ts), so a new core test that walks a top-level folder is in the list with no entry
@@ -506,7 +508,7 @@ describe("ios.yml", () => {
     expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;
-    expect(gate.if).toBe("always()");
+    expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
     expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
     expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
   });

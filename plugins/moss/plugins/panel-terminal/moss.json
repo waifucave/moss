@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Terminal",
-  "description": "A code session's terminal panel: a terminal over a PTY feed, in the session's folder on its computer. Never in a bot's tab.",
+  "description": "The Terminal panel of a coding session, in the session's folder on its environment.",
   "engines": {
     "moss": "^1.0.0"
   },

@@ -12,7 +12,7 @@ import { basename, extname, isAbsolute } from "node:path";
 
 export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string };
 export type PickedFile = { name: string; path: string };
-export interface Taken { id: string; name: string; kind: "image" | "file"; note?: string }
+export interface Taken { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL). */ preview?: string }
 
 /** The store's bounds: twice what one message may carry (the window caps a message at 4 pictures and 10 files). */
 export const STORE_IMAGES_MAX = 8;
@@ -44,6 +44,14 @@ export class PickedAttachments {
     this.files.set(id, { name, path });
     while (this.files.size > STORE_FILES_MAX) this.files.delete(this.files.keys().next().value!);
     return { id, name, kind: "file", ...(note === undefined ? {} : { note }) };
+  }
+
+  /** The same, with a small picture of one that goes as a picture. `small` makes it (Electron's, in main); none made is none shown. */
+  async takeShown(path: string, small: (path: string) => Promise<string | undefined>): Promise<Taken | undefined> {
+    const taken = this.take(path);
+    if (taken?.kind !== "image") return taken;
+    const preview = await small(path).catch(() => undefined);
+    return preview === undefined ? taken : { ...taken, preview };
   }
 
   /** The window dropped these ids (a chip's x, or its composer going away). */

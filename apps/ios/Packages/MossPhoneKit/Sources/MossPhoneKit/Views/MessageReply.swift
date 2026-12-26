@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MessageQuote: Equatable {
     let excerpt: String
@@ -46,59 +45,50 @@ struct QuoteStrip: View {
     }
 }
 
+/// The middle of a message's own bubbles: without the line over them, the word or a reaction under them.
+extension VerticalAlignment {
+    private enum BubbleMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] } }
+    static let bubbleMiddle = VerticalAlignment(BubbleMiddle.self)
+}
+
 struct MessageActions: ViewModifier {
     let message: ChatMessage
     let model: ConversationModel
     @State private var offset: CGFloat = 0
     @State private var crossed = false
-    @State private var selecting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var words: String {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
         return message.role == .user ? MessageQuote.split(message.text).body : message.text
     }
-    private func reply() { model.reply = MessageQuote(words) }
+    @State private var places = HeldPlaces()
+    /// In its thread, where the environment keeps threads; else with its words over the answer. `piece`: the bubble that was swiped.
+    private func reply(_ piece: HeldPiece? = nil) { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true, on: piece?.on) } else { model.reply = MessageQuote(piece?.words ?? words) } }
 
     func body(content: Content) -> some View {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
             content
                 .offset(x: reduceMotion ? 0 : offset)
-                .background(alignment: .trailing) {
+                .background(alignment: .init(horizontal: .trailing, vertical: .bubbleMiddle)) {
                     MossGlyph(.reply, size: 20)
                         .foregroundStyle(crossed ? Color.primary : Theme.subtle)
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, changed: { moved, gone in
+                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, past: true, from: { places.finger = $0 }, changed: { moved, gone in
                     offset = max(-80, min(0, moved))
                     if gone <= -56, !crossed {
                         crossed = true
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
                 }, ended: { gone, _ in
-                    if gone <= -56 { reply() }
+                    if gone <= -56 { reply(places.under) }
                     crossed = false
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
-                .contextMenu {
-                    Button("Reply", moss: .reply, action: reply)
-                    Button("Copy", moss: .copy) { UIPasteboard.general.setItems([message.role == .user ? [UTType.utf8PlainText.identifier: words] : Markdown.copied(words)]) }
-                    Button("Select Text", moss: .textCursor) { selecting = true }
-                }
+                .environment(\.holdsIn, model).environment(\.heldMessage, message.id).environment(\.heldPlaces, places)
                 .accessibilityAction(named: "Reply") { reply() }
-                .sheet(isPresented: $selecting) {
-                    NavigationStack {
-                        ScrollView {
-                            Text(verbatim: words).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding()
-                        }
-                        .navigationTitle("Select Text")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selecting = false } } }
-                    }
-                    .tint(Theme.accent)
-                }
         } else if model.isChat, message.role == .user, !words.isEmpty {
             content
                 .contentShape(Rectangle())
@@ -107,6 +97,19 @@ struct MessageActions: ViewModifier {
                     Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
                 }
                 .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
+        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside, [.bot, .agent].contains(message.role), !words.isEmpty {
+            // The marks stand under the last answer only; a held one has what can be done from any.
+            content
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    if model.asksBeside { Button(SideAsk.about, moss: .chat) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(Branches.title, moss: .branch) { model.branch(from: message) } }
+                }
+                .accessibilityActions {
+                    if model.asksBeside { Button(SideAsk.about) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(Branches.title) { model.branch(from: message) } }
+                }
         } else { content }
     }
 }

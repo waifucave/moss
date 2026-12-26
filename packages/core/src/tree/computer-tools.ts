@@ -20,7 +20,7 @@
 import { PHONE_BROWSER_CLICKS } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import { ATTACH_BUILTINS_CLAUSE, DETACH_BUILTINS_CLAUSE } from "../agents/bridge/attached";
-import { phoneOnlyLine, type PhoneEnvironment, type TreeRouter } from "./route";
+import type { PhoneEnvironment, TreeRouter } from "./route";
 import { otherToolsLine } from "./run-tool-call";
 import type { TreeComputer, TreeDirectory } from "./tree";
 
@@ -109,8 +109,8 @@ export function computerField(names: readonly string[]): Record<string, unknown>
 /** How many characters of the device id an environment_id is. */
 export const ENVIRONMENT_ID_LENGTH = 8;
 
-/** `phone`: a paired phone that serves its browser (`browser/phone.ts`): an environment with the built-in browser only, no shell and no
- *  files. It is online only while its app is open and connected. */
+/** `phone`: a paired phone (`phone-holder.ts`): an environment with the files of its MOSS folder and, on an iPhone, the built-in browser
+ *  (`browser/phone.ts`); no shell. It is online only while its app is open and connected. */
 export type EnvironmentKind = "desktop" | "headless" | "phone" | "unknown";
 export type EnvironmentOs = "macos" | "linux" | "windows" | "ios" | "android" | "unknown";
 export type EnvironmentStatus = "online" | "attached" | "offline" | "unknown";
@@ -177,7 +177,7 @@ export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get
     return {
       entry: {
         environment_id: environmentIdOf({ name: p.name, device: p.device }), name: p.name,
-        description: [p.name, osName(os === "unknown" ? undefined : os), "phone: MOSS's built-in browser only, while its app is open"].filter((x): x is string => x !== undefined).join(" · "),
+        description: [p.name, osName(os === "unknown" ? undefined : os), `phone: the files of its MOSS folder${p.browser === false ? "" : " and MOSS's built-in browser"}, no shell, while its MOSS app is open`].filter((x): x is string => x !== undefined).join(" · "),
         kind: "phone", os, list_index: computers.length + i, status, selected_for_turn: selected, session_start: false,
       },
       device: p.device.toLowerCase(),
@@ -192,7 +192,8 @@ export type EnvironmentMatch = { found: KnownEnvironment } | { ambiguous: KnownE
  *  prefix of its device id (`ENVIRONMENT_ID_LENGTH` characters or more), or its name or an old name, in any case. One that
  *  fits two is ambiguous, never guessed. */
 export function matchEnvironment(list: readonly KnownEnvironment[], wanted: string, strict: boolean): EnvironmentMatch {
-  const w = wanted.trim().toLowerCase();
+  // As every list shows one, `Studio (3f9a21c4)`: its id decides.
+  const w = (/^.+ \(([0-9a-f]{8,})\)$/i.exec(wanted.trim())?.[1] ?? wanted.trim()).toLowerCase();
   if (w === "") return { none: true };
   const fits = list.filter((e) => {
     if (e.entry.environment_id.toLowerCase() === w || e.device === w) return true;
@@ -236,7 +237,7 @@ export interface ComputerToolsDeps {
   /** The person's phones that serve their browser, in memory (`TreeRouteDeps.phones`). */
   phones?(): readonly PhoneEnvironment[];
   /** `transfer_files` through the driver's door: this computer's judgement, the levels and the cards of any other call. */
-  transfer(input: { from: string | string[]; to: string; move?: boolean }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }>;
+  transfer(input: { from: string | string[]; to?: string; move?: boolean; delete?: true }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }>;
   /** Whether `folder` (a tree path on `computer`) is a folder there: the reason it is not, or undefined. Asked before an attach
    *  that names a folder; never blocks the engine (the check is the tree's own asynchronous one). */
   checkFolder?(folder: string): Promise<string | undefined>;
@@ -260,7 +261,7 @@ const PERSISTS = "The attach lasts across turns until attach_environment is call
  *  It names the browser, never the tool that drives it: a bot and an agent have that tool under different names. */
 export const BROWSER_FOLLOWS_ATTACH = "MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again.";
 /** What a phone is, where the environments are explained. */
-export const PHONE_ENVIRONMENT = "A phone (kind phone) has the built-in browser only, while its MOSS app is open: attached to one, your shell, your file tools and apps don't work until you attach back.";
+export const PHONE_ENVIRONMENT = "A phone (kind phone) has one folder of files, MOSS, which the person sees in the phone's Files app: home/<Name>/… for Read, Write, Edit, Glob, Grep and transfer_files, attached to it or not. It has no shell and no apps for you (attach back for those), and all of it works only while its MOSS app is open. transfer_files with delete: true deletes a file there.";
 
 /** What `computerTools` makes, by name: the approval check of a bot's calls knows them as MOSS's own (`CORE_TOOL_RULES`). */
 export const COMPUTER_TOOL_NAMES = ["list_environments", "attach_environment", "transfer_files"] as const;
@@ -269,6 +270,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const self = () => d.directory.self();
   const list = () => environmentsOf({ directory: d.directory, names: d.names, attachedTo: d.router.attachedTo, ...(d.phones === undefined ? {} : { phones: d.phones() }), ...(d.router.attachedPhone === undefined ? {} : { attachedPhone: d.router.attachedPhone.device }) });
   const still = () => `Nothing changed: you are still attached to ${d.router.attachedTo}.`;
+  const wrongCall = (message: string): CoreToolResult => ({ text: message, isError: true });
   const notFound = (message: string) => answer({ status: "not_found", message }, true);
   /** The one line an attach answer gains when that environment has tools this one lacks (appended; nothing earlier rewritten). */
   const toolsLine = (computer: string): string => {
@@ -284,15 +286,19 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   return [
     {
       name: "list_environments",
-      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has MOSS's built-in browser only, and is online only while its MOSS app is open; an Android phone has no browser to work in and isn't listed.",
+      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the files of its MOSS folder and, on an iPhone, MOSS's built-in browser; it is online only while its MOSS app is open.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       readOnly: true,
       async run() {
         const environments = list().map((e) => e.entry);
         if (environments.length === 0) return { text: "No environments are known.", isError: false, fields: { environments } };
-        const blocks = environments.map((e) => `- ${fieldsText({ ...e }, "  ").trimStart()}`);
+        // One line each: what the description says again and what is not so is left to the structured fields.
+        const lines = environments.map(({ description, selected_for_turn, session_start, ...e }) => `- ${Object.entries({
+          ...e, ...(selected_for_turn ? { selected_for_turn } : {}), ...(session_start ? { session_start } : {}),
+          ...(e.os === "windows" ? { shell: WINDOWS_SHELL_SHORT } : {}),
+        }).map(([k, v]) => `${k}: ${String(v)}`).join(" · ")}`);
         return {
-          text: `environments:\n${blocks.join("\n")}\nYour shell and file tools act on the one selected_for_turn until attach_environment moves them; an attach lasts across turns. ${BROWSER_FOLLOWS_ATTACH} A phone has the built-in browser only.`,
+          text: `environments:\n${lines.join("\n")}`,
           isError: false,
           fields: { environments },
         };
@@ -315,10 +321,10 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const i = (input ?? {}) as { environment_id?: unknown; list_index?: unknown; strict_match?: unknown; folder?: unknown };
         const strict = i.strict_match === true;
         const all = list();
-        if (i.environment_id === undefined && i.list_index === undefined) return notFound(`attach_environment takes environment_id or list_index (see list_environments). ${still()}`);
+        if (i.environment_id === undefined && i.list_index === undefined) return wrongCall(`attach_environment takes environment_id or list_index (see list_environments). ${still()}`);
         let byId: KnownEnvironment | undefined;
         if (i.environment_id !== undefined) {
-          if (typeof i.environment_id !== "string" || i.environment_id.trim() === "") return notFound(`environment_id is an environment's id from list_environments. ${still()}`);
+          if (typeof i.environment_id !== "string" || i.environment_id.trim() === "") return wrongCall(`environment_id is an environment's id from list_environments. ${still()}`);
           const m = matchEnvironment(all, i.environment_id, strict);
           if ("ambiguous" in m) return notFound(`${i.environment_id.trim()} fits ${m.ambiguous.length} environments: ${namedApart(m.ambiguous)}. Name one by its full id or its list_index. ${still()}`);
           if ("none" in m) return notFound(`No environment ${strict ? "has the environment_id" : "matches"} ${i.environment_id.trim()} (the environments: ${named(all)}).${strict ? " With strict_match only an environment_id counts, never a name." : ""} ${still()}`);
@@ -336,12 +342,12 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           const phone = d.phones?.().find((p) => p.device.toLowerCase() === e.device);
           if (phone === undefined) return notFound(`${e.entry.name} is no longer one of the environments. ${still()}`);
           if (!phone.online) return answer({ environment_id: id, status: "unavailable", reason: "offline", message: `${phone.name} is offline (its MOSS app isn't open and connected), so it can't be attached. ${still()}` }, true);
-          if (i.folder !== undefined && i.folder !== "") return notFound(`folder is for a computer: a phone has no folders. ${still()}`);
+          if (i.folder !== undefined && i.folder !== "") return notFound(`folder is for a computer: on a phone, paths start in its MOSS folder. ${still()}`);
           d.router.attachPhone({ device: phone.device, name: phone.name });
           await d.attached?.(phone.name);
           const system = osName(phone.os);
-          return answer({ environment_id: id, status: "attached", persists_across_turns: true }, false,
-            `Attached to ${phone.name} (a phone${system === undefined ? "" : `, ${system}`}). It has MOSS's built-in browser only: a new tab opens on the phone, while its MOSS app is open; a tab you opened elsewhere stays where it is. ${PHONE_BROWSER_CLICKS} ${d.builtIns === true ? "exec_command, apply_patch and view_image don't run on a phone" : "Your shell and file tools don't run on a phone"}, and apps and the person's own browser can't be used from one: call attach_environment with ${selfId()} (${self()}, where this session runs) to use them again. ${PERSISTS}`);
+          return answer({ environment_id: id, status: "attached", workspace_roots: [`home/${phone.name}`], persists_across_turns: true }, false,
+            `Attached to ${phone.name} (a phone${system === undefined ? "" : `, ${system}`}): while its MOSS app is open, ${d.builtIns === true ? "apply_patch and view_image" : "your file tools"} act in its MOSS folder, home/${phone.name}/…${phone.browser === false ? "" : `, and a new tab of the built-in browser opens there (${PHONE_BROWSER_CLICKS})`}. It has no shell: for a command or an app, attach to ${selfId()} (${self()}, where this session runs).`);
         }
         const c = d.directory.get(e.entry.name);
         if (c === undefined) return notFound(`${e.entry.name} is no longer one of the environments. ${still()}`);
@@ -371,7 +377,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
             return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${homeNote}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
           }
           return answer(back, false,
-            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${homeNote}${was} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}`);
+            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}).${homeNote}${was}`);
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
@@ -385,33 +391,32 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
             + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${folderHint}${toolsLine(c.name)}`);
         }
         return answer(there, false,
-          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.${winShell} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
-          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${folderHint}${toolsLine(c.name)}`);
+          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. The files of ${self()}, where this session runs, are home/${self()}/….${winShell}${toolsLine(c.name)}`);
       },
     },
     {
       name: "transfer_files",
-      description: "Copies (or, with move, moves) files or folders between environments, straight from one to the other: paths are home/<Name>/…, where <Name> is the environment's name or its environment_id (a relative path is the attached environment's). A folder goes whole. Nothing that is already there is overwritten: remove it first. Not for two paths in one environment: use cp or mv in your shell there.",
+      description: "Copies (or, with move, moves) files or folders between environments, straight from one to the other: paths are home/<Name>/…, where <Name> is the environment's name or its environment_id (a relative path is the attached environment's). A folder goes whole. Nothing that is already there is overwritten: remove it first. Not for two paths in one environment: use cp or mv in your shell there. On a phone, which has no shell, it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
       inputSchema: {
         type: "object",
         properties: {
           from: { description: "The path to copy, or a list of paths.", anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
-          to: { type: "string", description: "The destination: a folder that is there (the files go inside it), or a path that is not there yet." },
+          to: { type: "string", description: "The destination: a folder that is there (the files go inside it), or a path that is not there yet. Left out with delete." },
           move: { type: "boolean", description: "Move instead of copy: the source is removed once the files are there." },
+          delete: { type: "boolean", description: "On a phone only: delete the files or folders in from. No to." },
         },
-        required: ["from", "to"], additionalProperties: false,
+        required: ["from"], additionalProperties: false,
       },
       async run(input, extra) {
-        const i = (input ?? {}) as { from?: unknown; to?: unknown; move?: unknown };
+        const i = (input ?? {}) as { from?: unknown; to?: unknown; move?: unknown; delete?: unknown };
         const from = typeof i.from === "string" ? i.from : Array.isArray(i.from) && i.from.every((x) => typeof x === "string") ? (i.from as string[]) : undefined;
-        if (from === undefined || typeof i.to !== "string") return { text: "transfer_files takes from (a path, or a list of paths) and to (the destination).", isError: true };
-        // A phone has no files: one line, and nothing moves.
-        const phone = d.router.attachedPhone;
-        if (phone !== undefined) return { text: phoneOnlyLine(phone.name, self()), isError: true };
+        const gone = i.delete === true;
+        if (gone && (i.to !== undefined || i.move === true)) return { text: "transfer_files with delete takes from only.", isError: true };
+        if (from === undefined || (!gone && typeof i.to !== "string")) return { text: "transfer_files takes from (a path, or a list of paths) and to (the destination).", isError: true };
         // A path may name its environment by environment_id: the same path under its name.
         const all = list();
         const named_ = (p: string) => withEnvironmentName(p, all);
-        return d.transfer({ from: typeof from === "string" ? named_(from) : from.map(named_), to: named_(i.to), ...(i.move === true ? { move: true } : {}) }, extra?.signal);
+        return d.transfer({ from: typeof from === "string" ? named_(from) : from.map(named_), ...(gone ? { delete: true as const } : { to: named_(i.to as string) }), ...(i.move === true ? { move: true } : {}) }, extra?.signal);
       },
     },
   ];

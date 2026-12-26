@@ -1,11 +1,13 @@
 // The local model for real, on a GitHub runner (`.github/workflows/local-model.yml`): MOSS's engine from source on a throwaway home with
-// nothing set up, the pinned engine and model staged as a build stages them (scripts/local-model.ts), and a person's messages sent as an
+// nothing set up, the pinned engine staged as a build stages it (scripts/local-model.ts), the model fetched from its release as the engine fetches it
+// for a person, paused on the way and gone on with, and a person's messages sent as an
 // app sends them. What comes back is judged by a plain check, and the times and sizes are printed as one JSON line.
 //
 //   bun scripts/ci/local-model-e2e.ts <app's resources folder>
 //
 // On a runner only: it starts the model. Never on a person's computer.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { modelsRoot } from "../../packages/core/src/local-model/where";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { folderBytes } from "../local-model";
@@ -15,9 +17,39 @@ import { check, dir, engineMemory, failures, home, prove, request, say, userHome
 const log: string[] = [];
 const error = console.error;
 console.error = (...said: unknown[]) => { log.push(said.join(" ")); error(...said); };
-const begunAnew = (): number => log.filter((l) => /bot driver \S+: reopening:/.test(l)).length;
+const beginnings = (): string[] => log.flatMap((l) => /bot driver \S+: reopening: (.+)/.exec(l)?.[1] ?? []);
+const begunAnew = (): number => beginnings().length;
+
+/** The one line in Settings: where the model's files stand, in its words. */
+const line = async (): Promise<string> => {
+  const row = (await request("settings.list", {})).computers.find((c: { self: boolean }) => c.self)?.entries.find((e: { id: string }) => e.id === "model.localFiles") as { value: string; choices: { value: string; title: string }[] } | undefined;
+  return row?.choices.find((c) => c.value === row.value)?.title ?? "";
+};
+const percent = (text: string): number => Number(/(\d+)% of/.exec(text)?.[1] ?? 0);
+const waitFor = async (what: () => Promise<boolean>, ms: number): Promise<boolean> => { for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(200)) if (await what()) return true; return false; };
+
+/** The model, from its release on GitHub, as a person has it fetched. */
+async function bring(): Promise<void> {
+  const early = await request("setup.state", {});
+  check("nothing promises the model before it is here", early.localModel === undefined && /isn't on this environment yet/.test(early.localNotHere ?? ""), early);
+  await waitFor(async () => (await line()) !== "", 60_000);
+  check("Settings says it comes by itself", (await line()) === "Starts by itself in a few minutes", await line());
+  const at = performance.now();
+  const set = (value: string) => request("settings.set", { computer: "Studio", id: "model.localFiles", value });
+  await set("on");
+  check("it is on its way", await waitFor(async () => percent(await line()) >= 5, 300_000), await line());
+  await set("paused");
+  const paused = await line();
+  check("paused on the way", /^Paused, \d+% of 1\.2 GB$/.test(paused), paused);
+  await set("on");
+  check("it goes on where it was", await waitFor(async () => /^Downloading/.test(await line()), 60_000) && percent(await line()) >= percent(paused), [paused, await line()]);
+  check("it is here", await waitFor(async () => (await line()) === "On this environment, 1.2 GB", 900_000), await line());
+  const [folder] = readdirSync(modelsRoot(home));
+  console.log(`     fetched and checked in ${Math.round((performance.now() - at) / 1000)} s: ${readdirSync(join(modelsRoot(home), folder!)).join(", ")}`);
+}
 
 await prove(async () => {
+  await bring();
   const state = await request("setup.state", {});
   const model = state.localModel as { model: string; name: string } | undefined;
   check("the engine says this computer has a local model", model !== undefined, state);
@@ -40,10 +72,16 @@ await prove(async () => {
   const seen = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
   check("the first picture a person sends doesn't begin the conversation anew", begunAnew() === before, log.slice(-20));
-  // As after a start of the engine, or without internet: the model knows the conversation from its last messages. (A new folder in the home does it.)
-  mkdirSync(join(home, "something-new"));
+  // As after a start of the engine, or without internet: the model knows the conversation from its last messages. The person keeping a folder from
+  // the bots does it, at every level and on every system. (A new folder in MOSS's home did it while every bot worked in a sandbox.)
+  await request("reads.deny", { rule: "~/Private" });
   const again = await say(bot, "When is the meeting in this picture? [Image #1]", [{ n: 1, path }]);
-  check("reads a picture in a conversation begun anew", begunAnew() > before && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: begunAnew() - before, ...again });
+  const by = beginnings().slice(before);
+  console.log(`     the conversation began anew by: ${by.join("; ") || "nothing, it went on"}`);
+  // Of its own row, so a red one says which it was: the way to a new beginning is gone (the product changed: find another), or the picture isn't read.
+  const anew = by.some((why) => /read rules changed/.test(why));
+  check("a folder the person keeps from the bots begins the conversation anew", anew, by);
+  check("reads a picture in a conversation begun anew", anew && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: by, ...again });
   const what = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("and the one after it", /thursday/i.test(what.text), what);
   const memoryMb = engineMemory();
@@ -58,9 +96,11 @@ await prove(async () => {
     const all = await done();
     const text = all.filter((e) => e.type === "assistant_message").map((e) => e.text).join("\n");
     console.log(`     MOSS's agent: ${text.replaceAll("\n", " ").slice(0, 300)}`);
-    // Windows: a coding agent runs its commands in MOSS's sandbox, which the person sets up once with a button, whatever the model. A runner's isn't.
-    if (process.platform === "win32") check("MOSS's agent says what to set up first", all.some((e) => e.type === "hook_notice" && /isn't set up on this environment yet/.test(e.text ?? "")), all);
-    else check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
+    // On Windows too, with nothing set up first: at the level a session starts at, its commands need no sandbox. (Where a level has one, a Windows without it
+    // says what to set up: packages/core/src/agents/tests/no-sandbox-here.test.ts.) A turn that hasn't ended says how far it came.
+    const last = all.at(-1);
+    check("MOSS's agent answers in a folder", /shopping/i.test(text) && all.some((e) => e.type === "turn_completed"),
+      { said: text.slice(-160), came: all.map((e) => e.type).slice(-12).join(" "), last: last?.text?.slice(0, 120) });
   } else check("MOSS's agent starts", false, code.message);
 
   const notes = [cold, fact, read, thread, seen, again, what].map((s) => s.notes.length);
@@ -83,7 +123,7 @@ await prove(async () => {
   check("without being read again", comeBack.firstMs < long.firstMs / 2, { read: long.firstMs, back: comeBack.firstMs });
   await letGo();
   // A session's deletion asks the person with a card, so the row for it is a test (`test/local-model/local-model.test.ts`).
-  if (typeof code === "string" && process.platform !== "win32") check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());
+  if (typeof code === "string") check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());
   await request("settings.set", { computer: "Studio", id: "model.local", value: false });
   for (let i = 0; i < 50 && existsSync(readingDir); i++) await Bun.sleep(100);
   check("turned off, nothing of it stays", !existsSync(readingDir), keptFiles());

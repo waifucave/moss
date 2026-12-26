@@ -77,6 +77,7 @@ export function CodingPage({ door, item }: { door: SettingsDoor | undefined; ite
     <>
       {row("coding.instructions")}
       {row("coding.memory")}
+      {row("coding.transcript")}
       {row("coding.branchPrefix")}
       <Row label={S.takeOver} help={S.takeOverHelp}>
         <button type="button" className="cl-settings__button" aria-label={`${S.codingOpen}: ${S.takeOver}`} onClick={() => setOthers(true)}>{S.codingOpen}</button>

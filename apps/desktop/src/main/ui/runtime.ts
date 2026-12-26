@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { accessCardOf, AccessIcons, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { accessCardOf, AccessIcons, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -119,10 +119,14 @@ interface Mount {
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
   /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
   held?: true;
+  /** Somebody is typing in it (the SDK's typing.ts). */
+  typing?: true;
   /** A part of a layer installed after it was served waits to be placed: the document is kept meanwhile (`keepsDocument`). */
   layersWait?: true;
   /** A window's document loading again, whose root keeps the old one on the screen until this one has drawn (`awaitDrawn`): the wait's own mark. */
   drawing?: object;
+  /** The engine its document was drawn with is gone, and another one answers. */
+  outlived?: true;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -221,6 +225,9 @@ export interface UiSettingsLike extends UiChoices, ThemeChoices {
   packs?: Readonly<Record<string, string>>;
 }
 
+/** A part of MOSS Code itself, drawn in its own layer. */
+const isOwn = (p: UiPlugin | undefined): p is UiPlugin => p !== undefined && p.source === "bundled" && p.topId === "moss" && p.layer === "moss";
+
 export class UiRuntime {
   private plugins: UiPlugin[] = [];
   private choices: UiSettingsLike = { ...NO_CHOICES };
@@ -309,22 +316,39 @@ export class UiRuntime {
         continue;
       }
       if (micChanged) {
-        if (this.heldDeep(m)) continue;
+        if (this.heldDeep(m) || this.typingDeep(m)) continue;
         m.plugin = now;
         m.servedModule = this.assets({ ...m, plugin: now }).module;
         this.refreshDocument(m, "its plugin's hold on the microphone changed");
         continue;
       }
       const module = this.assets({ ...m, plugin: now }).module;
-      if (module === m.servedModule) continue;
+      if (module === m.servedModule) {
+        // What it followed ended with the engine it had (`engineBack`): a draft comes back by itself, unsaved work waits.
+        if (m.outlived === true && !this.asksDeep(m) && !this.typingDeep(m)) this.refreshDocument(m, "the engine it had is gone, another one is here");
+        continue;
+      }
       if (this.heldDeep(m)) {
         this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
         continue;
       }
+      if (this.typingDeep(m)) continue;
+      const first = m.servedModule === undefined;
       m.plugin = now;
       m.servedModule = module;
-      this.refreshDocument(m, "its plugin's client changed");
+      this.refreshDocument(m, first ? "its plugin's client is built" : "its plugin's client changed", first);
     }
+  }
+
+  /** Another engine answers than the one the windows were drawn with (it stopped and started again): everything a document followed (its sessions, the
+   *  conversation on screen, its lists) ended with the old one, and it would show what was for good. Each window's document loads again unseen and takes
+   *  the place once it has drawn; one with work that isn't saved keeps its document until it lets go. */
+  engineBack(): void {
+    for (const m of this.mounts.values()) {
+      if (m.kind !== "frame" || m.parent === undefined || (m.tokenState !== "served" && m.tokenState !== "bound")) continue;
+      if (this.docOf(this.mounts.get(m.parent)!)?.kind === "root") m.outlived = true;
+    }
+    this.syncFrames();
   }
 
   setChoices(choices: UiSettingsLike): void {
@@ -755,7 +779,7 @@ export class UiRuntime {
 
   /** A document served before a layer it now has to frame was installed: Chromium holds the frame's navigation to the
    *  document's own allowlist, so the document is loaded again (a fresh single-use token), and its parent swaps it in. */
-  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served"): void {
+  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false): void {
     if (doc.kind !== "frame" || doc.parent === undefined) return;
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
@@ -769,7 +793,7 @@ export class UiRuntime {
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
-    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
+    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}) });
     this.awaitDrawn(doc, parentDoc);
   }
 
@@ -879,7 +903,8 @@ export class UiRuntime {
       props: m.props,
       tokens: m.tokens,
       context: this.context(m),
-      ...(a.module !== undefined ? { module: a.module } : {}),
+      // (A plugin whose build failed has no view, so no mount; an entry the core doesn't build is named, and is none a page can load.)
+      ...(a.module !== undefined ? { module: a.module } : m.plugin !== undefined && m.plugin.clientEntry === undefined ? { preparing: true as const } : {}),
       css: a.css,
       ...(this.tabOf(m) !== undefined ? { tab: this.tabOf(m)! } : {}),
       ...(this.styledOf(m) ? { styled: true } : {}),
@@ -949,6 +974,7 @@ export class UiRuntime {
         pluginName: c.plugin.name ?? c.plugin.id,
         bundled: c.plugin.source === "bundled",
         ...(c.entry.key !== undefined ? { key: c.entry.key } : {}),
+        ...(c.entry.order !== undefined ? { order: c.entry.order } : {}),
         fields: c.entry.fields,
       }));
     }
@@ -1004,7 +1030,7 @@ export class UiRuntime {
     const isNew = (p: UiPlugin) => p.layer !== doc.layer && doc.allowedLayers?.includes(p.layer) === false;
     const waits = found?.shown.find((c) => c.entry.kind !== "web" && isNew(c.plugin));
     if (waits !== undefined && this.keepsDocument(doc)) {
-      if (doc.layersWait !== true) this.log(`layers: ${doc.id} holds unsaved work or an open dialog: ${waits.plugin.id} is placed once it lets go`);
+      if (doc.layersWait !== true) this.log(`layers: ${doc.id} ${doc.held === true || this.asksDeep(doc) ? "holds unsaved work or an open dialog" : "is being typed in"}: ${waits.plugin.id} is placed once it lets go`);
       doc.layersWait = true;
       found = among(this.plugins.filter((p) => !isNew(p)));
     }
@@ -1210,6 +1236,8 @@ export class UiRuntime {
   private reissue(m: Mount): string {
     this.opts.onGone?.(m.id);
     delete m.layersWait;
+    delete m.outlived;
+    delete m.typing;
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
     // A new document holds nothing yet.
@@ -1269,10 +1297,27 @@ export class UiRuntime {
     return false;
   }
 
-  /** Whether a document isn't to be loaded again for a new layer now: it holds itself (Settings is open in it, or something typed), or a
-   *  frame under it holds work that would be lost with it. */
+  /** Whether somebody is typing in a frame's document, or in one under it: those go with it. */
+  private typingDeep(m: Mount): boolean {
+    return m.typing === true || [...m.children.values()].some((id) => { const child = this.mounts.get(id); return child !== undefined && this.typingDeep(child); });
+  }
+
+  /** Whether a document isn't to be loaded again for a new layer now: it holds itself (Settings is open in it, or something typed), a
+   *  frame under it holds work that would be lost with it, or somebody is typing in either. */
   private keepsDocument(doc: Mount): boolean {
-    return doc.held === true || this.asksDeep(doc);
+    return doc.held === true || this.asksDeep(doc) || this.typingDeep(doc);
+  }
+
+  /** Somebody types in this frame's document, or no more: what waited for that is done now. */
+  typing(frame: FrameRef, on: boolean): void {
+    const doc = this.requireDoc(frame);
+    if (doc.kind !== "frame" || (doc.typing === true) === on) return;
+    if (on) doc.typing = true;
+    else {
+      delete doc.typing;
+      this.refreshHolds(doc);
+      this.syncFrames();
+    }
   }
 
   /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`): `survivesQuit` when every
@@ -1579,7 +1624,7 @@ export class UiRuntime {
   /** Waits a moment for the icon a token's card shows, where one is on its way (AccessIcons). */
   async iconReady(token: string): Promise<void> {
     const card = this.sealed?.sealedCardOf(token);
-    if (card !== undefined) await this.appIcons.ready(card);
+    if (card !== undefined) await Promise.all([this.appIcons.ready(card), this.sealed!.unlocks.ready(card)]);
   }
 
   /** A part asks for one sealed element's frame: `field:<name>` or `button:<option>` (with the look it asks the button
@@ -1768,6 +1813,11 @@ export class UiRuntime {
     return this.sealed?.boundOf(token);
   }
 
+  /** The boxes ticked on the app's own card page now: that card's next page is drawn with them. */
+  keepTicks(token: string, children: readonly string[]): void {
+    this.sealed?.keepTicks(token, children);
+  }
+
   /** The scheme's serving: the page's own HTML for one token, once (the store marks it), with its own headers. */
   serveSeal(token: string): { html: string; headers: Readonly<Record<string, string>> } | undefined {
     if (this.sealed === undefined) return undefined;
@@ -1785,7 +1835,7 @@ export class UiRuntime {
       return always === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "always", always, tokens });
     }
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
-    const access = element === "field:summary" || element === "own" ? accessCardOf(card) : undefined;
+    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
@@ -1813,14 +1863,14 @@ export class UiRuntime {
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
-      const review = option.kind === "approve" && (card.children?.length ?? 0) > 0;
+      const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
       return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
         ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
-      const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      const always = this.alwaysOf(card), unlock = this.sealed?.unlocks.fieldOf(card.id);
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }
@@ -1838,6 +1888,7 @@ export class UiRuntime {
       gone.push(m.id);
       this.opts.onGone?.(m.id);
       m.tokenState = "gone";
+      delete m.typing;
       this.byFrame.delete(m.frame.key);
       for (const id of [...m.children.values()]) this.drop(id);
       m.children.clear();
@@ -1945,6 +1996,19 @@ export class UiRuntime {
     const part = this.actInThisLayer(frame, mountId);
     if (part.spot !== "app.root" || part.plugin === undefined) return undefined;
     return { windowId: part.windowId };
+  }
+
+  /** One of the app's own parts in the document `frame` (throws if the mount isn't in it): its window and plugin; undefined for any other plugin's. */
+  ownPart(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } | undefined {
+    const part = this.actInThisLayer(frame, mountId);
+    return isOwn(part.plugin) ? { windowId: part.windowId, pluginId: part.plugin.id } : undefined;
+  }
+
+  /** The window of the app's own document `frame` (throws if it is none of the app's documents); undefined for any other plugin's. For what is said a moment
+   *  late: the part that says it may have left the page by then. */
+  ownDocument(frame: FrameRef): { windowId: number } | undefined {
+    const doc = this.requireDoc(frame);
+    return isOwn(doc.plugin) ? { windowId: doc.windowId } : undefined;
   }
 
   /** The composer entry the core mounted in the document `frame` (throws if the mount isn't in it), or undefined for a

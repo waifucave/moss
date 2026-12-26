@@ -38,7 +38,7 @@
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -53,14 +53,21 @@ export type UserInput = {
   device: string;
   sentAt: number;
   clientMessageId: string;
-  images?: { n: number; path: string; /** The library's copy (`sessions/kept-files/`). */ file?: string }[];
+  images?: { n: number; path: string; /** The library's copy (`sessions/kept-files/`). */ file?: string; /** How large it is shown (`shownSize`). */ width?: number; height?: number }[];
   /** Other attachments, as folder-tree paths (§8.5). */
   files?: { n: number; path: string; file?: string }[];
   /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
   spoken?: SpokenWords;
+  /** To a bot: the message it answers (`bots/messages/`), with that one's words as they were then, for the bot. */
+  replyTo?: { message: string; thread: string; by: "person" | "bot"; at: number; text: string; files?: string[]; /** The bubble of it they held, and what that says. */ on?: MessageReplyOn };
+  /** To a bot: what the person reacted to since the bot heard from them last. */
+  reactions?: { message: string; piece?: string; emoji: string | null; quoted: string }[];
+  /** To a bot, set as it is handed to its driver and never recorded: its id. */
+  id?: string;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
-   *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
-  relayed?: { by: string; signed: boolean };
+   *  sending device's signature held (`verifyUserMessage`). Without one, `person` says that the relaying engine took it from the person
+   *  itself, in a window, on the command line or from a phone there (`MethodContext.person`). With neither its turn's origin is `peer`. */
+  relayed?: { by: string; signed: boolean; person?: true };
 };
 
 /** The most characters a delivery id has (`DeliveredInput.deliveryId`). */
@@ -80,17 +87,29 @@ type DeliveredBody =
    *  still queued across a restart starts its turn at the depth it was sent with. */
   | { from: "bot"; bot: string; session: string; text: string; depth?: number }
   | { from: "agent"; agent: string; text: string; depth?: number }
+  /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
+   *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
+   *  the person's words. */
+  | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
-      /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number }
+      /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
    *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
    *  and every result written before the flag). `at`: when the run ended, on a notification. */
-  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string }
+  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
+      /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
+      own?: "begin" | "look";
+      /** With `notify`: how the routine did lately and what else its bot has running, for the bot alone. */
+      lately?: string;
+      /** Of a routine its bot made in a turn nobody asked for, which the person hasn't seen yet: its turns are judged as such (`bots/unasked.ts`). */
+      unasked?: true;
+      /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }
@@ -116,7 +135,9 @@ export type Disposition = "turn" | "interrupted" | "folded" | "queued" | "note";
 export function originOf(input: TurnInput): TurnOrigin {
   switch (input.from) {
     case "user":
-      return input.relayed && !input.relayed.signed ? "peer" : "user";
+      return input.relayed && !input.relayed.signed && input.relayed.person !== true ? "peer" : "user";
+    case "reaction":
+      return "user";
     case "bot":
       return "bot";
     case "agent":
@@ -184,12 +205,18 @@ export interface SessionSpec {
   level?: string;
   /** A chat (`SessionView.chat`), recorded when the session is first made. */
   chat?: SessionView["chat"];
+  /** How much of its work it shows at first (`SessionView.transcript`), recorded when a coding session is first made; `organize` changes it. */
+  transcript?: "short" | "all";
+  /** A private one (`SessionView.private`). */
+  private?: true;
 }
 
 export interface TurnEnd {
   reason: "end_turn" | "refusal" | "interrupted" | "cancelled" | "stopped" | "failed";
   /** The final text, unchanged (S5 §8). */
   text?: string;
+  /** With `failed`: the sentence the person reads for it. `text` stays what a model that goes on with it reads. */
+  said?: string;
   /** `contextTokens` (lane D's ask): the last main-loop request's whole prompt, cache included, never a sum over the
    *  turn's requests: how full the context is (agent SDK 0.0.65's `result.context_tokens`); compaction arms on it. */
   usage?: { inputTokens: number; outputTokens: number; contextTokens?: number };
@@ -215,6 +242,8 @@ export interface TurnControl {
   takeNotes?(): TurnInput[];
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
+  /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */
+  alive?(): void;
   /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
    *  start: the input that started the turn is #1, then each fold in the order `onFold` handed them. A count never goes
    *  down; one past what was handed is read as all of it. The host records it durably; the inputs not taken when the turn
@@ -302,7 +331,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string | null; model?: string; effort?: string | null }): SessionView;
+  update?(id: string, patch: { level?: string | null; planning?: SessionView["planning"] | null; model?: string; effort?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first
@@ -315,6 +344,9 @@ export interface SessionHost {
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
+  /** Whether the person has written into the session themselves, ever: no message of a bot, another session, a plugin or a routine is one. What a
+   *  session a bot started may do from then on goes by it. False for a session that is not known. */
+  personWrote(id: string): boolean;
   /** The environments an attached session has been attached to (device ids, a name where none is known), kept with its attach
    *  record so a restart keeps what its tool search finds (`tree/run-tool.ts`). Not in the view. A host that keeps none answers none. */
   attachedVisited?(id: string): readonly string[];

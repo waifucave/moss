@@ -15,7 +15,9 @@
 // * Until the switch nothing of the session changes: any failure ends in one sentence, the copy there is taken back, and the
 //   session goes on where it was. The old folder is never written or deleted.
 // * A session that does anything while it is copied (a message came, a command ended) isn't moved: what was copied would be old.
-// * Now only MOSS's own agent: another's memory lies in its own program's folders.
+// * Another program's agent (Claude Code, Codex) goes the same way with the conversation it keeps itself, where its plugin says how
+//   (`saved-sessions.ts`). Before it is put to work it is asked for at the other computer: one that isn't there, or isn't signed in, is said
+//   and nothing moves. Its conversation stays here too, and one that is open outside MOSS at that moment isn't moved.
 //
 // **A project** (its main session is the one that is moved) goes with every session of its own that is kept and runs here, one after another,
 // the main one last. Everything is copied and in its place before the first of them is let go of. Sessions that share a folder come into one
@@ -39,6 +41,7 @@ import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { HandedMeta, SessionHanding } from "../sessions/durable-host";
 import type { Lies, Looked, MoveHalves, Packed as PackedHalf, Piece } from "./move-halves";
 import { OlderPlace } from "./older-place";
+import { openElsewhere } from "./saved-sessions";
 import type { Moved } from "../sessions/named-files";
 import type { HandedRecord } from "./records";
 import { NAMED_MAX, PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";
@@ -83,7 +86,7 @@ export interface MovesOptions {
   host: MovesHost;
   ask<T>(computer: string, call: AgentPlaceCall, params: Record<string, unknown>): Promise<T>;
   /** The agent's own session, and whether this agent can be moved. `folders`: those the person added to it, which stay. */
-  agent(id: string): { agentSession?: string; movable: boolean; name: string; folders?: readonly string[] } | undefined;
+  agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; /** Held to some tools (held-tools.ts): it stays where it is. */ held?: true; folders?: readonly string[] } | undefined;
   /** The switch (`AgentManager.moveSession`): the session's agent runs at `root` on `computer` from now on, or everything is as before. */
   switchTo(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void>;
   /** This computer's name. */
@@ -92,7 +95,7 @@ export interface MovesOptions {
     handedRecord(id: string): HandedRecord | undefined;
     dropRecord(id: string): void;
     reopen(id: string): boolean;
-    copyRecord(id: string, as: string, agentSessionId: string | undefined, o?: { root?: string; first?: string }): void;
+    copyRecord(id: string, as: string, agentSessionId: string | undefined, o?: { root?: string; first?: string; fork?: { from: string } }): void;
     /** A folder of its own for the copy of a chat. */
     chatBeside(root: string, as: string, how: "branch"): Promise<{ root?: string; first?: string; drop(): Promise<void> }>;
     chatOfWords(backend: string, as: string, first: (folder: string) => string): Promise<{ root: string; drop(): Promise<void> }>;
@@ -124,7 +127,7 @@ interface Move {
 }
 
 /** One session of a project on its way, and where its folder lies here (of a chat, whose folder is its own and goes whole, none). */
-interface Part { chat?: true; id: string; title: string; root: string; looked: Looked; at: { path: string; top: string } }
+interface Part { /** How long its record was when it was looked at. */ said?: number; chat?: true; id: string; title: string; root: string; looked: Looked; at: { path: string; top: string } }
 /** A project on its way: its sessions, the main one last, and what stays. `goes`: with those whose folder is gone. `joins`: the folders whose copy there
  *  still holds, into which the rest go; `apart`: those that come there once more. */
 interface Group { parts: Part[]; goes: string[]; stays: Stays[]; joins: ReadonlySet<string>; apart: string[] }
@@ -324,9 +327,11 @@ export class SessionMoves {
     if (this.o.host.handing(v.id) !== undefined) return "This session is being moved already.";
     if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
+    if (v.private === true) return "A private chat stays here until you close it.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined && !whole && v.project.id !== v.id) return "This session belongs to a project. Move the project, or take the session out of it first.";
-    if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
+    if (agent.held === true) return "The agent of this session is held to some tools, which another environment doesn't keep to yet. It can't be moved.";
+    if (!agent.movable) return `Sessions of ${agent.name} can't be moved yet: MOSS doesn't know how it keeps its conversations.`;
     // (A chat's agent isn't asked anything, nor a project's, and one that has ended goes over as it is.)
     if (v.chat === undefined && v.project === undefined && (v.status === "stopped" || v.status === "failed")) return "This session has ended. Send it a message first, then move it.";
     // (`ready`: nobody has said anything to it yet.)
@@ -350,6 +355,7 @@ export class SessionMoves {
       const agent = this.o.agent(v.id), own = this.o.host.keptHere(v.id) || this.o.host.handing(v.id) !== undefined;
       if (v.computer.toLowerCase() !== self || !own) stays.push({ v, ...staysOf(v, "elsewhere") });
       else if (agent === undefined || !agent.movable) stays.push({ v, ...staysOf(v, "program", agent?.name ?? v.backend) });
+      else if (agent.held === true) stays.push({ v, ...staysOf(v, "program", `${agent.name}, which is held to some tools`) });
       else goes.push(...(v.chat === undefined ? [] : this.#versions(v.id).slice(0, -1).flatMap((x) => this.o.host.get(x) ?? [])), v);
     }
     return { goes: [...goes, this.o.host.get(id)!], stays };
@@ -427,9 +433,17 @@ export class SessionMoves {
     if (this.o.host.get(id)?.chat !== undefined) return this.#prepareChat(id, m);
     if (this.o.host.get(id)?.project !== undefined) return this.#prepareProject(id, m);
     const agent = this.o.agent(id)!;
-    const where = { root: m.root, session: id, ...(agent.agentSession === undefined ? {} : { agentSession: agent.agentSession }) };
+    const where = { root: m.root, session: id, ...whose(agent) };
+    if (agent.saved !== undefined) {
+      const why = await this.#agentMissing(m, agent.saved, agent.name);
+      if (why !== undefined) throw refuse(why.why);
+      m.stop.signal.throwIfAborted();
+    }
     // Both are asked first: an environment that is off, or too old for this, is said before the agent is put to work.
     let looked = await this.o.ask<Looked>(m.from, "move.look", { ...where, named: [] });
+    const cant = () => this.#recordCant(id, m.from, looked);
+    let no = cant();
+    if (no !== undefined) throw refuse(no);
     const plan = () => this.o.ask<{ place: string; worktree: boolean; free: number }>(m.to, "move.plan", { name: looked.name, ...(looked.repository === undefined ? {} : { repository: looked.repository }) });
     await plan();
     m.stop.signal.throwIfAborted();
@@ -439,34 +453,67 @@ export class SessionMoves {
     m.stop.signal.throwIfAborted();
     const why = this.#cannot(this.o.host.get(id)!);
     if (why !== undefined) throw refuse(why);
+    const said = this.o.host.length(id);
     looked = await this.o.ask<Looked>(m.from, "move.look", { ...where, named: together(m.packed, recordOf(this.o.host.history(id))) });
+    no = cant();
+    if (no !== undefined) throw refuse(no);
     const at = await plan();
     m.stop.signal.throwIfAborted();
     m.looked = looked;
+    m.length = said;
     m.state = {
-      state: "ready", computer: m.to, agent: m.packed !== undefined ? "answered" : ask && spoke ? "silent" : "unasked", ...(m.packed?.note ? { note: m.packed.note } : {}),
+      state: "ready", computer: m.to, ...leftOf(m.to, [{ name: agent.name, looked }]), agent: m.packed !== undefined ? "answered" : ask && spoke ? "silent" : "unasked", ...(m.packed?.note ? { note: m.packed.note } : {}),
       place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
     };
+  }
+
+  /** Why the conversation that another program's agent keeps can't go along, at that look; undefined when it can. */
+  #recordCant(id: string, from: string, looked: Looked): string | undefined {
+    const agent = this.o.agent(id);
+    if (agent?.saved === undefined) return undefined;
+    return looked.cant ?? (looked.stamp === undefined && this.#hasMemory(id) ? `${agent.name}'s record of this session isn't on ${from} any more.` : undefined);
+  }
+
+  /** Why a session of another program's agent can't run at the other computer, as a sentence and beside that agent's name; undefined when it can. */
+  async #agentMissing(m: Move, agent: string, name: string): Promise<{ why: string; which: string } | undefined> {
+    const at = async (computer: string) => (await this.o.ask<{ agent?: { here: boolean; signedIn?: boolean } }>(computer, "move.plan", { name: "session", agent })).agent;
+    const there = await at(m.to);
+    if (there === undefined) return { why: `MOSS on ${m.to} is too old to take a session of ${name}. Update it there first.`, which: `which MOSS on ${m.to} is too old for` };
+    if (!there.here) return { why: `${name} isn't on ${m.to}. Set it up there first.`, which: `which isn't on ${m.to}` };
+    // (Where it works here without a sign-in it can say, a key of the person's own for one, its word there says nothing either.)
+    return there.signedIn === false && (await at(m.from))?.signedIn !== false ? { why: `${name} isn't signed in on ${m.to}. Sign in there first.`, which: `which isn't signed in on ${m.to}` } : undefined;
   }
 
   async #prepareProject(id: string, m: Move): Promise<void> {
     const { host } = this.o;
     const look = async (v: SessionView): Promise<Part> => {
       if (v.chat !== undefined) return { id: v.id, title: v.title ?? "", root: v.root!, chat: true, looked: await this.o.ask<Looked>(m.from, "move.look", { chat: true, session: v.id }), at: { path: v.id, top: v.id } };
-      const sid = this.o.agent(v.id)?.agentSession;
-      const looked = await this.o.ask<Looked>(m.from, "move.look", { root: v.root!, session: v.id, ...(sid === undefined ? {} : { agentSession: sid }), named: together(undefined, recordOf(host.history(v.id))) });
+      const said = host.length(v.id), agent = this.o.agent(v.id);
+      const looked = await this.o.ask<Looked>(m.from, "move.look", { root: v.root!, session: v.id, ...whose(agent), named: together(undefined, recordOf(host.history(v.id))) });
       if (looked.at === undefined) throw refuse("Its folder couldn't be read.");
-      return { id: v.id, title: v.title ?? "", root: v.root!, looked, at: looked.at };
+      return { id: v.id, title: v.title ?? "", root: v.root!, said, looked, at: looked.at };
     };
     const { goes, stays } = this.#members(id, m.to);
+    const main = this.o.agent(id), missing = new Map<string, { why: string; which: string } | undefined>();
+    for (const a of goes.map((v) => this.o.agent(v.id))) if (a?.saved !== undefined && !missing.has(a.saved)) missing.set(a.saved, await this.#agentMissing(m, a.saved, a.name));
+    const cant = main?.saved === undefined ? undefined : missing.get(main.saved);
+    if (cant !== undefined) throw refuse(cant.why);
     const all = goes.map((v) => v.id), lead = await look(goes.pop()!), parts: Part[] = [];
+    const its = this.#recordCant(id, m.from, lead.looked);
+    if (its !== undefined) throw refuse(its);
     const at = await this.o.ask<{ place: string; worktree: boolean; free: number; project?: true }>(m.to, "move.plan", { name: lead.looked.name, project: true, ...(lead.looked.repository === undefined ? {} : { repository: lead.looked.repository }) });
     if (at.project !== true) throw refuse(`MOSS on ${m.to} is too old to take a project. Update it there first.`);
     for (const v of goes) {
       m.stop.signal.throwIfAborted();
+      // (Nor does one whose agent isn't there.)
+      const its = this.o.agent(v.id), why = its?.saved === undefined ? undefined : missing.get(its.saved);
+      if (why !== undefined) { stays.push({ v, ...staysOf(v, "program", `${its!.name}, ${why.which}`) }); continue; }
       // One whose folder is gone holds nobody back.
       const part = await look(v).catch((err: unknown) => { if (!(err instanceof ContractError)) throw err; return undefined; });
-      if (part === undefined) stays.push({ v, ...staysOf(v, "folder") }); else parts.push(part);
+      const cant = part === undefined ? undefined : this.#recordCant(v.id, m.from, part.looked);
+      if (part === undefined) stays.push({ v, ...staysOf(v, "folder") });
+      else if (cant !== undefined) stays.push({ v, ...staysOf(v, "program", `${this.o.agent(v.id)!.name}. ${cant}`) });
+      else parts.push(part);
     }
     parts.push(lead);
     m.stop.signal.throwIfAborted();
@@ -496,12 +543,17 @@ export class SessionMoves {
     m.stop.signal.throwIfAborted();
     m.project = { parts, goes: all, stays: stay, joins, apart };
     m.state = {
-      state: "ready", computer: m.to, agent: "unasked", place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
+      state: "ready", computer: m.to, ...leftOf(m.to, parts.map((p) => ({ name: this.o.agent(p.id)?.name ?? "", looked: p.looked }))), agent: "unasked", place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
       project: { sessions: goAlong, stays: stay.slice(0, 1_000), folders: [...(host.projects?.get(id)?.folders ?? [])].slice(0, 20), ...(apart.length === 0 ? {} : { apart: apart.slice(0, 20) }) },
     };
   }
 
   async #same(from: string, b: Pick<Brought, "pack">): Promise<boolean> { return (await this.o.ask<{ same: boolean }>(from, "move.same", { pack: b.pack })).same; }
+
+  /** Another program's conversation is as it was packed, or nothing goes on. */
+  async #atRestThere(from: string, pack: string, name: string): Promise<void> {
+    if ((await this.o.ask<{ open?: true }>(from, "move.same", { pack })).open === true) throw refuse(openElsewhere(name));
+  }
 
   /** Whether a session of the project that is on `to` came there with a copy of the folder at `top` (its own record says so, over any restart). */
   #copyThere(id: string, to: string, top: string): boolean {
@@ -547,10 +599,9 @@ export class SessionMoves {
     m.whole = { before: 0, all: m.looked!.size };
     try {
       for (const part of order) {
-        const sid = this.o.agent(part.id)?.agentSession, own = [...large(part), ...ignored(part)], brought = tops.get(part.at.top);
-        const with_ = sid === undefined ? {} : { agentSession: sid };
+        const with_ = whose(this.o.agent(part.id)), own = [...large(part), ...ignored(part)], brought = tops.get(part.at.top);
         const pack = await this.o.ask<PackedHalf>(m.from, "move.pack", part.chat === true ? { chat: true, session: part.id, ...with_ } : {
-          root: part.root, session: part.id, ...with_, scratchLeft: large(part).filter((p) => !take.includes(p)).slice(0, NAMED_MAX), ...(brought === undefined ? {} : { joins: true }),
+          root: part.root, session: part.id, ...with_, ...(part.looked.stamp === undefined || part.said !== lengths.get(part.id) ? {} : { stamp: part.looked.stamp }), scratchLeft: large(part).filter((p) => !take.includes(p)).slice(0, NAMED_MAX), ...(brought === undefined ? {} : { joins: true }),
           // What lies elsewhere comes with the first of them, for all.
           take: take.filter((t) => own.includes(t) || (part === carrier && !inOne.has(t))),
         });
@@ -569,6 +620,7 @@ export class SessionMoves {
         if (brought === undefined && part.chat === undefined) tops.set(part.at.top, { pack: pack.pack, now: { tree: inside === "" ? go.there.root : go.there.root.slice(0, -(inside.length + 1)), path: go.there.lies!.top } });
       }
       for (const b of [...tops.values(), ...going.filter((g) => g.part.chat === true).map((g) => ({ pack: g.pack.pack }))]) if (!await same(b)) throw refuse("Files in its folders changed while they were copied.");
+      for (const g of going) if (this.o.agent(g.part.id)?.saved !== undefined) await this.#atRestThere(m.from, g.pack.pack, this.o.agent(g.part.id)!.name);
       signal.throwIfAborted();
       check();
       const bearer = going.find((g) => g.part === carrier)!, outside = { files: bearer.there!.files, list: bearer.pack.outside };
@@ -640,7 +692,7 @@ export class SessionMoves {
     if (why !== undefined) throw refuse(why);
     if (v!.computer !== m.from || v!.root !== m.root) throw refuse("The session was changed meanwhile.");
     const length = host.length(id);
-    const sid = agent!.agentSession;
+    const its = whose(agent);
     let pack: PackedHalf | undefined;
     let move: string | undefined;
     const signal = m.stop.signal;
@@ -649,15 +701,16 @@ export class SessionMoves {
       // Of its scratch, what its agent doesn't need and what is large and wasn't ticked stay.
       const left = [...(scratch === undefined ? [] : (m.packed?.leave ?? []).filter((p) => p.startsWith(scratch))), ...(m.looked!.large ?? []).map((i) => i.path).filter((p) => !take.includes(p))].slice(0, NAMED_MAX);
       const chat = v!.chat !== undefined;
-      pack = await this.o.ask<PackedHalf>(m.from, "move.pack", chat ? { chat: true, session: id, ...(sid === undefined ? {} : { agentSession: sid }) } : { root: m.root, session: id, ...(sid === undefined ? {} : { agentSession: sid }), take, scratchLeft: left });
+      pack = await this.o.ask<PackedHalf>(m.from, "move.pack", chat ? { chat: true, session: id, ...its } : { root: m.root, session: id, ...its, ...(m.looked!.stamp === undefined || m.length !== length ? {} : { stamp: m.looked!.stamp }), take, scratchLeft: left });
       if (!pack.spoke && this.#hasMemory(id)) throw refuse("Its agent's memory wasn't found.");
       signal.throwIfAborted();
-      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: id, ...(chat ? { chat: true } : { carried: pack.carried }), files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke && sid !== undefined ? { agentSession: sid } : {}) }));
+      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: id, ...(chat ? { chat: true } : { carried: pack.carried }), files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke ? its : {}) }));
       await this.#carry(m, pack, move);
       m.state = { state: "moving", computer: m.to, step: "placing" };
       const there = await this.o.ask<Awaited<ReturnType<MoveHalves["place"]>>>(m.to, "move.place", { move });
-      const { same } = await this.o.ask<{ same: boolean }>(m.from, "move.same", { pack: pack.pack });
+      const { same, open } = await this.o.ask<{ same: boolean; open?: true }>(m.from, "move.same", { pack: pack.pack });
       if (!same) throw refuse("Files in its folder changed while they were copied.");
+      if (open === true) throw refuse(openElsewhere(agent!.name));
       signal.throwIfAborted();
       const now = host.get(id);
       if (now === undefined || host.length(id) !== length || this.#cannot(now) !== undefined) throw refuse("It went on working while it was copied.");
@@ -808,7 +861,9 @@ export class SessionMoves {
     // A chat has a folder of its own, so its copy gets one too.
     const own = chat === undefined ? undefined : await record.chatBeside(root!, as, "branch");
     try {
-      record.copyRecord(id, as, its?.agentSessionId === undefined || !this.#hasMemory(id) ? undefined : await this.o.fork(its.agentSessionId), { ...(own?.root === undefined ? {} : { root: own.root }), ...(own?.first === undefined ? {} : { first: own.first }) });
+      const from = this.#hasMemory(id) ? its?.agentSessionId : undefined, others = this.o.agent(id)?.saved !== undefined;
+      // (Another program's agent makes the copy itself, when it starts.)
+      record.copyRecord(id, as, from === undefined || others ? undefined : await this.o.fork(from), { ...(from !== undefined && others ? { fork: { from } } : {}), ...(own?.root === undefined ? {} : { root: own.root }), ...(own?.first === undefined ? {} : { first: own.first }) });
       host.duplicate(id, as, `${title === undefined ? (chat === undefined ? "Session" : "Chat") : title.slice(0, 150)} (copy on ${this.o.self()})`, { ...(own?.root === undefined ? {} : { root: own.root }) });
     } catch (err) { await own?.drop().catch(() => {}); throw err; }
     host.setHanding(id, { ...h, copy: as });
@@ -853,6 +908,13 @@ function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outsid
   };
 }
 
+/** Whose conversation it is, as both halves are told. */
+const whose = (a: { agentSession?: string; saved?: string } | undefined): { agentSession?: string; agent?: string } => (a?.agentSession === undefined ? {} : { agentSession: a.agentSession, ...(a.saved === undefined ? {} : { agent: a.saved }) });
+/** What of the agents' own records can't go along, in words. */
+function leftOf(to: string, all: readonly { name: string; looked: Looked }[]): { left?: string[] } {
+  const left = [...new Set(all.flatMap(({ name, looked }) => (looked.apart === undefined ? [] : [`${name} keeps the ${looked.apart} of this conversation apart from it, so its agent won't see the earlier ones on ${to}.`])))];
+  return left.length === 0 ? {} : { left: left.slice(0, 20) };
+}
 const insideOf = (p: Pick<Part, "at">): string => relative(p.at.top, p.at.path).split(sep).join("/");
 const inTree = (tree: string, p: Pick<Part, "at">): string => (insideOf(p) === "" ? tree : `${tree}/${insideOf(p)}`);
 const named = (p: { title?: string | undefined }): string => JSON.stringify((p.title || "A session").slice(0, 120));

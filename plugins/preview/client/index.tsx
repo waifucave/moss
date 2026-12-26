@@ -3,7 +3,7 @@
 // and shows a plain state for each thing that can be missing: the tool, a running device, a stream this MOSS can't run yet, a run that ended.
 import { MossIcon, usePluginApi, useT } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, type Device, type EndedEvent, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
+import { AGENT_EVENT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, type AgentEvent, type Device, type EndedEvent, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
 import { Screen } from "./screen";
 
 export { screenDecoders } from "./screen";
@@ -32,6 +32,9 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
 
   const [owner] = useState(() => crypto.randomUUID());
   const [liveInput, setLiveInput] = useState(false);
+  /** What an agent does on the simulator that is shown: how it is turned, and its touch. */
+  const [turn, setTurn] = useState<string | undefined>();
+  const [touch, setTouch] = useState<AgentEvent["touch"]>();
   const [waiting, setWaiting] = useState(false);
   const [getting, setGetting] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -102,11 +105,18 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       setStream(null);
       setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : typeof e.signal === "string" ? t("preview.endedSignal", { signal: e.signal }) : typeof e.why === "string" ? t("preview.endedReason", { reason: e.why }) : t("preview.ended") });
     });
+    const agent = api.host.on(AGENT_EVENT, (data) => {
+      const e = data as AgentEvent;
+      if (e.udid !== shownUdid.current) return;
+      if (e.turn !== undefined) setTurn(e.turn);
+      if (e.touch !== undefined) setTouch(e.touch);
+    });
     return () => {
       mounted.current = false;
       ++latest.current;
       accepted();
       heard();
+      agent();
       void api.host.call("close", { owner, udid: shownUdid.current }).catch(() => undefined);
     };
   }, [api, t, owner]);
@@ -126,7 +136,11 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     shownUdid.current = udid;
     try {
       const a = await api.host.call<OpenAnswer>("open", { udid, owner });
-      if (a.kind === "streaming") setLiveInput(a.liveInput === true);
+      if (a.kind === "streaming") {
+        setLiveInput(a.liveInput === true);
+        setTurn(a.turn);
+        setTouch(undefined);
+      }
       else if (a.kind === "cannot-stream") setNote({ text: t("preview.cantStream", { message: a.message }), problem: true });
       else if (a.kind === "failed") setNote({ text: t("preview.failed", { message: a.message }), problem: true });
       else if (a.kind === "needs-tool") { attempted.current = ""; await refresh(); }
@@ -249,7 +263,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       {stream !== null && note === null ? (
         <>
           <div className="pv__stage">
-            <Screen device={device} liveInput={liveInput} key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onPicture={() => { stream.painted = true; setWaiting(false); }} onEnded={(reason) => { setEnded(true); setStream(null); setNote((n) => n ?? { text: reason !== undefined ? t("preview.endedReason", { reason }) : t("preview.ended") }); }} onNotice={(m) => setCharNotice(m === "" ? null : m)} cantType={(chars) => t("preview.cantType", { chars })} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : m === "garbled" ? t("preview.garbled") : t("preview.failed", { message: m }), problem: true })} />
+            <Screen turn={turn} touch={touch} device={device} liveInput={liveInput} key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onPicture={() => { stream.painted = true; setWaiting(false); }} onEnded={(reason) => { setEnded(true); setStream(null); setNote((n) => n ?? { text: reason !== undefined ? t("preview.endedReason", { reason }) : t("preview.ended") }); }} onNotice={(m) => setCharNotice(m === "" ? null : m)} cantType={(chars) => t("preview.cantType", { chars })} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : m === "garbled" ? t("preview.garbled") : t("preview.failed", { message: m }), problem: true })} />
           </div>
           {(notice ?? charNotice) !== null && <div className="pv__notice" data-preview="notice" role="alert">{notice ?? charNotice}</div>}
           {waiting && <div role="status" className="pv__notice">{t("preview.waiting")}</div>}

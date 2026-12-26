@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Schedule trigger",
-  "description": "Runs a routine on a schedule: every 15 minutes, or at the times a cron line names, in the routine's time zone (yours unless the file says another). Runs missed while the environment was off run once when it wakes, unless the routine says to skip them.",
+  "description": "Runs a routine on a schedule, in your time zone unless the routine names another. Runs missed while the environment was off run once when it's back, unless the routine says to skip them.",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
   "contributes": {

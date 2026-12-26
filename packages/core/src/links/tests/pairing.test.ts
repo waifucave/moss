@@ -1,5 +1,6 @@
 // Pairing without an account: the QR and the short code, the four words, the card, the pair credential and the group
 // at the handshake (a local stand-in for lane I's service), and three devices that pair and then link.
+import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { hkdfSync } from "node:crypto";
 import { mkdtempSync } from "node:fs";
@@ -113,6 +114,31 @@ async function waitFor(cond: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe("pairing", () => {
+  test("each side is told that it is paired once its own drive holds the pairing; one whose drive refuses it is told so, and isn't paired", async () => {
+    const real = fsWriteIo.flush!;
+    try {
+      for (const refuses of [false, true]) {
+        const net = new MemoryNetwork();
+        const a = await device(net, "Studio"), b = await device(net, "Laptop"), w = await toWords(a, b);
+        const drive = Promise.withResolvers<void>();
+        fsWriteIo.flush = async (path, kind) => { await drive.promise; if (refuses) throw new Error("no space left"); return real(path, kind); };
+        const confirmed = [a, b].map((d) => d.pairing.confirm(w.id, w.hostWords, { terminal: true }).then(() => "told", (e: Error) => e.message));
+        await Bun.sleep(80);
+        expect([a, b].map((d) => d.pairing.get(w.id)?.status)).toEqual(["confirmed", "confirmed"]);
+        drive.resolve();
+        const said = await Promise.all(confirmed);
+        await Bun.sleep(30);
+        if (refuses) {
+          expect([a, b].map((d) => [d.pairing.get(w.id)?.status, d.registry.list().length])).toEqual([["failed", 1], ["failed", 1]]);
+          expect(said.some((x) => x !== "told")).toBe(true);
+        } else {
+          await waitFor(() => [a, b].every((d) => d.pairing.get(w.id)?.status === "paired" && d.registry.list().length === 2));
+        }
+        fsWriteIo.flush = real;
+      }
+    } finally { fsWriteIo.flush = real; }
+  });
+
   test("a device removed in the same step its pair is recorded: the record is refused, the pairing ends refused, and the pair's items are gone", async () => {
     const net = new MemoryNetwork();
     const a = await device(net, "Studio");
@@ -475,6 +501,8 @@ describe("pairing", () => {
       const done = paired(second, view.pairingId);
       await second.pairing.confirm(view.pairingId, view.words!, { terminal: true });
       await done;
+      // The phone's side is written down; the host's may take its drive a moment longer.
+      for (let i = 0; i < 500 && host.registry.pairWith(second.key.id) === undefined; i++) await Bun.sleep(10);
       expect(host.registry.phoneFamily(second.key.id)).toEqual([first.key.id, second.key.id]);
       expect(host.registry.pairWith(second.key.id)).toBeDefined();
       expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();

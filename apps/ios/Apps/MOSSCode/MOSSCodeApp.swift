@@ -31,6 +31,9 @@ struct MOSSCodeApp: App {
         #else
         engine = nil
         #endif
+        // Siri may start the app without a window: what it asks goes over this client.
+        PhoneDoors.shared.client = engine
+        PhoneDoors.shared.namesChanged = { MOSSCodeShortcuts.updateAppShortcutParameters() }
     }
     var body: some Scene {
         WindowGroup { MossCodeRoot(engine: engine).phoneBrowserSheet(phoneBrowser)

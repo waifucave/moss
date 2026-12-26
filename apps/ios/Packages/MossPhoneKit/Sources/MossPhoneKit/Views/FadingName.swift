@@ -53,6 +53,19 @@ struct FadeFit: Layout {
     }
 }
 
+/// An icon and a name that fades, for a row of a list. The name alone is measured: a whole `Label` asked there for the size it wants
+/// answers with its icon's, and the name would have no room at all.
+struct FadingLabel: View {
+    let name: String
+    let icon: MossIcon
+    var wrapLines = 3
+    init(_ name: String, moss icon: MossIcon, wrapLines: Int = 3) { self.name = name; self.icon = icon; self.wrapLines = wrapLines }
+
+    var body: some View {
+        Label { Text(name).fadesWhenLong(wrapLines: wrapLines) } icon: { Image(uiImage: icon.template(side: 20)).renderingMode(.template) }
+    }
+}
+
 /// Text of several lines held to about `lines` of them, its foot faded where there is more; the whole of it once `open`.
 struct Folded: ViewModifier {
     let open: Bool

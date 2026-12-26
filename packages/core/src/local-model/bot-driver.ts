@@ -13,7 +13,7 @@
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { BotSessionContext, DriverFactory } from "../bots/service";
 import { ContractError } from "../contracts/common";
-import { isLocalModel, LOCAL_MODEL_GONE, type LocalModelPresence } from "./address";
+import { isLocalModel, localModelGone, type LocalModelPresence } from "./address";
 import { caughtUp, type Meanwhile } from "./meanwhile";
 import { WAITING_NOTE, WAITING_TEXT, type Offline, type RoutineOffline } from "./offline";
 
@@ -88,8 +88,9 @@ class LocalAwareDriver implements SessionDriver {
     const model = this.#ctx.current().model;
     if (isLocalModel(model)) {
       if (local === undefined) {
-        ctl.record({ type: "agent_error", threadId: this.#ctx.sessionId, message: LOCAL_MODEL_GONE, code: "local_model_unavailable" });
-        return { reason: "failed", failure: "error", text: LOCAL_MODEL_GONE };
+        const why = localModelGone();
+        ctl.record({ type: "agent_error", threadId: this.#ctx.sessionId, message: why, code: "local_model_unavailable" });
+        return { reason: "failed", failure: "error", text: why };
       }
       return this.#onLocal(input, ctl);
     }
@@ -128,7 +129,7 @@ class LocalAwareDriver implements SessionDriver {
       ctl.record(e);
     };
     const held: { type: string; [k: string]: unknown }[] = [];
-    const watched: TurnControl = Object.create(ctl, { record: { value: seen } }) as TurnControl;
+    const watched: TurnControl = Object.create(ctl, { record: { value: seen }, alive: { value: () => { if (!left) answered = true; } } }) as TurnControl;
     const own = this.#run(this.#own, this.#caughtUp(input), watched);
     const first = await Promise.race([own, leaving]).finally(() => clearTimeout(silent));
     if (first === "left") {

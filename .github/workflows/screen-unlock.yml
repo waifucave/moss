@@ -1,0 +1,38 @@
+name: screen-unlock
+
+# MOSS Screen's unlocking on a runner's own lock screen, with the permissions it has (native/screen/macos, UnlockRun.swift). The runner's password is
+# nobody's to know, so it stays locked: the password in use is one made up for an account of this run's own, and no line prints it.
+on:
+  push:
+    branches: ['lane/ctl-unlock-the-screen']
+    paths:
+      - native/screen/macos/**
+      - .github/workflows/screen-unlock.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unlock:
+    name: unlocking, up to the last key · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the harness
+        timeout-minutes: 10
+        run: swift build -c release --package-path native/screen/macos --product screen-harness
+      - name: An account for this run, and the lock screen
+        timeout-minutes: 9
+        run: |
+          export MOSS_RUN_USER=moss-run MOSS_RUN_PASSWORD="Ab$(openssl rand -hex 7)"
+          echo "::add-mask::$MOSS_RUN_PASSWORD"
+          sudo sysadminctl -addUser "$MOSS_RUN_USER" -fullName "Made for this run" -password "$MOSS_RUN_PASSWORD" 2>&1 | grep -v -i password | sed "s/^/[screen] $SCREEN_RUNNER account: /" || true
+          native/screen/macos/.build/release/screen-harness unlock

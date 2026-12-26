@@ -5,7 +5,8 @@ import XCTest
 final class ComposerRowUITests: XCTestCase {
     func testEverythingInTheComposerRowLiesInsideIt() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation"] + ["-stillMotion", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        // (No card waits: that one has the box, and scrolls in it.)
+        app.launchArguments = ["-screen", "conversation", "-scenario", "quiet"] + ["-stillMotion", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let row = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the composer's bar is drawn")

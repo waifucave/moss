@@ -75,6 +75,13 @@ describe("the scroll bars row's reading", () => {
       expect(sample.trackRgb).toEqual([track, track, track]);
       expect(sampleProblems(scheme, sample)).toEqual([]);
     }
+    // MOSS's message box is glass: over a bubble its track has the bubble's tint, and a grey thumb over it shows some of it (as run 51666766678 read it). A
+    // thumb with a colour of its own is still none.
+    const over = (track: number[], thumb: number[]) => ({ track: "", thumb: "#thumb", run: 67, mid: { x: 0, y: 0 }, trackRgb: track, thumbRgb: thumb });
+    expect(sampleProblems("light", over([0xFF, 0xD7, 0xCB], [0xC1, 0xA3, 0x9A]))).toEqual([]);
+    expect(sampleProblems("dark", over([0x4F, 0x1D, 0x16], [0x79, 0x54, 0x4F]))).toEqual([]);
+    expect(sampleProblems("light", over([0xFF, 0xD7, 0xCB], [0x40, 0x80, 0xC0])).join("")).toContain("not a neutral grey");
+    expect(sampleProblems("light", over([0xFF, 0xD7, 0xCB], [0xC1, 0x60, 0x50])).join("")).toContain("not a neutral grey");
     // No thumb drawn: nothing to sample.
     expect(sampleBar(pngOf(40, 100, () => [0xFF, 0xFF, 0xFF]), { x: 0, y: 0, w: 40, h: 100, br: 0, bt: 0, bb: 0 })).toBeUndefined();
   });

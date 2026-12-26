@@ -10,7 +10,9 @@ export interface RowBlock<M> {
   /** Where it begins in the conversation. */
   at: number;
   rows: readonly M[];
-  /** The message after its last one, for whether the last shows its time. */
+  /** The message before its first one, for whether a time stands over the first. */
+  before?: M;
+  /** The message after its last one. */
   after?: M;
   /** What the person says next after its last message (the option of a choice they took). */
   said?: string;
@@ -35,9 +37,9 @@ export function rowBlocks<M extends Row>(rows: readonly M[], before: readonly Ro
   const out: RowBlock<M>[] = [];
   let said: string | undefined;
   for (let n = cuts.length - 1; n >= 0; n--) {
-    const at = cuts[n]!, end = cuts[n + 1] ?? rows.length, key = keyOf(rows[at]!), after = rows[end], old = known.get(key);
-    const same = old !== undefined && old.rows.length === end - at && old.after === after && old.said === said && old.at === at && old.rows.every((m, i) => m === rows[at + i]);
-    out.push(same ? old : { key, at, rows: rows.slice(at, end), draws: rows.slice(at, end).some(draws), ...(after !== undefined ? { after } : {}), ...(said !== undefined ? { said } : {}) });
+    const at = cuts[n]!, end = cuts[n + 1] ?? rows.length, key = keyOf(rows[at]!), after = rows[end], prev = rows[at - 1], old = known.get(key);
+    const same = old !== undefined && old.rows.length === end - at && old.after === after && old.before === prev && old.said === said && old.at === at && old.rows.every((m, i) => m === rows[at + i]);
+    out.push(same ? old : { key, at, rows: rows.slice(at, end), draws: rows.slice(at, end).some(draws), ...(prev !== undefined ? { before: prev } : {}), ...(after !== undefined ? { after } : {}), ...(said !== undefined ? { said } : {}) });
     for (let i = at; i < end; i++) if (rows[i]!.from === "user") { said = rows[i]!.text; break; }
   }
   return out.reverse();

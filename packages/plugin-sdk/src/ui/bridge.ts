@@ -50,6 +50,8 @@ export interface MountInfo {
   /** The plugin's client module, served from this layer's origin; absent for the `moss` layer, whose modules come
    *  with the runtime. */
   module?: string;
+  /** The plugin's page is still being built (`module` comes with the document's next load, by itself). */
+  preparing?: true;
   /** The plugin's stylesheets, served from this layer's origin. */
   css: readonly string[];
   /** The themes' sheets the core applies in this document, in the stack's order, after the plugin's own (§5.5):
@@ -94,6 +96,8 @@ export interface SpotEntryView {
   readonly pluginName: string;
   readonly bundled: boolean;
   readonly key?: string;
+  /** Its place, where its manifest names one. */
+  readonly order?: number;
   readonly fields: Readonly<Record<string, unknown>>;
 }
 
@@ -224,7 +228,8 @@ export type LayerMessage =
   | { type: "child-gone"; child: string; reason: string }
   /** A child frame's document loads again, from this fresh single-use URL (it must frame a layer installed after it
    *  was served). */
-  | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true }
+  | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true;
+    /** What stood there wasn't the part yet: the frame's height so far says nothing of its own. */ first?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
   | { type: "window"; narrow: boolean; opaque?: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
@@ -246,6 +251,8 @@ export type LayerMessage =
   /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
    *  (`cannot`), and why the last press came to nothing (`problem`). */
   | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
+  /** The window's shell only: the window is small in a corner now, while an agent works with the screen, or itself again. */
+  | { type: "small"; on: boolean }
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
@@ -265,7 +272,7 @@ export type LayerMessage =
   | { type: "rect-query"; id: string; child: string }
   /** An MCP Apps page's view of a tool call (`<AppView call>`): its content height as the page last said it, or that the page
    *  can't be shown (the tool's text result is what shows then). */
-  | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true };
+  | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true; /** Whether it says it can be shown larger. */ can?: boolean; /** It asks for its larger place, or back to its own. */ asks?: "larger" | "back" };
 
 
 /** What the side panel shows live and can float: a tab of the browser, or another environment's screen. */
@@ -273,10 +280,14 @@ export type PanelFloat =
   | { kind: "page"; tab: string }
   | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
 
+/** What the app kept of this window (its shell's own data), and of every box: the words, and how many files stood by them. */
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number }> }
+
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
  *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
- *  shows live: float it in a small window above the other apps, or end that. */
+ *  shows live: float it in a small window above the other apps, or end that. `enlarge`: this window is small while an agent works with the screen, and
+ *  the person wants it at its size again. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
   | { op: "drop"; session: string; outside?: boolean }
@@ -285,6 +296,7 @@ export type SessionWindowAsk =
   | { op: "main"; session?: string }
   | { op: "float"; session: string; of: PanelFloat }
   | { op: "unfloat" }
+  | { op: "enlarge" }
   | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */
@@ -401,6 +413,8 @@ export interface LayerBridge {
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
   holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
+  /** Somebody is typing in this document, or isn't any more (typing.ts): the window isn't loaded anew under them. */
+  typing?(on: boolean): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
   /** A fresh URL for a stopped child. For the calling frame itself only its parent gets the URL. */
@@ -448,6 +462,13 @@ export interface LayerBridge {
   /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
    *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
   sessionWindow?(mount: string, ask: SessionWindowAsk): void;
+  /** The app's own parts only (main checks it): what this window had open and what stands in its boxes, kept on this computer for when a window opens
+   *  again (`useKeptHere`). `kept` answers at once, so a window's first frame has it; `keepFile` gives a word for a file the person attached, whose
+   *  place only main knows; `keptFiles` reads the files that stood in a box, without those that are gone. */
+  kept?(mount: string): KeptHere | undefined;
+  keep?(mount: string, what: { window: unknown } | { box: string; words: string; files: readonly string[] }): void;
+  keepFile?(mount: string, file: File | string): Promise<string | undefined>;
+  keptFiles?(mount: string, box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). One the engine can't take
    *  yet (its side is still starting; nothing ran) fails as `NOT_YET_ERROR`. */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
@@ -477,8 +498,9 @@ export interface LayerBridge {
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
    *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. `gone`: its place is no
-   *  longer drawn, so a file's page is closed, not kept behind. Absent: no pages. */
-  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null, gone?: true): Promise<{ state: "pending" | "shown" | "hidden" } | undefined>;
+   *  longer drawn, so a file's page is closed, not kept behind. `larger`: whether
+   *  the place is its larger one (undefined: it has none). The answer also has what is known of the page already. Absent: no pages. */
+  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null, gone?: true, larger?: boolean): Promise<{ state: "pending" | "shown" | "hidden"; height?: number; can?: true } | undefined>;
   /** Opens the app's own page for a plugin's OK card the part `mount` places (navigation, never an answer): the card
    *  whole, with its Review (the owner's ruling, 2026-11-13). The user's click only. True when it opened. */
   cardPage?(mount: string, cardId: string): Promise<boolean>;

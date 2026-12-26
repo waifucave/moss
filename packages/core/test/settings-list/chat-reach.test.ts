@@ -70,7 +70,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect([unknown(ios), unknown(android)]).toEqual([[], []]);
     // What a phone keeps itself is its own page, "This phone".
     const page = /listOf\(("Environments"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
-    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built"]);
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built"]);
     expect(BY_HAND.phone.where).toContain("On the phone");
   });
 
@@ -103,7 +103,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
   test("each field of a bot and of a routine a person edits is one the tools take", async () => {
     const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
     const { act, calls } = chat();
-    const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
+    const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, ownWork: false, face: { material: "glow" } };
     const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBot" } };
     for (const f of fields("BotEdit")) {
       if (elsewhere[f] !== undefined) continue;
@@ -264,7 +264,8 @@ describe("who started the turn", () => {
       .toEqual(["Change this bot?", { Bot: "Pip", ID: "pip", "New name": "Juniper", "Visual answers": "Off", Color: "mint", ...by }]);
     expect(await card("device.relay.set", { mode: "custom", url: "https://relay.example.com" })).toEqual(["Change the relay your devices use?", { Relay: "Your own server", Address: "https://relay.example.com", ...by }]);
     // One that has a card of ours in any turn has one here too, not two.
-    expect(await card("tool.setPermission", { server: "files", permission: "allow" })).toEqual(["Always allow these tools?", { "Tools of": "files", ...by }]);
+    expect(await card("tool.setPermission", { server: "files", permission: "allow" }, { "tool.permissions": { plugins: [{ pluginId: "files", server: "files", name: "Files", tools: [{ name: "Look", permission: "ask" }] }] } }))
+      .toEqual(["Always allow these tools?", { Plugin: "Files", Tools: "Look", Now: "Ask", To: "Always allow", ...by }]);
     expect(await card("reads.remove", { rule: "Read(~/Private/**)" })).toEqual(["Remove this read restriction?", { Rule: "Read(~/Private/**)", ...by }]);
   });
 
@@ -324,13 +325,13 @@ describe("who started the turn", () => {
     broker.close();
   });
 
-  test("Agents per bot is set in the person's own turn alone", async () => {
-    const entry = { id: "bots.agentsPerBot", section: "levels", title: "Agents per bot", kind: "number", value: 6, min: 1, max: 20, change: "yes", apps: ["moss"], belongs: "computer" };
+  test("Agents at once is set in the person's own turn alone", async () => {
+    const entry = { id: "bots.agentsPerBot", section: "levels", title: "Agents at once", kind: "number", value: 6, min: 1, max: 20, change: "yes", apps: ["moss"], belongs: "computer" };
     const set: unknown[] = [];
     const list = { list: async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [entry] }], choices: async () => [], set: async (_w: unknown, p: { value: unknown }) => { set.push(p.value); return { applied: true, entry: { ...entry, value: p.value } }; } } as never;
     expect((await chat({ list }).call("SettingsSet", { id: entry.id, value: 10 })).isError).toBe(false);
     const other = chat({ list, origin: () => "agent", started: () => ({ from: "agent", agent: "a_1", text: "" }) });
-    expect((await other.call("SettingsSet", { id: entry.id, value: 20 })).text).toBe("No change made. Agents per bot changes only when the person asks for it in a message of their own.");
+    expect((await other.call("SettingsSet", { id: entry.id, value: 20 })).text).toBe("No change made. Agents at once changes only when the person asks for it in a message of their own.");
     expect([set, other.cards.length]).toEqual([[10], 0]);
   });
 

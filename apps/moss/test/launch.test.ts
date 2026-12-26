@@ -134,7 +134,7 @@ describe("a packaged MOSS's key across restarts", () => {
     const key = new ProgramAnswerKey(fileVault(join(dir, "held", "key")));
     const state = await key.register(client, "studio0000000000000", () => true, [1]);
     expect(state.kind).toBe("refused");
-    expect(state.kind === "refused" && state.why).toContain("holds another answer key for MOSS");
+    expect(state.kind === "refused" && state.why).toContain("its key was changed");
     expect(calls).toBe(1);
     // Any other invalid request (a connection closing, say) is tried again.
     let other = 0;

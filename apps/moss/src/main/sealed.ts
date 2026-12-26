@@ -19,7 +19,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, programCardAnswerSigningInput, type Program, type AccessKind } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, KeptTicks, programCardAnswerSigningInput, type Program, type AccessKind, UNLOCK_OWN_CARD_ONLY, UnlockEntries } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -137,6 +137,8 @@ export class SealedFrames {
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
+  /** What the person ticked on a card that still waits: its page is drawn anew whenever the window takes the card back. */
+  private readonly ticked = new KeptTicks();
   /** Each sealed page's numbered press: "received", the press's own fresh report, one answer (press-bound.ts). */
   private readonly pressBound: PressBound;
 
@@ -145,6 +147,9 @@ export class SealedFrames {
   }
 
   /** The store takes the app's incoming cards off the core events and the re-reads. */
+  /** The cards that ask to unlock a screen, and whether they have a field for its password. */
+  unlocks = new UnlockEntries(async () => undefined);
+
   fromCore(card: unknown): void {
     const c = card as Partial<SealedCard>;
     if (c === null || typeof c !== "object" || typeof c.id !== "string" || typeof c.hash !== "string" || !Array.isArray(c.options)) return;
@@ -192,7 +197,19 @@ export class SealedFrames {
     this.dropChannels(id);
   }
 
+  /** The own page's word that the person changed a box: exactly the boxes ticked on it now. Ids the card has no box for change nothing. */
+  keepTicks(token: string, ids: readonly string[]): boolean {
+    const ch = this.channels.get(token), card = ch !== undefined && ch.element === OWN_ELEMENT ? this.cards.get(ch.cardId) : undefined;
+    return card !== undefined && this.ticked.keep(card, ids);
+  }
+
+  /** A card's boxes as its page draws them now. */
+  childrenOf(card: SealedCard): SealedCard["children"] {
+    return this.ticked.of(card);
+  }
+
   private dropChannels(cardId: string): void {
+    this.ticked.forget(cardId);
     for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId) this.channels.delete(t);
     this.spent.delete(cardId);
   }
@@ -374,6 +391,7 @@ export class SealedFrames {
     // The boxes: an approve is signed with exactly the ticked ids of boxes this card carries (each once), a deny with none, and a card whose
     // boxes can't be drawn whole is never approved. A part's own button carries no ticks, so it never approves a card that has boxes.
     if (!whole && opt.kind === "approve" && (card.children?.length ?? 0) > 0) return { error: CHILDREN_OWN_CARD_ONLY };
+    if (!whole && opt.kind === "approve" && this.unlocks.fieldOf(card.id) !== undefined) return { error: UNLOCK_OWN_CARD_ONLY };
     const ticks = checkTicks(card.children, opt.kind, children);
     if (!ticks.ok) return { error: ticks.why };
     this.channels.delete(token);

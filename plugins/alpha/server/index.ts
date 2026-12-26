@@ -35,7 +35,7 @@ const today = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const ready = (): StageStore => {
-  if (store === undefined) throw new Error("Alpha's stage isn't loaded yet");
+  if (store === undefined) throw new Error("Her stage isn't loaded yet");
   return store;
 };
 

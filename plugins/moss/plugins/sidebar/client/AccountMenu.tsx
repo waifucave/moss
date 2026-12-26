@@ -12,6 +12,12 @@ export function fullest(readings: readonly PlanUse[], now: number): PlanUse | un
   return readings.filter((r) => r.resetsAt === undefined || r.resetsAt > now).sort((a, b) => b.usedPercent - a.usedPercent)[0];
 }
 
+/** The plan's name, as the account row says it; none where its app named only itself. */
+export function planName(use: PlanUse | undefined): string | undefined {
+  const name = use?.plan?.trim() ?? "";
+  return name === "" || name.toLowerCase() === use?.source?.toLowerCase() ? undefined : name[0]!.toUpperCase() + name.slice(1);
+}
+
 /** `43% · resets Thu`; within a day, the hour. */
 export function planLine(use: PlanUse, now: number): string {
   const pct = `${Math.round(use.usedPercent)}%`;
@@ -26,8 +32,8 @@ export function PlanRing({ use, onOpen }: { use: PlanUse; onOpen: () => void }) 
   return (
     <button type="button" className="cl-sidebar__icon-button cl-sidebar__plan" aria-label={label} title={label} data-full={part >= 90 || undefined} onClick={onOpen}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <circle className="cl-sidebar__plan-ground" cx="8" cy="8" r="6.5" pathLength="100" />
-        <circle className="cl-sidebar__plan-part" cx="8" cy="8" r="6.5" pathLength="100" strokeDasharray={`${part} 100`} transform="rotate(-90 8 8)" />
+        <circle className="cl-sidebar__plan-ground" cx="8" cy="8" r="6" pathLength="100" />
+        <circle className="cl-sidebar__plan-part" cx="8" cy="8" r="6" pathLength="100" strokeDasharray={`${part} 100`} transform="rotate(-90 8 8)" />
       </svg>
     </button>
   );

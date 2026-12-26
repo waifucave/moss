@@ -1,10 +1,11 @@
 // Every test process gets its own temp root and nothing it makes outlives the run (per-process-tmp.ts).
 // The user's per-user temp folder reached ~878,000 entries because tests never cleaned up after themselves.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { perProcessTmp, removeTree } from "./per-process-tmp";
+import { runtimeSessionTemp } from "../src/fence/runtime-sockets";
+import { leftInSharedTemp, perProcessTmp, removeTree } from "./per-process-tmp";
 
 const until = async (what: string, check: () => boolean, ms: number): Promise<void> => {
   const deadline = Date.now() + ms;
@@ -35,6 +36,22 @@ describe("this test process runs inside its own temp root", () => {
     const child = Bun.spawn(["bun", "-e", "console.log(require('node:os').tmpdir())"], { env: { ...process.env }, stdout: "pipe" });
     expect((await new Response(child.stdout).text()).trim()).toBe(perProcessTmp.root!);
     await child.exited;
+  });
+});
+
+describe("the runtime's temp folders of the sessions a test runs", () => {
+  test("lie in this run's own root, and none in the folder the person's own MOSS uses", () => {
+    const temp = runtimeSessionTemp({ cwd: mkdtempSync(join(tmpdir(), "moss-runtime-temp-")), sessionId: crypto.randomUUID() })!;
+    expect(existsSync(temp)).toBe(true);
+    expect(temp.startsWith(`${realpathSync(perProcessTmp.root!)}/`)).toBe(true);
+    expect(leftInSharedTemp()).toEqual([]);
+  });
+
+  test("one that lies in the shared folder is named, another run's isn't", () => {
+    const shared = mkdtempSync(join(tmpdir(), "moss-shared-")), who = `moss-${process.getuid!()}`;
+    const mine = `-private-tmp-moss-test-Abc123-moss-home-x`;
+    for (const n of [mine, "-private-tmp-moss-test-Other1-moss-home-x", "-Users-someone-project"]) mkdirSync(join(shared, who, who, n), { recursive: true });
+    expect(leftInSharedTemp("/private/tmp/moss-test-Abc123", shared)).toEqual([mine]);
   });
 });
 

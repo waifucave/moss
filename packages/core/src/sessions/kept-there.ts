@@ -11,6 +11,7 @@ import { z } from "zod";
 import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
+import { InOrder, standing, type Goes } from "../links/in-order";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
 import { Meta as HandedMetaShape } from "../agents/hand-over";
@@ -31,6 +32,11 @@ export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z
   startedBy: z.object({ session: SessionId, atMost: z.enum(LEVELS) }).optional(), named: z.object({ title: z.string().max(400).optional() }).optional(),
   /** The person's message: its device, when it was sent, and what a talk says of it (`MethodContext.sent`). */
   sent: DEVICES_METHODS.peerSessionDeliver.params.pick({ device: true, sentAt: true, spoken: true }).optional(),
+  /** The person made it in a window of MOSS Code (`MethodContext.window`). An older MOSS leaves it out. */
+  window: z.literal(true).optional(),
+  /** The person's message, taken there from themselves: in a window, on the command line or from a phone (`MethodContext.person`). What a plugin passes on
+   *  of a talk, or the engine says for them, goes without it; an older MOSS leaves it out. */
+  person: z.literal(true).optional(),
 });
 export type KeptAct = z.infer<typeof KeptAct>;
 
@@ -41,13 +47,15 @@ const LIST_WAIT_MS = 3_000;
 export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
 
 export interface KeptThereOptions {
-  host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch">;
+  host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch"> & Partial<Pick<DurableSessionHost, "runsNowHere">>;
   /** How long a session that isn't listed yet is waited for. */
   waitMs?: number;
   /** Asks another of the person's environments (`AnyPlace.ask`). Without it nothing but a message goes there. */
   ask?(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown>;
   /** The person's message, taken to the environment that runs the session (`BotService.sendUserToSession`). */
-  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }>;
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput, person?: true): Promise<{ seq: number }>;
+  /** The environment that runs a bot's conversation now, by the lease (`BotService.computerFor`). Without it the session's own view says. */
+  botOn?(bot: string): string | undefined;
   /** Waits out the moment in which a session is handed over to the environment that runs it (`SessionMoves.settled`). */
   settled?(id: string): Promise<void>;
   /** The person opened a session (`SessionMoves.opened`). */
@@ -95,6 +103,9 @@ export class KeptThere {
 
   /** The same for a coding session and a bot's agent alone, whose acts are done where it is kept; undefined too where no environment can be asked. */
   acts(id: string): string | undefined { return this.asks && AGENTS.has(this.o.host.get(id)?.kind) ? this.keeper(id) : undefined; }
+
+  /** The other environment that runs the bots now, for a bot's conversation; undefined where it runs here. */
+  botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? (v.bot === undefined ? undefined : this.o.botOn?.(v.bot)) ?? v.computer : undefined; }
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
@@ -147,8 +158,8 @@ export class KeptThere {
     return this.act(computer, { method, params }, thing).catch((err: unknown) => { if (err instanceof OlderPlace) return older(); throw err; });
   }
 
-  /** The person's message to a session `computer` runs. */
-  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
+  /** The person's message to a session `computer` runs. `person`: they wrote it here themselves (`KeptAct.person`). */
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput, person?: true): Promise<{ seq: number }> { return this.o.send(computer, id, input, message, person); }
 
   /** A picture kept beside the session there; its place there. */
   async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> {
@@ -194,9 +205,12 @@ const DONE = new WeakMap<object, DoneOnce>();
 /** One of it for each environment's sessions. */
 const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d === undefined) DONE.set(host, d = new DoneOnce()); return d; };
 
+const ORDER = new WeakMap<object, InOrder>();
+const orderOf = (host: object): InOrder => { let l = ORDER.get(host); if (l === undefined) ORDER.set(host, l = new InOrder()); return l; };
+
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by, once, startedBy, named, sent } = KeptAct.parse(raw);
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+  const { method, params, phone, by, once, startedBy, named, sent, window, person } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -210,7 +224,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key!] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (!AGENTS.has(o.host.get(id)?.kind) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (lives.bot === true ? o.host.get(id)?.kind !== "bot" || o.host.runsNowHere?.(id) === false : (lives.chats === true ? o.host.get(id) === undefined : !AGENTS.has(o.host.get(id)?.kind)) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
@@ -218,10 +232,14 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   // (Still starting: asked again until it is up, `AnyPlace.ask`; an older one takes it as one that can't be reached yet.)
   if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.", { reason: "starting" });
   try {
-    return await doneOnce(o.host).run(once, async () => run(params, {
+    // (In the order they came, as those pressed here: links/in-order.ts.)
+    const at = standing(method, params);
+    const act = (goes?: Goes): Promise<unknown> => doneOnce(o.host).run(once, async () => { const doing = run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }),
-    }));
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }), ...(person === undefined ? {} : { person }),
+      ...(goes === undefined || at?.says !== true ? {} : { stands: goes.stands }),
+    }); goes?.begun(); return doing; });
+    return await (at === undefined ? act() : orderOf(o.host).run(at, act));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
@@ -232,6 +250,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
 const At = z.number().finite().nonnegative();
 const Told = z.object({
   id: SessionId,
+  inputHint: HandedMetaShape.shape.inputHint,
   title: z.string().max(400).optional(), titleBy: z.enum(["user", "spawn", "engine"]).optional(), pinned: z.boolean().optional(), label: z.string().max(200).optional(), under: SessionId.nullable().optional(), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), archived: z.boolean().optional(), archivedWhy: z.string().max(300).optional(),
   at: z.object({ title: At.optional(), pinned: At.optional(), archived: At.optional(), transcript: At.optional(), pins: At.optional(), label: At.optional(), under: At.optional() }),
   settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional(), awake: z.literal(true).optional(), project: z.object({ id: SessionId, name: z.string().max(400) }).nullable().optional() }).optional(),

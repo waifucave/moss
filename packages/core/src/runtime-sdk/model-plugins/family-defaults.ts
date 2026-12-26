@@ -79,6 +79,12 @@ export const MOVED_DEFAULTS: Readonly<Record<string, { from: FamilyChoice; to: s
   claude: { from: { model: "claude-opus-5.5", effort: "medium" }, to: "claude-opus-5.6" },
 };
 
+/** Providers whose own model is the default for somebody who chose that provider and has NOTHING else, whatever its strength (the owner, 2026-12-24, for MOSS
+ *  Cloud: free, and without this its one, weak, model would leave a person who took it without a default). Beside any other provider it recommends nothing. */
+export const ALONE_DEFAULTS: Readonly<Record<string, FamilyChoice>> = {
+  "moss-cloud": { model: "moss-cloud/claude-haiku-5-5", effort: "high" },
+};
+
 export const FAMILY_DEFAULTS: Readonly<Record<string, FamilyDefault>> = {
   // The owner's: Opus 5.6 since 2026-12-23. Opus 5.5 answers where a provider doesn't serve it, and for an organisation that allows no data
   // retention, which 5.6 needs (`model-retention.ts`).

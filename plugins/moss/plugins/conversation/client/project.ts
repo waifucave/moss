@@ -26,6 +26,8 @@ export interface Projection {
   turn: TurnState;
   /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
   came: ReadonlyMap<string, number>;
+  /** The person's own last message, one that waits over the box too: a higher number is a message they just sent. 0: none here. */
+  sent: number;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -92,6 +94,8 @@ function pictureUrl(e: CoreEvent): string | undefined {
 }
 
 /** The longest command a call keeps for its opened row. */
+/** After its wait an asked-again provider either fails again (the next word of it) or answers: with nothing said for this long, it answers. */
+const RETRY_ANSWERS_MS = 5_000;
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
@@ -225,10 +229,17 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
-    if (seq !== undefined) marked.set(seq, item);
+    if (seq !== undefined) {
+      marked.set(seq, item);
+      if (item.kind === "agent-report") item.seq = seq;
+    }
     if (e.disposition === "queued") item.delivery = { state: "queued" };
     return item;
   };
+
+  /** What a bot sent, by its place in the log. */
+  const botsAt = (seq: number | undefined): BotItem | FilesItem | undefined =>
+    seq === undefined ? undefined : items.find((x): x is BotItem | FilesItem => (x.kind === "bot" || x.kind === "files") && x.seq === seq);
 
   /** The model has it now. One that stood over the box until then takes its place where that happened, not where it was typed. */
   const taken = (item: (ConversationItem & { delivery?: Delivery }) | undefined): void => {
@@ -280,6 +291,28 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
         else if (delta.trim() !== "") {
           const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
+        turn = { running: true, phase: "working" };
+        break;
+      }
+      // The provider is asked again. (The first time is over in a moment: only from the second on is it worth a word.)
+      case "provider_retry": {
+        const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
+        if (!turn.running || attempt === undefined || attempt < 2 || maxRetries === undefined) break;
+        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
+        break;
+      }
+      // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what
+      // is there already (a bot's own bubbles come beside its words, and a second view of the same session is told again).
+      case "reply_bubble": {
+        const text = str(e.text) ?? "";
+        if (e.first !== true || text.trim() === "") break;
+        const open = streaming ? byId.get(streaming) : undefined;
+        if (open && open.kind === "bot") { if (text.length > open.text.length) open.text = text; takeThread(open); }
+        else {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text, streaming: true });
           takeThread(item);
           streaming = item.id;
         }
@@ -442,6 +475,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
               ...(str(o.preview) ? { preview: str(o.preview)! } : {}),
             })),
             multiSelect: q.multiSelect === true,
+            ...(str(q.plan) ? { plan: str(q.plan)! } : {}),
           })),
         });
         turn = { running: true, phase: "waiting" };
@@ -477,7 +511,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "continuity_warning": {
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {
@@ -568,12 +602,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const why = oneLine(e.why, 500);
         for (const n of seqsOf(e.messages)) {
           const item = marked.get(n);
+          if (e.takenBack === true) { const gone = item ?? botsAt(n), at = gone === undefined ? -1 : items.indexOf(gone); if (at >= 0) items.splice(at, 1); continue; }
           if (item === undefined) continue;
           if (state === "taken") taken(item);
-          else if (e.takenBack === true) { const at = items.indexOf(item); if (at >= 0) items.splice(at, 1); }
           else if (state === "waiting") item.delivery = { state: "queued" };
           else if (state === "not_delivered") item.delivery = { state: "not_delivered", ...(why ? { why } : {}) };
         }
+        break;
+      }
+      case "message_changed": {
+        // A bot corrected a message of its own: its words, or the line over files it sent without any.
+        const item = botsAt(num(e.of)), text = str(e.text);
+        if (item !== undefined && text !== undefined) { if (item.kind === "bot") item.text = text; else item.caption = text; }
         break;
       }
       case "agent_start_refused": {
@@ -593,5 +633,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
-  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);
+  return { items: visible, came, sent, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

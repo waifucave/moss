@@ -80,6 +80,9 @@ export interface LinkTransportOptions {
    *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
   onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
+  /** Whether a pairing with this device is confirmed here and being written down. A removed device that dials in then (the other side wrote it
+   *  down first) hears "not yet", as at a first pairing, and dials again; it gets no link before it is written down here. */
+  pairing?: (peer: string) => boolean;
   /** The person's devices as one group (links/one-group.ts): what a computer that is out hears at this door in place of a
    *  bare refusal, and what this one makes of it when it is told so elsewhere. A removed device gets no link either way. */
   group?: {
@@ -204,6 +207,10 @@ function endedFor(err: Error, extra: Record<string, unknown>): Error {
 /** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
 const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
+// A wire write only hands bytes to the wire. Even a failed write isn't proof the peer didn't take the command.
+const toolUnanswered = (peer: string) => new ContractError("offline", "The command may have run on the other environment. Check before running it again.", { peer, method: "tool.run", lostInFlight: true });
+const toolUnsent = (peer: string) => new ContractError("offline", "The connection closed before the command was sent.", { peer, method: "tool.run", notSent: true });
+
 function errorToWire(err: unknown): { code: string; message: string; detail?: unknown } {
   if (err instanceof ContractError) return err.toJSON();
   return { code: "failed", message: err instanceof Error ? err.message : String(err) };
@@ -243,8 +250,6 @@ export class MossLinkTransport implements LinkTransport {
     this.#offs.push(opts.wire.onIncoming(ALPN_LINK, (conn) => void this.#accept(conn)));
     this.#offs.push(opts.registry.watch((c) => {
       if (c.type === "revoked") this.#revoked(c.id, c.parted === true);
-      // Back after a removal: a link of its own, with nothing of the one that was cut.
-      else if (c.type === "added" && this.#links.get(c.device.id)?.revoked === true) this.#links.delete(c.device.id);
     }));
     this.#schedule();
   }
@@ -424,6 +429,10 @@ export class MossLinkTransport implements LinkTransport {
 
   #link(peer: string): PeerLink {
     let l = this.#links.get(peer);
+    // Back after a removal: a link of its own, with nothing of the one that was cut. Its record says it is back, also while whoever
+    // paired it hasn't been told yet (the drive still takes it).
+    const d = l?.revoked === true ? this.#o.registry.get(peer) : undefined;
+    if (d !== undefined && d.revokedAt === undefined) l = undefined;
     if (!l) {
       l = new PeerLink(peer, this);
       this.#links.set(peer, l);
@@ -438,12 +447,14 @@ export class MossLinkTransport implements LinkTransport {
     }
     const peer = await deviceIdFor(conn.peerKey);
     const d = this.#o.registry.get(peer);
-    if (d !== undefined && d.revokedAt !== undefined && this.#o.group?.told(peer) === true) {
+    const pairing = d?.revokedAt !== undefined && this.#o.pairing?.(peer) === true;
+    if (d !== undefined && d.revokedAt !== undefined && !pairing && this.#o.group?.told(peer) === true) {
       new Session(conn, new PeerLink(peer, this), this, this.#o.group).start();
       return;
     }
     if (!d || d.revokedAt !== undefined) {
-      conn.close(d ? CLOSE_REVOKED : CLOSE_UNPAIRED, d ? "the device was revoked" : "not a paired device");
+      const revoked = d !== undefined && !pairing;
+      conn.close(revoked ? CLOSE_REVOKED : CLOSE_UNPAIRED, revoked ? "the device was revoked" : "not a paired device");
       return;
     }
     const link = this.#link(peer);
@@ -587,6 +598,11 @@ class PeerLink implements Link {
     return this.#best !== undefined;
   }
 
+  get computer(): boolean {
+    const d = this.#t.opts.registry.get(this.peer);
+    return d !== undefined && d.runsCore && d.kind !== "phone" && d.kind !== "browser";
+  }
+
   /** A ready session, dialling one if needed; `offline` when none comes. */
   async ready(signal?: AbortSignal): Promise<Session> {
     if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
@@ -647,7 +663,13 @@ class PeerLink implements Link {
     // Resolve the public request with the session's promise as soon as the connection is ready.
     // No intermediate rejected copy is created for the dropped-request diagnostic.
     const asked = new WatchedRequest<R>((resolve, reject) => {
-      void this.ready(opts.signal).then((s) => {
+      void this.ready(opts.signal).then((selected) => {
+        // A hello can win between ready() and this continuation. No request id or wire write yet:
+        // take the current connection once, including its feature checks. Never resend a written command.
+        const command = method === "tool.run" && this.computer;
+        if (command && opts.signal?.aborted) throw new ContractError("cancelled", "the request was cancelled");
+        const s = command ? this.#best : selected;
+        if (!s) throw toolUnsent(this.peer);
         // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
         // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
         if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
@@ -1096,7 +1118,7 @@ class Session {
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
       if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
-      // Calls end with it: the log says how it closed (the calls themselves only say the peer can't be reached). Method names, never params.
+      // Calls end with it: the log says how it closed. Method names, never params.
       const waiting = [...this.#pending].filter(([id]) => id !== 0).map(([, p]) => p.method);
       if (!this.#ended && waiting.length > 0) {
         this.#t.opts.log?.(`links: ${this.#link.peer}: a connection closed with ${waiting.length} call${waiting.length === 1 ? "" : "s"} waiting (${[...new Set(waiting)].slice(0, 3).join(", ")}): code ${c.code}, ${c.local ? "closed here" : "closed by the peer or the network"}${this.retiring ? ", a newer connection had taken over" : ""} (${dialErrorText(new Error(c.reason))})`);
@@ -1248,8 +1270,7 @@ class Session {
    *  other. Read at each check, since a path can change from a relay's to a direct one while the link stays. */
   liveness(): { keepaliveMs: number; idleTimeoutMs: number; direct: boolean } {
     const o = this.#t.opts;
-    const d = o.registry.get(this.#link.peer);
-    const computer = d !== undefined && d.runsCore && d.kind !== "phone" && d.kind !== "browser";
+    const computer = this.#link.computer;
     let path: string | undefined;
     try { path = this.conn.path().kind; } catch { path = undefined; }
     if (computer && path !== undefined && path !== "relay") return { keepaliveMs: o.directKeepaliveMs, idleTimeoutMs: o.directIdleTimeoutMs, direct: true };
@@ -1295,12 +1316,16 @@ class Session {
     this.closeWhenIdle();
   }
 
-  /** The grace closes a retired session, unless streams still run on it and it is healthy (S3): a transfer isn't cut
-   *  because a new path opened. A silent one is closed by `tick` anyway. */
+  /** The grace retires idle connections. As with streams, let a command drain on the healthy connection
+   *  that owns its request id. Its own deadline, cancellation and the silence check still apply. */
   #armRetireGrace(): void {
     this.#t.opts.clock.setTimeout(() => {
       if (this.#ended) return;
-      if (this.#streams.size > 0 && this.silentFor() < this.liveness().idleTimeoutMs) {
+      // The holder only keeps the call id for input and cancellation while running. It has no
+      // result lookup after completion, so this connection's reply is the only definitive answer.
+      const command = this.#servingTools > 0 || this.#replyLeaving() ||
+        (this.#pending.size > 0 && this.#link.computer && [...this.#pending.values()].some((p) => p.method === "tool.run"));
+      if ((this.#streams.size > 0 || command) && this.silentFor() < this.liveness().idleTimeoutMs) {
         this.#armRetireGrace();
         return;
       }
@@ -1317,13 +1342,18 @@ class Session {
   peerReady = false;
   /** Requests this side is still answering. */
   #serving = 0;
+  #servingTools = 0;
+  #lastToolReply = Number.NEGATIVE_INFINITY;
+  #replyLeaving(): boolean {
+    return this.clock.monotonic() - this.#lastToolReply < RETIRE_LINGER_MS;
+  }
   #lingering = false;
 
   /** A retired session closes once nothing is in flight either way: no request of ours waiting, none of the peer's
    *  being answered here, no stream open. Only the side that dialled it closes it (both sides rank alike, so both
    *  retire it), only once the peer is known to use a newer one (until it has heard of that one it still sends requests
    *  here, and a close would end them as "can't be reached"), and only after a short linger, since closing a QUIC connection drops bytes not yet sent: the last
-   *  answer must reach the peer first. The grace timer closes it anyway. */
+   *  answer must reach the peer first. A command answered during the linger gets the same chance to leave. */
   /** @internal */
   closeWhenIdle(): void {
     if (!this.retiring || this.#ended || !this.conn.outbound || this.#lingering || !this.#link.peerMovedOn(this)) return;
@@ -1331,7 +1361,8 @@ class Session {
     this.#lingering = true;
     this.#t.opts.clock.setTimeout(() => {
       this.#lingering = false;
-      if (this.#pending.size === 0 && this.#serving === 0 && this.#streams.size === 0) this.close(CLOSE_SUPERSEDED, "a newer connection took over");
+      if (this.#replyLeaving()) this.closeWhenIdle();
+      else if (this.#pending.size === 0 && this.#serving === 0 && this.#streams.size === 0) this.close(CLOSE_SUPERSEDED, "a newer connection took over");
     }, RETIRE_LINGER_MS);
   }
 
@@ -1348,7 +1379,8 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
-      p.reject(endedFor(err, { method: p.method }));
+      p.reject(p.method === "tool.run" && this.#link.computer && isContractError(err, "offline")
+        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method }));
     }
     this.#pending.clear();
     for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
@@ -1391,10 +1423,17 @@ class Session {
     const bytes = frame(spliceLast(headBytes, payload));
     this.#lastOut = this.#t.opts.clock.monotonic();
     const t1 = t0 === undefined ? 0 : performance.now();
+    const command = head[2] === "tool.run" && this.#link.computer;
+    let lane: WireStream;
     try {
-      await this.#lane(priority).write(bytes);
+      lane = this.#lane(priority);
     } catch {
-      throw offline(this.#link.peer);
+      throw command ? toolUnsent(this.#link.peer) : offline(this.#link.peer);
+    }
+    try {
+      await lane.write(bytes);
+    } catch {
+      throw command ? toolUnanswered(this.#link.peer) : offline(this.#link.peer);
     }
     // Measured only: the head and frame made, and the lane's write until it took the bytes.
     if (t0 !== undefined) mountTrace(`split linkOut: frame ${(t1 - t0).toFixed(3)}, laneWrite ${(performance.now() - t1).toFixed(3)}`);
@@ -1442,7 +1481,12 @@ class Session {
         settle();
         reject(e);
       };
-      if (opts.timeoutMs !== undefined) p.timer = clock.setTimeout(() => p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`)), opts.timeoutMs);
+      if (opts.timeoutMs !== undefined) p.timer = clock.setTimeout(() => {
+        if (method === "tool.run" && this.#link.computer) {
+          const uncertain = toolUnanswered(this.#link.peer);
+          p.reject(new ContractError("timeout", `The reply timed out. ${uncertain.message}`, uncertain.detail));
+        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`));
+      }, opts.timeoutMs);
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
@@ -1617,6 +1661,8 @@ class Session {
 
   async #serve(lane: number, id: number, method: string, params: unknown): Promise<void> {
     this.#serving++;
+    const command = method === "tool.run" && this.#link.computer;
+    if (command) this.#servingTools++;
     try {
       let ok = true;
       let value: unknown;
@@ -1630,9 +1676,11 @@ class Session {
       if (this.#ended) return;
       const t1 = t0 === undefined ? 0 : performance.now();
       await this.#reply(lane, id, ok, value).catch(() => undefined);
+      if (command) this.#lastToolReply = this.clock.monotonic();
       // Measured only: the holder's handler whole, and the answer encoded, framed and taken by the lane.
       if (t0 !== undefined) mountTrace(`split ${TRACED_IN.get(method)}: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
     } finally {
+      if (command) this.#servingTools--;
       this.#serving--;
       this.closeWhenIdle();
     }

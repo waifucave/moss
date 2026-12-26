@@ -15,6 +15,10 @@ import { readCalls } from "./fake-core/fake-daemon";
 import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
 import { FIXTURES, mossViews, folderView } from "./fake-core/registry";
 import { FAKE_CODE_SESSION } from "./fake-core/fake-daemon";
+import { typedSwap } from "./typed-swap";
+
+/** `src/layer/place.ts`. */
+const PREPARING = "This part is being prepared…";
 
 const root = join(import.meta.dir, "..");
 const ci = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
@@ -23,7 +27,7 @@ const enabled = ci || (localElectron !== undefined && localElectron !== "");
 const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
 const exe = process.platform === "win32" ? ".exe" : "";
 
-interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string; url: string; osPid: number; sandboxed: boolean | null }
+interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; parts: { layer: string; height: number; told: boolean }[]; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string; url: string; osPid: number; sandboxed: boolean | null }
 interface Smoke { ok: boolean; frames: Frame[]; [key: string]: unknown }
 
 let work: string;
@@ -82,10 +86,19 @@ function howItEnded(o: { status: number | null; signal: NodeJS.Signals | null; p
   lines.push(`its facts were ${existsSync(join(o.home, "smoke.json")) ? "written" : "never written"} before that`);
   lines.push(`its daemon's last events: ${readCalls(o.home).slice(-8).map((c) => (c.event === "request" ? String(c.method) : c.event)).join(", ") || "none"}`);
   if (process.platform === "darwin" && o.signal !== null) lines.push(crashReport(o.pid, o.began));
+  if (process.platform === "win32" && o.status !== 0) lines.push(windowsCrash(o.began));
   // The words the frames log at every quit bury the last of the app's own: those are given first.
   const own = o.all.split("\n").filter((l) => /^\[|FATAL|ERROR|Check failed|uncaught/i.test(l));
   lines.push("its last own lines:", ...own.slice(-25).map((l) => `  ${l.slice(0, 300)}`));
   return lines.join("\n");
+}
+
+/** What Windows wrote down of programs that crashed since `began`: the fault's code and the module it was in. (Bun gives the last byte of an exit code alone: a
+ *  crash over memory that isn't the program's, 0xC0000005, reads as 5.) */
+function windowsCrash(began: number): string {
+  const ask = `Start-Sleep 3; Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error';StartTime=[DateTimeOffset]::FromUnixTimeMilliseconds(${began}).LocalDateTime} -MaxEvents 3 | ForEach-Object { $_.Message }`;
+  const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ask], { encoding: "utf8", timeout: 30_000 });
+  return `Windows' own word on a crash: ${(r.stdout ?? "").replace(/\s+/g, " ").trim().slice(0, 1_500) || "none"}`;
 }
 
 /** macOS's report of process `pid`'s crash (~/Library/Logs/DiagnosticReports), cut to its reason and the crashed thread's frames. */
@@ -189,6 +202,14 @@ beforeAll(() => {
   registries.working = join(work, "working.json");
   writeFileSync(registries.working, JSON.stringify({ plugins: base, status: { bots: ["Luna"] } }));
   writeFileSync(registries.fixture, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)] }));
+  // The same two while the engine still builds their pages; the first one's is built a while after the app connected. And one that is only a button in the message box.
+  const unbuilt = [folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)].map(({ clientEntry: _, ...v }) => v);
+  registries.preparing = join(work, "preparing.json");
+  writeFileSync(registries.preparing, JSON.stringify({ plugins: [...base, unbuilt[0]], uiLater: { afterMs: 6_000, plugins: [...base, folderView(join(FIXTURES, "fixture-composer"))] } }));
+  registries.waiting = join(work, "waiting.json");
+  writeFileSync(registries.waiting, JSON.stringify({ plugins: [...base, unbuilt[0]] }));
+  registries.button = join(work, "button.json");
+  writeFileSync(registries.button, JSON.stringify({ plugins: [...base, { ...unbuilt[0], ui: [{ spot: "composer.action", key: "fixture", component: "FixtureComposer", title: "Fixture" }] }] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
   // The same page twice: as it is, and as a plugin that asks for cross-origin isolation in its manifest (`client.isolated`).
@@ -258,6 +279,8 @@ afterAll(() => {
 }, 30_000);
 
 describe.if(enabled)("the app in Electron (UI test: CI, or locally with a background-only Electron)", () => {
+  typedSwap(electron);
+
   test("a third-party page with the files capability picks a file, plays it from the media URL, runs WebAssembly from its folder and saves through the save picker", () => {
     const h = mkdtempSync(join(tmpdir(), "ce1-pick-"));
     homes.push(h);
@@ -389,6 +412,27 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(at[0]!.y).toBeGreaterThan(300);
     expectBothStopped(r);
     expectQuiet(r);
+  }, 120_000);
+
+  test("while a plugin's page is still being built, its place says that the part is being prepared, with no error, and a button's place in the message box stays empty", () => {
+    const r = smoke(electron(), [root], "waiting", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: PREPARING, MOSS_SMOKE_WAIT_PARTS: "tall" });
+    const place = (x: ReturnType<typeof smoke>) => ({ text: x.facts!.frames.find((f) => f.origin === "moss-plugin://fixture-composer")?.text, height: x.facts!.frames.flatMap((f) => f.parts).find((p) => p.layer === "fixture-composer")?.height });
+    expect(place(r), r.output).toEqual({ text: PREPARING, height: expect.any(Number) });
+    // As tall as its one line, not a frame's stock 150.
+    expect(place(r).height, r.output).toBeGreaterThan(20);
+    expect(place(r).height, r.output).toBeLessThan(60);
+    expect(stoppedWhy(r)).toBe("");
+    const b = smoke(electron(), [root], "button", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_PARTS: "1" });
+    expect(place(b), b.output).toEqual({ text: "", height: 0 });
+    expect(stoppedWhy(b)).toBe("");
+  }, 240_000);
+
+  test("once the page is built the part is there by itself", () => {
+    const r = smoke(electron(), [root], "preparing", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
+    const text = r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer")?.text;
+    expect(text, r.output).toContain("Send");
+    expect(text).not.toContain(PREPARING);
+    expect(r.all).toContain("its plugin's client is built");
   }, 120_000);
 
   test("a surface entry with `when.setting` opens only while its plugin's setting holds, and closes when it no longer does", () => {
@@ -543,7 +587,8 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   // The system ends the app as each one does it: Linux tells every process of it to end together, a Mac says so and then has the app quit, Windows says it to the
   // window. Nobody is at a question then: with a bot at work the app asks nothing, goes at once, and leaves the engine to the system. The harness would answer Cancel.
-  test("a logout or a restart with a bot at work: the app asks nothing, leaves at once with no crash, and doesn't tell the engine to quit", async () => {
+  // Also in the middle of its first loading, when its own pages are still being sent to its windows (leaving.ts).
+  for (const [when, afterMs] of [["", 2_000], [", also while its pages load", 150]] as const) test(`a logout or a restart with a bot at work${when}: the app asks nothing, leaves at once with no crash, and doesn't tell the engine to quit`, async () => {
     const h = home();
     const netlog = join(h, "net.json");
     const ends = join(h, "system-ends");
@@ -560,7 +605,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       const until = Date.now() + 40_000;
       while (!events().includes("request plugin.ui") && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
       expect(events(), output.slice(-4000)).toContain("request plugin.ui");
-      await new Promise((r) => setTimeout(r, 2_000));
+      await new Promise((r) => setTimeout(r, afterMs));
       const told = Date.now();
       if (linux) process.kill(-app.pid!, "SIGTERM"); else writeFileSync(ends, "now");
       const end = await Promise.race([exited, new Promise<undefined>((r) => setTimeout(() => r(undefined), 20_000))]);
@@ -568,7 +613,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       // On Linux its helpers ended with it, so it ended itself on the spot (SIGKILL, by its own hand); a crash is another signal.
       expect(end, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
       expect(output).not.toContain("GPU process isn't usable");
-      console.log(`the app left ${Date.now() - told} ms after the system's word`);
+      console.log(`the app left ${Date.now() - told} ms after the system's word${when} (${/leaving: .*/.exec(output)?.[0] ?? "nothing was still going out"})`);
       expect(events()).not.toContain("request pair.quit");
       expect(events()).not.toContain("daemon-quit");
       // The next start draws as before: a drawing process that ended with the app is no sign of a broken one.
@@ -583,6 +628,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const h = home();
     const e = env(h, "default");
     const netlog = join(h, "net.json");
+    const began = Date.now();
     const app: ChildProcess = spawn(electron(), [root, "--moss-headless", `--log-net-log=${netlog}`], { env: e, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     app.stdout?.on("data", (d) => (output += d));
@@ -609,7 +655,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       // The launcher's Quit: a second instance with --quit.
       spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000, killSignal: "SIGKILL" });
       const code = await Promise.race([exited, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 20_000))]);
-      expect(code, output.slice(-4000)).toBe(0);
+      expect(code, code === 0 || code === "timeout" ? output.slice(-4000) : howItEnded({ status: code, signal: app.signalCode, pid: app.pid!, began, home: h, all: output })).toBe(0);
       await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");
       expect(events().filter((x) => x === "autostart-start").length).toBe(2);
       // Nothing left the machine through the crash and the restart either.

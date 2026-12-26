@@ -38,7 +38,7 @@ describe("the rows a log names", () => {
 });
 
 interface J { name: string; conclusion: string | null; log?: string; failed?: string[] }
-interface R { title?: string; file?: string; sha: string; hour: number; conclusion: string | null; status?: string; jobs?: J[] }
+interface R { branch?: string; title?: string; file?: string; sha: string; hour: number; conclusion: string | null; status?: string; jobs?: J[] }
 const WIN = "CI · acceptance-windows · all";
 function github(runs: R[], o: { bad?: number; compare?: Record<string, { sha: string; parents: string[]; title: string }[]> } = {}): Doors & { asked: string[] } {
   let bad = o.bad ?? 0;
@@ -50,7 +50,8 @@ function github(runs: R[], o: { bad?: number; compare?: Record<string, { sha: st
       const path = args.find((x) => x.startsWith("repos/"))!;
       if (path.endsWith("/actions/runs")) {
         if (!args.includes("page=1")) return "";
-        return runs.map((r, i) => JSON.stringify({ id: i + 1, path: `.github/workflows/${r.file ?? "ci.yml"}`, display_title: r.title ?? WIN, head_sha: r.sha, status: r.status ?? "completed", conclusion: r.conclusion, created_at: new Date(Date.UTC(2026, 11, 24, r.hour)).toISOString(), html_url: `https://x/runs/${i + 1}` })).join("\n");
+        const branch = args.find((x) => x.startsWith("branch="))!.slice("branch=".length);
+        return runs.flatMap((r, i) => (r.branch ?? "lane-int/moss") !== branch ? [] : JSON.stringify({ id: i + 1, path: `.github/workflows/${r.file ?? "ci.yml"}`, display_title: r.title ?? WIN, head_sha: r.sha, status: r.status ?? "completed", conclusion: r.conclusion, created_at: new Date(Date.UTC(2026, 11, 24, r.hour)).toISOString(), html_url: `https://x/runs/${i + 1}` })).join("\n");
       }
       const pair = /\/compare\/([^?]+)/.exec(path)?.[1];
       if (pair !== undefined) { if (o.compare?.[pair] === undefined) throw new Error("HTTP 404"); return o.compare[pair].map((c) => JSON.stringify(c)).join("\n"); }
@@ -162,4 +163,13 @@ test("the all-day workflow reads the last results whenever it starts runs, with 
   expect([job.needs, job.permissions]).toEqual(["dispatch", { actions: "read", contents: "read" }]);
   expect(job.if).toContain("needs.dispatch.outputs.started");
   expect(job.steps.at(-1)!.run).toBe('bun scripts/ci/reds.ts --repo "$REPO" --summary "$GITHUB_STEP_SUMMARY" --fail');
+});
+
+test("a set's second step runs on a branch of its own: its results are read with the others, the newest of either branch", () => {
+  const d = github([
+    { sha: "new", branch: "lane-int/all-day", hour: 5, conclusion: "failure", jobs: [{ name: "acceptance-windows · chain", conclusion: "failure", log: "" }] },
+    { sha: "old", hour: 1, conclusion: "success" },
+  ]);
+  const kind = readReds(d, "o/r").find((k) => k.name.includes(WIN))!;
+  expect([kind.run?.head_sha, kind.reds.length]).toEqual(["new", 1]);
 });

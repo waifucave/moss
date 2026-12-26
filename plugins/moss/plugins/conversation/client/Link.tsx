@@ -1,12 +1,7 @@
 // Every link the conversation draws goes through here (review item 3): one rule for what may open,
 // footnotes that stay inside the view, and a middle-click that never navigates on its own.
-import { Children, isValidElement, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { filePathOf, fragmentOf, safeLink, scrollToFragment, targetOf, wordsShowTarget } from "./links";
-
-/** The words a link shows, as plain text (what a person reads, whatever the markup around it). */
-function wordsOf(node: ReactNode): string {
-  return Children.toArray(node).map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : isValidElement(c) ? wordsOf((c.props as { children?: ReactNode }).children) : "")).join("");
-}
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { filePathOf, fragmentOf, safeLink, scrollToFragment } from "./links";
 
 export interface LinkProps {
   href: string | undefined;
@@ -58,13 +53,9 @@ export function Link({ href, onOpenLink, onOpenFile, className, title, children 
     e.preventDefault();
     onOpenLink?.(url);
   };
-  // The words are isolated (<bdi>): a bidi override or isolate a model left open in them ends with them, and the host that follows is its own
-  // left-to-right run, so the person reads the real host. The target is never hidden behind other words: unless the words already say it, its host follows them, muted.
-  const target = targetOf(url);
-  const words = wordsOf(children);
-  const showTarget = target !== undefined && !wordsShowTarget(words, url);
+  // The words are isolated (<bdi>): a bidi override or isolate a model left open in them ends with them. A link shows its words alone (the
+  // owner's word, 2026-12-23); where it goes is its title, under the pointer.
   return (
-    <>
     <a
       className={className}
       href={url}
@@ -78,7 +69,5 @@ export function Link({ href, onOpenLink, onOpenFile, className, title, children 
     >
       <bdi>{children}</bdi>
     </a>
-    {showTarget ? <bdi className="cl-conv-md__host" dir="ltr" data-link-host>{` (${target})`}</bdi> : null}
-    </>
   );
 }

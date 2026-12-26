@@ -270,7 +270,7 @@ function setTargetFor(providerId: string): WriteTarget | CredentialRefusal {
       door: "cli-oauth",
     };
   }
-  if (providerId === CONSOLE_PROVIDER_ID) return consoleDoorRefusal("set");
+  if (providerId === CONSOLE_PROVIDER_ID) return consoleDoorRefusal();
   const slot = credentialInventory().find((s) => s.provider === providerId);
   if (slot === undefined) {
     return { code: "credential_provider_unknown", message: `no credential slot for provider "${providerId}"` };
@@ -281,18 +281,12 @@ function setTargetFor(providerId: string): WriteTarget | CredentialRefusal {
 /** The catalog provider the console broker's bearer slot is filed under (`keychain.ts`'s head row). */
 const CONSOLE_PROVIDER_ID = "console";
 
-/**
- * `console` through this RPC, in either direction: a typed refusal naming the one door that works.
- * Set, because its material is the `ant` broker's refreshed BEARER, never a pasted key. Remove, because
- * signing out also has to remove the `ant` profile on disk, which no secret-store delete can do — and
- * a bare delete would only be re-minted by the broker's refresher on its next tick from that profile.
- */
-function consoleDoorRefusal(direction: "set" | "remove"): CredentialRefusal {
+/** `console` through this RPC, in either direction: a typed refusal. MOSS has no Anthropic Console sign-in (2026-12-24), so the
+ *  sentence names what works: an Anthropic API key. */
+function consoleDoorRefusal(): CredentialRefusal {
   return {
     code: "credential_kind_unsupported",
-    message: direction === "set"
-      ? "Anthropic Console signs in through the Console login rather than an API key — run `moss login --anthropic-console`, or use Sign in in the Mac app's Providers settings"
-      : "Anthropic Console signs out through its own door — run `moss logout --anthropic-console`, or use Sign out in the Mac app's Providers settings",
+    message: "Anthropic Console has no sign-in in MOSS. Add an Anthropic API key in Settings, or run `moss login anthropic`.",
     door: "provider.login",
   };
 }
@@ -388,7 +382,7 @@ function removalNamesFor(providerId: string): { names: string[] } | CredentialRe
   if (tool !== undefined) return { names: [tool.secretName] };
   if (providerId === "anthropic") return { names: [ANTHROPIC_CREDENTIAL_SECRET_NAME] };
   if (providerId === "codex-oauth") return { names: [CODEX_SECRET_MATERIAL_NAME, ...Object.values(CODEX_SECRET_NAMES)] };
-  if (providerId === CONSOLE_PROVIDER_ID) return consoleDoorRefusal("remove");
+  if (providerId === CONSOLE_PROVIDER_ID) return consoleDoorRefusal();
   const slot = credentialInventory().find((s) => s.provider === providerId);
   if (slot === undefined) {
     return { code: "credential_provider_unknown", message: `no credential slot for provider "${providerId}"` };
@@ -593,10 +587,10 @@ export function credentialDisplayNameFor(providerId: string): string {
  * client branches on. A token in the copy is only ever read by a person, and it means nothing to one.
  */
 export function missingCredentialDetail(providerId: string): string {
-  // The Console is signed in, never keyed: `credential.set console` is a typed refusal
-  // (`consoleDoorRefusal`), so naming it here would send the user to a door that says no.
+  // MOSS has no Console sign-in and `credential.set console` is a typed refusal (`consoleDoorRefusal`): the way on is an
+  // Anthropic API key, with one of Anthropic's own models.
   if (providerId === CONSOLE_PROVIDER_ID) {
-    return `${credentialDisplayNameFor(providerId)} is not signed in — sign in from the Mac app's Providers settings, or run \`moss login --anthropic-console\``;
+    return "Anthropic Console has no sign-in in MOSS. Add an Anthropic API key in Settings, or run `moss login anthropic`, then choose one of Anthropic's models.";
   }
   return `${credentialDisplayNameFor(providerId)} has no stored credential — add one from the Mac app, the iPhone app, or run \`moss credentials set ${providerId}\``;
 }

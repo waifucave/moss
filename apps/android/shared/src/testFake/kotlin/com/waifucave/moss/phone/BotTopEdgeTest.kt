@@ -82,7 +82,7 @@ class BotTopEdgeTest(private val dark: Boolean) {
             .fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= edge - 1 }.minByOrNull { it.top } ?: return
         val px = compose.onRoot().captureToImage().toPixelMap()
         // Alpha has a pinned coral face in both themes.
-        val fill = com.waifucave.moss.phone.ui.CardPalette.colour("coral", dark).luminance()
+        val fill = com.waifucave.moss.phone.ui.CardPalette.bubble("coral", dark).luminance()
         var near = 0; var n = 0
         var x = (bubble.left + 8 * density).toInt()
         while (x < (bubble.right - 8 * density).toInt()) {
@@ -105,14 +105,14 @@ class BotTopEdgeTest(private val dark: Boolean) {
     @Test fun atRestAtTheEndTheLastMessageEndsRightAboveTheComposerAndReadsFully() {
         open(top = false)
         val composer = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot
-        // Measure the card surface, not the last text inside its own 14 dp content padding.
-        val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("transcript card") {
-            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("transcript-card-") == true
+        // Measure the last message's row, not the last text inside its bubble's own padding.
+        val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("transcript row") {
+            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("transcript-") == true
         }, useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.bottom }.boundsInRoot
         val gap = (composer.top - last.bottom) / density
         println("EDGES last-above-composer ${if (dark) "dark" else "light"}: composer starts ${composer.top / density} dp, last row ends ${last.bottom / density} dp, gap $gap dp")
         assertTrue("the last message is never under the composer (gap $gap dp)", gap >= -0.5f)
-        assertTrue("the card ends 16 dp above the composer (gap $gap dp)", abs(gap - 16f) < 1f)
+        assertTrue("the last message ends 16 dp above the composer (gap $gap dp)", abs(gap - 16f) < 1f)
         // The last message's last text: its lowest text node that is not a button's label (a card's muted Deny is not its text).
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val text = compose.onAllNodes(
@@ -130,9 +130,9 @@ class BotTopEdgeTest(private val dark: Boolean) {
             while (x < text.right.toInt()) { far = maxOf(far, abs(luma(px[x, y]) - page)); x += 1 }
             y += 1
         }
-        // Full contrast: at least 60% of what the theme's quietest text colour (secondary, 0xFF8A8A8E / 0xFF8D8D93) gives on this
+        // Full contrast: at least 60% of what the theme's quietest text colour (secondary, 0xFF5C5C5C / 0xFFADADAD) gives on this
         // page; a small caption's smoothed glyphs reach about 75%, and the old fade left about 1%.
-        val need = 0.6f * abs((if (dark) 0x8D else 0x8A) / 255f - page)
+        val need = 0.6f * abs((if (dark) 0xAD else 0x5C) / 255f - page)
         println("EDGES last-contrast ${if (dark) "dark" else "light"}: last text ${text.top / density}-${text.bottom / density} dp, page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}, needed ${"%.3f".format(need)}")
         assertTrue("the last message's last text reads at full contrast ($far, needed $need)", far >= need)
     }

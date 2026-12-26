@@ -78,6 +78,8 @@ enum CardPalette {
         let light = name == nil ? UIColor.label : uiColor(neutral)
         return Color(uiColor: UIColor { ($0.userInterfaceStyle == .dark ? .systemGray : light).resolvedColor(with: $0) })
     }
+    /// An answer that says yes on a permission card: the bot's own bright colour in both looks (the owner, 2026-12-24), a black bot's the look's own.
+    static func answer(_ name: String?, _ role: Role = .fill) -> Color { reply(name.map { $0 != neutral && values[$0] != nil ? hex($0, dark: true) : $0 }, role) }
     static func reply(_ name: String?, _ role: Role = .fill, step: Int = 0) -> Color {
         guard let name else { return role == .ink ? Color(uiColor: .systemBackground) : .primary }
         let source = uiColor(name, step: step)
@@ -108,6 +110,15 @@ enum CardPalette {
     static let ink = Color.black
     /// The same, with the neutral colour's: white on its black, black on its white.
     static func ink(on name: String) -> Color { name == neutral ? Color(uiColor: .systemBackground) : ink }
+
+    /// The person's own bubble and Send in a bot's conversation: white on the bot's colour. Both themes take the light one's value, on which white
+    /// reads the same for all ten (3.9 to 1 at least); the dark theme's are too pale for it. The neutral colour still flips.
+    static func bubble(_ name: String) -> Color {
+        guard name != neutral, let v = values[name] else { return color(name) }
+        let c = rgb(v.light)
+        return Color(red: c.r, green: c.g, blue: c.b)
+    }
+    static func bubbleInk(_ name: String) -> Color { name == neutral ? Color(uiColor: .systemBackground) : .white }
 
     /// The colour each series of a chart wears (the desktop's `seriesColours`).
     /// - With no accent (an agent's reply, which has no bot face), a series wears only the colour it picked; the others stay neutral.

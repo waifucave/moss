@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
+import { clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
@@ -41,6 +41,20 @@ describe("desktop notifications", () => {
     n.notify({ id: "c", title: "Three" }, { focused: false });
     n.close();
     expect(n.count).toBe(0);
+  });
+
+  test("a click leads a bot's conversation to MOSS and any other session to MOSS Code; what is gone only to its app", () => {
+    const luna = { kind: "bot", bot: "luna" }, routine = { kind: "side-thread", bot: "luna" }, helper = { kind: "agent", bot: "luna" }, code = { kind: "coding" };
+    for (const own of ["moss", "code"] as const) {
+      for (const bots of [luna, routine]) expect(clickPlace("b_luna", bots, bots, own)).toEqual({ program: "moss", session: "b_luna", bot: "luna" });
+      for (const its of [helper, code]) expect(clickPlace("agent_1", its, undefined, own)).toEqual({ program: "code", session: "agent_1" });
+      // Deleted since: the app it was in, at no place of its own.
+      expect(clickPlace("b_luna", undefined, luna, own)).toEqual({ program: "moss" });
+      expect(clickPlace("agent_1", undefined, code, own)).toEqual({ program: "code" });
+      // Nothing is known of it, or it names no session (a plugin's own notice): the app that shows it.
+      expect(clickPlace("agent_1", undefined, undefined, own)).toEqual({ program: own });
+      expect(clickPlace(undefined, undefined, undefined, own)).toEqual({ program: own });
+    }
   });
 
   test("in front on its session: nothing shown, and the notifier hears so", () => {

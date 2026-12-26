@@ -11,6 +11,7 @@ import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
+import { MessageId, MessageReplyOn } from "./messages";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
@@ -266,6 +267,8 @@ export const McpAppOpen = z.strictObject({
   csp: utf16(8_000, 1),
   html: utf16(MCP_APP_HTML_MAX, 1),
   prefersBorder: z.boolean().optional(),
+  /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
+  modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;
@@ -299,6 +302,13 @@ export const APP_METHODS = {
     }),
     result: McpAppReply,
     doc: "One JSON-RPC message from the page's frame (the MCP Apps bridge): the engine answers it, or refuses it, under the approvals every tool call gets.",
+  }),
+  mcpAppRead: defineMethod({
+    name: "mcpApp.read", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.opens,
+    params: z.strictObject({ environment: utf16(128, 1), server: utf16(64, 1), tool: utf16(128, 1), uri: utf16(2_048, 6).regex(/^ui:\/\/[!-~]+$/) }),
+    result: z.object({ contents: z.array(z.object({ uri: z.string(), mimeType: z.string().optional(), text: z.string().optional(), blobBase64: z.string().optional(), _meta: z.unknown().optional() })).max(8) }),
+    doc: "A connector's page (`ui://`) as its own server on that environment gives it: what a session kept elsewhere shows of a tool that ran there. It reads and changes nothing.",
   }),
   homeErase: defineMethod({
     /** The person only (the deletion lane, item 5), from an app's Settings: the engine raises its sealed card naming
@@ -342,6 +352,12 @@ export const APP_METHODS = {
     name: "app.window.capture", owner: "D", roles: ["app"], direction: "from-daemon",
     params: AppCaptureParams, result: AppCaptureResult,
     doc: "The daemon asks the app's main process for `app.capture`'s answer, one window's picture at a time.",
+  }),
+  appWindowAside: defineMethod({
+    name: "app.window.aside", owner: "D", roles: ["app"], direction: "from-daemon",
+    params: z.strictObject({ points: z.array(z.tuple([z.number().finite(), z.number().finite()])).max(4) }),
+    result: z.object({ small: z.boolean(), window: z.number().int().positive().optional() }),
+    doc: "The daemon asks whether a window of the app is small in a corner while an agent works with the screen; it goes off `points` (the desktop's own), and says its number for a picture to leave it out.",
   }),
   // `pair.*` is the always-on pair of app and daemon (C2), retired by spec revision 19 (§3.1, items 98 and 112: the engine
   // and the background host are the always-on part, quitting an app stops nothing, "Hand over and quit" goes): lane HS
@@ -421,6 +437,10 @@ export const APP_METHODS = {
       text: utf16(1_000_000),
       /** To a coding session: it waits for the running turn's end (`UserMessageInput.wait`). */
       wait: z.literal(true).optional(),
+      /** To a bot: the message this one answers (`UserMessageInput.replyTo`). */
+      replyTo: MessageId.optional(),
+      /** With `replyTo`: the bubble of it that was held (`UserMessageInput.replyOn`). */
+      replyOn: MessageReplyOn.optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
       images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree

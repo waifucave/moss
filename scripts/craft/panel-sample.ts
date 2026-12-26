@@ -10,7 +10,7 @@ import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 
-/** Every editor MOSS can picture: the seven panels with recorded names, and Sheets and Design. */
+/** Every editor MOSS can picture: the eight panels with recorded names, and Sheets and Design. */
 export type Canvas = Panel | "gridcraft" | "figcraft";
 export const canvases: readonly Canvas[] = [...panelNames, "gridcraft", "figcraft"];
 
@@ -196,6 +196,8 @@ function sample(id: Canvas): [string, Uint8Array] {
     case "figcraft": return ["Running app.json", runningApp()];
     case "vectorcraft": return ["Poster.svg", poster()];
     case "pdfcraft": return ["Plan.pdf", plan()];
+    // The page draws the photo itself (panel-page.ts).
+    case "photocraft": return ["Hill at dawn.png", solidPng(96, 64, [169, 195, 221])];
     case "lightcraft": return ["Amber.png", solidPng(96, 64, [210, 122, 44])];
     case "filmcraft":
     case "effectcraft": return ["Clip.png", solidPng(160, 90, [161, 98, 68])];

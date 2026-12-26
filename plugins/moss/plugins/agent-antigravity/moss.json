@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Antigravity CLI",
-  "description": "Antigravity CLI (`agy acp`) as an agent bots can delegate to.",
+  "description": "Antigravity CLI for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

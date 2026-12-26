@@ -114,6 +114,9 @@ export function generateModelPlugins(catalog: WinterCatalog = loadCatalog()): Ma
   return out;
 }
 
+/** Model plugins the SDK's catalog doesn't know, written by hand whole: MOSS Cloud, MOSS's own service. */
+const HAND_WRITTEN: ReadonlySet<string> = new Set(["model-moss-cloud"]);
+
 export interface ModelPluginDrift {
   folder: string;
   file: string;
@@ -132,7 +135,7 @@ export function checkModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: W
     }
   }
   for (const folder of existsSync(dir) ? readdirSync(dir) : []) {
-    if (!folder.startsWith("model-") || generated.has(folder)) continue;
+    if (!folder.startsWith("model-") || generated.has(folder) || HAND_WRITTEN.has(folder)) continue;
     for (const file of ["moss.json", "catalog.json"]) if (existsSync(join(dir, folder, file))) drift.push({ folder, file, problem: "stale" });
   }
   return drift;

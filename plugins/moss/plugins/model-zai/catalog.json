@@ -200,6 +200,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.5",
       "modelFamily": "glm",
       "strength": "medium"
@@ -290,6 +300,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.5-air",
       "modelFamily": "glm",
       "strength": "medium"
@@ -576,6 +596,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.6",
       "modelFamily": "glm",
       "strength": "medium"
@@ -696,6 +726,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.7",
       "modelFamily": "glm",
       "strength": "medium"
@@ -929,6 +969,16 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.7-flashx",
       "modelFamily": "glm",
       "strength": "weak"
@@ -1049,6 +1099,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5",
       "modelFamily": "glm",
       "strength": "strong"
@@ -1264,6 +1324,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.1",
       "modelFamily": "glm",
       "strength": "strong"
@@ -1393,6 +1463,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.2",
       "modelFamily": "glm",
       "strength": "strong"
@@ -1525,6 +1605,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
       "strength": "strong"
@@ -1660,6 +1750,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
       "strength": "medium"
@@ -1795,6 +1895,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.3-flashx",
       "modelFamily": "glm",
       "strength": "medium"
@@ -1930,6 +2040,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.3-flashx-legal",
       "modelFamily": "glm",
       "strength": "medium"
@@ -2065,6 +2185,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/capabilities/cache",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5.4",
       "modelFamily": "glm",
       "strength": "strong"

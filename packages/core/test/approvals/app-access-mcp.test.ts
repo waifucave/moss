@@ -1,6 +1,7 @@
 // OpenSky's question whether a session may use an app, over the real `PluginMcp` and a server that asks as OpenSky does
 // (`opensky/access`): who is told that this side answers, whose question is answered, and that `js` runs without a card of its
 // own only where the server confirmed that it asks app by app.
+import { showsPages } from "../../src/mcp-apps/resource";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../src/contracts/plugin-registry";
 import { KeptListings } from "../../src/runtime-sdk/turn-loop/kept-listings";
-import { PluginMcp, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { OWN_WINDOW_LINE, PluginMcp, withOwnWindow, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { attachedPhoneName, AttachmentBook } from "../../src/tree/computer-tools";
 
 const temps: string[] = [];
@@ -25,7 +26,7 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
 
 /** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
-function skyLike(o: { confirms: boolean; modules?: boolean }) {
+function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) {
   const hellos: unknown[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
@@ -40,7 +41,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
         const p = m.params as Record<string, any> | undefined;
         if (m.method === "initialize") {
           hellos.push(p!.capabilities);
-          reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
+          reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true, ...(o.locked === undefined ? {} : { locked: o.locked }) } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
         } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
         else if (m.method === "tools/call") {
           const id = next++;
@@ -59,7 +60,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
 
-async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string } = { confirms: true }) {
+async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
   const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
@@ -73,13 +74,13 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
-  const noticed: unknown[] = [];
+  const noticed: unknown[] = [], over: string[] = [];
   const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
     ...(o.home === undefined ? {} : { kept: async () => kept }),
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
-      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said),
+      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session), before: async (c) => o.before?.(c.session, c.input),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
         const phone = attachedPhoneName(book, PHONES, c.session);
@@ -94,15 +95,35 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
     return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js, book, noticed };
+  return { mcp, sky, broker, access, server, js, book, noticed, over };
 }
+
+/** What every server is told as its tools are listed: that a page of its could be shown (`mcp-apps/resource.ts`). */
+const PAGES = { extensions: showsPages() };
 
 describe("the question over MCP", () => {
   test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {
     const w = await world();
-    expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
+    expect(w.sky.hellos).toEqual([{ ...PAGES, experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
     expect(await w.js("s_alpha")).toBe("told cancel");
     expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
+  });
+
+  test("this side is asked before a call goes there: its sentence is then the whole result, and the server hears nothing", async () => {
+    const seen: unknown[] = [];
+    const w = await world({ confirms: true, before: (session, input) => { seen.push([session, input]); return session === "s_beta" ? "Studio is locked." : undefined; } });
+    expect([await w.js("s_alpha", { code: "1" }), await w.js("s_beta", { code: "2" })]).toEqual(["told cancel", "Studio is locked."]);
+    expect(seen).toEqual([["s_alpha", { code: "1" }], ["s_beta", { code: "2" }]]);
+    expect([w.broker.cards().length, w.over.sort()]).toEqual([1, ["s_alpha", "s_beta"]]);
+  });
+
+  test("the end of a session's last call there is told, and nothing of a server that doesn't ask", async () => {
+    const w = await world();
+    await Promise.all([w.js("s_alpha"), w.js("s_alpha"), w.js("s_beta")]);
+    expect(w.over.sort()).toEqual(["s_alpha", "s_beta"]);
+    const silent = await world({ confirms: false });
+    await silent.js("s_alpha");
+    expect(silent.over).toEqual([]);
   });
 
   test("a word of its own accord under that name is heard; any other notification is left alone", async () => {
@@ -130,13 +151,13 @@ describe("the question over MCP", () => {
 
   test("a plugin that isn't the build's own is not told, and has no say in its own card", async () => {
     const w = await world({ confirms: true, source: "user" });
-    expect(w.sky.hellos).toEqual([{}]);
+    expect(w.sky.hellos).toEqual([PAGES]);
     expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
   });
 });
 
 describe("resting, listed by what it last said", () => {
-  const keptHome = async (first: { confirms: boolean; modules?: boolean }): Promise<string> => {
+  const keptHome = async (first: { confirms: boolean; modules?: boolean; locked?: boolean }): Promise<string> => {
     const home = mkdtempSync(join(tmpdir(), "moss-sky-kept-"));
     temps.push(home);
     const w = await world({ ...first, home });
@@ -156,6 +177,15 @@ describe("resting, listed by what it last said", () => {
     }
   });
 
+  test("that some of it works while the screen is locked is known from what it says, resting too; one that doesn't say so has none", async () => {
+    const w = await world({ confirms: true, locked: true, home: await keptHome({ confirms: true, locked: true }) });
+    expect([w.mcp.worksWhileLocked(), w.sky.hellos]).toEqual([true, []]);
+    await w.js("s_alpha");
+    expect(w.mcp.worksWhileLocked()).toBe(true);
+    w.mcp.close();
+    expect([(await world({ confirms: true })).mcp.worksWhileLocked(), (await world({ confirms: true, locked: true, source: "user" })).mcp.worksWhileLocked()]).toEqual([false, false]);
+  });
+
   test("one that never said so has its calls asked about, resting or not; one that says otherwise once it runs does nothing", async () => {
     const plain = await world({ confirms: false, home: await keptHome({ confirms: false }) });
     expect([plain.mcp.asksPerApp(plain.server, "js"), plain.sky.hellos]).toEqual([undefined, []]);
@@ -170,7 +200,7 @@ describe("resting, listed by what it last said", () => {
 });
 
 describe("attached to a phone", () => {
-  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
+  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
 
   test("an app is refused in one plain sentence, with no card and nothing kept; back on a computer the kept answer counts again", async () => {
     const w = await world();
@@ -244,4 +274,12 @@ describe("js without a card of its own", () => {
     expect(await run(w, "automatic", { setting: "deny" })).toMatchObject({ behavior: "deny", cards: 0 });
     expect(await run(w, "ask", { setting: "allow" })).toEqual({ behavior: "allow", cards: 0, judged: ["ask"] });
   });
+});
+
+test("an act that would have gone to MOSS's own window says once what to do instead; the system's own prompts keep their words", () => {
+  const off = (name: string) => `"${name}" is off limits: only the person works there. Nothing was done.`;
+  const said = (text: string) => (withOwnWindow({ content: [{ type: "text", text }], isError: true }).content[0] as { text: string }).text;
+  expect(said(`Error: ${off("MOSS Code")}\n  at line 2`)).toBe(`Error: ${off("MOSS Code")} ${OWN_WINDOW_LINE}\n  at line 2`);
+  expect(said(`${off("moss-code")} ${off("MOSS")}`)).toBe(`${off("moss-code")} ${OWN_WINDOW_LINE} ${off("MOSS")}`);
+  expect(said(off("SecurityAgent"))).toBe(off("SecurityAgent"));
 });

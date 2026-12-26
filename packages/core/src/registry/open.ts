@@ -43,6 +43,8 @@ export interface OpenRegistryOptions {
   hostNetworkHeld?: boolean;
   /** This computer's platform for plugins' `platforms` (default `thisPlatform()`; a test names another). */
   platform?: string;
+  /** The dev copy: plugins that wait only for their service to be live are there, to try it. */
+  tryServices?: boolean;
   /** Whether plugin processes here run in the plugin fence, which the OK says when they don't (#406's review). Default:
    *  the fence is there (`pluginFenceAvailable`). */
   sandboxed?: boolean;
@@ -61,6 +63,8 @@ export interface OpenRegistryOptions {
   /** True once the engine is stopping: the open gives up at its next piece (`RegistryOpenStopped`), writing nothing more and
    *  closing what it opened; what it wrote before stays whole. */
   stopping?: () => boolean;
+  /** This environment's name, for a card whose picture a screen asks it for. */
+  computer?: () => string | undefined;
 }
 
 
@@ -142,10 +146,11 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
     catalog: catalogPointDecl,
     store,
     ...(o.now ? { now: o.now } : {}),
-    ...(o.broker ? { cards: brokerOkCards(o.broker, (id) => folders!.okText(id, o.os, hostNetworkHeld, sandboxed), o.onOkApproved, o.log) } : {}),
+    ...(o.broker ? { cards: brokerOkCards(o.broker, (id) => folders!.okText(id, o.os, hostNetworkHeld, sandboxed), o.onOkApproved, o.log, o.computer) } : {}),
     onOk: (id, hash) => folders?.okGiven(id, hash),
     // A plugin whose `platforms` leave this computer out is off here, saying why.
     platform: o.platform ?? thisPlatform(),
+    ...(o.tryServices === true ? { tryServices: true } : {}),
   }));
   folders = blocking("registry: open: the folders", () => new PluginFolders({
     core: registry, store, pluginsDir: join(o.mossHome, "plugins"),

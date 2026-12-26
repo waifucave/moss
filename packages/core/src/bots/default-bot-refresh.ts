@@ -56,6 +56,8 @@ const hash = (text: string): string => createHash("sha256").update(text.trim()).
  *  her from the plugin era holds one of those). */
 const OLD_INSTRUCTIONS = new Set([
   "5ca7ad28abbc3599", "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
+  // Until 2026-12-26: its line about reminders.
+  "59ba9d8ab353a133",
 ]);
 /** Likewise the greetings (the engine's, and the plugin's `bot/greeting.md`). */
 const OLD_GREETINGS = new Set(["17c9dece97ca5f00", "9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
@@ -130,7 +132,7 @@ export function untouchedDefaultBot(record: BotRecord, instructions: string): bo
   if (!defaultFace) return false;
   const pluginEra = record.model === PLUGIN_ERA_MODEL.model && (record.effort === undefined || record.effort === PLUGIN_ERA_MODEL.effort);
   if (!(record.model === undefined && record.effort === undefined) && !pluginEra) return false;
-  return record.visualAnswers === undefined;
+  return record.visualAnswers === undefined && record.ownWork === undefined;
 }
 
 /** Runs the step once. Returns the fields it changed, or undefined when it didn't run (already done, her record isn't

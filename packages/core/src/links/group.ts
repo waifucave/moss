@@ -37,7 +37,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
 import type { CardOpener } from "../devices/rpc";
-import type { FileDeviceRegistry, GroupLeaving, GroupRecord } from "../devices/registry";
+import { JOIN_LASTS_MS, type FileDeviceRegistry, type GroupLeaving, type GroupRecord } from "../devices/registry";
 import { cleanName } from "../devices/names";
 import { fromBase64Url, randomBytes, toBase64Url, utf8 } from "../identity/bytes";
 import { isStrictEd25519Point } from "../identity/ed25519-strict";
@@ -81,6 +81,9 @@ export interface GroupInfo {
   /** The keys it bound to phones, which only the computer that paired one learned from it: a key alone, for a device the
    *  receiver has and the service lists. */
   phones?: Record<string, string>;
+  /** The removed devices whose step at the group's record the sender still has open, each with its keys: a member that holds them to be out
+   *  finishes it too, should the sender be off by then. */
+  open?: Record<string, string[]>;
 }
 
 export interface GroupKeeperOptions {
@@ -129,6 +132,8 @@ export class GroupKeeper {
   #chain: Promise<unknown> = Promise.resolve();
   /** Co-signatures asked for and declined, so a retry doesn't show the same card again: `<device>|<target key>`. */
   readonly #declined = new Set<string>();
+  /** The open steps the linked members were told of: `<member key>|<when it was removed>`. */
+  readonly #toldOpen = new Set<string>();
   readonly #asking = new Map<string, Promise<{ by: string; sig: string } | undefined>>();
   /** Computers this one invited to move into its group, with the key each brings: the only admits it signs. */
   readonly #expected = new Map<string, { group: string; key: string }>();
@@ -184,18 +189,29 @@ export class GroupKeeper {
 
   /** Removes a member other than this device: with this computer's remove, and as many of the other voters' as a quorum
    *  needs, each asked over the link and agreed to by its user. Refused (`refused`) short of a quorum: the revocation
-   *  keeps the step and tries again (S5). */
-  async removeMember(group: string, member: string, device?: string): Promise<void> {
+   *  keeps the step and tries again (S5). False when the key isn't in the group, so nothing was taken out. */
+  async removeMember(group: string, member: string, device?: string): Promise<boolean> {
     const g = this.#o.registry.group();
     // This device left that group already: nothing of its own is there to remove.
-    if (!g || g.id !== group) return;
+    if (!g || g.id !== group) return true;
+    if (this.#isBackWith(device, member)) return true;
     const key = await this.#key(g);
     if (!key) throw new ContractError("not_found", "the group's key is gone");
     const read = await this.#o.handshake.readGroup(group, key);
     const target = read.members.find((m) => m.key === member);
-    if (!target) return;
+    if (!target) {
+      const open = this.#o.registry.pendingRevokes().find((r) => r.device === device);
+      if (this.#o.oneGroup && open !== undefined && this.#open(group)[open.device] !== undefined && !this.#toldOpen.has(`${member}|${open.at}`)) {
+        this.#toldOpen.add(`${member}|${open.at}`);
+        this.#tellLinked();
+      }
+      return false;
+    }
     // A service without group recovery yet (v1: no member shows `votesFrom`) takes any member's removal alone.
-    if (read.members.every((m) => m.votesFrom === undefined)) return this.#o.handshake.removeGroupMember(group, key, member);
+    if (read.members.every((m) => m.votesFrom === undefined)) {
+      if (!this.#isBackWith(device, member)) await this.#o.handshake.removeGroupMember(group, key, member);
+      return true;
+    }
     const now = this.#o.handshake.now();
     const name = (device && this.#o.registry.get(device)?.name) ?? "the device";
     // The keys its removal would roll back: the user keeps the ones they recognise (the controller's ruling).
@@ -223,9 +239,45 @@ export class GroupKeeper {
       // reviewer's fallback). The revoked device is never invited.
       this.#log(`no quorum to remove ${name}: starting a new group`);
       await this.#serial(() => this.#startOver(g, "left"));
-      return;
+      return true;
     }
-    await this.#o.handshake.removeGroupMember(group, key, member, { t, removes, ...(keeps.length > 0 ? { keep: [...keeps] } : {}) });
+    // (Paired again while the others were asked.)
+    if (!this.#isBackWith(device, member)) await this.#o.handshake.removeGroupMember(group, key, member, { t, removes, ...(keeps.length > 0 ? { keep: [...keeps] } : {}) });
+    return true;
+  }
+
+  /** Whether the person paired `device` again and `member` is its key now: then a removal from before isn't about it. Refused while its key isn't
+   *  known here yet: the step stays, and is looked at again. */
+  #isBackWith(device: string | undefined, member: string): boolean {
+    if (device === undefined) return false;
+    const removed = this.#o.registry.pendingRevokes().find((r) => r.device === device)?.at;
+    const came = this.#o.registry.cameIn(device);
+    // (Confirmed again, and still being written down.)
+    const coming = removed !== undefined && came !== undefined && came > removed && this.#o.clock.now() - came < JOIN_LASTS_MS;
+    if (!this.#isMember(device) && !coming) return false;
+    const now = this.#o.registry.group()?.members[device]?.key;
+    if (now === undefined) throw new ContractError("busy", "it was paired again, and its key in the group isn't known here yet");
+    return now === member;
+  }
+
+  /** The removals of `group` that wait for the pairing they came in to run out, by device. */
+  #open(group: string): Record<string, string[]> {
+    return Object.fromEntries(this.#o.registry.pendingRevokes()
+      .flatMap((r) => (r.group?.id === group && r.groupUntil !== undefined && r.steps.includes("handshake-group") ? [[r.device, [r.group.member, ...(r.group.others ?? [])]] as const] : [])));
+  }
+
+  /** A linked member's open steps: this computer looks after each device it holds to be out itself, whose key is nobody's here that is in. */
+  async #takeOpen(g: GroupRecord, open: Record<string, string[]> | undefined): Promise<void> {
+    for (const [device, keys] of Object.entries(open ?? {})) {
+      const had = this.#o.registry.pendingRevokes().find((r) => r.device === device);
+      if (had?.steps.includes("handshake-group") || !(await this.#hearsOut(device)) || this.#isMember(device)) continue;
+      const now = this.#o.registry.group();
+      if (now?.id !== g.id || keys.some((k) => { const d = deviceOfKey(now, k); return k === now.ownKey || (d !== undefined && d !== device); })) continue;
+      this.#o.registry.addPendingRevoke({
+        ...(had ?? {}), device, steps: [...(had?.steps ?? []), "handshake-group"], groupAfter: this.#o.clock.now() + JOIN_LASTS_MS,
+        group: { id: g.id, member: keys[0]!, ...(keys.length > 1 ? { others: keys.slice(1) } : {}) },
+      });
+    }
   }
 
   /** Asks this device's user which of the keys a removal would roll back to keep: one card, a checkbox each, none
@@ -281,7 +333,7 @@ export class GroupKeeper {
       group: g?.id ?? null, key: g?.ownKey ?? null, size: g ? sizeOf(g) : 0,
       account: await this.#o.signedIn(), recoveredFrom: g?.recoveredFrom ?? null,
       proof: g && key ? toBase64Url(key.sign(groupKeyStatement(g.id, this.#o.registry.self().id))) : null,
-      ...(this.#o.oneGroup ? { left: this.#o.registry.groupsLeftFor(), phones: this.#phoneKeys(g) } : {}),
+      ...(this.#o.oneGroup ? { left: this.#o.registry.groupsLeftFor(), phones: this.#phoneKeys(g), ...(g && Object.keys(this.#open(g.id)).length > 0 ? { open: this.#open(g.id) } : {}) } : {}),
     };
   }
 
@@ -299,7 +351,10 @@ export class GroupKeeper {
     }
     const mine = this.#o.registry.group();
     if (theirs.group === null || mine?.id !== theirs.group || !theirs.key || !theirs.proof) return;
-    if (this.#o.oneGroup?.member(peer) === true) await this.#bindPhones(mine, theirs.phones);
+    if (this.#o.oneGroup?.member(peer) === true) {
+      await this.#bindPhones(mine, theirs.phones);
+      await this.#takeOpen(mine, theirs.open);
+    }
     const bound = mine.members[peer];
     if (bound && (bound.key === theirs.key || this.#o.oneGroup?.member(peer) !== true)) return;
     if (theirs.key === mine.ownKey || Object.values(mine.members).some((m) => m.key === theirs.key)) return;
@@ -573,6 +628,7 @@ export class GroupKeeper {
     await this.#o.store.set(groupKeyRef(id), key.seed(), { synced: false });
     this.#o.registry.setGroup({ id, joinedAt: this.#o.clock.now(), ownKey: mine, members: {}, recoveredFrom: old.id, pendingCreate: create });
     try {
+      await this.#o.registry.kept();
       await hs.createGroup(create);
       const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
       this.#o.registry.setGroup(rest);
@@ -641,10 +697,13 @@ export class GroupKeeper {
     if (!invited && !resign) throw new ContractError("refused", "this environment didn't invite that key");
     const live = new Set((await this.#o.handshake.readGroup(g.id, key)).members.map((m) => m.key));
     const known = g.members[from]?.key;
+    // (Removed while the service was asked.)
+    this.#mustBeMember(from);
     if (live.has(p.key) || (known !== undefined && live.has(known))) throw new ContractError("refused", "that device already has a key in the group");
     if (invited) this.#expected.delete(from);
     if (known !== undefined && known !== p.key) this.#o.registry.rebindGroupMember(from, p.key);
     else this.#o.registry.addGroupMember(from, p.key);
+    this.#o.registry.admits(from, p.t - this.#o.handshake.now());
     return { by: g.ownKey, sig: toBase64Url(key.sign(admitStatement(p.group, p.key, p.t))) };
   }
 
@@ -769,6 +828,7 @@ export class GroupKeeper {
       const create = { group: g.id, key: g.ownKey, t, sig: toBase64Url(key.sign(groupStatement(g.id, g.ownKey, t))) };
       this.#o.registry.setGroup({ ...g, pendingCreate: create });
       try {
+        await this.#o.registry.kept();
         await hs.createGroup(create);
         const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);
@@ -787,6 +847,7 @@ export class GroupKeeper {
         const from = g2.pendingJoin.from;
         const join = { key: g2.ownKey, t, sig: toBase64Url(key.sign(joinStatement(g2.id, g2.ownKey, t, from))), by: admit.by, bysig: admit.sig, ...(from ? { from } : {}) };
         this.#o.registry.setGroup({ ...g2, pendingJoin: join });
+        await this.#o.registry.kept();
         await hs.joinGroup(g2.id, join);
         const { pendingJoin: _j, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);
@@ -899,6 +960,10 @@ function parseInfo(raw: unknown): GroupInfo | undefined {
     group: str(p.group), key: str(p.key), size: typeof p.size === "number" && Number.isFinite(p.size) ? p.size : 0,
     account: p.account === true, recoveredFrom: str(p.recoveredFrom), proof: str(p.proof),
     ...(Array.isArray(p.left) ? { left: p.left.filter((x): x is string => typeof x === "string").slice(0, 64) } : {}),
+    ...(typeof p.open === "object" && p.open !== null ? { open: Object.fromEntries(Object.entries(p.open).slice(0, 32).flatMap(([d, k]) => {
+      const keys = Array.isArray(k) ? k.filter((x): x is string => typeof x === "string").slice(0, 8) : [];
+      return keys.length > 0 ? [[d, keys]] : [];
+    })) } : {}),
     ...(typeof p.phones === "object" && p.phones !== null ? { phones: Object.fromEntries(Object.entries(p.phones).filter((e): e is [string, string] => typeof e[1] === "string").slice(0, 64)) } : {}),
   };
 }

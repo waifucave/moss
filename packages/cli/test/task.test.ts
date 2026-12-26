@@ -155,6 +155,8 @@ describe("matching the bot's reply to our message", () => {
 
   test("an error turn fails; an open turn and no turn are running", () => {
     expect(botVerdict([user(OUR), started(11), ev(12, "agent_error", { message: "no key" }), ended(13, "error")], OUR)).toEqual({ state: "failed", reason: "no key" });
+    // The app that asked reads the failure as the engine classed it, not the person's sentence.
+    expect(botVerdict([user(OUR), started(11), ev(12, "agent_error", { message: "Check it in Settings.", detail: "the provider rejected these credentials" }), ended(13, "error")], OUR)).toEqual({ state: "failed", reason: "the provider rejected these credentials" });
     expect(botVerdict([user(OUR), started(11), said(12, "so far")], OUR).state).toBe("running");
     expect(botVerdict([user(OUR)], OUR).state).toBe("running");
   });

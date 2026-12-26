@@ -41,6 +41,8 @@ export interface PromptMcpServer {
 /** One computer as the devices block lists it. */
 export interface PromptComputer {
   name: string;
+  /** Its environment_id. */
+  id?: string;
   os?: string;
   online: boolean;
   /** The main computer, the one that runs the bots (§6.4). */
@@ -70,8 +72,16 @@ export interface HarnessPromptInput {
   readRulesHeld?: boolean;
   /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
   readRulesUnreadable?: boolean;
+  /** It has `Suggest`: a bot in its own conversation. */
+  proposes?: boolean;
+  /** Its commands and file tools are held by no sandbox at its level (`fence/open-level.ts`). */
+  open?: boolean;
   /** How its shell commands get a folder (default: the bot asks). */
   folders?: FolderRequests;
+  /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
+  ownThread?: true;
+  /** It starts things by itself: the bot's own switch, on unless the person turned it off. */
+  ahead?: true;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -179,7 +189,7 @@ export function mcpBlock(servers: readonly PromptMcpServer[]): string {
 export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false, attachedNote?: string): string {
   const list = computers === undefined || computers.length === 0 ? [{ name: computer, online: true } satisfies PromptComputer] : computers;
   const lines = list.map((c) => {
-    const bits = [c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main environment" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
+    const bits = [c.id === undefined ? undefined : `environment_id ${defuseTags(c.id)}`, c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main environment" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
     return `- ${defuseTags(c.name)} (${bits.join(", ")})`;
   }).slice(0, 64);
   return [
@@ -205,7 +215,7 @@ const SAFETY = [
 ].join("\n");
 
 /** The person's read rules, said in one sentence (never listed), so a refusal at one is understood as theirs. */
-export function readRulesBlock(unreadable?: boolean): string {
+export function readRulesBlock(unreadable?: boolean, open?: boolean): string {
   // The rules themselves are never listed: that list is exactly what the person keeps private, and the refusal names the
   // rule when it happens.
   return unreadable === true
@@ -217,6 +227,7 @@ export function readRulesBlock(unreadable?: boolean): string {
     : [
       "<read-rules>",
       "The user has read rules that hold for you and for anything you start: a read they refuse is their rule, not a fault, so carry on with what is open and mention it only if it matters.",
+      ...(open === true ? ["Your file tools are held to them; a shell command here is not, so when a file tool was refused a place, don't read it with a command either."] : []),
       "</read-rules>",
     ].join("\n");
 }
@@ -231,16 +242,29 @@ const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
   tool: "When one fails because it can't write in a folder, ask with RequestAccess (load it with Glossary; the folder, and why); once it's granted your turn goes on, and you run the command again.",
 };
 
-const howYouWork = (folders: FolderRequests): string => [
+/** Said where the session can propose a connector itself: `Suggest` waits behind Glossary, so nothing else in the prompt speaks of it. */
+export const PROPOSE_LINE = "- When what the user asks is in an account or a service of theirs that you have no tool for (GitHub, mail, a calendar), load Suggest with Glossary and propose its connector before you say you can't.";
+
+/** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
+export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
+
+/** Said where the bot talks by its tools and "Starts things by itself" is on for it: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `Routine`'s own to say. */
+export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with Routine without being asked, and say so in half a sentence. Remove it once nobody needs it.";
+
+const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
+  ...(proposes ? [PROPOSE_LINE] : []),
+  ...(ahead ? [AHEAD_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
+  ...(open ? [OPEN_LINE] : [
   "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. " + FOLDER_REQUESTS[folders] + " To read the web, use WebFetch or WebSearch instead of the shell.",
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
   "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened to shell commands, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
+  ]),
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
   "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
   "</harness>",
@@ -251,7 +275,7 @@ function whoBlock(i: HarnessPromptInput): string {
   if (i.kind === "side-thread") {
     return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}: work on it, then end with a short result, which is posted into your main conversation with the user.`;
   }
-  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.`;
+  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.${i.ownThread === true ? " What you write in it is your own working thread, which the user never sees: you talk with them by sending messages with MessagePerson." : ""}`;
 }
 
 /** The whole system prompt. */
@@ -259,9 +283,9 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool"),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ahead === true),
     SAFETY,
-    ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock()] : []),
+    ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",

@@ -49,16 +49,21 @@ const AS_AT_A_COMPUTER = ["usage.rows", "usage.plans",
   "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop",
   "projects.list", "projects.get", "projects.create", "projects.edit", "projects.tell", "projects.moveSession", "projects.openSession",
   "coderoutines.list", "coderoutines.get", "coderoutines.create", "coderoutines.edit", "coderoutines.delete", "coderoutines.runNow", "coderoutines.stop", "coderoutines.openRun",
-  "session.addFolder", "session.removeFolder", "session.changeFolder", "session.setStyle", "session.setCompactAt", "session.resend", "session.turnChanges", "session.points", "session.pointLook", "session.goBack",
+  "session.addFolder", "session.removeFolder", "session.changeFolder", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.resend", "session.turnChanges", "session.points", "session.pointLook", "session.goBack",
   "session.servers", "session.openPage", "session.search", "session.pin", "session.pins", "session.nextMessages",
 ];
 /** The files the library keeps (2026-12-24): whether a conversation's can be opened now, asked before a card's button gets one; what they take and what
  *  is still being copied; deleting them. */
-const KEPT_FILES = ["library.files", "library.space", "library.remove", "library.list", "library.read"];
+const KEPT_FILES = ["library.files", "library.space", "library.remove", "library.list", "library.read", "library.preview"];
 /** The person's devices as one group: a paired phone leaves it, reads the environments it may link with (each checks its key itself), and says which of its keys are one phone and which it had before it was paired anew. */
 const ONE_GROUP = ["device.leave", "device.environments", "device.samePhone", "device.replacesPhone"];
+/** The person's reaction to a message of a bot's, and a thread of replies. */
+const BOT_MESSAGES = ["session.react", "session.thread"];
 /** What a phone does with a chat or session besides talking to it: bringing it to another environment, and writing a chat's message anew. */
 const MOVE_AND_ANEW = ["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.branch"];
+
+// What a bot remembers, read and never changed (2026-12-24).
+const MEMORY = ["memory.list", "memory.read"];
 
 describe("the remote role's calls", () => {
   test("phone.push is a versioned state exchange for a paired phone only", () => {
@@ -69,10 +74,10 @@ describe("the remote role's calls", () => {
     expect(method.params.safeParse({ v: 2 }).success).toBe(false);
     expect(method.params.safeParse({ v: 1, registration: { app: "code" } }).success).toBe(false);
   });
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.edit`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.edit`, `routine.remove`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group, and the two of a bot's messages (a reaction, a thread of replies), and a bot's memory, to read (the controller's ruling of 2026-12-24)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.edit", "routine.runNow"].sort());
-    expect(allowedMethods("remote").size).toBe(181);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...BOT_MESSAGES, ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.looks", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.edit", "routine.remove", "routine.runNow"].sort());
+    expect(allowedMethods("remote").size).toBe(191);
   });
 
   test("bot.instructions.set is the person's own call from a paired phone: one bot's instructions, nothing else, no longer than the desktop's", () => {
@@ -170,9 +175,11 @@ describe("the remote role's calls", () => {
     expect(takes("plugin.auth.signIn", { id: "moss/model-anthropic", index: 0 })).toBe(false);
   });
 
-  test("nothing that creates, pairs, installs or configures is on the phone's list, but for Settings' own pages", () => {
+  // The one exception by name (the owner, 2026-12-26: a phone may delete a bot's routine for good, "with a check"). Nothing else follows from it.
+  const REMOVES_A_ROUTINE = "routine.remove";
+  test("nothing that creates, pairs, installs or configures is on the phone's list, but for Settings' own pages and removing a routine", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m) && m !== REMOVES_A_ROUTINE);
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
   });
@@ -181,7 +188,7 @@ describe("the remote role's calls", () => {
 describe("the one settings list (G1)", () => {
   test("private entry is user only, on a paired phone or app window", () => {
     expect(allowedEvents("remote").has("secret_prompts_changed")).toBe(true);
-    for (const id of ["secret.pending", "secret.submit"]) {
+    for (const id of ["secret.pending", "secret.submit", "unlock.about", "unlock.enter"]) {
       const spec = MOSS_METHODS.get(id)!;
       expect([spec.roles, spec.windowOnly, spec.userOnly]).toEqual([["app", "remote"], true, true]);
     }

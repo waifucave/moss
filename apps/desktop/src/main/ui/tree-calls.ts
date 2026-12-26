@@ -20,9 +20,10 @@
 // `card.answer` and `card.confirm` are on no list: a card is answered only on the sealed path. A part's OWN plugin's
 // settings are not here: every part reads and writes them through the plugin API (`settings.get`/`set`, the core's
 // `plugin.layer.call`), at every scope, as its host half does.
-import { NOT_A_SETTING, RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
+import { LEVELS, NOT_A_SETTING, PLAN_KEEP, PLAN_QUESTION, PLAN_START, RECENT_FOLDERS_MAX, SessionId, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
+import type { UpdateView } from "../update-row";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
@@ -196,6 +197,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // How its agent answers, by the name of a style there is.
   "session.setStyle": press(SESSIONS_WORK),
   "session.setCompactAt": press(SESSIONS_WORK),
+  "session.setManyAgents": press(SESSIONS_WORK),
   // The folder's files back to before one of their messages, after the box showed what that does.
   "session.goBack": press(SESSIONS_WORK),
   // And the one it goes on in instead of its own.
@@ -204,6 +206,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // Closing a private chat deletes it: the window asked, and the press is the person's answer.
+  "session.closePrivate": press(SESSIONS_WORK),
   // An answer pinned under it, or taken off.
   "session.pin": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
@@ -246,7 +250,13 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
   // person alone). MOSS's own parts' only.
   "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
+  // A finished plan started or sent back with words, and the level it goes on with: the person's own press, on MOSS Code's own card.
+  "session.answerPlan": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
+  "session.planThen": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   "session.answerProposal": press(SESSIONS_WORK),
+  // A command an agent wrote in its reply, run in a terminal of its session: the person's own press on that block, and the engine runs what stands
+  // there. MOSS's own parts' only.
+  "terminal.runLine": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -297,6 +307,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // "What's new" after an update (`news.ts`): whether there is any, and its release's page opened in the person's browser on their press.
   "app.news": read("shell.control"),
   "app.openNews": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
+  // The sidebar's "Relaunch to update" (`update-row.ts`): where a downloaded update stands, and the person's own press that installs it.
+  "app.update": read("shell.control"),
+  "app.installUpdate": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -653,8 +666,14 @@ export interface TreeRoute {
   /** Shows a session's tab in the window (a part started it on the person's press; one press is spent by the start, so the
    *  window itself takes the new session's tab). */
   openSession?(windowId: number, session: string): void;
+  /** Brings MOSS Code forward at a session, from wherever the part is drawn (`app.openIn`). */
+  showSession?(session: string): Promise<void>;
+  /** Whether the engine has private chats (`PRIVATE_CHATS_FEATURE`). */
+  privateChats?(): boolean;
   /** The picked folders' tokens (the Plugins page's); absent, `ui.pick` and a picked install are refused. */
   tokens?: PickTokens;
+  /** The folder the person gave the app from outside (dropped on its icon), by the name main gave the page for it. */
+  handedFolder?(name: string): string | undefined;
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native save dialog over the window: the path chosen, or undefined when the user cancels. */
@@ -666,6 +685,8 @@ export interface TreeRoute {
   openGuide?(): Promise<void>;
   /** What the last update changed (`app.news`, `app.openNews`): the release's page, and that the person has looked. */
   news?: { page(): string | undefined; looked(): void };
+  /** The downloaded update (`app.update`, `app.installUpdate`). */
+  appUpdate?: { read(pluginId: string): UpdateView; press(): UpdateView };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
   confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
@@ -675,6 +696,26 @@ export interface TreeRoute {
   /** The active entries of a spot the calling part declares, as its own `useSpotEntries` resolves them (main's runtime):
    *  where a message action's handler is found. */
   entries?(spot: string): readonly { ref: string; pluginId: string; fields: Readonly<Record<string, unknown>> }[];
+}
+
+/** The two calls of a plan's card. A plan that is to go on fully automatic is confirmed in main's own dialog, as that level is anywhere. */
+async function planCall(r: TreeRoute, windowId: number): Promise<unknown> {
+  const p = obj(r.params);
+  if (typeof p.id !== "string" || p.id === "") throw r.refuse("which session?");
+  if (r.method === "session.answerPlan") {
+    if (typeof p.callId !== "string" || p.callId === "" || typeof p.start !== "boolean") throw r.refuse("which plan?");
+    const words = typeof p.words === "string" ? p.words.trim().slice(0, 10_000) : "";
+    return r.request("session.answer", { id: p.id, callId: p.callId, answers: { [PLAN_QUESTION]: p.start ? PLAN_START : words === "" ? PLAN_KEEP : words } });
+  }
+  if (!(LEVELS as readonly unknown[]).includes(p.level)) throw r.refuse("not an approval level");
+  const params = { id: p.id, level: "read-only", planning: { then: p.level } };
+  if (p.level !== "automatic") return r.request("session.setLevel", params);
+  const session = obj(obj(await r.request("session.get", { id: p.id })).session);
+  const computers = obj(await r.request("computer.list", {})).computers;
+  const at = (Array.isArray(computers) ? computers : []).map(obj).find((x) => x.name === session.computer);
+  const yes = r.confirmFullyAutomatic === undefined ? false : await r.confirmFullyAutomatic(windowId, { environment: typeof at?.name === "string" ? at.name : "this environment", self: at?.link === "self", choice: "Fully automatic" });
+  if (!yes) throw r.refuse("Fully automatic wasn't confirmed: nothing changed");
+  return r.request("session.setLevel", { ...params, confirmed: true });
 }
 
 /** What the app's key dialog is for: one plugin's secret setting, or one of its `api-key` sign-ins. */
@@ -854,11 +895,16 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return besideCall(r, has);
   }
   if (r.method === "session.answerProposal" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Starting a proposed session is MOSS Code's own.");
+  if (r.method === "terminal.runLine" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Running a command of a reply is MOSS Code's own.");
   if (r.method === "session.skipQuestion") {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
     const { id, callId } = obj(r.params);
     if (typeof id !== "string" || id === "" || typeof callId !== "string" || callId === "") throw r.refuse("which question?");
     return r.request("session.answer", { id, callId, answers: {}, skipped: true });
+  }
+  if (r.method === "session.answerPlan" || r.method === "session.planThen") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Answering a plan is MOSS Code's own.");
+    return planCall(r, c.windowId);
   }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
@@ -881,6 +927,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.openLink(page);
     r.news!.looked();
     return { opened: true };
+  }
+  if (r.method === "app.update") return r.appUpdate?.read(part) ?? { state: "none" };
+  if (r.method === "app.installUpdate") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Updating MOSS Code is its own window's.");
+    if (r.appUpdate === undefined) throw r.refuse("there is no update to install");
+    return r.appUpdate.press();
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
   if (r.method === "settings.set") return settingsSet(r, part, c);
@@ -1137,7 +1189,9 @@ const OTHER_PROGRAM = "moss";
 
 /** `app.openIn` from a part: `{ what: { kind: "window" } }` or `{ what: { kind: "bot", bot } }` and nothing else; the program is
  *  the other one, never the page's word. A bot needs the read of bots as well (it names one). The engine starts MOSS when it
- *  isn't running and answers `{ opened, started }` or `{ opened: false, refused }`. */
+ *  isn't running and answers `{ opened, started }` or `{ opened: false, refused }`.
+ *  `{ what: { kind: "session", session } }` is MOSS Code's own place, for a part that has no tabs around it (a surface on the screen, which the
+ *  background host may draw): main brings MOSS Code forward at it. As with `shell.go`, a session takes no read: nothing of it is told. */
 async function openIn(r: TreeRoute, part: string, has: (cap: string) => boolean): Promise<unknown> {
   const raw = obj(r.params);
   if (Object.keys(raw).some((k) => k !== "what")) throw r.refuse("Open in names a place only");
@@ -1147,7 +1201,14 @@ async function openIn(r: TreeRoute, part: string, has: (cap: string) => boolean)
     if (!has("bots.read")) throw r.refuse("opening a bot takes the bots.read capability as well as shell.control");
     return r.request("app.openIn", { program: OTHER_PROGRAM, what: { kind: "bot", bot: what.bot } });
   }
-  throw r.refuse("MOSS opens its window or a bot's conversation");
+  if (what.kind === "session" && Object.keys(what).length === 2 && SessionId.safeParse(what.session).success) {
+    if (r.showSession === undefined) throw r.refuse("no window shows a session here");
+    try { await r.showSession(what.session as string); return { opened: true, started: false }; } catch (err) {
+      r.log(`tree: ${part}: a session wasn't shown: ${err instanceof Error ? err.message : String(err)}`);
+      return { opened: false, refused: "MOSS Code didn't open it." };
+    }
+  }
+  throw r.refuse("a window, a bot's conversation or a session");
 }
 
 /** `agent.recent` from a part: the person's last agent, model, effort and computer, never a folder (a page gets those as

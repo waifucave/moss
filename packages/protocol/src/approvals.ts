@@ -353,9 +353,11 @@ export type SignedCardAnswer = z.infer<typeof SignedCardAnswer>;
 
 export const APPROVALS_METHODS = {
   cardList: defineMethod({
-    name: "card.list", owner: "C", roles: ["app", "remote"], noSessions: true,
+    /** A terminal (`cli`) only reads: the cards of the conversations it follows (`session.attach`), and it may be the person's own alone,
+     *  never one that a session started. It answers none (`card.answer`). */
+    name: "card.list", owner: "C", roles: ["app", "cli", "remote"], noSessions: true,
     params: Empty, result: z.object({ cards: z.array(Card) }),
-    doc: "Every pending card with its sealed fields, for the app's main process and the iOS app.",
+    doc: "Every pending card with its sealed fields, for the app's main process and the iOS app; to the person's own terminal those of the conversations it follows, to read.",
   }),
   cardGet: defineMethod({
     name: "card.get", owner: "C", roles: ["app", "remote"], noSessions: true,

@@ -78,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        editor: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft]
+        editor: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft, photocraft]
     env:
       EDITOR_ID: ${{ matrix.editor }}
     name: web (Trunk) · ${{ matrix.editor }}
@@ -95,7 +95,8 @@ jobs:
           bun-version-file: .bun-version
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # Photo's source asks for the newer one.
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work

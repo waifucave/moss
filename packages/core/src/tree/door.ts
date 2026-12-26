@@ -9,12 +9,13 @@ import { isPictureName, writtenPlace, type ReplyFilesDeps } from "../sessions/re
 import { sendFileTool, showFiles, type SendFileToolDeps } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
+import { opensAt } from "../fence/open-level";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
 import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
-import { phoneOnlyLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
+import { phoneNoShellLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
 import type { TreeFiles, TreeToolResult, TreeTools } from "./tools";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
@@ -126,7 +127,7 @@ export interface DoorHost {
   /** `get_file` for this session (`sessions/get-file-tool.ts`); `elsewhere`: it is attached to another environment now. */
   getFile?(elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, at the call's place in this session's conversation. */
-  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
+  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean | Promise<boolean>;
   /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
   visitedChanged?(visited: readonly string[]): void;
 }
@@ -196,6 +197,13 @@ export class TreeDoor {
     return strictestLevel(levels) ?? "read-only";
   }
 
+  /** This computer's own floor for a file tool's write there (`remoteFloor`). None where the level has no sandbox on that environment: there it judges the
+   *  write itself, as it does a command's and as this computer does its own (`tree/peer-open.ts`). */
+  #floor(computer: string, tool: string, input: unknown, cwd?: string): string | undefined {
+    const os = this.#tree.directory.get(computer)?.os;
+    return os !== undefined && opensAt(this.#levelFor([computer]), os) ? undefined : this.#tree.remoteFloor?.(tool, input, cwd);
+  }
+
   /** THE DOOR's body: a call that goes to another computer, whichever way it came (the runtime's hook, `#handOff`, or a
    *  direct call, `dispatchRoutedCall`). One place for this computer's checks before anything runs there (its floor for a
    *  write that runs later, the pause and the lease, a plugin's card), the level, the tree context and the holder's own
@@ -218,7 +226,7 @@ export class TreeDoor {
     if (!route.online) return { kind: "answered", text: `Error: environment offline: ${route.computer} is offline`, isError: true };
     // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
     // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
-    const floor = this.#tree.remoteFloor?.(name, input, route.cwd);
+    const floor = this.#floor(route.computer, name, input, route.cwd);
     if (floor !== undefined) return { kind: "denied", reason: floor };
     // The pause and the lease again, right before the call goes (the earlier hooks took time).
     const held = await this.#h.gate(signal);
@@ -388,7 +396,7 @@ export class TreeDoor {
       remove: async (p) => { forThis(p); return bare.remove(p); },
     };
     const floor = (path: string): void => {
-      const refused = this.#tree.remoteFloor?.("Write", { file_path: path }, route.cwd);
+      const refused = this.#floor(route.computer, "Write", { file_path: path }, route.cwd);
       if (refused !== undefined) throw new Error(refused);
     };
     // A patch's path is read as a file tool's is (`TreeRouter.route` on a Write): `/…`, `~` and `C:\\…` are the computer's own (its disk, as
@@ -418,7 +426,7 @@ export class TreeDoor {
     return { name: id };
   }
 
-  /** The one line a shell or file call answers when it would act on a phone (`phoneOnlyLine`): the attached one, or the call's own
+  /** The one line a command answers when it would run on a phone (`phoneNoShellLine`): the attached one, or the call's own
    *  `environment_id` when that names a phone; undefined otherwise. In memory. */
   phoneLineFor(environmentId?: string): string | undefined {
     if (this.#router.shell !== "attached") return undefined;
@@ -427,7 +435,7 @@ export class TreeDoor {
       const own = this.environmentNameOf(environmentId);
       phone = "name" in own ? this.#tree.phones?.().find((p) => p.name === own.name) : undefined;
     }
-    return phone === undefined ? undefined : phoneOnlyLine(phone.name, this.#tree.directory.self());
+    return phone === undefined ? undefined : phoneNoShellLine(phone.name, this.#tree.directory.self());
   }
 
   /** The environment_id of where this session runs. */
@@ -441,7 +449,7 @@ export class TreeDoor {
   #transferByName(input: unknown): unknown {
     if (input === null || typeof input !== "object") return input;
     const tree = this.#tree;
-    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
+    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()], ...(tree.phones === undefined ? {} : { phones: tree.phones() }) });
     const i = input as { from?: unknown; to?: unknown };
     const named = (p: unknown) => (typeof p === "string" ? withEnvironmentName(p, all) : Array.isArray(p) ? p.map((x) => (typeof x === "string" ? withEnvironmentName(x, all) : x)) : p);
     return { ...i, from: named(i.from), to: named(i.to) };
@@ -454,13 +462,13 @@ export class TreeDoor {
     return files === undefined ? undefined : sendFileTool(files);
   }
 
-  #files(): SendFileToolDeps | undefined {
+  #files(sent?: { of?: string; replyTo?: string }): SendFileToolDeps | undefined {
     const checks = this.#h.replyFiles?.();
     if (checks === undefined || this.#h.recordReplyFiles === undefined || this.#router === undefined) return undefined;
     const host = this.#h;
     return {
       checks,
-      record: (entries, caption) => host.recordReplyFiles!(entries, caption),
+      record: (entries, caption) => host.recordReplyFiles!(entries, caption, sent),
       resolve: async (given) => this.#resolveSendFile(given),
     };
   }
@@ -471,9 +479,9 @@ export class TreeDoor {
   keptAs(path: string): string | undefined { return this.#keptAs.get(path); }
   notKeptLines(): string[] { return this.#notKept.splice(0); }
 
-  /** The files a bot named in its message (`bots/file-forms.ts`), shown as `send_file` shows them: a line for each that was not. */
-  async showFiles(givens: readonly string[], caption?: string): Promise<string[]> {
-    const files = this.#files();
+  /** The files a bot named in its message (`bots/file-forms.ts`), or sent with one (`sent`: that message, or the one the files answer), shown as `send_file` shows them: a line for each that was not. */
+  async showFiles(givens: readonly string[], caption?: string, sent?: { of?: string; replyTo?: string }): Promise<string[]> {
+    const files = this.#files(sent);
     if (files === undefined) return givens.map((g) => `${g}: files can't be shown in this conversation.`);
     const missed: string[] = [];
     for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {
@@ -622,7 +630,7 @@ export class TreeDoor {
 
   /** `transfer_files` (`tree/computer-tools.ts`): through the same checks as any call to another computer: the pause and the
    *  lease, the level, this computer's judgement of what leaves or lands on its disk, the holders' cards. */
-  async #transferFiles(input: { from: string | string[]; to: string; move?: boolean }, signal: AbortSignal | undefined): Promise<{ text: string; isError: boolean }> {
+  async #transferFiles(input: { from: string | string[]; to?: string; move?: boolean; delete?: true }, signal: AbortSignal | undefined): Promise<{ text: string; isError: boolean }> {
     const tools = this.#tree.tools;
     if (tools?.transferFiles === undefined) return { text: "files can't be carried between environments from here", isError: true };
     const stop = new AbortController();

@@ -617,6 +617,18 @@ describe("a bot's state and its sessions", () => {
     await studio.shutdown();
   });
 
+  test("a run a provider failed: its row says it in the person's words, its bot reads what came", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ reason: "failed", failure: "error", text: "provider request failed (server): HTTP 529 — {}", said: "Anthropic is busy or not working right now. Try again in a moment." });
+    expect(await run).toMatchObject({ outcome: "failed", summary: "The run failed. Anthropic is busy or not working right now. Try again in a moment." });
+    await flush();
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ input: { from: "routine", text: "The run failed (error): provider request failed (server): HTTP 529 — {}" } });
+    b.drivers.for("b_alpha").end({ text: "It failed." });
+    await b.shutdown();
+  });
+
   test("a failed run tells the bot it failed and why, as a notification; its write-up says so and no raw result is shown", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });

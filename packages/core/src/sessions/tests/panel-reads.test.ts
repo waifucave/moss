@@ -337,11 +337,11 @@ describe("the session panels' reads", () => {
     const m = sessionPanelMethods({ home: temp("home"), view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => where, open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
     const call = (ctx: unknown = USER) => m["session.folderOpen"]!({ id: "s_code" }, ctx);
     expect(await call()).toEqual({ ok: true });
-    await expect(call({ caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's folder is opened from the app on this computer" });
+    await expect(call({ caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "A session's folder can only be opened from the app on its own environment." });
     where = { path: join(dir, "gone") };
     await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't there any more." });
     where = { reason: "another computer's" };
-    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't on this computer." });
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't on this environment." });
     expect(did).toEqual([[dir, false]]);
   });
   test("session.outputOpen: a file the list gives is opened, or shown in its folder; any other name is refused, and so is another device", async () => {
@@ -358,7 +358,7 @@ describe("the session panels' reads", () => {
     await call("report.html", "reveal");
     expect(did).toEqual([[join(dir, "report.html"), false], [join(dir, "report.html"), true]]);
     for (const name of [".hidden", "folder", "../other.txt", "gone.txt"]) await expect(call(name)).rejects.toMatchObject({ message: `${name} isn't there any more.` });
-    await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's file is opened from the app on this computer" });
+    await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "A session's file can only be opened from the app on its own environment." });
     expect(did).toHaveLength(2);
   });
   test("session.nextMessages: what was made for the session, none where nothing makes them, and only for the person", async () => {

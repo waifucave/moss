@@ -30,7 +30,7 @@ interface Marker {
 export interface AccountDeletionDeps {
   home: string;
   account: AccountClient;
-  registry?: Pick<FileDeviceRegistry, "forgetAccountDevices" | "dropAccountRevokeSteps">;
+  registry?: Pick<FileDeviceRegistry, "forgetAccountDevices" | "dropAccountRevokeSteps"> & Partial<Pick<FileDeviceRegistry, "kept">>;
   clock: { now(): number };
   log?(line: string): void;
 }
@@ -47,6 +47,7 @@ export async function endAccountHere(deps: Pick<AccountDeletionDeps, "account" |
   await deps.account.forgetSession();
   deps.registry?.dropAccountRevokeSteps();
   const forgotten = deps.registry?.forgetAccountDevices() ?? [];
+  await deps.registry?.kept?.();
   deps.log?.(`[account] the account ended: its session is gone here${forgotten.length > 0 ? `, and ${forgotten.length} device(s) it brought in are forgotten` : ""}`);
   return forgotten;
 }

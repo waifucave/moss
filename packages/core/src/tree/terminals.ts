@@ -581,6 +581,11 @@ export class TerminalRouter {
     }
   }
 
+  /** A folder of the tree on this environment as the disk names it, for a terminal opened there; refused for one that is elsewhere. */
+  async folderHere(cwd: string, as: Caller): Promise<string> {
+    return this.#o.local.holder.realFolder(cwd, { as });
+  }
+
   /** `as`: who writes; a session never does (a terminal takes the person's key presses and pastes alone). */
   /** `signal`: the caller cancels (a paste's card, here or on the computer that holds the terminal, comes down). */
   async write(terminalId: string, data: string, opts: { paste?: boolean; as: Caller; signal?: AbortSignal }): Promise<void> {

@@ -21,7 +21,7 @@ export const MAC_OFF = ["machine", "sealed-core", "installers", "mount", "macos-
 export type MacOff = (typeof MAC_OFF)[number];
 
 /** What sizes a run and nothing a job does: a change to these is checked by their own tests (Linux). */
-const SELECTION: readonly string[] = ["scripts/ci-changes.ts", "scripts/ci/mac-jobs.ts", "scripts/ci/acceptance-units.ts", "scripts/ci/acceptance-scope.ts", "scripts/ci/queue-map.ts",
+export const SELECTION: readonly string[] = ["scripts/ci-changes.ts", "scripts/ci/mac-jobs.ts", "scripts/ci/acceptance-units.ts", "scripts/ci/acceptance-scope.ts", "scripts/ci/queue-map.ts",
   "scripts/ci/queue-map.test.ts", "scripts/ci/test-reads.ts", "scripts/ci/test-reads.test.ts", "scripts/ci/plan.ts", "scripts/ci/lane"];
 
 type Workflow = { env?: unknown; defaults?: unknown; permissions?: unknown; jobs?: Record<string, unknown> };

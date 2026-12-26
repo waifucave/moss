@@ -6,6 +6,9 @@
 //   card has when, where, with what and the whole of what it is told. It goes on by itself long after this session, so it never works above the level
 //   of the session that made it, or changed what it does, whatever its environment's is later (`CodeRoutineBy`), and says whose it is.
 // * Removing one, starting a run and stopping one stay on their page.
+import { timeWords } from "../../clock/time-words";
+import { outcomeWord } from "../../routines/outcome-word";
+import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../../tree/environment-names";
 import { levelAbove, type CodeRoutineBy, type CodeRoutineOpened, type CodeRoutineView, type Level } from "@waifucave/moss-protocol";
 import type { MakesRoutine } from "../../approvals/bot-check";
 import type { BridgeToolDef } from "./tools";
@@ -30,7 +33,7 @@ export const ROUTINES: BridgeToolDef = {
     properties: {
       do: { type: "string", enum: [...DOING] },
       id: { type: "string", description: "For read, change and pause: its id, from list." },
-      environment: { type: "string", description: "For read, change and pause: the environment list names with it." },
+      environment_id: { type: "string", description: "For read, change and pause: the environment list names with it, by its id or name." },
       name: { type: "string", description: "For create and change: a short name." },
       schedule: { type: "string", description: "For create and change: `every <N><m|h|d>`, or a cron of five fields such as `0 8 * * 1-5`, in the user's time zone. Every five minutes at most." },
       instructions: { type: "string", description: "For create and change: what each run is told, whole." },
@@ -45,13 +48,13 @@ export const ROUTINES: BridgeToolDef = {
 };
 
 const quoted = (text: string, max = 200) => JSON.stringify(text.length > max ? `${text.slice(0, max)} (cut)` : text);
-const when = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-const lineOf = (r: CodeRoutineView): string => `- ${[
-  r.id, quoted(r.name), `on ${quoted(r.computer)}`, r.schedule, `in ${quoted(r.root)}`, `agent ${r.backend}`, r.offline === true ? "its environment can't be reached now" : r.state,
-  ...(r.level === undefined ? [] : [`works at ${r.level} at most`]), ...(r.madeBy === undefined ? [] : [`made by session ${r.madeBy.session}`]), ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${when(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${when(r.last.startedAt)}, ${r.last.outcome}`]),
+const lineOf = (r: CodeRoutineView, environments: EnvironmentNames): string => `- ${[
+  r.id, quoted(r.name), `on ${environments.said(r.computer)}`, r.schedule, `in ${quoted(r.root)}`, `agent ${r.backend}`, r.offline === true ? "its environment can't be reached now" : r.state,
+  ...(r.level === undefined ? [] : [`works at ${r.level} at most`]), ...(r.madeBy === undefined ? [] : [`made by session ${r.madeBy.session}`]), ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${timeWords(r.last.startedAt)}, ${outcomeWord(r.last.outcome)}`]),
 ].join(" · ")}`;
 
 export async function routinesCall(raw: unknown, o: {
+  environments?: EnvironmentNames;
   readOnly: boolean;
   /** Its agent, and its folder in the tree: a routine's when it names none. */
   backend: string; root: string;
@@ -65,6 +68,7 @@ export async function routinesCall(raw: unknown, o: {
   const no = (text: string) => ({ text, isError: true }), yes = (text: string) => ({ text, isError: false });
   const words = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
   const given = (...keys: string[]) => Object.fromEntries(keys.flatMap((k) => (words(k) === "" ? [] : [[k, words(k)]])));
+  const environments = o.environments ?? PLAIN_ENVIRONMENTS, line = (r: CodeRoutineView) => lineOf(r, environments);
   const doing = DOING.find((d) => d === input.do);
   if (doing === undefined) return no(`Routines takes do: ${DOING.join(", ")}.`);
   const shown = (r: { name: string; schedule: string; root: string; backend: string; model?: string | undefined }, level: Level | undefined): MakesRoutine =>
@@ -72,33 +76,37 @@ export async function routinesCall(raw: unknown, o: {
   try {
     if (doing === "list") {
       const { routines, away = [] } = await o.ask("coderoutines.list", {}) as { routines: CodeRoutineView[]; away?: string[] };
-      return yes([...(routines.length === 0 ? ["There is no routine."] : routines.map(lineOf)), ...(away.length === 0 ? [] : [`(Can't be reached now: ${away.join(", ")}.)`])].join("\n"));
+      return yes([...(routines.length === 0 ? ["There is no routine."] : routines.map(line)), ...(away.length === 0 ? [] : [`(Can't be reached now: ${away.join(", ")}.)`])].join("\n"));
     }
     if (doing !== "read" && o.readOnly) return no("This session is set to read only, so it changes no routine.");
     const told = words("instructions");
     if (told.length > TOLD_MAX) return no(`The instructions are ${told.length} characters; they take at most ${TOLD_MAX} from here. Put the rest in a file of the folder and name it.`);
     if (doing === "create") {
-      const root = words("folder") || o.root, computer = /^home\/([^/]+)/.exec(root)?.[1];
+      const asked = words("folder") || o.root, written = /^home\/([^/]+)/.exec(asked)?.[1], where = written === undefined ? undefined : environments.nameOf(written);
+      if (where !== undefined && "refused" in where) return no(where.refused);
+      const computer = where?.name, root = computer === undefined ? asked : `home/${computer}${asked.slice(5 + written!.length)}`;
       if (words("name") === "" || words("schedule") === "" || told === "") return no("Name the name, the schedule and the instructions.");
       if (computer === undefined) return no("Name the folder as home/<environment>/…");
       const details = { name: words("name").replace(/\s+/g, " ").slice(0, 120), schedule: words("schedule"), instructions: told, backend: words("agent") || o.backend, root, ...given("model", "effort") };
       const may = await o.may(told, shown(details, o.by.atMost));
       if (!may.allowed) return no(may.message);
       const { routine } = await o.ask("coderoutines.create", { computer, ...details, by: o.by }) as { routine: CodeRoutineView };
-      return yes(`Made.\n${lineOf(routine)}`);
+      return yes(`Made.\n${line(routine)}`);
     }
     const id = words("id");
     if (id === "") return no("Name the routine: its id, from list.");
-    const known = ((await o.ask("coderoutines.list", {})) as { routines: CodeRoutineView[] }).routines.filter((r) => r.id === id && (words("environment") === "" || r.computer.toLowerCase() === words("environment").toLowerCase()));
-    if (known.length !== 1) return no(known.length === 0 ? "There is no routine with that id: list them." : "Name its environment too.");
+    const named = environmentOf(input), at = named === undefined ? undefined : environments.nameOf(named);
+    if (at !== undefined && "refused" in at) return no(at.refused);
+    const known = ((await o.ask("coderoutines.list", {})) as { routines: CodeRoutineView[] }).routines.filter((r) => r.id === id && (at === undefined || r.computer.toLowerCase() === at.name.toLowerCase()));
+    if (known.length !== 1) return no(known.length === 0 ? "There is no routine with that id: list them." : "Two environments have a routine with that id: name environment_id too.");
     const computer = known[0]!.computer;
     if (doing === "pause") {
       const { routine } = await o.ask("coderoutines.edit", { computer, id, patch: { paused: true } }) as { routine: CodeRoutineView };
-      return yes(`Paused; the user or a change of it starts it again.\n${lineOf(routine)}`);
+      return yes(`Paused; the user or a change of it starts it again.\n${line(routine)}`);
     }
     const { routine, instructions, runs } = await o.ask("coderoutines.get", { computer, id }) as CodeRoutineOpened;
     if (doing === "read") {
-      return yes([lineOf(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? ["It hasn't run yet."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${when(r.startedAt)} · ${r.outcome}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
+      return yes([line(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? [routine.running === undefined ? "It hasn't run yet." : "Its first run is going on now."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
     }
     const patch: Record<string, unknown> = { ...given("name", "schedule", "instructions", "model", "effort"), ...(words("folder") === "" ? {} : { root: words("folder") }), ...(routine.state === "paused" ? { paused: false } : {}) };
     if (Object.keys(patch).length === 0) return no("Name what changes.");
@@ -108,7 +116,7 @@ export async function routinesCall(raw: unknown, o: {
     const may = await o.may(told === "" ? instructions : told, { ...shown(next, level), changes: true });
     if (!may.allowed) return no(may.message);
     const { routine: after } = await o.ask("coderoutines.edit", { computer, id, patch: { ...patch, by: o.by } }) as { routine: CodeRoutineView };
-    return yes(`Changed.\n${lineOf(after)}`);
+    return yes(`Changed.\n${line(after)}`);
   } catch (err) {
     return no(err instanceof Error ? err.message.slice(0, 500) : "That didn't work.");
   }

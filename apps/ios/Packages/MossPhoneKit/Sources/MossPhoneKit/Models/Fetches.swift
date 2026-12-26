@@ -50,6 +50,10 @@ final class Fetches {
         jobs[key] = job
         return await job.value
     }
+    #if DEBUG
+    /// For pictures: files on their way that stand still, and those this phone has.
+    func pose(_ coming: [String: Coming], here: Set<String>) { self.coming = coming; self.here = here }
+    #endif
     func stop(_ key: String) { jobs[key]?.cancel(); decide(key, false) }
     func stopAll() { for key in jobs.keys { stop(key) }; here = [] }
     func decide(_ key: String, _ yes: Bool) {

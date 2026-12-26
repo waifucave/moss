@@ -3,6 +3,7 @@
 // events), and a file store the host half writes. The fakes can show a file as the shown document, put it BESIDE the one
 // shown (as WordCraft does), or ignore it. What is asserted is the store's bytes: a file is never written with another's
 // content, and an open the editor didn't confirm leaves the panel's name and save target as they were.
+import { CHANGED_LINE } from "../shared/save-guard";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -213,7 +214,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
   acceptChannels({ streams: streams.host }, "office", (ch, meta) => {
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, guards);
   });
-  const picks: { save?: FilePickResult } = {};
+  const picks: { save?: FilePickResult; /** The press came too late for MOSS's picker. */ late?: boolean } = {};
   const editor = new Editor(app, document, { confirmMs: 700, pollMs: 5 });
   const craft = new FakeCraft(app, editor.canvas);
   const api = fakeApi({
@@ -227,7 +228,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000 });
   live.push(ctl);
@@ -268,6 +269,39 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
       expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("the file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it, and the edit stays unsaved; the same content again refuses nothing", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.fs.store.set(A, a0.slice());
+      expect((await w.tool("OfficeSave", { app: appId })).text).toStartWith(`Saved A.${ext}`);
+      w.craft.edit("+more");
+      const theirs = new TextEncoder().encode("A-by-the-person");
+      w.fs.store.set(A, theirs);
+      const bot = await w.tool("OfficeSave", { app: appId });
+      expect(bot).toEqual({ error: true, text: `Not saved: A.${ext} was changed on disk by something other than Office after it was opened or last saved here, and this save would undo that. OfficeOpen it with discard: true to start from the file as it is now, save at a path of its own, or pass replace: true to write over it.` });
+      expect((await w.ctl.save(true)).saved).toBe(false);
+      expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: CHANGED_LINE, error: true, saveAs: true } });
+      expect(w.fs.store.get(A)).toEqual(theirs);
+      expect((await w.tool("OfficeSave", { app: appId, replace: true })).text).toStartWith(`Saved A.${ext}`);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
+      w.craft.edit("+last");
+      expect((await w.ctl.save(true)).saved).toBe(true);
+    });
+
+    test("a file the person picked in Save as… is the open document's own: a bot's save to its path is that document's save", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.picks.save = { grants: [{ token: "grant:Mine", name: `Mine.${ext}`, kind: "file", access: "write" }] };
+      expect((await w.ctl.saveAs()).saved).toBe(true);
+      // The pick's place on the disk: the same file under its own path.
+      w.fs.store.set(`home/S/Mine.${ext}`, w.fs.store.get("grant:Mine")!);
+      w.craft.edit("+more");
+      expect((await w.tool("OfficeSave", { app: appId, path: `home/S/Mine.${ext}` })).text).toStartWith(`Saved Mine.${ext}`);
+      expect(textOf(w.fs.store.get("grant:Mine"))).toBe("A-original+edit+more");
     });
 
     test("a change made while the editor is asked what it holds is unsaved, though the answer still calls the document clean", async () => {
@@ -645,6 +679,18 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       w.craft.mode = "empty-only";
       expect(await w.editor.open(`A.${ext}`, a0, true)).toEqual({ opened: true });
       expect(w.craft.docs.map((d) => [d.title, d.content])).toEqual([[`A.${ext}`, "A-original"]]);
+    });
+
+    test("a new document's Save whose press came too late for the picker says so and offers Save as…; the document stays unsaved, and the next one saves it", async () => {
+      const w = await world(appId, {});
+      w.craft.edit("+first");
+      w.picks.late = true;
+      expect(await w.ctl.save()).toEqual({ saved: false, reason: "Not saved yet: use Save as… to choose where." });
+      expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: "Not saved yet: use Save as… to choose where.", error: true, saveAs: true } });
+      w.picks.late = false;
+      w.picks.save = { grants: [{ token: "grant:N", name: `N.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true });
+      expect([textOf(w.fs.store.get("grant:N")), w.ctl.view.note?.text]).toEqual(["blank+first", `Saved as N.${ext}.`]);
     });
 
     test("a new document saved under the very name the editor gives it is written, again and again", async () => {

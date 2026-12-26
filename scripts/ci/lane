@@ -22,18 +22,18 @@
 #                                               ran own: no reason given (why=)". A scoped or full run is ~100 jobs, many on the account's few
 #                                               macOS runners; own runs and the merge queue's full run are what a lane needs. Never lowered on
 #                                               lane-int/*, main, the queue or the all-day run.
-#                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a run that is
-#                                               in progress, or one with at least half of its jobs finished, skipped ones not counted, is kept: GitHub shows a run as queued
-#                                               again while its last jobs wait for a machine): lane start does it before it starts the run, and
-#                                               ci.yml's `changes` job does it for a push or a run started by hand. One line per run cancelled or kept.
+#                                               A new head also ends what it makes stale, from here and before the run starts: older heads' own runs, quick
+#                                               iPhone runs and runs of the kind started now, in progress or not, and of every other workflow those that wait for a
+#                                               machine (one with at least half of its jobs finished, skipped ones not counted, is kept). A phone's, a picture's or
+#                                               a Windows run under way goes on until a newer run of its workflow starts. One line per run ended or kept.
 #                                               PARKED (swift, cowork): macOS jobs for parts the first release does not ship (the old Chrome
 #                                               extension's native host, Cowork's launcher and libkrun queue). They run only when their own
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
 #                                               --only a,b     one run per item, each started as one --only run is.
 #                                               The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml: lane start runs none of them.
-#                                               A PUSH to a lane's branch ends its older own runs, in progress or not (.github/workflows/push-ends-older.yml);
-#                                               a scoped, full or --only run goes on.
-#                                               --keep         this own run goes on after a newer push (you want the result of this very head)
+#                                               Any PUSH to a lane's branch ends the own run of the head before it (.github/workflows/push-ends-older.yml).
+#                                               --keep         this run goes on whatever is pushed or started after it (you want the result of this very head);
+#                                               the phones', pictures' and Windows workflows take it too: gh workflow run <file> --ref <branch> -f keep=true
 #                                               On Macs an own run takes little (scripts/ci/mac-jobs.ts): the acceptance units run on Linux, on Macs too only
 #                                               your own ones, the ones you name with --units and a standing few; its scope line says how many it left out.
 #                                               And no Mac starts before the quick Linux jobs are done: the typecheck, the workspaces' tests, the core's and
@@ -179,7 +179,6 @@ case "$cmd" in
       esac
     done
     case ",$onlys," in *,acceptance-upgrade,*) ;; *) [ -z "$from" ] || die "--from names the old build of --only acceptance-upgrade" ;; esac
-    [ "$keep" = false ] || { [ "$scope" = own ] && [ "$onlys" = all ]; } || die "--keep is for an own run: a push never ends a scoped, full or --only run"
     [ -z "$areas" ] || [ "$scope" = own ] || die "--areas names areas for an own run: --scoped and --all run their areas already"
     [ -z "$why" ] || [ "$scope" != own ] || die "--why gives the reason for --scoped or --all: an own run needs none"
     # What the workflow will decide (ci.yml, scripts/ci-changes.ts effectiveScope): on a lane/** branch a scoped or full run with no reason is an OWN run.
@@ -199,11 +198,12 @@ case "$cmd" in
         git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
         for i in $(seq 1 12); do run="$(find_run)"; [ -n "$run" ] && break; sleep "${LANE_TEST_POLL:-5}"; done ;;
       *) git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
-        # A newer head cancels this lane's QUEUED runs on older heads, whatever the workflow (in progress, or half its jobs finished: kept; a failure only warns).
+        # The new head ends what it makes stale, from here: a job that did it stood in line behind the very runs it was to end (scripts/ci/lane-runs.ts make-room
+        # says what; a failure only warns).
         case "$branch" in lane/*)
           top0="$(git rev-parse --show-toplevel)"
           if [ -x "$top0/scripts/pinned-bun" ] && [ -f "$top0/scripts/ci/lane-runs.ts" ]; then
-            "$top0/scripts/pinned-bun" "$top0/scripts/ci/lane-runs.ts" cancel-older --ref "$branch" --sha "$sha" >&2 || say "warning: could not cancel older queued runs"
+            "$top0/scripts/pinned-bun" "$top0/scripts/ci/lane-runs.ts" make-room --ref "$branch" --sha "$sha" --starts "$onlys" >&2 || say "warning: could not end the older runs"
           fi ;;
         esac
         for only in ${onlys//,/ }; do
@@ -254,7 +254,6 @@ case "$cmd" in
             plan=("$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --all --parked)
           fi
           [ "$parked" = true ] && args+=(-f parked=true)
-          [ "$keep" = true ] && args+=(-f keep=true)
           # Said on EVERY start, so --all is never read as "every job": the parked areas run for their own sources only.
           if [ "$parked" = true ]; then
             say "parked areas (swift: the old Chrome extension's native host; cowork: Cowork's launcher and libkrun queue): INCLUDED (--parked, or a base that could not be used)"
@@ -271,6 +270,7 @@ case "$cmd" in
         else
           args+=(-f scope=all)
         fi
+        [ "$keep" = true ] && args+=(-f keep=true)
         [ -z "$units" ] || args+=(-f "units=$units")
         [ "$only" != acceptance-upgrade ] || [ -z "$from" ] || args+=(-f "from=$from")
         before="$(find_run)"

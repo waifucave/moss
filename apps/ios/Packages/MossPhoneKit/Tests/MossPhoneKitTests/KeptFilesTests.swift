@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import MossPhoneKit
 
@@ -26,6 +27,42 @@ final class KeptFilesTests: XCTestCase {
         // Nothing is off any more: it isn't asked again.
         await following.value
         XCTAssertNil(kept.word(files[1]))
+    }
+
+    /// A picture the person sent has its place before its small picture is here; that comes once and stays on this phone.
+    func testASentPictureHasItsPlaceAndItsSmallPictureComesOnce() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles), sent = SampleData.keptConversation[0].files, picture = sent[0], id = try XCTUnwrap(sent[0].file)
+        let kept = KeptFiles(client: client, fetches: Fetches())
+        XCTAssertEqual(sent.map(kept.pictured), [true, false])
+        XCTAssertNil(kept.small[id])
+        await kept.look(picture); await kept.look(picture)
+        XCTAssertNotNil(kept.small[id])
+        let another = KeptFiles(client: client, fetches: Fetches())
+        await another.look(picture)
+        XCTAssertNotNil(another.small[id], "from this phone")
+        let asked = await client.previewsAsked
+        XCTAssertEqual(asked, ["k." + id])
+        // Deleted for every device: it goes here too, and the card says so.
+        await client.setKept(KeptFile(id: id, state: .deleted))
+        await another.ask([id])
+        XCTAssertNil(another.small[id])
+        XCTAssertNil(FetchedFiles.small(id))
+        XCTAssertFalse(another.pictured(picture))
+    }
+
+    func testASentPictureWithoutASmallOneKeepsTheSignOfAFile() async throws {
+        for fails in [false, true] {
+            let client = FakeEngineClient(scenario: .keptFiles), picture = SampleData.keptConversation[0].files[0], id = try XCTUnwrap(picture.file)
+            await client.setSmall(id, nil, fails: fails)
+            let kept = KeptFiles(client: client, fetches: Fetches())
+            await kept.look(picture)
+            XCTAssertFalse(kept.pictured(picture))
+        }
+    }
+
+    func testAPictureStandsAsLargeAsFitsInItsOwnShape() {
+        XCTAssertEqual(MessagePicture.fits(CGSize(width: 1600, height: 1200)), CGSize(width: 280, height: 210))
+        XCTAssertEqual(MessagePicture.fits(CGSize(width: 600, height: 1200)), CGSize(width: 160, height: 320))
     }
 
     func testAFileThatCouldNotBeFetchedSaysWhy() async throws {
@@ -117,7 +154,8 @@ final class KeptFilesTests: XCTestCase {
         await client.setFail(.init("no link"))
         let job = Task { await kept.fetch(ids[0], kept: true, name: "film.mov", at: at) }
         while kept.coming[ids[0]]?.waits != true { await Task.yield() }
-        XCTAssertEqual(kept.line(ids[0], kept: true, size: nil), "Waiting for the link")
+        XCTAssertEqual(kept.line(ids[0], kept: true, size: nil), "Waiting for \(kept.states[ids[0]]?.on ?? "your environment")")
+        XCTAssertEqual([KeptFiles.words(61_000_000, of: 96_000_000), KeptFiles.words(900_000, of: 96_000_000)], ["61 of 96 MB", "900 KB of 96 MB"])
         await client.setLink(.connected)
         let url = await job.value
         XCTAssertEqual(try url.map { try Data(contentsOf: $0) }, long)
@@ -253,6 +291,21 @@ final class KeptFilesTests: XCTestCase {
         sent.state = "ok"
         XCTAssertNil(kept.word(sent))
         XCTAssertFalse(kept.shut(sent))
+    }
+
+    /// Its environment makes the small picture, whatever the picture's own size; a file that is no picture and one that lies on an environment that is
+    /// off are not asked for.
+    func testTheLibraryAsksForASmallPictureOfALargeOne() async {
+        let client = FakeEngineClient(scenario: .keptFiles), size = CGSize(width: 40, height: 30)
+        let drawn = UIGraphicsImageRenderer(size: size).pngData { c in UIColor.red.setFill(); c.fill(CGRect(origin: .zero, size: size)) }
+        let large = LibraryItem(id: "k.large", name: "Harbour.jpg", kind: "picture", at: 1, size: 48_000_000, on: "Studio", of: "Alpha")
+        await client.setLibraryBytes("k.large", drawn)
+        let small = await LibraryPreviews.of(large, client: client)
+        XCTAssertNotNil(small)
+        _ = await LibraryPreviews.of(LibraryItem(id: "k.off", name: "Away.jpg", kind: "picture", at: 1, size: 100, on: "Laptop", off: true, of: "Alpha"), client: client)
+        _ = await LibraryPreviews.of(LibraryItem(id: "k.pdf", name: "Trip plan.pdf", kind: "document", at: 1, size: 100, on: "Studio", of: "Alpha"), client: client)
+        let asked = await client.previewsAsked
+        XCTAssertEqual(asked, ["k.large"])
     }
 
     func testANameNeverMakesAPath() {

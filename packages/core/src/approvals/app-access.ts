@@ -28,7 +28,9 @@ import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import type { BrowserWord, CardWhy } from "./browser-choice";
+import type { LockWord } from "./screen-lock";
 import { plainOf } from "./strings";
+import type { UnlockQuestion } from "./unlock-card";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
 export const ACCESS_META = "opensky/access";
@@ -65,6 +67,9 @@ export const AccessQuestion = z.object({
   app: AppRef.nullish(),
   /** The other ways to the same thing: the person's own browser as an app and through its extension. */
   also: z.array(z.string().min(1).max(512)).max(64).optional(),
+  /** The screen is locked, and this works all the same: an app's picture and menus, a menu item pressed, an app opened. It lifts the refusal for the lock
+   *  and nothing else: whether the app may be used, and at which level, is asked as ever. */
+  locked: z.boolean().optional().catch(undefined),
 });
 export type AccessQuestion = z.infer<typeof AccessQuestion>;
 
@@ -74,7 +79,7 @@ export type AccessAnswer = "accept" | "decline" | "cancel";
 /** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
  *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
 export function phoneAccessLine(phone: string): string {
-  return `Nothing was done: you are attached to ${phone}, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
 }
 
 /** The conversation whose call asks, as the engine knows it. */
@@ -89,6 +94,8 @@ export interface AccessAsker {
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */
   there?: AccessThere;
+  /** A routine's own run: over by the time a later word comes, and read by nobody. */
+  quiet?: true;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -104,6 +111,12 @@ export interface AccessThere {
   offer?(q: { ask: string; id: string; name: string; why: CardWhy }): Promise<void>;
   unoffer?(ask: string): void;
   word?(what: BrowserWord, id: string, name: string): void;
+  /** The conversation waits for the person to unlock this environment's screen, or no longer, and what it hears then (screen-lock.ts). Left out with an
+   *  environment that is older. */
+  lock?(waits: boolean, word?: LockWord): void;
+  /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
+  unlock?(q: UnlockQuestion): Promise<void>;
+  unlockGone?(ask: string): void;
 }
 
 /** One row of the list in Settings. */
@@ -306,6 +319,14 @@ export interface AppAccessOptions {
   tell?: (session: string, text: string) => void;
   /** The list changed: Settings reads it again. */
   changed?: () => void;
+  /** The app may be used: the environment is made ready for it, or the line the act is refused with (screen-lock.ts). */
+  /** `waitMs`: how long it may still wait for the person, of an agent's call. */
+  ready?: (q: AccessQuestion, who: AccessAsker, waitMs: number) => Promise<string | undefined>;
+  /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts): true while something for it still waits for its next turn. */
+  acted?: (q: AccessQuestion, who: AccessAsker) => void | Promise<void>;
+  ended?: (session: string) => boolean | void;
+  /** The person took the answer for their screen, mouse and keyboard back. */
+  screenBack?: () => void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -372,7 +393,19 @@ export class AppAccess {
   }
 
   /** One question. Never rejects: anything unclear is "no answer yet". */
-  async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
+  async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer | { refused: string }> {
+    const began = performance.now();
+    const answer = await this.#answer(q, who);
+    if (answer !== "accept") return answer;
+    // Both waits together stay under what the asking server gives one question.
+    const refused = await this.#o.ready?.(q, who, Math.max(0, (this.#o.agentWaitMs ?? AGENT_WAIT_MS) - (performance.now() - began)));
+    if (refused !== undefined) return { refused };
+    // Only an act that is let through makes room for itself (the small window), and that takes its moment with the display on.
+    await this.#o.acted?.(q, who);
+    return answer;
+  }
+
+  async #answer(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
     if (this.#readOnly.has(who.session) && !ACCESS_READ_ACTIONS.includes(q.action)) return "decline";
     if (q.kind === "foreground" && q.app) {
       // An app the person refused stays refused; one they allowed needs no question of its own for the mouse and keyboard.
@@ -485,6 +518,9 @@ export class AppAccess {
     }
   }
 
+  /** Whether the person refused this one for good. */
+  refused(id: string): boolean { return this.#rows.get(id)?.answer === "refuse"; }
+
   /** Whether a conversation's call now running may only look. */
   readOnly(session: string): boolean { return this.#readOnly.has(session); }
 
@@ -513,6 +549,7 @@ export class AppAccess {
   }
 
   #dropGrants(id: string): void {
+    if (id === APP_ACCESS_FOREGROUND) this.#o.screenBack?.();
     for (const ids of this.#session.values()) ids.delete(id);
     for (const ids of this.#once.values()) ids.delete(id);
   }
@@ -531,15 +568,17 @@ export class AppAccess {
   /** A conversation's turn ended: what was allowed once and used is over. An answer that came after its call went on waits for the
    *  turn it starts: true while one does. */
   turnEnded(session: string): boolean {
+    const more = this.#o.ended?.(session) === true;
     const once = this.#once.get(session);
-    if (once === undefined) return false;
+    if (once === undefined) return more;
     for (const [id, used] of [...once]) if (used) once.delete(id);
     if (once.size === 0) this.#once.delete(session);
-    return once.size > 0;
+    return once.size > 0 || more;
   }
 
   /** A conversation is over (stopped, deleted): its own answers go, and its open cards with them. */
   sessionEnded(session: string): void {
+    this.#o.ended?.(session);
     this.#session.delete(holderOf({ session }));
     this.#once.delete(session);
     this.#readOnly.delete(session);

@@ -186,7 +186,7 @@ describe("the main environment (§6.4, the lease faked until H-M2)", () => {
     await methods[M.sessionSend.name]!({ id: "b_alpha", message: msg("during the hand-back", "hb1") }, { caller: theUser });
     await flush();
     // Answered once, by the keeper; nothing of it waits on the loser.
-    expect(studio.drivers.for("b_alpha").turns.filter((t) => t.input.text === "during the hand-back")).toHaveLength(1);
+    expect(studio.drivers.for("b_alpha").turns.filter((t) => "text" in t.input && t.input.text === "during the hand-back")).toHaveLength(1);
     expect(laptop.host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
     void clock;
   });
@@ -346,6 +346,9 @@ describe("the pause switch (§9.2)", () => {
     });
     // A turn the runtime starts on its own asks `mayStart`, as the host's turns do (lane A's driver).
     expect(ctx2.mayStart!()).toBe(false);
+    // What ends a running computer use call (turn-loop/held-acts.ts) hears the switch move.
+    const heard: boolean[] = [];
+    const off = ctx2.pause!.watch(() => heard.push(ctx2.pause!.mayAct()));
     void ctx2.whenMayStart!().then(() => {
       mayStartAgain = true;
     });
@@ -356,6 +359,8 @@ describe("the pause switch (§9.2)", () => {
     await flush();
     expect(resumed).toBe(true);
     expect(mayStartAgain).toBe(true);
+    expect(heard.at(-1)).toBe(true);
+    off();
     expect(ctx2.mayStart!()).toBe(true);
     expect(again.drivers.for("b_alpha").turns.map((t) => (t.input.from === "user" ? t.input.text : ""))).toEqual(["hello?"]);
     expect(again.bots.get("alpha")!.state).toBe("thinking");

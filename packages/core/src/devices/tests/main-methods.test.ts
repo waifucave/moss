@@ -3,8 +3,9 @@
 // computer is the user's terminal at once, or a sealed card from the app; choosing another one of the person's group is
 // one card, where they press; an older MOSS shows its own. And the methods of the devices' one group: leave, add back, and
 // what a paired phone reads to link with each environment.
+import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Caller, DEVICES_METHODS } from "@waifucave/moss-protocol";
@@ -18,9 +19,11 @@ import { generateEd25519 } from "../../identity/keys";
 import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
+import { slowDrive } from "../../links/testing";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
 import { rewritingHello } from "../../links/tests/rewriting-hello";
 import { deviceIdOf, replacesPhoneBytes, samePhoneBytes } from "../belong";
+import { LIST_SEALED_REF } from "../entry-seal";
 import { answerKeyStatement } from "../registry";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
 import { TerminalChanges } from "../terminal-changes";
@@ -300,6 +303,20 @@ describe("the methods of the devices' one group", () => {
     return { a, b, c, net, hs };
   };
 
+  test("with a slow drive, an environment that is chosen the moment it is in the list finishes its pairing first, and is not refused for want of a group", async () => {
+    stops.push(slowDrive(200));
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, b] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop")];
+    const going = pair(a.links, b.links);
+    await waitFor(() => b.links.registry.get(idOf(a)) !== undefined, 20_000);
+    expect(b.links.registry.group()).toBeUndefined();
+    await b.links.main!.coordinator.checkChooseSelf();
+    expect(b.links.registry.group()?.id).toBe(a.links.registry.group()!.id);
+    await going;
+  }, 60_000);
+
   test("the main role goes to the one the person picks, from an environment that is neither: one card there", async () => {
     const { a, b, c } = await three();
     const r = (await b.call("main.set", { device: idOf(c) }, app)) as { applied: boolean; card?: string };
@@ -352,6 +369,73 @@ describe("the methods of the devices' one group", () => {
     await until("Server on Laptop's list", async () => JSON.stringify(await names(b)) === '["Laptop","Server","Studio"]');
     expect((await listed(b)).removedHere).toBeUndefined();
   }, 90_000);
+
+  test("a device written into an environment's list from outside is said apart and gets no link, while the paired one links as before; Remove takes it out", async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, first, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];
+    await pair(a.links, first.links);
+    await first.links.close();
+    const file = join(first.kept.home, "devices", "registry.json");
+    // (The closed one's last steps may still write it down, in this process.)
+    for (let was = ""; was !== readFileSync(file, "utf8");) { was = readFileSync(file, "utf8"); await Bun.sleep(400); await first.links.registry.kept(); }
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[] };
+    kept.devices.push(c.links.registry.self());
+    writeFileSync(file, JSON.stringify(kept));
+    // Server knows Laptop, so it dials it.
+    await c.links.registry.add((({ addedAt: _a, addedBy: _b, ...d }) => d)(first.links.registry.self()), { via: "terminal" });
+    const b = await daemon(net, hs, "Laptop", { kept: first.kept });
+    const up = (d: D, peer: string) => d.links.transport.links().some((l) => l.peer === peer && l.up);
+    await until("Studio's link with Laptop", async () => up(b, idOf(a)));
+    void c.links.transport.connect?.(idOf(b)).catch(() => undefined);
+    await Bun.sleep(1_500);
+    expect([up(b, idOf(c)), up(c, idOf(b))]).toEqual([false, false]);
+    const parsed = DEVICES_METHODS.deviceList.result.parse(await b.call("device.list", {}, app));
+    expect(parsed.unconfirmed?.map((d) => [d.id, d.name, d.kind, d.online])).toEqual([[idOf(c), "Server", "desktop", false]]);
+    expect(await names(b)).toEqual(["Laptop", "Studio"]);
+    expect((await a.call("device.list", {}, app) as { unconfirmed?: unknown }).unconfirmed).toBeUndefined();
+    // Asked on a card like any other removal.
+    const r = (await b.call("device.revoke", { id: idOf(c) }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    expect((await b.call("device.list", {}, app) as { unconfirmed?: unknown[] }).unconfirmed?.length).toBe(1);
+    await press(b, r.card!);
+    await until("it to be out of the list", async () => (await b.call("device.list", {}, app) as { unconfirmed?: unknown }).unconfirmed === undefined);
+    await b.links.registry.kept();
+    expect(readFileSync(file, "utf8")).not.toContain(idOf(c));
+    await expect(b.call("device.revoke", { id: idOf(c) }, app)).rejects.toThrow("no device");
+  }, 60_000);
+
+  test("while the key store says nothing, a list without seals goes on and nothing is signed for it; once it answers, only what the group's word brings is let in", async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, first, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];
+    await pair(a.links, first.links);
+    await until("Laptop to have signed for Studio", async () => first.links.registry.belong().ins.some((i) => i.device.id === idOf(a)));
+    await first.links.close();
+    const file = join(first.kept.home, "devices", "registry.json");
+    for (let was = ""; was !== readFileSync(file, "utf8");) { was = readFileSync(file, "utf8"); await Bun.sleep(400); await first.links.registry.kept(); }
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[]; seals?: unknown };
+    kept.devices.push({ ...c.links.registry.self(), addedBy: "terminal" });
+    delete kept.seals;
+    writeFileSync(file, JSON.stringify(kept));
+    const store = first.kept.store, get = store.get.bind(store);
+    store.get = (ref) => (ref.name === LIST_SEALED_REF.name ? Promise.reject(new Error("no answer")) : get(ref));
+    const b = await daemon(net, hs, "Laptop", { kept: first.kept });
+    await until("Studio's link with Laptop", async () => b.links.transport.links().some((l) => l.peer === idOf(a) && l.up));
+    await Bun.sleep(1_000);
+    expect(await names(b)).toEqual(["Laptop", "Server", "Studio"]);
+    expect([b.links, a.links].map((l) => l.registry.belong().ins.some((i) => i.device.id === idOf(c)))).toEqual([false, false]);
+    expect(await names(a)).toEqual(["Laptop", "Studio"]);
+    await b.links.close();
+    await Bun.sleep(400);
+    await b.links.registry.kept();
+    store.get = get;
+    const later = await daemon(net, hs, "Laptop", { kept: first.kept });
+    await until("Studio, by the group's word", async () => JSON.stringify(await names(later)) === '["Laptop","Studio"]');
+    expect(later.links.registry.unconfirmed().map((d) => d.name)).toEqual(["Server"]);
+  }, 60_000);
 
   const answers = new WeakMap<MemorySecretStore, ReturnType<typeof generateEd25519>>();
   /** The person pairs a phone with `d`. */
@@ -410,6 +494,7 @@ describe("the methods of the devices' one group", () => {
     // MOSS Code on it, let in by the first app's keys.
     const code = { link: generateEd25519(), answer: generateEd25519() };
     const codeId = deviceIdOf(toBase64(code.link.publicKey));
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(old.key.id) !== undefined);
     await a.links.registry.add({ id: codeId, name: "iPhone", kind: "phone", runsCore: false, app: "code", publicKey: toBase64(code.link.publicKey), answerKey: { publicKey: toBase64(code.answer.publicKey), held: "none" } }, { via: "code", phoneParent: old.key.id });
     await a.links.oneGroup!.paired(codeId);
     const both = async (d: D) => { const l = await iphones(d); return l.length === 1 && JSON.stringify((l[0] as { apps?: string[] }).apps) === '["moss","code"]' ? l[0]!.id : undefined; };
@@ -436,6 +521,22 @@ describe("the methods of the devices' one group", () => {
     await press(a, r.card!);
     for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
   }, 90_000);
+
+  test("a device removed while the drive takes its time: its link is cut here at once, and the press and the other environments hear it once it is kept", async () => {
+    const { a, b, c } = await three();
+    const real = fsWriteIo.flush!, drive = Promise.withResolvers<void>();
+    fsWriteIo.flush = async (path, kind) => { if (path.startsWith(a.kept.home)) await drive.promise; return real(path, kind); };
+    try {
+      const out = (d: D): boolean => d.links.registry.get(c.links.key.id)?.revokedAt !== undefined;
+      const r = (await a.call("device.revoke", { id: c.links.key.id }, app)) as { card?: string };
+      await press(a, r.card!);
+      await until("out here, its link cut", async () => out(a) && !a.links.transport.links().some((l) => l.peer === c.links.key.id && l.up));
+      await Bun.sleep(150);
+      expect([out(b), a.events.some((e) => e.type === "device_removed")]).toEqual([false, false]);
+      drive.resolve();
+      await until("out for the other one, and on the person's screens", async () => out(b) && a.events.some((e) => e.type === "device_removed"));
+    } finally { drive.resolve(); fsWriteIo.flush = real; }
+  }, 60_000);
 
   test("a phone paired once more by the key it has is the same entry on every member, in the same statements", async () => {
     const { a, b, c, net } = await three();

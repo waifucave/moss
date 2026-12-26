@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,7 +24,9 @@ import com.waifucave.moss.phone.ui.Choices
 import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ReplyPiece
+import com.waifucave.moss.phone.ui.inReply
 import com.waifucave.moss.phone.ui.replyPieces
+import com.waifucave.moss.phone.ui.said
 import com.waifucave.moss.phone.ui.basicPart
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlin.math.abs
@@ -52,6 +55,18 @@ private val DINNER = arrayOf("Egg fried rice. It takes ten minutes and one pan, 
     "Want me to turn it into a shopping list?")
 private val SHOPPING = arrayOf("Not much, and you may have most of it at home.", "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce", "Shall I add the onions to your list?")
 private val TRAINS = arrayOf("There are three good ones.", "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |", "I'd take the one at 9:35: you arrive before lunch.")
+
+/** A report of four short paragraphs, one with line breaks and one with a list; another message right after it; a reply to the report, a reaction on its
+ *  second bubble. The iPhone's and the desktop's own pictures show the same. */
+private val REPORT: List<ChatMessage> = run {
+    val report = "Your site runs at the new place now. Two things didn't come along.\n\nThey are still at the old host:\nthe guestbook\nthe mailing list\n\nTo bring them over I need:\n\n- your password there\n- a yes to 12 euros a month\n\nCan you sign in there today?"
+    val yes = "Yes, tonight after eight."
+    listOf(ChatMessage("report-1", MessageRole.user, "How is the move of the club's website going?", SampleData.now - 400_000),
+        ChatMessage("report-2", MessageRole.bot, report, SampleData.now - 320_000, reactions = mapOf("1" to "\uD83D\uDC4D")),
+        ChatMessage("report-3", MessageRole.bot, "The old site stays up until Friday, so nobody notices anything.", SampleData.now - 300_000),
+        ChatMessage("report-4", MessageRole.user, yes, SampleData.now - 200_000).answers(ReplyLink("report-2", "report-2", ReplyLink.Said(false, report), HeldBubble("3", "Can you sign in there today?"))),
+        ChatMessage("report-5", MessageRole.bot, "Good. I'll remind you at eight.", SampleData.now - 100_000).answers(ReplyLink("report-4", "report-2", ReplyLink.Said(true, yes))))
+}
 
 /** Messages with words and components in them, a choice of two lines, and the person's answers to a bot's questions. */
 internal val chatPages: Map<String, List<ChatMessage>> = run {
@@ -84,6 +99,8 @@ internal val chatPages: Map<String, List<ChatMessage>> = run {
             fenced("""{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"""),
             "Photos and a coding session are the other two: I need a picture or a session to show them."),
         "paragraphs" to said("What can I cook with eggs and rice?", *DINNER),
+        // One conversation, drawn as it stands, with its second bubble held and with the thread its reply opens.
+        "report" to REPORT, "reportheld" to REPORT, "reportthread" to REPORT,
         "list" to said("What do I need for it?", *SHOPPING),
         "table" to said("Which train should I take on Friday?", *TRAINS),
         "answers" to listOf(
@@ -157,6 +174,19 @@ class BasicReplyTest {
         assertNull("a malformed block is words in the bubble", pieces("Pick one.\n\n" + fenced("""{"type":"choices","items":[]}""")))
     }
 
+    /** A blank line begins a bubble; a single line break stays one inside it. */
+    @Test fun aSingleLineBreakStaysInsideTheBubble() {
+        assertEquals(listOf("Name: Luna\nPlace: Porto", "Shall I book it?"), replyPieces(MarkdownParser.segments("Name: **Luna**\nPlace: Porto\n\nShall I book it?"))?.map { it.said })
+        assertNull("one bubble", replyPieces(MarkdownParser.segments("Name: Luna\nPlace: Porto")))
+    }
+
+    /** What a reply to one bubble names it by: its words, a table and a map with what they are first. */
+    @Test fun aBubbleNamesItselfInAReply() {
+        val map = fenced("""{"type":"map","items":[{"title":"Mercato Centrale","lat":43.7,"lon":11.2},{"title":"Borough Market","lat":51.5,"lon":-0.1}]}""")
+        assertEquals(listOf("Which train?", "Table: Leaves, Price\n8:05, 24", "Map: Mercato Centrale, Borough Market"),
+            replyPieces(MarkdownParser.segments("Which **train**?\n\n| Leaves | Price |\n|---|---|\n| 8:05 | 24 |\n\n$map"))?.map { it.inReply })
+    }
+
     /** The table every surface keeps (bubble-cases.json): the same bubbles on the desktop, the iPhone and here. */
     @Test fun anAnswersBubblesAreTheSharedTables() {
         val file = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
@@ -203,6 +233,23 @@ class BasicReplyActionsTest {
         rows[1].assertIsSelected()
         rows[0].performClick()
         assertEquals(listOf("Before lunch"), picked)
+    }
+
+    /** A bubble ends where its words do: words over several lines and a list take the room of their longest line, on the iPhone and the desktop too. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun wordsAndAListAreAsWideAsTheirLongestLine() {
+        val sizes = mutableMapOf<String, Int>()
+        @androidx.compose.runtime.Composable fun drawn(name: String, text: String) = com.waifucave.moss.phone.ui.MarkdownBlocks(MarkdownParser.parse(text), Modifier.onSizeChanged { sizes[name] = it.width }, bubble = true)
+        compose.setContent { MossTheme { Column(Modifier.width(300.dp)) {
+            drawn("line", "They are still at"); drawn("lines", "They are still at\nold")
+            drawn("wraps", "word ".repeat(20) + "incomprehensibilities " + "word ".repeat(20))
+            drawn("list", "I need:\n\n- a yes\n- your word")
+        } } }
+        compose.waitForIdle()
+        val all = with(compose.density) { 300.dp.roundToPx() }
+        assertTrue("$sizes", sizes.getValue("lines") in sizes.getValue("line") - 2..sizes.getValue("line") + 2)
+        assertTrue("$sizes of $all", sizes.getValue("wraps") in all / 2 until all)
+        assertTrue("$sizes of $all", sizes.getValue("list") < all * 2 / 3)
     }
 
     /** The words hold 4.5 to 1 on every ground they stand on: an option that waits, one that is pressed or was taken, and one that

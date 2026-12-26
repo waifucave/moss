@@ -25,4 +25,8 @@ enum BubbleRim {
 extension View {
     /// The rim around something with the bubble's corners.
     func bubbleRim(_ on: Bool = true) -> some View { overlay { if on { BubbleRim.line } } }
+    /// The same rim on a card with corners of its own.
+    func cardRim(_ radius: CGFloat) -> some View {
+        overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(BubbleRim.colour, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+    }
 }

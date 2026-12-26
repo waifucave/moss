@@ -27,7 +27,7 @@ export function appMenuTemplate(o: { platform: NodeJS.Platform; productName: str
 }
 
 /** The keys the app takes ahead of every page, the same chords as MOSS Code's (apps/desktop/src/main/shortcuts.ts): Cmd on
- *  macOS, Ctrl elsewhere, with no menu on Windows and Linux to carry them. Quit, close the window, Settings. No chord
+ *  macOS, Ctrl elsewhere, with no menu on Windows and Linux to carry them. Quit, close the window (a file in front of the chat first), Settings. No chord
  *  reloads the page or opens the developer tools. */
 export type AppShortcut = "quit" | "close-window" | "settings";
 

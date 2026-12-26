@@ -213,10 +213,12 @@ describe("the slash menu's keys", () => {
     expect(sent).toEqual(["/draw is a word"]);
   });
 
-  test("while a card waits, the list is closed and Enter on a command line does nothing", () => {
+  test("while a card waits, the list is closed and Enter on a command line does nothing, and the box says why", () => {
     const { box, runs, sent } = setup(true);
+    expect(screen.queryByText("Answer the card first. Then menus and commands work again.")).toBeNull();
     fireEvent.change(box(), { target: { value: "/draw" } });
     expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(runs).toEqual([]);
     expect(sent).toEqual([]);
@@ -382,4 +384,12 @@ describe("the menu over the box", () => {
     expect(ran).toEqual([""]);
     expect(box().value).toBe("");
   });
+});
+
+test("a plugin's skill goes by its own name in the menu, its whole name where two share it, and is always written whole", () => {
+  const skill = (name: string): SlashEntry => ({ id: name, name, skill: true, run: () => undefined }) as never;
+  const rows = slashGroups({ entries: ["moss/builder:plugin-host", "moss/builder:charts", "acme/kit:charts"].map(skill), commands: [], recent: [], token: "", rest: "", named: false, onLine: () => undefined, onCommand: () => undefined }).groups[0]!.rows;
+  expect(rows.map((r) => [r.label, r.line])).toEqual([
+    ["plugin-host", "/moss/builder:plugin-host "], ["moss/builder:charts", "/moss/builder:charts "], ["acme/kit:charts", "/acme/kit:charts "],
+  ]);
 });

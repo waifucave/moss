@@ -332,7 +332,7 @@ function compose(card: { session?: string; kind: string; say?: CardSay; fields: 
     }
     if (action !== "Run a command from another environment" && path) out.target = path;
     if (command && (action === "Run a command from another environment" || action === "Let a command from another environment change files here")) {
-      out.preview = { kind: "command", command: command.replace(/\n/g, " ↵ ") };
+      out.preview = { kind: "command", command };
     }
     return out;
   }

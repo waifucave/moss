@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_DIR } from "../scripts/fetch-runtime";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess } from "../../../../../packages/core/src/approvals/app-access";
+import { ASIDE_TAKES } from "../../../../../packages/core/src/approvals/screen-use";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice, type ScreenAccess } from "../../../../../packages/core/src/approvals/browser-choice";
 import { MossApprovalBroker } from "../../../../../packages/core/src/approvals/broker";
 import { Listeners } from "../../../../../packages/core/src/contracts/common";
@@ -162,7 +163,7 @@ describe("OpenSky's question, through MOSS", () => {
   row("what OpenSky says of a browser that can't be used, and of a person at it, is what MOSS reads", async () => {
     const { ACCESS_META: theirs, FREE_NOTICE, accessElicitation, accessRequest, hostTakes } = await import(join(RUNTIME_DIR, "src", "access.mjs")) as Record<string, any>;
     expect(theirs).toBe(ACCESS_META);
-    expect(hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, ...BROWSER_CHOICE_TAKES } } })).toEqual({ blocked: true, busy: true, connect: false });
+    expect(hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES } } })).toEqual({ blocked: true, busy: true, aside: true, stopped: true, connect: false });
     const about = { id: "com.google.Chrome", name: "Google Chrome", system: "mac", action: "", session: "b_alpha" };
     const sent = (o: object) => accessElicitation(accessRequest({ ...about, ...o }))._meta[ACCESS_META];
     for (const why of ["refused", "permissions", "reopen", "unavailable"]) expect(BlockedQuestion.parse(sent({ kind: "blocked", why }))).toMatchObject({ why, session: "b_alpha", name: "Google Chrome" });

@@ -434,8 +434,24 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
 
   test("the deb's and the rpm's launcher entry carries Quit, which runs the app with --quit (no tray on stock GNOME)", () => {
     for (const format of ["deb", "rpm"]) {
-      expect(builder[format].desktop.entry.Actions, format).toBe("Quit;");
+      expect(builder[format].desktop.entry.Actions, format).toBe("New;Quit;");
+      expect(builder[format].desktop.desktopActions.New, format).toEqual({ Name: "New session", Exec: `/opt/moss-code/${builder.linux.executableName} --new-session` });
       expect(builder[format].desktop.desktopActions.Quit, format).toEqual({ Name: "Quit MOSS Code", Exec: `/opt/moss-code/${builder.linux.executableName} --quit` });
+    }
+  });
+
+  test("both apps can open files and are never made the program a file opens with; folders are MOSS Code's, on the Mac", () => {
+    const file = { CFBundleTypeName: "File", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.data"] };
+    expect(mossBuilder.mac.extendInfo.CFBundleDocumentTypes).toEqual([file]);
+    expect(builder.mac.extendInfo.CFBundleDocumentTypes).toEqual([file, { ...file, CFBundleTypeName: "Folder", LSItemContentTypes: ["public.folder"] }]);
+    for (const [b, nsh] of [[builder, "installer.nsh"], [mossBuilder, "installer-moss.nsh"]] as const) {
+      // electron-builder's own setting takes the kinds over on Windows.
+      expect(b.fileAssociations).toBeUndefined();
+      expect(b.linux.mimeTypes).toContain("application/pdf");
+      expect(b.linux.mimeTypes).not.toContain("inode/directory");
+      const code = codeLines(read(`packaging/windows/${nsh}`), ";");
+      expect(code).toContain(`WriteRegStr HKCU "Software\\Classes\\*\\OpenWithList\\\${APP_EXECUTABLE_FILENAME}" "" ""`);
+      expect(code).toContain(`DeleteRegKey HKCU "Software\\Classes\\*\\OpenWithList\\\${APP_EXECUTABLE_FILENAME}"`);
     }
   });
 
@@ -668,7 +684,8 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   test("they run the same scripts and profile as MOSS Code's, with the same dependencies, and their own launcher entry with Quit", () => {
     for (const format of ["deb", "rpm"] as const) {
       for (const k of ["afterInstall", "afterRemove", "appArmorProfile", "depends"] as const) expect(mossBuilder[format][k], `${format} ${k}`).toEqual(builder[format][k]);
-      expect(mossBuilder[format].desktop.entry).toEqual({ Name: "MOSS", Actions: "Quit;" });
+      expect(mossBuilder[format].desktop.entry).toEqual({ Name: "MOSS", Actions: "New;Quit;" });
+      expect(mossBuilder[format].desktop.desktopActions.New).toEqual({ Name: "New bot", Exec: "/opt/moss/moss-app --new-bot" });
       expect(mossBuilder[format].desktop.desktopActions.Quit).toEqual({ Name: "Quit MOSS", Exec: "/opt/moss/moss-app --quit" });
     }
     expect(mossBuilder.deb.recommends).toEqual(builder.deb.recommends);
@@ -685,13 +702,18 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
     expect(requiredFiles("code")).toEqual([...REQUIRED_FILES]);
     expect(requiredFiles("code")).not.toContain("/opt/moss/resources/host/moss-host");
     const listing = [
-      ...requiredFiles("moss").map((f) => `${executablesOf("moss").includes(f) ? "-rwxr-xr-x" : "-rw-r--r--"} root/root 100 2026-11-05 12:00 .${f}`),
+      ...requiredFiles("moss").filter((f) => f !== "/opt/moss/resources/host/moss-host").map((f) => `${executablesOf("moss").includes(f) ? "-rwxr-xr-x" : "-rw-r--r--"} root/root 100 2026-11-05 12:00 .${f}`),
+      "hrwxr-xr-x root/root 0 2026-11-05 12:00 ./opt/moss/resources/host/moss-host link to ./opt/moss/moss-app",
     ].join("\n");
     const scripts = "ln -sf /opt/moss/resources/daemon/moss-core /usr/bin/moss; apparmor_parser --replace";
     expect(checkPackage("deb", listing, scripts, "moss")).toEqual([]);
+    // The host is MOSS's own program under another name: held once, as a hard link.
+    expect(parseListing("deb", listing).at(-1)).toEqual({ mode: "-rwxr-xr-x", owner: "root", group: "root", path: "/opt/moss/resources/host/moss-host", link: true });
+    expect(checkPackage("deb", listing.replace("hrwxr-xr-x root/root 0 2026-11-05 12:00 ./opt/moss/resources/host/moss-host link to ./opt/moss/moss-app", "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host"), scripts, "moss"))
+      .toEqual(["deb: MOSS and the host it carries are the same program, and it is packed twice"]);
     // MOSS Code's package must not pass for MOSS's, nor the other way round.
     expect(checkPackage("deb", listing, scripts, "code").length).toBeGreaterThan(0);
-    expect(checkPackage("deb", listing.replace("-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host", "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host"), scripts, "moss"))
+    expect(checkPackage("deb", listing.replace("hrwxr-xr-x", "hrw-r--r--"), scripts, "moss"))
       .toEqual(["deb: /opt/moss/resources/host/moss-host is -rw-r--r-- root/root, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", listing.split("\n").filter((l) => !l.includes("/resources/host/")).join("\n"), scripts, "moss"))
       .toEqual(["deb: /opt/moss/resources/host/moss-host is missing", "deb: /opt/moss/resources/host/resources/app.asar is missing"]);
@@ -923,7 +945,8 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
   const exe = (path: string, mode = "-rwxr-xr-x") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const plain = (path: string, mode = "-rw-r--r--") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
-  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (executablesOf(app).includes(f) ? exe(f) : plain(f)));
+  const HOST = "/opt/moss/resources/host/moss-host";
+  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (f === HOST ? `h${exe(f).slice(1)} link to ./opt/moss/moss-app` : executablesOf(app).includes(f) ? exe(f) : plain(f)));
   const screen = (app: "code" | "moss") => { const root = app === "code" ? code : "/opt/moss"; return [exe(`${root}/resources/daemon/moss-screen`), plain(`${root}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt`)]; };
   const check = (listing: string[], app: "code" | "moss", arch?: "x64" | "arm64") => (buildPackages.checkPackage as (...a: unknown[]) => string[])("deb", listing.join("\n"), scripts.replace(code, app === "code" ? code : "/opt/moss"), app, arch);
 

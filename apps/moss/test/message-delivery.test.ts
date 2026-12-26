@@ -9,6 +9,7 @@ import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { approvalNote, DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
+import { parseBasicReply } from "../src/shared/basic-reply";
 import type { Message } from "../src/shared/view";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 
@@ -38,17 +39,38 @@ describe("the mark on each message event", () => {
   }
 });
 
-describe("the refused agent start", () => {
-  test("is a note: the backend, then the reason", () => {
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "The tool was refused: the person declined it." }))).toMatchObject({ from: "note", text: "Codex wasn't started: The tool was refused: the person declined it." });
+describe("an agent the bot started", () => {
+  const block = (m: ReturnType<typeof messageOf>) => parseBasicReply(m!.text.split("\n")[1]!);
+  test("is its session's block in the bot's own words, where it stands in the chat", () => {
+    const m = messageOf(ev("agent_opened", 5, { agent: "c_abc12345", backend: "codex", computer: "Studio", title: "Move the settings page" }));
+    expect(m).toMatchObject({ from: "bot", opened: "c_abc12345" });
+    expect(block(m)).toEqual({ type: "session", items: [{ id: "c_abc12345", title: "Move the settings page" }] });
+    expect(block(messageOf(ev("agent_opened", 5, { agent: "c_abc12345", backend: "codex" })))).toEqual({ type: "session", items: [{ id: "c_abc12345", title: "Codex" }] });
+    expect(messageOf(ev("agent_opened", 5, { backend: "codex" }))).toBeUndefined();
   });
-  test("with no reason it draws nothing", () => {
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex" }))).toBeUndefined();
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "  " }))).toBeUndefined();
+  // The owner, 2026-12-24: that a start didn't work is for the bot, which says itself what the person should know. (It was a note.)
+  test("one that wasn't started draws nothing", () => {
+    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "The tool was refused: the person declined it." }))).toBeUndefined();
   });
 });
 
 const shown = (log: DeliveryLog, k: { type: string; extra: Record<string, unknown> }, seq: number): Message => log.apply(messageOf(ev(k.type, seq, { ...k.extra, disposition: "queued" }))!);
+
+describe("the pictures the person sent", () => {
+  const sent = ev("user_message", 2, { text: "Look [Image #1] [Image #3]", images: [{ n: 1, path: "/a/one.png", width: 400, height: 300 }, { n: 3, path: "/a/two.png" }], files: [{ n: 1, path: "/a/notes.pdf" }] });
+  const small = (n: number, preview = "QUJD") => ev("picture_preview", 5 + n, { message: 2, n, name: "x.png", preview });
+  test("each small picture comes to its place when it is made, with the message already shown and on a page read later", () => {
+    const live = new DeliveryLog();
+    live.apply(messageOf(sent)!);
+    const [m] = live.change(small(3));
+    expect(m!.files).toEqual([{ name: "notes.pdf", kind: "file" }, { name: "one.png", kind: "image", sent: 1, width: 400, height: 300 }, { name: "two.png", kind: "image", sent: 3, preview: "data:image/jpeg;base64,QUJD" }]);
+    const later = new DeliveryLog();
+    expect([later.change(small(1)), later.change(small(3))]).toEqual([[], []]);
+    expect(later.apply(messageOf(sent)!).files!.map((f) => f.preview !== undefined)).toEqual([false, true, true]);
+    // What is no picture's bytes is no picture.
+    expect(later.change(small(1, "javascript:x"))).toEqual([]);
+  });
+});
 
 describe("what later events say", () => {
   for (const k of KINDS) {
@@ -141,6 +163,55 @@ describe("through the engine", () => {
     if ("waiting" in page) throw new Error("waiting");
     const mine = page.messages.filter((m) => m.text === "later please" || m.text === "and this");
     expect(mine.map((m) => m.delivery)).toEqual([undefined, { state: "not_delivered", why: "its turn failed" }]);
+  });
+});
+
+describe("a message of a bot's conversation that changes while it is open", () => {
+  const id = (seq: number) => `m${seq}-aaaaa`;
+  const say = (log: DeliveryLog, seq: number, extra: Record<string, unknown> = {}): Message => log.apply(messageOf(ev("assistant_message", seq, { text: "It leaves at 9:14.", message: id(seq), ...extra }))!);
+
+  test("corrected, it comes again with its new words; one of files alone, with the new line over them", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    expect(log.change(ev("message_changed", 5, { message: id(2), of: 2, text: "It leaves at 9:40." }))).toEqual([{ id: "s:2", seq: 2, at: 1002, from: "bot", message: id(2), text: "It leaves at 9:40.", edited: true }]);
+    log.apply(messageOf(ev("reply_files", 3, { message: id(3), caption: "The plan", files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    expect(log.change(ev("message_changed", 6, { message: id(3), of: 3, text: "The new plan" }))[0]).toMatchObject({ id: "s:3", text: "", replyCaption: "The new plan", edited: true });
+    // By its id where its place here is another one.
+    say(log, 9, { message: "m4-bbbbb" });
+    expect(log.change(ev("message_changed", 10, { message: "m4-bbbbb", of: 4, text: "At ten." }))[0]).toMatchObject({ id: "s:9", text: "At ten." });
+    expect(log.change(ev("message_changed", 11, { message: id(99), of: 99, text: "Nobody" }))).toEqual([]);
+  });
+
+  test("reacted to by either, and taken back; a page has all of it with the message", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    expect(log.change(ev("message_reaction", 3, { message: id(2), of: 2, by: "person", emoji: "\u{1F44D}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    expect(log.change(ev("message_reaction", 4, { message: id(2), of: 2, by: "bot", emoji: "\u{2764}\u{FE0F}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" }, reaction: "\u{2764}\u{FE0F}" });
+    expect(log.change(ev("message_reaction", 5, { message: id(2), of: 2, by: "person", emoji: null }))[0]).not.toHaveProperty("ownReactions");
+    expect(messageOf(ev("user_message", 7, { text: "Tonight.", message: id(7), replyTo: { message: id(6), thread: id(1), said: { by: "bot", text: "Yes." }, on: { piece: "1", words: "When?" } } })))
+      .toMatchObject({ replyTo: "s:6", replyOn: { message: id(6), piece: "1", words: "When?" } });
+    expect(messageOf(ev("assistant_message", 6, { text: "Yes.", message: id(6), replyTo: { message: id(2), thread: id(1), said: { by: "bot", text: "Shall I?" } }, reactions: { person: "\u{1F44D}", pieces: { "0": "\u{1F44D}", "1": "\u{2705}" } }, edited: 9 })))
+      .toMatchObject({ message: id(6), replyTo: "s:2", thread: "s:1", replied: { from: "bot", text: "Shall I?" }, ownReactions: { "0": "\u{1F44D}", "1": "\u{2705}" }, edited: true });
+    // An engine from before the pieces: the one there is stands on the first bubble.
+    expect(messageOf(ev("assistant_message", 7, { text: "Yes.", message: id(7), reactions: { person: "\u{1F44D}" } }))).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    // One bubble's goes, another's stays; one on a file stands with the files sent with the message.
+    log.change(ev("message_reaction", 8, { message: id(2), of: 2, by: "person", piece: "1", emoji: "\u{2705}" }));
+    log.change(ev("message_reaction", 9, { message: id(2), of: 2, by: "person", emoji: "\u{1F44D}" }));
+    expect(log.change(ev("message_reaction", 10, { message: id(2), of: 2, by: "person", piece: "1", emoji: null }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    log.apply(messageOf(ev("reply_files", 3, { message: id(2), of: id(2), files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    expect(log.change(ev("message_reaction", 11, { message: id(2), of: 3, by: "person", piece: "f1", emoji: "\u{1F44D}" }))[0]).toMatchObject({ id: "s:3", ownReactions: { f1: "\u{1F44D}" } });
+  });
+
+  test("taken back, its place stays and nothing of it; the files sent with it go; a page says the same", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    log.apply(messageOf(ev("reply_files", 3, { message: id(2), of: id(2), files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    const gone = { id: "s:2", seq: 2, at: 1002, from: "bot" as const, message: id(2), text: "", takenBack: true as const };
+    const out = log.change(ev("message_delivery", 5, { messages: [2, 3], message: id(2), state: "not_delivered", takenBack: true }));
+    expect(out[0]).toEqual(gone);
+    expect(out[1]).toMatchObject({ id: "s:3", gone: true });
+    expect(messageOf(ev("message_gone", 2, { message: id(2), by: "bot" }))).toEqual(gone);
+    expect(log.change(ev("message_changed", 6, { message: id(2), of: 2, text: "Again" }))).toEqual([]);
   });
 });
 

@@ -11,6 +11,8 @@
     }
   },
   "linuxSkips": {
+    "test/runtime-sdk/harmless-at-once.test.ts": "the row of a Windows whose sandbox was never set up runs in windows-fence.yml's unit job, on such a machine",
+    "test/approvals/harmless-powershell.test.ts": "the rows about this computer's own places and Windows PowerShell's own short names run on Windows, in windows-fence.yml's unit jobs",
     "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
     "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
     "test/cli-path/user-registry.test.ts": "the registry rows (scratch keys under HKEY_CURRENT_USER\\Software) run in ci.yml | core · Use moss in the terminal on Windows",
@@ -33,6 +35,7 @@
     "test/win-registry.test.ts": "one case reads values of the real Windows registry: Windows only (the windows-fence unit jobs run it there); its other cases run everywhere",
     "test/platform/win-acl.test.ts": "its real-folder ACL case reads a Windows access list: Windows only (runs in windows-fence.yml | Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows; the SDDL cases run everywhere)",
     "src/agents/tests/windows-path.test.ts": "an agent backend's bare command found as its .exe or .cmd on PATH: Windows only (the tree job runs it there)",
+    "src/agents/tests/typed-windows.test.ts": "what the person types to a command they run from a reply, with a console or on pipes: Windows only (the tree job runs it there)",
     "src/clock/tests/shared-clock.test.ts": "one live SNTP query against the public servers runs only with MOSS_LIVE_TIME=1, on every OS",
     "src/links/tests/back-soon.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it stops and continues the far side's link process with SIGSTOP and SIGCONT; not on Windows, which says so in its log)",
     "src/links/tests/daemon-sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it reads ps, so not on Windows)",
@@ -88,6 +91,12 @@
     "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
   },
   "darwinGateAllowed": {
+    "test/exec-tools/exec-tools.test.ts": "its rows with no sandbox are for macOS and Linux and run on both; \"darwin\" is a platform another row hands the tools",
+    "src/agents/tests/agent-tool.test.ts": "names the host's system for the fence; its one gate skips Windows, whose levels keep the sandbox",
+    "src/bots/tests/approved-run.test.ts": "names the host's system; its one gate skips Windows, whose levels keep the sandbox",
+    "test/computers/peer-open.test.ts": "names the host's system; its gates skip Windows, whose levels keep the sandbox",
+    "src/agents/tests/bot-agent-start.test.ts": "names the host's system for the fence; its one gate skips Windows",
+    "src/agents/tests/units.test.ts": "\"darwin\" is spawnPlan's platform argument, not a gate; its one gate skips on win32 only",
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
     "src/agents/tests/sandbox-writers.test.ts": "\"darwin\" picks the OS each rendering is written for (`OS`), not a gate; its gates skip on win32 only",
     "test/lock.test.ts": "\"darwin\" is classifyLockFailure's platform argument (the errno table per OS), not a gate",

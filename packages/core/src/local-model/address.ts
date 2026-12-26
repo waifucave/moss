@@ -43,5 +43,27 @@ export function isLocalModel(model: string): boolean {
   return model === LOCAL_PROVIDER_ID || model.startsWith(`${LOCAL_PROVIDER_ID}/`);
 }
 
+let notHere: string | undefined;
+
+/** The daemon's service says it while the model would be on but its files aren't here yet: where they stand, in a sentence. */
+export function setLocalModelNotHere(why: string | undefined): void {
+  notHere = why;
+}
+
+/** Why the local model can't answer yet though it is on, and what can meanwhile. Undefined: it is here, off, or not for this computer. */
+export function localModelNotHere(): string | undefined {
+  return notHere === undefined ? undefined : `${notHere} Until it is here, add a model provider, by key or by signing in, in Settings or the setup guide.`;
+}
+
+/** The same without what to do about it, for a place that offers the ways itself. */
+export function localModelWhere(): string | undefined {
+  return notHere;
+}
+
+/** What a turn on the local model is refused with where it isn't here. */
+export function localModelGone(): string {
+  return localModelNotHere() ?? LOCAL_MODEL_GONE;
+}
+
 /** Said where a turn is on the local model and this computer hasn't got it. */
 export const LOCAL_MODEL_GONE = "The local model is off, or this computer can't run it. Pick another model, or turn it on in Settings.";

@@ -11,6 +11,8 @@ public struct CardNotShown: Error, Equatable, Sendable { public init() {} }
 /// each app holds its own keys and shares only enrollment grants. It keeps no key and no secret: the
 /// core keeps them in the host's store, and signs card answers and the person's messages itself.
 public actor CoreEngineClient: EngineClient {
+    /// (An older MOSS gives its messages no id: then nothing of it is offered for them.)
+    public nonisolated var keepsReplies: Bool { true }
     private let factory: CoreFactory
     private let app: MossPhoneKit.PhoneApp
     private let clientName: String
@@ -527,8 +529,8 @@ public actor CoreEngineClient: EngineClient {
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
-        case .replyBubble(let text, let first):
-            emit(.replyBubble(subject: session, text: text, first: first))
+        case .replyBubble(let text, let first, let answers):
+            emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
         case .turnEnded:
             emit(.statusLine(subject: session, line: nil))
             // Older hosts have no activity feed. Only use the numbered end event
@@ -543,10 +545,14 @@ public actor CoreEngineClient: EngineClient {
             emit(.message(subject: session, note))
         case .delivery(let seqs, let change, let why):
             emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
+        case .corrected(let of, let text):
+            emit(.corrected(subject: session, id: "\(session)#\(of)", text: text))
+        case .reacted(let of, let mine, let piece, let emoji):
+            emit(.reacted(subject: session, id: "\(session)#\(of)", mine: mine, piece: piece, emoji: emoji))
         case .questionResolved(let callId, let state, let answers):
             noteQuestion(callId, state)
             if let answers { given[callId] = answers }
-            emit(.questionResolved(subject: session, callId: callId, state: state))
+            emit(.questionResolved(subject: session, callId: callId, state: state, given: bot == nil ? answers ?? [] : nil))
             emit(.questionChanged(subject: session))
         case .other: break
         }
@@ -575,6 +581,8 @@ public actor CoreEngineClient: EngineClient {
     /// A person's own message with its mark now: noted as it arrived (queued or not), and read back from the tracker (a
     /// change read before it may already have settled it).
     private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
+        // A bot's own message is noted too: it can take it back.
+        if m.role == .bot { _ = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: false) }
         guard m.role == .user else { return m }
         var out = m
         out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery == .queued)
@@ -597,7 +605,7 @@ public actor CoreEngineClient: EngineClient {
         var marks = trackers[p.session] ?? DeliveryTracker()
         for i in p.items {
             switch i.item {
-            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery == .queued)
+            case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
             case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
@@ -613,9 +621,15 @@ public actor CoreEngineClient: EngineClient {
             // A bot's conversation has no reasoning rows.
             if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
+            // Taken back: its place alone (what the page says of it, or a change read before).
+            if out.takenBack { return botSession ? out : nil }
             if out.role == .user { out.delivery = marks.mark(item.seq) }
             if out.delivery == .takenBack { return nil }
-            if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
+            if let q = out.question, let state = questionStates[q.callId] {
+                out.question?.state = state
+                // A coding session's answer is told nowhere else: it stands with its question.
+                if !botSession { out.question?.given = given[q.callId] ?? [] }
+            }
             return out
         }
     }
@@ -623,7 +637,7 @@ public actor CoreEngineClient: EngineClient {
     /// still shows how it ended). Bounded: the oldest are forgotten first.
     private var questionStates: [String: AskedQuestion.State] = [:]
     private var questionOrder: [String] = []
-    /// What the person gave for each question whose answer went to the bot, by call id: kept with `questionStates`.
+    /// What the person gave for each question, by call id: kept with `questionStates`.
     private var given: [String: [QuestionAnswer]] = [:]
     private func noteQuestion(_ id: String, _ state: AskedQuestion.State) {
         if questionStates.updateValue(state, forKey: id) == nil { questionOrder.append(id) }
@@ -1218,6 +1232,8 @@ public actor CoreEngineClient: EngineClient {
         return list
     }
 
+    public func looks(session: String) async throws -> OwnWorkListing { try await link().looks(session: session) }
+
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()
         for b in bots { botOfSession[b.mainSession] = b }
@@ -1226,10 +1242,13 @@ public actor CoreEngineClient: EngineClient {
     public func botSummaries() async throws -> [BotSummary] { try await link().botSummaries() }
 
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
+        try await conversation(bot: bot, before: before, limit: limit, from: nil, back: nil)
+    }
+    public func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
         let c = try await link()
         if botOfSession.values.first(where: { $0.id == bot }) == nil { _ = try? await bots() }
         let main = botOfSession.values.first { $0.id == bot }?.mainSession
-        return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, botSession: true)
+        return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, from: from, back: back, botSession: true)
     }
 
     public func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
@@ -1238,7 +1257,7 @@ public actor CoreEngineClient: EngineClient {
         let next = page.items.map(\.seq).filter { !EarlierShown.isShown($0) }.min().flatMap { Int64(exactly: $0) }
         for i in page.items { noteQuestions(i.item) }
         let messages = page.items.compactMap { item -> ChatMessage? in
-            guard case .message(let message) = item.item, message.role != .thinking, message.role != .note else { return nil }
+            guard case .message(let message) = item.item, message.role != .thinking, message.role != .note, !message.takenBack else { return nil }
             return answered(role(message, botSession: true))
         }
         return (messages, page.hasMore ? next : nil)
@@ -1254,25 +1273,35 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
-        try await page(try await link(), bot: nil, session: session, before: before, limit: limit, botSession: botOfSession[session] != nil)
+        try await history(session: session, before: before, limit: limit, from: nil, back: nil)
+    }
+    public func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
+        try await page(try await link(), bot: nil, session: session, before: before, limit: limit, from: from, back: back, botSession: botOfSession[session] != nil)
     }
 
-    /// The screens page by time (`before` is the oldest message's time); the engine pages by place, so "earlier" starts at
-    /// the oldest event read so far in that session.
-    private func page(_ c: ConnectionLink, bot: String?, session: String, before: Int64?, limit: Int, botSession: Bool) async throws -> MessagePage {
+    /// The screens page by time (`before` is the oldest message's time); the engine pages by place: `from`, or the oldest event read so far
+    /// in that session. An engine's page is so many events, whatever they are: it is read on back until it holds a message, or reaches `back`.
+    private func page(_ c: ConnectionLink, bot: String?, session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?, botSession: Bool) async throws -> MessagePage {
         // Followed first, then read: nothing falls between the page and the live events (a repeat has the same id).
         if before == nil { await follow(c, session) }
-        let beforeSeq = before == nil ? nil : oldestSeq[session]
+        let beforeSeq = before == nil ? nil : from ?? oldestSeq[session]
         if before != nil, beforeSeq == nil { return MessagePage(session: session, messages: [], hasMore: false) }
         let n = UInt32(max(1, min(limit, 500)))
-        var p: LinkPage
-        if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
-        let sid = p.session
-        if let bot, sid != session {
+        var sid = session
+        func read() async throws -> PageReach.Read<LinkItem> {
+            try await PageReach.read(from: beforeSeq, back: back, said: { Self.isSaid($0, botSession: botSession) }, drawn: { Self.isDrawn($0, botSession: botSession) }) { at in
+                let p = try await (bot != nil ? c.conversation(bot: bot!, beforeSeq: at, limit: n) : c.history(session: session, beforeSeq: at, limit: n))
+                sid = p.session
+                return .init(items: p.items, hasMore: p.hasMore)
+            }
+        }
+        var got = try await read()
+        if bot != nil, sid != session {
             await follow(c, sid)
             // Its session was known only now: read once more behind the follow, so nothing falls between here either.
-            if before == nil { p = try await c.conversation(bot: bot, beforeSeq: nil, limit: n) }
+            if before == nil { got = try await read() }
         }
+        let p = LinkPage(session: sid, items: got.items, hasMore: got.hasMore)
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
         if let low = placed.min() {
@@ -1286,7 +1315,21 @@ public actor CoreEngineClient: EngineClient {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
         for i in messages.indices { messages[i] = answered(messages[i]) }
-        return MessagePage(session: sid, messages: messages, hasMore: p.hasMore)
+        return MessagePage(session: sid, messages: messages, hasMore: p.hasMore, low: got.low, high: got.high)
+    }
+    /// A coding session shows its reasoning and notes as well; a bot's conversation has nothing to look at without a message.
+    private static func isDrawn(_ item: LinkItem, botSession: Bool) -> Bool {
+        if botSession { return isSaid(item, botSession: true) }
+        switch item {
+        case .message(let m): return !m.takenBack
+        case .turnAborted: return true
+        default: return false
+        }
+    }
+    /// The person's words and files, or their bot's or agent's: what a page is read back to.
+    private static func isSaid(_ item: LinkItem, botSession: Bool) -> Bool {
+        guard case .message(let m) = item, [.user, .bot, .agent].contains(m.role), !m.takenBack, !(botSession && m.forBot) else { return false }
+        return !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !m.files.isEmpty
     }
 
     /// Each question's words read so far, by call id (bounded; the oldest forgotten first).
@@ -1358,6 +1401,14 @@ public actor CoreEngineClient: EngineClient {
         catch { throw PrivateEntryUnavailable() }
     }
 
+    public func unlockAbout(card: String) async throws -> UnlockAbout? { try await link().unlockAbout(card: card) }
+    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+        // Never dial, replay or hold it for a link that comes back.
+        guard let c = conn, c.state() == .up, !password.isEmpty, password.utf16.count <= 1024 else { throw PrivateEntryUnavailable() }
+        do { return try await c.unlockEnter(card: card, about: about, password: password, keep: keep) }
+        catch { throw PrivateEntryUnavailable() }
+    }
+
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         let c = try await link()
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
@@ -1390,6 +1441,11 @@ public actor CoreEngineClient: EngineClient {
     public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
         guard let c = conn, c.state() == .up else { throw NotSaved() }
         do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
+    }
+    public func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        guard c.features().contains("settings.secret") else { throw KeyNeedsUpdate() }
+        do { return try await c.settingsSecret(computer: computer, id: id, value: value) } catch { throw NotSaved() }
     }
     private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
@@ -1428,18 +1484,34 @@ public actor CoreEngineClient: EngineClient {
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false)
     }
+    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false, replyTo: replyTo, on: on)
+    }
+    public func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
+        let c = try await link()
+        do { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
+    }
+    public func thread(session: String, message: String) async throws -> MessagePage {
+        let c = try await link()
+        let p: LinkPage
+        do { p = try await c.thread(session: session, message: message) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
+        return MessagePage(session: p.session, messages: messages(of: p, botSession: true), hasMore: p.hasMore)
+    }
     public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: true)
     }
-    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws {
+    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool, replyTo: String? = nil, on: HeldBubble? = nil) async throws {
         let c = try await link()
         // The engine takes an attachment only where its token is in the text (`[Image #n]`, `[File #n]`); the core signs
         // the text as sent, tokens included.
         var body = text
         for n in images.indices where !body.contains("[Image #\(n + 1)]") { body += " [Image #\(n + 1)]" }
         for n in files.indices where !body.contains("[File #\(n + 1)]") { body += " [File #\(n + 1)]" }
+        // Attachments without a word.
+        if text.isEmpty { body = body.trimmingCharacters(in: .whitespaces) }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
+        if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo, on: on); return }
         _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
     }
 
@@ -1463,10 +1535,17 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
-        // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-        var makes = act == .sideChat
-        if case .anew = act { makes = true }
-        func beside() async throws -> [String] { try await c.sessions().filter { act == .sideChat ? $0.sideOf == session : $0.version?.from == session }.map(\.id) }
+        // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+        let makes = switch act { case .sideChat, .anew, .branch: true; default: false }
+        @Sendable func ours(_ row: SessionRow) -> Bool {
+            switch act {
+            case .sideChat: row.sideOf == session
+            case .anew: row.version?.from == session
+            case .branch: row.branchOf == session && row.version == nil
+            default: false
+            }
+        }
+        func beside() async throws -> [String] { try await c.sessions().filter(ours).map(\.id) }
         let before = makes ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
@@ -1475,13 +1554,19 @@ public actor CoreEngineClient: EngineClient {
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
+        case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
+        case .branch(nil, let place): (method, more) = ("session.branch", ["place": place.rawValue])
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
-            if case .folder = act, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            // Why not, in that environment's own words.
+            switch act {
+            case .folder where !words.isEmpty, .branch where !words.isEmpty, .sideChat where !words.isEmpty: throw EnvironmentRefused(words: words)
+            default: break
+            }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         }
         catch LinkError.timeout(let why) {
@@ -1716,8 +1801,11 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
+    public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
+    public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
+    public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }
     public func removeFromLibrary(_ files: [String]) async throws { try await link().removeFromLibrary(files) }
     /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
     private func fileWords(_ body: () async throws -> FilePiece) async throws -> FilePiece {

@@ -5,12 +5,44 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, SessionKind, SessionStatus, VariantOf};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
 use serde_json::{json, Value};
 
 fn fixture(name: &str) -> Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/protocol/generated/moss/fixtures").join(format!("{name}.json"));
     serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
+}
+
+/// A bot's conversation as a page has it: which message each is, what it answers, its reactions and that it was corrected; without them from an older engine.
+#[test]
+fn a_message_says_what_became_of_it() {
+    let said = |more: Value| {
+        let mut e = json!({ "type": "assistant_message", "seq": 18, "sessionId": "s_alpha", "ts": 5, "threadId": "main", "text": "At 9:40." });
+        e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_item(&e).unwrap().note
+    };
+    assert_eq!(said(json!({})), None);
+    let n = said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa", "said": { "by": "person", "text": "at what time?" } }, "reactions": { "person": "\u{1F44D}" }, "edited": 9 })).unwrap();
+    assert_eq!((n.message.as_str(), n.bot, n.edited, n.with_message), ("m18-k3f9z", None, Some(9), false));
+    let to = n.reply_to.unwrap();
+    assert_eq!((to.message.as_str(), to.thread.as_str()), ("m3-aaaaa", "m1-aaaaa"));
+    assert_eq!(to.said, Some(ReplySaid { by_person: true, text: "at what time?".into(), files: vec![], taken_back: false }));
+    // An engine without pieces: the one there is stands on the first bubble.
+    let mark = |piece: &str, emoji: &str| ReactionMark { piece: piece.into(), emoji: emoji.into() };
+    assert_eq!(n.person, vec![mark("0", "\u{1F44D}")]);
+    let n = said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa" }, "reactions": { "bot": "\u{2705}", "pieces": { "1": "\u{1F44D}", "f1": "\u{2705}", "f0": "\u{2705}", "x": "\u{2705}" } } })).unwrap();
+    assert_eq!((n.person, n.bot.as_deref(), n.reply_to.unwrap().said), (vec![mark("1", "\u{1F44D}"), mark("f1", "\u{2705}")], Some("\u{2705}"), None));
+    // The bubble that is answered; a piece no message has is none.
+    let on = |piece: &str| said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa", "on": { "piece": piece, "words": "Can you sign in there today?" } } })).unwrap().reply_to.unwrap().on;
+    assert_eq!((on("3"), on("03")), (Some(HeldBubble { piece: "3".into(), words: Some("Can you sign in there today?".into()) }), None));
+    let files = json!({ "type": "reply_files", "seq": 19, "sessionId": "s_alpha", "ts": 6, "message": "m18-k3f9z", "of": "m18-k3f9z", "files": [{ "n": 1, "name": "a.pdf", "kind": "file", "state": "ok" }] });
+    assert!(engine::session_item(&files).unwrap().note.unwrap().with_message);
+    let back = json!({ "type": "message_reaction", "seq": 20, "sessionId": "s_alpha", "ts": 7, "message": "m18-k3f9z", "of": 18, "by": "bot", "emoji": null });
+    let one = json!({ "type": "message_reaction", "seq": 20, "sessionId": "s_alpha", "ts": 7, "message": "m18-k3f9z", "of": 19, "by": "person", "piece": "f1", "emoji": "\u{1F44D}" });
+    assert_eq!(engine::session_item(&one).unwrap().kind, ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 19, by_person: true, piece: "f1".into(), emoji: Some("\u{1F44D}".into()) });
+    let bubble = json!({ "type": "reply_bubble", "seq": 20, "sessionId": "s_alpha", "ts": 7, "text": "At nine.", "first": true, "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa" } });
+    assert_eq!(engine::session_item(&bubble).unwrap().kind, ItemKind::ReplyBubble { text: "At nine.".into(), first: true, reply_to: Some(ReplyNote { message: "m3-aaaaa".into(), thread: "m1-aaaaa".into(), said: None, on: None }) });
+    assert_eq!(engine::session_item(&back).unwrap().kind, ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 18, by_person: false, piece: "0".into(), emoji: None });
 }
 
 #[test]
@@ -33,6 +65,12 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((r.bot.as_deref(), r.parent.as_deref(), r.computer.as_str()), (Some("alpha"), Some("s_alpha"), "Desktop1"));
     assert_eq!((r.started_at, r.updated_at), (1781269990000, 1781270000000));
     assert_eq!((r.backend.as_deref(), r.root.as_deref()), (Some("claude-code"), Some("home/Desktop1/project1")));
+
+    let changed = |n: &str| engine::session_item(&fixture(n)).unwrap().kind;
+    assert_eq!(changed("message_changed"), ItemKind::MessageChanged { message: "m18-k3f9z".into(), of: 18, text: "The train leaves at 9:40, not 9:14.".into() });
+    assert_eq!(changed("message_reaction"), ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 18, by_person: true, piece: "0".into(), emoji: Some("\u{1F44D}".into()) });
+    let gone = engine::session_item(&fixture("message_gone")).unwrap();
+    assert_eq!((gone.kind, gone.note.unwrap().message.as_str()), (ItemKind::MessageGone { by_person: false }, "m18-k3f9z"));
 
     let item = |n: &str| engine::session_item(&fixture(n)).unwrap_or_else(|| panic!("{n} decodes"));
     let m = item("bot_message");
@@ -247,6 +285,10 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert!(c.files.is_none());
     assert_eq!(c.picture_chunks.map(|p| p.chunk_bytes), Some(2));
     assert_eq!(c.commands[0].description, "Ship it");
+    // A level that means something else for the session's agent, in the levels' order; one this core doesn't know is left out.
+    let c = engine::composer_offers(&json!({ "kind": "coding", "pictures": false, "commands": [], "models": [], "efforts": [],
+        "levelNotes": { "newer": "x", "ask-risky": "Codex has no mode for this: MOSS answers what it asks.", "ask": "" } })).unwrap();
+    assert_eq!(c.level_notes.iter().map(|n| n.level.as_str()).collect::<Vec<_>>(), ["ask-risky"]);
     assert!(engine::composer_offers(&json!([1])).is_err());
 }
 
@@ -346,6 +388,15 @@ fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
     assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
     assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
     assert_eq!(with(json!(5)), None);
+    // While it plans the engine keeps it at read-only, and says beside that what it goes on with.
+    let plans = |p: Value| {
+        let mut v = base.clone();
+        v["level"] = json!("read-only");
+        v["planning"] = p;
+        engine::session_row(&v).expect("the session").level
+    };
+    assert_eq!(plans(json!({ "then": "ask-risky", "follows": true })).as_deref(), Some("plan:ask-risky"));
+    assert_eq!(plans(json!({ "then": "from-a-newer-engine" })).as_deref(), Some("plan"));
 }
 
 #[test]
@@ -467,6 +518,22 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_names_the_one_it_goes_on_from() {
+    let row = |of: Value| engine::session_row(&json!({ "id": "new", "kind": "coding", "computer": "Studio", "status": "idle", "branchOf": of })).unwrap().branch_of;
+    assert_eq!(row(json!("c_one")).as_deref(), Some("c_one"));
+    assert_eq!(row(Value::Null), None);
+    assert_eq!(row(json!("not an id")), None);
+}
+
+#[test]
+fn an_agent_says_from_where_a_new_session_can_go_on() {
+    let from = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "branches": more })).unwrap().branches;
+    let holds = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "sideChats": more })).unwrap().side_chats;
+    assert_eq!([holds(json!(true)), holds(json!(false)), holds(Value::Null)], [true, false, false]);
+    assert_eq!([from(json!("answer")), from(json!("end")), from(Value::Null), from(json!("elsewhere"))], [Some("answer".to_string()), Some("end".to_string()), None, None]);
+}
+
+#[test]
 fn a_session_says_where_the_person_put_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "parent": "c_lead" });
@@ -480,6 +547,33 @@ fn a_session_says_where_the_person_put_it() {
     // Never moved, or by an older engine, and one this core can't read: it stands where it came from.
     assert_eq!(row(json!({})), (false, None));
     assert_eq!(row(json!({ "under": "not an id" })), (false, None));
+}
+
+#[test]
+fn a_session_says_whose_agent_started_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().started_by
+    };
+    assert_eq!(row(json!({ "startedBy": { "kind": "session", "session": "c_lead" } })).as_deref(), Some("c_lead"));
+    // The person's own, a routine's run, itself, and one this core can't read.
+    for by in [json!({ "kind": "user" }), json!({ "kind": "routine", "routine": "r_1" }), json!({ "kind": "session", "session": "c_one" }), json!({ "kind": "session", "session": "not an id" })] {
+        assert_eq!(row(json!({ "startedBy": by })), None);
+    }
+    assert_eq!(row(json!({})), None);
+}
+
+#[test]
+fn a_question_in_a_reply_is_optional_and_does_not_count_as_a_card() {
+    let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+    assert_eq!(engine::session_row(&v).unwrap().input_question, None);
+    v["inputQuestion"] = json!({ "seq": 7, "start": 10, "end": 28 });
+    let row = engine::session_row(&v).unwrap();
+    assert_eq!(row.input_question, Some(engine::InputQuestion { seq: 7, start: 10, end: 28 }));
+    assert_eq!(row.needs_you, None);
+    v["inputQuestion"]["end"] = json!(9);
+    assert_eq!(engine::session_row(&v).unwrap().input_question, None);
 }
 
 #[test]

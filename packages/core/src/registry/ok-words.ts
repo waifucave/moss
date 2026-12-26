@@ -22,11 +22,16 @@ export interface OkWords {
   reason?: SealedValue;
   /** The technical lines said plainly above, word for word. */
   detail: string[];
+  /** A connector on MOSS's own list, with nothing on its card that the list doesn't say: the small card. `before` stands in view, `more` in its details. */
+  small?: { row: string; name: string; does: string; before: string; more: string };
   /** The card in two lines (`CardWords`). */
   two: Pick<CardWords, "title" | "does" | "acts" | "by">;
   /** It is a connector alone: an address MOSS wrote down, with no files anyone could read. */
   service?: true;
 }
+
+/** A connector's id where a card names its picture (`Card.accessRow`). */
+export const CONNECTOR_ROW = "connector:";
 
 /** What a plugin adds, as a person would call it. A point another plugin declares goes by its own name. */
 const ADDS: Readonly<Record<string, string>> = {
@@ -95,5 +100,6 @@ export function okWords(o: { id: string; name: string; report: ManifestReport; p
       : [`Its address: ${service.host}`, ...(wanted?.about ?? ["MOSS doesn't know this service or who runs it."]), yes, where, ...rest],
     ...all, detail, service: true,
     two: { title: name === undefined ? "Connect a service?" : `Connect ${name}?`, does: `connect ${name ?? "this service"}, so all your bots and sessions can use its tools`, acts: name === undefined ? ["what"] : [], ...by },
+    ...(known !== undefined && name !== undefined && rest.length === 0 ? { small: { row: `${CONNECTOR_ROW}${known.id}`, name, does: `connect ${name}, so all your bots and sessions can use it`, before: known.access === "sign-in" ? `You sign in at ${name} next.` : "It needs no sign-in.", more: `${known.about}${known.limit === undefined ? "" : ` ${known.limit}`}` } } : {}),
   };
 }

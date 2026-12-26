@@ -1,5 +1,6 @@
 // The background host as a program (lane HS): which process is the host, its own identity, its OS lock, the engine's
 // start file, its hello and the second-host retry, its menu-bar menu, and a tab's pictures to the engine.
+import { trayMenu } from "../src/main/tray-menu";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,6 +82,22 @@ describe("the host's menu", () => {
     for (const m of menu) (m.click as (() => void) | undefined)?.();
     expect(clicks).toEqual(["moss", "code", "x#island", "safe", "stop"]);
     expect(labels.some((l) => /^Quit MOSS$/.test(l!))).toBe(false);
+  });
+
+  test("who uses the computer stands on top in both menus, a line each with its Stop; without one there is no line", () => {
+    const stopped: string[] = [];
+    const atWork = [{ session: "s_a", name: "Alpha", app: "Notes", looks: false }, { session: "s_b", name: "Beta", on: "Studio", app: "Mail", looks: true, unreached: true as const }];
+    const host = hostTrayMenu({ safeMode: false, atWork }, { openMoss() {}, openCode() {}, stopEverything() {}, safeMode() {}, stopWork: (s) => stopped.push(s) });
+    const code = trayMenu({ safeMode: false, atWork }, { open() {}, quit() {}, restart() {}, managePlugins() {}, stopWork: (s) => stopped.push(s) });
+    for (const menu of [host, code]) {
+      expect(menu.slice(0, 3).map((m) => m.label ?? m.type)).toEqual(["Alpha is using Notes", "Studio can’t be reached. Beta can’t go on here.", "separator"]);
+      expect(menu[1]!.enabled).toBe(false);
+      const stop = (menu[0]!.submenu as { label: string; click(): void }[])[0]!;
+      expect(stop.label).toBe("Stop");
+      stop.click();
+    }
+    expect(stopped).toEqual(["s_a", "s_a"]);
+    expect(hostTrayMenu({ safeMode: false, atWork: [] }, { openMoss() {}, openCode() {}, stopEverything() {}, safeMode() {} })[0]!.label).toBe("Open MOSS");
   });
 
   test("the warning names what is mid-work", () => {

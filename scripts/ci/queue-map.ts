@@ -57,6 +57,7 @@ export const LEGACY_AREAS: Readonly<Record<LegacyArea, readonly Pattern[]>> = {
     "packages/core/src/contracts/tests/tree.test.ts", "packages/core/src/contracts/tests/computer-registry.test.ts",
     // an agent backend's bare command on PATH (its .exe or .cmd on Windows)
     "packages/core/src/agents/backend.ts", "packages/core/src/agents/process/launch.ts", "packages/core/src/agents/tests/windows-path.test.ts",
+    "packages/core/src/agents/tests/typed-windows.test.ts",
     // the bundled agent plugins' manifests, whose bare commands that check is about
     "plugins/moss/plugins/agent-*/moss.json",
     // the secrets file on Windows (its key in Credential Manager, its ACL), and the store's door

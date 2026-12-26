@@ -13,7 +13,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionRecord } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
-import type { SessionView } from "@waifucave/moss-protocol";
+import { MessageReply, type SessionView } from "@waifucave/moss-protocol";
 import { mountSyncStreams } from "./streams";
 
 const PREFIX = "live:";
@@ -22,8 +22,9 @@ const EVERY_MS = 500;
 /** Events waiting for one computer, or for records on their way; and how long a receiver waits for those. */
 const MOST = 200, WAIT_MS = 5_000, TEXT_MAX = 200_000;
 
-export type LiveEvent = { type: "reply_bubble"; text: string; first: boolean } | { type: "thinking_delta"; title?: string } | { type: "assistant_delta" };
+export type LiveEvent = { type: "reply_bubble"; text: string; first: boolean; replyTo?: MessageReply } | { type: "thinking_delta"; title?: string } | { type: "assistant_delta" };
 type Sent = LiveEvent & { at: number };
+const inReplyTo = (to: unknown): { replyTo?: MessageReply } => { const r = MessageReply.safeParse(to); return r.success ? { replyTo: r.data } : {}; };
 
 export interface LiveTurnHost {
   /** Every live event of a bot's own conversation that runs here. */
@@ -31,6 +32,7 @@ export interface LiveTurnHost {
   /** Shows a live event of a conversation that runs on another computer to whoever follows it here. */
   mirrorLive(id: string, event: LiveEvent): void;
   replySoFar(id: string): string;
+  replyingTo(id: string): MessageReply | undefined;
   get(id: string): SessionView | undefined;
   head(id: string): number;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
@@ -91,7 +93,7 @@ export class LiveTurnSync {
       if (event.type === "reply_bubble") {
         // One whose link came up meanwhile has no beginning: it gets the answer so far.
         const key = `${link.peer} ${id}`;
-        if (!event.first && !this.#begun.has(key)) sent = { type: "reply_bubble", text: this.#o.host.replySoFar(id), first: true, at };
+        if (!event.first && !this.#begun.has(key)) sent = { type: "reply_bubble", text: this.#o.host.replySoFar(id), first: true, ...inReplyTo(this.#o.host.replyingTo(id)), at };
         this.#begun.add(key);
       }
       const box = this.#out.get(link.peer) ?? { going: false, waiting: new Map<string, Sent[]>() };
@@ -105,7 +107,7 @@ export class LiveTurnSync {
 
   /** What another computer needs of an event: never the thought's or the unfinished words themselves. */
   #worth(id: string, e: { type: string; [key: string]: unknown }): LiveEvent | undefined {
-    if (e.type === "reply_bubble" && typeof e["text"] === "string") return { type: "reply_bubble", text: e["text"], first: e["first"] === true };
+    if (e.type === "reply_bubble" && typeof e["text"] === "string") return { type: "reply_bubble", text: e["text"], first: e["first"] === true, ...inReplyTo(e["replyTo"]) };
     if (e.type !== "assistant_delta" && e.type !== "thinking_delta") return undefined;
     const title = e.type === "thinking_delta" && typeof e["title"] === "string" && e["title"] !== "" ? e["title"].slice(0, 400) : undefined;
     const key = `${id} ${e.type}`, last = this.#quiet.get(key), now = this.#now();
@@ -190,7 +192,7 @@ function checked(raw: unknown): Sent | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const e = raw as Record<string, unknown>, at = e["at"];
   if (typeof at !== "number" || !Number.isInteger(at) || at < 0) return undefined;
-  if (e["type"] === "reply_bubble") return typeof e["text"] === "string" && e["text"].length <= TEXT_MAX ? { type: "reply_bubble", text: e["text"], first: e["first"] === true, at } : undefined;
+  if (e["type"] === "reply_bubble") return typeof e["text"] === "string" && e["text"].length <= TEXT_MAX ? { type: "reply_bubble", text: e["text"], first: e["first"] === true, ...inReplyTo(e["replyTo"]), at } : undefined;
   if (e["type"] === "assistant_delta") return { type: "assistant_delta", at };
   if (e["type"] === "thinking_delta") return { type: "thinking_delta", ...(typeof e["title"] === "string" ? { title: e["title"].slice(0, 400) } : {}), at };
   return undefined;

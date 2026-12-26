@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.Delivery
 import com.waifucave.moss.phone.model.DeliveryChange
 import com.waifucave.moss.phone.model.DeliveryTracker
@@ -9,6 +10,7 @@ import java.io.File
 import com.waifucave.moss.phone.model.ConversationKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -139,6 +141,7 @@ class DeliveryTest {
         assertEquals("Queued", Delivery.Queued.label)
         assertNull(Delivery.Queued.word)
         assertEquals("Codex wasn't started: nope", DeliveryWords.agentNotStarted("Codex", "nope"))
+        assertTrue("the bot says it itself: its chat leaves the line out", ChatMessage.agentNotStarted("n", "codex", "nope", 1).forBot)
     }
 
     /** The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips). */

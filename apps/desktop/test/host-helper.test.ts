@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error: a plain .mjs hook (electron-builder loads it with Node), with no types of its own
-import { helperRenames, hostHelperIdentity, makeHostHelper, setPlistString } from "../scripts/host-helper.mjs";
+import { helperRenames, hostHelperIdentity, makeHostHelper, setPlistString, withoutPlistArray } from "../scripts/host-helper.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "moss-host-helper-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -64,6 +64,14 @@ test("laid out inside the app: its own frameworks and renamed helpers, the app's
   // Made again from scratch each time, never nested in itself.
   makeHostHelper({ appPath: app, appName: "MOSS Code", appId: "com.waifucave.moss.code" });
   expect(existsSync(join(hc, "Frameworks/MOSS Host.app"))).toBe(false);
+});
+
+test("the app's document types are taken out whole, the lists inside them too", () => {
+  const types = "\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>LSItemContentTypes</key>\n\t\t\t<array>\n\t\t\t\t<string>public.data</string>\n\t\t\t</array>\n\t\t</dict>\n\t</array>\n";
+  const rest = "<dict>\n\t<key>A</key>\n\t<string>a</string>\n";
+  expect(withoutPlistArray(`${rest}${types}\t<key>B</key>\n\t<array>\n\t\t<string>b</string>\n\t</array>\n</dict>`, "CFBundleDocumentTypes")).toBe(`${rest.trimEnd()}\n\t<key>B</key>\n\t<array>\n\t\t<string>b</string>\n\t</array>\n</dict>`);
+  expect(withoutPlistArray(`${rest}\t<key>C</key>\n\t<array/>\n</dict>`, "C")).toBe(`${rest.trimEnd()}\n</dict>`);
+  expect(withoutPlistArray(rest, "CFBundleDocumentTypes")).toBe(rest);
 });
 
 test("electron-builder runs it after packing, before the fuses and the signature", async () => {

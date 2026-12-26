@@ -1,0 +1,112 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // MOSS Cloud (PROTOCOL.md): the model MOSS offers by itself, free, with an allowance that is new each day. README.md has what whoever runs it does
+  // themselves: the upstream, its key, the deploy, who is served.
+  //
+  // The top level is the local profile that the tests use, where the upstream is made up; env.production is what a deploy uses. Secrets are never in this
+  // file: UPSTREAM_KEY and STATUS_KEY come from `wrangler secret put` (scripts/services/deploy.ts) or the test harness.
+  //
+  // Observability stays off: nothing here should keep request lines.
+  "name": "moss-cloud-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ACCOUNT_ISSUER": "https://accounts.waifucave.invalid",
+    "ACCOUNT_JWKS": "{\"keys\":[]}",
+    "CLOUD_AUDIENCE": "cloud.waifucave.com",
+    "ACCESS": "list",
+    "ALLOWED_ACCOUNTS": "",
+    "OWNER_ACCOUNTS": "",
+    "MODEL": "claude-haiku-5-5",
+    "UPSTREAM_URL": "",
+    "UPSTREAM_MODEL": "",
+    "PRICE_INPUT": "0.10",
+    "PRICE_WRITE": "0.125",
+    "PRICE_WRITE_HOUR": "0.20",
+    "PRICE_CACHED": "0.01",
+    "PRICE_OUTPUT": "0.50",
+    "PRICE_LONG_FROM": "100000",
+    "PRICE_LONG_TIMES": "5",
+    "DAY_PER_PERSON": "0.15",
+    "DAY_PER_PERSON_LEAST": "0.03",
+    "TURN_GRACE": "0.03",
+    "MONTH_FOR_ALL": "180",
+    "MONTH_STARTS_ON": "1",
+    "DAY_SPREAD": "1.5",
+    "SHARE_SPREAD": "2",
+    "REQUESTS_PER_MINUTE": "30",
+    "REQUESTS_AT_ONCE": "6",
+    "MAX_INPUT_TOKENS": "97000",
+    "MAX_OUTPUT_TOKENS": "16384",
+    "MAX_EFFORT": "high",
+    "MAX_SECONDS": "600",
+    "KEEP_DAYS": "60"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "USE", "class_name": "AccountUseDO" },
+      { "name": "ALL", "class_name": "AllUseDO" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AccountUseDO", "AllUseDO"] }],
+  // Per client address (IPv6 by /64), before a token is checked; per Cloudflare location. An account's own limits are counted in its object.
+  "ratelimits": [{ "name": "ADDRESS_RATE", "namespace_id": "76001", "simple": { "limit": 600, "period": 60 } }],
+  "env": {
+    "production": {
+      "name": "moss-cloud",
+      "workers_dev": false,
+      "observability": { "enabled": false },
+      "routes": [{ "pattern": "cloud.waifucave.com", "custom_domain": true }],
+      // The account service's keys go through this binding: a Worker can't fetch another Worker's route on its own zone. ACCOUNT_JWKS_URL is the path
+      // asked for, and the fallback.
+      "services": [{ "binding": "ACCOUNT_SERVICE", "service": "moss-accounts" }],
+      "vars": {
+        "ACCOUNT_ISSUER": "https://waifucave.com/auth",
+        "ACCOUNT_JWKS_URL": "https://waifucave.com/auth/.well-known/jwks.json",
+        "CLOUD_AUDIENCE": "cloud.waifucave.com",
+        // Only the accounts named are served until this says "everyone"; an empty list serves nobody. All three come from the deploy's own settings.
+        "ACCESS": "list",
+        "ALLOWED_ACCOUNTS": "",
+        "OWNER_ACCOUNTS": "",
+        "MODEL": "claude-haiku-5-5",
+        // Where the requests go, set at the deploy: nothing is named here.
+        "UPSTREAM_URL": "",
+        "UPSTREAM_MODEL": "",
+        // Dollars per million tokens, as the maker's own price list has them for Claude Haiku 5.5 (platform.claude.com, pricing, read 2026-12-24). All of a
+        // request longer than PRICE_LONG_FROM costs PRICE_LONG_TIMES as much; MAX_INPUT_TOKENS keeps every request below that.
+        "PRICE_INPUT": "0.10",
+        "PRICE_WRITE": "0.125",
+        "PRICE_WRITE_HOUR": "0.20",
+        "PRICE_CACHED": "0.01",
+        "PRICE_OUTPUT": "0.50",
+        "PRICE_LONG_FROM": "100000",
+        "PRICE_LONG_TIMES": "5",
+        // Dollars. README.md, "The numbers".
+        "DAY_PER_PERSON": "0.15",
+        "DAY_PER_PERSON_LEAST": "0.03",
+        "TURN_GRACE": "0.03",
+        "MONTH_FOR_ALL": "180",
+        "MONTH_STARTS_ON": "1",
+        "DAY_SPREAD": "1.5",
+        "SHARE_SPREAD": "2",
+        "REQUESTS_PER_MINUTE": "30",
+        "REQUESTS_AT_ONCE": "6",
+        "MAX_INPUT_TOKENS": "97000",
+        "MAX_OUTPUT_TOKENS": "16384",
+        "MAX_EFFORT": "high",
+        "MAX_SECONDS": "600",
+        "KEEP_DAYS": "60"
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "USE", "class_name": "AccountUseDO" },
+          { "name": "ALL", "class_name": "AllUseDO" }
+        ]
+      },
+      "ratelimits": [{ "name": "ADDRESS_RATE", "namespace_id": "76101", "simple": { "limit": 600, "period": 60 } }]
+    }
+  }
+}

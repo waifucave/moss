@@ -2,7 +2,7 @@
 // forward between the places of the window.
 import { card, catalogSpot, computerView, fakeApi, fakeApprovals, fakeCore, runtimeWith, settle, TestLayer, type TestEntry } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -417,5 +417,27 @@ describe("back and forward", () => {
     // Another session is the main window's to show.
     await key("k", mod()); await type("tide"); await key("Enter");
     expect(went).toContainEqual({ op: "main", session: "tides" });
+  });
+
+  test("on Windows the signs of Return and Backspace are drawn: their font is one the window would stand still for", async () => {
+    const was = Object.getOwnPropertyDescriptor(navigator, "platform");
+    const as = (platform: string) => Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+    const menu = () => render(<ChoiceMenu label="Session" side="start" opener={{ current: null }} sections={[{ items: [{ id: "archive", label: "Archive", hotkey: "Backspace" }] }]} onClose={() => {}} />).container.querySelector(".cl-menu__end")!;
+    try {
+      as("Win32");
+      await mount();
+      await key("k", { ctrlKey: true });
+      expect(box()!.textContent).not.toMatch(/[\u2300-\u23ff\u21b5\u2700-\u27bf]/);
+      expect(document.querySelectorAll(".cl-search__return .cl-search__sign, .cl-search__caps .cl-search__sign").length).toBeGreaterThan(1);
+      cleanup();
+      expect([menu().textContent, menu().querySelector("svg") !== null]).toEqual(["", true]);
+      cleanup();
+      as("MacIntel");
+      await mount();
+      await key("k", { metaKey: true });
+      expect(document.querySelector(".cl-search__return")!.textContent).toBe("\u21b5");
+      cleanup();
+      expect(menu().textContent).toBe("\u232b");
+    } finally { if (was === undefined) Reflect.deleteProperty(navigator, "platform"); else Object.defineProperty(navigator, "platform", was); }
   });
 });

@@ -238,7 +238,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const host = side().host;
       const v = sessionOfKind(id);
       if (page.opened === true && ctx.process === "ui") await s.whole?.(id);
-      const opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true };
+      const stands = host.standing?.(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
       // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(typeof page.before === "number" ? { before: page.before } : {}), limit }, opts, HISTORY_SCAN_STEP);
     },
@@ -252,17 +252,21 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       if (since !== undefined && !(Number.isInteger(since) && (since as number) >= -1)) throw new ContractError("invalid", "since is an event's seq, or -1 for every event");
       const host = side().host;
       const v = sessionOfKind(id);
-      const opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true };
+      const stands = host.standing?.(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
       const me = asPlugin(ctx);
       // The whole watch, its slot included, for a replay that fails (set once `watch` returns, before any page runs).
       let unsubscribe: Unsubscribe = () => {};
       const stopWatch = () => unsubscribe();
       unsubscribe = watch(ctx, () => {
         let closed = false;
-        let replaying = typeof since === "number";
+        // The answer it is writing, for a view that opens in the middle of it: from its first word, before the next one comes (`reply_bubble`, as
+        // `session.attach` tells a window). A bot's own conversation has its bubbles.
+        const written = ctx.process === "ui" && v.kind !== "bot" ? host.writtenSoFar(id) : "";
+        let replaying = typeof since === "number" || written !== "";
         let last = -Infinity;
         // What landed during the replay, in order: a record (sent once, by seq) or a transient event (sent as it is).
         const queued: { event: WireEvent; transient: boolean }[] = [];
+        if (written !== "") queued.push({ event: { type: "reply_bubble", text: written, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: now() } as WireEvent, transient: true });
         const send = (event: WireEvent) => {
           if (closed || event.seq <= last) return;
           last = event.seq;
@@ -283,9 +287,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
             if (replaying) queued.push({ event: e, transient: true });
             else listener(e);
           });
-          if (typeof since === "number") {
+          if (replaying) {
             const end = host.length(id) - 1;
-            let after = Math.max(since, end - REPLAY_MAX);
+            let after = typeof since === "number" ? Math.max(since, end - REPLAY_MAX) : end;
             const page = () => {
               if (closed) return;
               if (after < end) {
@@ -485,9 +489,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     },
     "usage.summary": (_ctx, args) => {
       const q = USAGE_METHODS.usageSummary.params.safeParse(args[0] ?? {});
-      if (!q.success) throw new ContractError("invalid", "usage.summary takes { from, to, groupBy, bot?, session? }");
+      if (!q.success) throw new ContractError("invalid", "usage.summary takes { from, to, groupBy, bot?, session?, timeZone? }");
       const d = q.data;
-      return ledger().summary({ from: d.from, to: d.to, groupBy: d.groupBy, ...(d.bot === undefined ? {} : { bot: d.bot }), ...(d.session === undefined ? {} : { session: d.session }) });
+      return ledger().summary({ from: d.from, to: d.to, groupBy: d.groupBy, ...(d.bot === undefined ? {} : { bot: d.bot }), ...(d.session === undefined ? {} : { session: d.session }), ...(d.timeZone === undefined ? {} : { timeZone: d.timeZone }) });
     },
     "usage.plans": async () => {
       const plans = s.usage?.().plans;

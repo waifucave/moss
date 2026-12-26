@@ -1,28 +1,65 @@
 # Architecture
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../moss-plan.md).
+*Read this before you touch more than one package, how the engine starts, or the dev engine and its signing.*
 
-*Read this before touching anything outside one package, and before starting any dev daemon or app.*
+## The processes
 
-## Monorepo layout
+| Process | What it is | Code |
+|---|---|---|
+| **The engine**, `moss-core` | One per home. Runs everything, keeps running when the windows are closed, starts at login. One compiled Bun binary, which is also the `moss` command | `packages/core`, entry `packages/cli/src/main.ts` |
+| **MOSS** and **MOSS Code** | Two Electron apps. Each carries a copy of the engine and works alone; with both installed they share the one engine | `apps/moss`, `apps/desktop` |
+| **The background host** | MOSS Code's own program without a window. Draws what is outside a window: the island, the pill, on-screen parts. The engine starts it | `packages/core/src/host`, `apps/desktop/src/main` |
+| **Plugin processes** | Plain Bun, one worker per plugin | [plugins.md](plugins.md) |
+| **Native helpers** | The link, mounts, the sandbox, the screen, the terminal: small programs the engine starts when it needs them | `native/`, each with a README |
+| **Coding agents** | Other makers' programs, over ACP. MOSS's own coding agent runs inside the engine | `packages/core/src/agents` |
 
-- `packages/protocol` (`@yanlinglabs/winter-protocol`) — the contract: zod schemas for every JSON-RPC method (`src/methods.ts`) and `SessionEvent` variant (`src/events.ts`). `scripts/generate.ts` emits the JSON schema plus one canonical fixture per event variant and copies the fixtures into the Swift test bundle; it never reads `methods.ts`. See [protocol-and-remote](./protocol-and-remote.md).
-- `packages/core` (`@yanlinglabs/winter-core`) — the daemon. `src/runtime-sdk/` (router handle `create.ts`, session driver table `session-driver.ts`, `Options` assembly `mode-options.ts`, `hooks.ts`, model-switch review `handoff.ts`), `projector/`, `capabilities/`, `agent/` (approvals, gate, memory, skills, sandbox, LSP; daemon-owned tools in `agent/tools/`), `sessions/`, `runtime-state/`, `providers/` (the daemon's own model calls; Codex OAuth), `plugins/`, `routines/`, `workflows/`, `panel/`, `migration/`, `settings*.ts`.
-  - `src/workflows/` — model-authored JS run in a **sandboxed subprocess**: the daemon self-spawns its own binary as `__workflow-worker` under a macOS seatbelt (NDJSON stdio bridge). That worker and the runtime's `__runtime-workflow-worker --bridge` refuse (exit 77, before reading input) unless their sandbox denies the Keychain's mach services (`workflows/sandbox-guard.ts`, `sandbox_check` over bun:ffi, variadic name bound by hand on arm64) — so the bare binary cannot be made to run a script with `winter-core`'s rights. That sandbox is the ONLY boundary for a workflow: the withheld globals and the no-macros guard (`security/no-macros.ts`, in all three script workers) are defence in depth, and a script reaches `bun` and `node:child_process` through `import()` all the same. Off macOS no workflow worker runs (the guard refuses anything but the macOS sandbox, exit 77): the SDK's Linux confinement wraps the runtime's worker, whose guard then refuses it until it recognises that confinement. `bun run verify:workflow` is the compiled proof (round trip + both refusal legs); keep it green.
-  - `src/computer-use/` — **ComputerV2**: the per-session sandboxed automation worker (`worker/`, `winter-core __automation-worker`, same seatbelt and exit-77 guard; proof `bun run verify:automation-worker`), the client of the signed "Winter Computer Use" helper (`helper-client.ts`, `protocol.ts`, `helper-verify.ts`), and the per-app policy, locks, diff base, screenshot budget, result builder and telemetry (`service.ts` ties them; `wiring.ts` builds it at boot). See [computer-use](./computer-use.md).
-- `packages/cli` (`@yanlinglabs/winter-cli`) — the `winter` command: Ink TUI, headless `-p`, launchd daemon lifecycle, verbs `credentials` / `login` / `doctor` / `migrate` / `model` / `workflow` / …
-- `packages/plugin-sdk` (`@yanlinglabs/winter-plugin-sdk`) — what plugins build against; plugins are separate processes with narrow, user-consented capabilities. `examples/battery-limiter` is the reference plugin.
-- `apple/ComputerUse/` — **Winter Computer Use**, split-ready: own semver `VERSION`, wire contract in `PROTOCOL.md` (protocol number, every method/error/notification, the `view.*` stream, bump rules — keep in step with the code); nothing inside imports any other Swift package of this repo. Clients check the protocol number at `hello` and refuse a mismatch typed ("too old/too new … update Winter").
-  - `WinterComputerUse` — the signed LSUIElement helper with its OWN Accessibility/Screen Recording grants (`com.winter.computeruse[.dev]`; home from its bundle id, `WINTER_CU_HOME` only moves a dev build outside an app); engine `WinterCUCore`, mirror/cursor/Esc `WinterCUPresentation`. It checks its peer BEFORE any read (`LOCAL_PEERTOKEN` → `SecCodeCopyGuestWithAttributes` → `SecCodeCheckValidity` against the daemon's requirement: dist `identifier "winter-core"`, dev `com.winter.core.dev`, + team OU). Release embeds it at `Winter.app/Contents/Helpers/Winter Computer Use.app` (`scripts/embed-computer-helper.sh`: hardened runtime, no entitlements, STATED requirement = identifier + team OU, so rebuilds keep grants); Debug embeds nothing — `bun run dev:helper` builds, signs and `lsregister`s it into `dist/dev/`; an Xcode Debug build gets `com.winter.computeruse.xcode-debug` and refuses to run. Test hooks compile only under `WINTER_CU_TEST_BUILD` (only `verify:computer-helper` passes it). The socket, launch and idle rules: [computer-use](./computer-use.md).
-  - `WinterBrowserHost` — `winter-browser-host`, Winter for Chrome's native-messaging host, shipped at `Contents/MacOS/winter-browser-host` inside the helper (xcodegen tool target, `Tool/main.swift`). Imports only the system; its own `PROTOCOL.md`. Own identity `com.winter.browserhost[.dev]`, hardened runtime, no entitlements, stated requirement: every signing site signs it BEFORE the helper, never `--deep`.
-- `extensions/winter-for-chrome` — the MV3 extension, own semver; `bun run build` → `dist/{dev,store,edge}/`; the dev id is fixed by `keys/dev.pub`; `store` → Chrome Web Store, `edge` → Edge Add-ons (the same build named "Winter for Edge", `src/manifest.ts`'s `PRODUCT_NAMES`, pinned by a build test). Nothing is ever uploaded from here. See [computer-use-browsers](./computer-use-browsers.md).
-- **The old Winter Mac app and the phone's Swift kits are not in this repo** (the owner's ruling, 2026-11-15): `apple/WinterKit`, `apple/WinterChatKit`, `apple/WinterProtocol`, the root `Package.swift` and the app, tests and resources of `apple/Winter` live on `winter/maintenance` and the `winter-before-moss` tag. `apple/Winter` keeps only the Xcode project of the helpers (`project.yml`: Winter Computer Use, `winter-browser-host`, Winter Headless and its CEF helper bundles) with the Headless sources (`Sources/HeadlessHelper`, `HeadlessPresent`'s C wire and consumer, `HeadlessShared`'s browser-link files, `Sources/CEF`), `CEFHelperSources`, `Support` (the helpers' icons, plists and entitlements) and `Tests/WinterHeadlessTests`; the folder's name is the only leftover of the app. MOSS's app is Electron (`apps/`, `plugins/moss/`). `apple/ComputerUse` and `apple/Cowork` (paused) stand on their own. Other topic files here still cite the old app's source paths where they describe its history; read those as pointing at that branch.
-- `scripts/release.ts` + `scripts/release-lib.ts` — the release pipeline; `packaging/winter.rb.tmpl` is the Homebrew cask template. See [release](./release.md).
+The apps, the background host, the CLI and the phones are clients. None keeps state of its own that matters: they show what the engine says.
 
-## Profiles and the dev daemon
+## Inside the engine
 
-- **Home and profile are independent; the home is profile-blind.** `resolveWinterHome()` (`packages/core/src/winter-dir.ts`) reads only `WINTER_HOME`, default `~/.winter` (the user's live daily driver). `WINTER_PROFILE=dev` changes only the Keychain service (`com.winter.core.dev`) and the app identity ("Winter Dev", `com.winter.app.dev`) — never the home. Always set BOTH: `WINTER_HOME=~/.winter-dev WINTER_PROFILE=dev`. The `~/.winter-dev` convention comes from the user's `winter-dev` wrapper, not core code. `isDefaultWinterHome(home, profile)` is the one predicate for "the profile's own default home". Dist = `~/.winter` + `com.winter.core` + `Winter.app` (`com.winter.app`).
-- `profile.ts`'s `keychainService()` honours `WINTER_KEYCHAIN_SERVICE` only for a home that is NOT the profile's default — how tests stay off the real Keychain.
-- **The dev daemon is the compiled `winter-core` signed by Winter's team, never Homebrew `bun`**: a Keychain item's partition list is its CREATOR's team (`auth/app-token-acl.ts`), so a `bun`-run daemon creates items Winter Dev is prompted for. `bun run dev:daemon` (`scripts/dev-daemon.ts`): `compile:core` → `dist/dev/winter-core` (never `dist/winter-core`, which `verify:*` rebuilds; built to a temp file and renamed, never over a running daemon); signed with the identity whose certificate OU is `WINTER_TEAM_ID` (Apple Development preferred; `WINTER_DEV_SIGN_IDENTITY` overrides) as `com.winter.core.dev` with a STATED requirement (`identifier "com.winter.core.dev" and anchor apple generic and certificate leaf[subject.OU] = "<team>"` — any Winter-team cert satisfies it, so rebuilds stay trusted), hardened runtime + `scripts/winter-core.entitlements`; checks the requirement and team, runs `__keychain-ffi-probe`, then `daemon run` on `~/.winter-dev`/`dev` with `WINTER_RUNTIME_EXECUTABLE`/`WINTER_ANT_EXECUTABLE` resolved under bun (a compiled binary cannot reach the npm package or `$PATH`). `--no-build` reuses the binary; other arguments run through it instead of `daemon run`; `--cli` runs exactly `dist/dev/winter-core <args>` (no args: the TUI) on the dev home/profile. Point `winter-dev` at `bun "<repo>/scripts/dev-daemon.ts" --no-build --cli "$@"`.
-- **The Keychain transition is one-way and runs ONCE**: `bun run dev:daemon --transition` with Winter Dev quit and every dev daemon stopped (launchd ones too: `launchctl list | grep -i winter`). Under `bun` (the old creator) it reads each item and hands it over a pipe to `dist/dev/winter-core __dev-keychain-adopt`, which re-creates it as itself (shadow → delete → add → read back → drop shadow; `auth/dev-keychain-transition.ts`), under the credential migration lock (the child refuses unless its parent holds it) and the boot lock; it refuses while `core.lock` names a live pid, socket or not (a pid started after the lock was written is reused = stale). Bun's leftover shadows are adopted first; a child that exits or stops answering (30 s per request) stops the run with no marker. Crash-safe and idempotent: if interrupted, run it again. Between the transition and the signed daemon's first boot the pairing tokens are self-only (that boot re-widens them). Until it has run, `bun run dev:daemon` refuses to start the signed binary on `~/.winter-dev`; after it, EVERY dev-profile process must be that binary (a `bun`-run dev CLI or daemon is prompted for every item, the admin token first).
-- **Two traps**: a plain `winter` is the DIST CLI and auto-launches the dist app on a dead socket — never use it for dev or test work. Debug app builds embed neither `winter-core` nor the runtimes, so "Winter Dev" cannot spawn its own daemon: start the dev daemon first or the orb shows disconnected.
+`daemon.ts` starts it: the lock, the stores, the secret store, the plugins, the server. `daemon-parts.ts` then starts what runs over the links between devices: the bots, the agents, the other environments, the browser. The server listens before all parts are up, and a call for a part still starting says so.
+
+**Two protocols live side by side.** Most of the engine speaks MOSS's own: the methods in `packages/protocol/src/<area>.ts`, served by `ipc/moss.ts`, used by both apps, the phones, the plugins and most of the CLI. The older one (`packages/protocol/src/methods.ts`, `events.ts`, served by `ipc/server.ts`) came with the code. The CLI's terminal interface and `moss -p` still use it, with its own kinds of session (`code`, `dispatch`, `chat`). New work goes into the first. Several topic files here are about the second, and say so.
+
+| Folder in `packages/core/src` | What it holds |
+|---|---|
+| `bots`, `routines`, `sessions` | [bots-and-routines.md](bots-and-routines.md) |
+| `runtime-sdk/turn-loop` | The turns of a bot and its side threads |
+| `agents`, `projects`, `code-routines` | Coding sessions and what MOSS Code does with them |
+| `approvals`, `surfaces` | [permission-cards.md](permission-cards.md) |
+| `plugin-host`, `registry` | [plugins.md](plugins.md) |
+| `links`, `devices`, `lease`, `computers`, `tree`, `mount`, `sync` | [devices-and-environments.md](devices-and-environments.md) |
+| `fence` | What a command or a tool may read and write, on each system |
+| `browser`, `screen` | The built-in browser and remote control of the screen |
+| `contracts` | The interfaces between the parts, each with a fake and a suite both must pass |
+| `platform`, `update`, `host` | Peers and pipes on each system, updates, the background host |
+| `runtime-sdk` (the rest), `projector`, `capabilities`, `agent`, `workflows` | The older kinds of session: [runtime-and-sessions.md](runtime-and-sessions.md), [tool-surface.md](tool-surface.md) |
+
+**Never hold the engine's main thread.** Everything runs on it. A synchronous file or process call that can wait on a disk, a mounted folder or another program stops every bot and window. `packages/core/test/main-thread/` keeps a list of the synchronous calls there are and fails on a new one.
+
+**Scripts a model writes** (workflows) run in the engine's own binary, started again as a worker inside the system's sandbox. The worker refuses to run outside it. `bun run verify:workflow` proves that on a compiled engine; keep it green.
+
+## Starting, stopping, updating
+
+- `moss-core supervise` runs the engine and restarts it after a crash. The login item (launchd, a scheduled task, a systemd user unit) runs that: `packages/core/src/platform/login`.
+- One engine per home, held by a lock the system releases when the process ends (`lock.ts`).
+- An app that is newer than the engine brings its own and waits until nothing is running. One that is older updates itself before it connects (`packages/app-release`, `update/release-door.ts`).
+- A server's engine updates itself (`packages/cli/src/self-update.ts`).
+
+## The dev engine
+
+`bun run dev:daemon` compiles the engine to `dist/dev/moss-core` and runs it on `~/.moss-dev`. `--no-build` reuses the last one; any other arguments run through the binary (`bun run dev:daemon doctor`); `--dry-run` prints the plan. The header of `scripts/dev-daemon.ts` explains all of it.
+
+On macOS the binary is signed with the team's certificate, because a Keychain item trusts the program that made it:
+
+- **The transition** runs once per Mac: `bun run dev:daemon --transition`, with the dev apps and engine stopped. It hands the items an earlier plain-Bun engine made to the signed one. Interrupted, it can run again.
+- **After it, every process on `~/.moss-dev` must be that signed binary.** Plain `bun` is asked for each item.
+- `keychainService()` (`profile.ts`) takes `MOSS_KEYCHAIN_SERVICE` only for a home that is not a profile's own. That is how tests stay off the real Keychain.
+
+`bun run dev:app` runs MOSS Code Dev from a signed copy of Electron. The dev apps carry no engine: start the dev engine first.
+
+Both refuse `~/.moss` and the homes of the older apps by their real paths (`other-installs.ts`).
+
+## The Swift code under `apple/`
+
+`apple/ComputerUse` (the older computer-use helper and its browser host) and `apple/Cowork` stand on their own and are not shipped. `apple/Winter` is only the Xcode project of those helpers. The older Mac app itself is on the branch `winter/maintenance`.

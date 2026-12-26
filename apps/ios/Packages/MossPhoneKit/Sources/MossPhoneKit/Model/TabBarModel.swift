@@ -21,6 +21,8 @@ public final class MemoryBarStore: BarStore {
 }
 public final class DefaultsBarStore: BarStore {
     static let prefix = "moss.code.bar."
+    /// Where the session opened last is kept. No environment is named so.
+    static func lastSessionKey(_ hostID: String) -> String { prefix + (hostID == "default" ? "" : "host.\(hostID).") + "#last" }
     /// Removes one host's saved tab bar lists.
     public static func clear(hostID: String, defaults: UserDefaults = .standard) {
         if hostID == "default" {
@@ -329,6 +331,8 @@ public final class TabBarModel {
         case .sessionRemoved(let id):
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
             iconOverride[id] = nil; iconConfirmed.remove(id)
+        // The app started before its link was up: the list is read now.
+        case .connection(.connected) where sessions.loadFailed: Task { await sessions.load(); reconcile() }
         default: break
         }
         for m in models.values { m.hears(event) }

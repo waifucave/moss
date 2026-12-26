@@ -28,12 +28,12 @@ import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { joinFrontmatter, keyRange, splitFrontmatter } from "../runtime-sdk/host/run-home/frontmatter";
 import { ROUTINES_OFFLINE, type RoutineOffline } from "../local-model/offline";
 import { isTimeZone } from "./zone";
-import { parseSpec, type RoutineSpec } from "./spec";
+import { parseWhen, type OnceSpec, type WhenSpec } from "./once";
 
 export type MissedRule = "run-once" | "skip";
 
 export type RoutineTrigger =
-  | { type: "schedule"; spec: string; parsed: RoutineSpec }
+  | { type: "schedule"; spec: string; parsed: WhenSpec }
   /** `ingress`: the `webhook.ingress` entry it comes in through (an entry id, such as `waifucave`, or a plugin id);
    *  MOSS's own forwarder when left out. */
   | { type: "webhook"; ingress?: string }
@@ -58,6 +58,14 @@ export interface RoutineFile {
   folder?: string;
   /** The coding session whose agent made a coding routine. */
   madeBy?: string;
+  /** A bot's: whether its runs begin as a copy of the conversation as it is then (`true`) or with nothing of it. Absent: nothing, as every routine was. */
+  chat?: boolean;
+  /** Why its bot made it by itself; absent: the person asked for it, or made it. */
+  own?: string;
+  /** Made in a turn nobody asked for, and not yet seen or changed by the person: its runs are judged as such turns are (`bots/unasked.ts`). */
+  unasked?: boolean;
+  /** When its one run began: it never runs again, on whatever environment the file is. */
+  ran?: string;
   /** Waiting for the user's review (a routine carried over from an earlier install, §12). */
   paused?: boolean;
   /** The instructions. */
@@ -114,7 +122,7 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
     const tr = t as Record<string, unknown>;
     if (typeof tr["schedule"] === "string") {
       try {
-        triggers.push({ type: "schedule", spec: tr["schedule"], parsed: parseSpec(tr["schedule"]) });
+        triggers.push({ type: "schedule", spec: tr["schedule"], parsed: parseWhen(tr["schedule"]) });
       } catch (err) {
         return { ok: false, reason: `its schedule "${tr["schedule"].slice(0, 80)}" doesn't read: ${err instanceof Error ? err.message : String(err)}` };
       }
@@ -141,6 +149,8 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
   const effort = m["effort"];
   if (effort !== undefined && (typeof effort !== "string" || effort.trim() === "" || effort.length > 128)) return { ok: false, reason: "its `effort` is text of at most 128 characters" };
   const own = (key: string, max: number) => (typeof m[key] === "string" && m[key].trim() !== "" && m[key].length <= max ? { [key]: m[key].trim() } : {});
+  for (const key of ["chat", "unasked"]) if (m[key] !== undefined && typeof m[key] !== "boolean") return { ok: false, reason: `\`${key}\` is true or false` };
+  const ran = m["ran"] instanceof Date ? m["ran"].toISOString() : m["ran"];
   const paused = m["paused"];
   if (paused !== undefined && typeof paused !== "boolean") return { ok: false, reason: "`paused` is true or false" };
   const body = doc.body.replace(/^\r?\n/, "");
@@ -153,7 +163,10 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
       ...(offline === undefined ? {} : { offline: offline as RoutineOffline }),
       ...(model === undefined ? {} : { model: model as string }),
       ...(effort === undefined ? {} : { effort: effort as string }),
-      ...own("agent", 128), ...own("folder", 4096), ...own("madeBy", 200),
+      ...own("agent", 128), ...own("folder", 4096), ...own("madeBy", 200), ...own("own", 300),
+      ...(typeof m["chat"] === "boolean" ? { chat: m["chat"] } : {}),
+      ...(m["unasked"] === true ? { unasked: true } : {}),
+      ...(typeof ran === "string" && ran.trim() !== "" ? { ran: ran.trim().slice(0, 64) } : {}),
       ...(paused === true ? { paused: true } : {}),
       body,
     },
@@ -181,6 +194,9 @@ export function serializeRoutine(r: Omit<RoutineFile, "triggers"> & { triggers: 
   if (r.agent !== undefined) lines.push(`agent: ${q(r.agent)}`);
   if (r.folder !== undefined) lines.push(`folder: ${q(r.folder)}`);
   if (r.madeBy !== undefined) lines.push(`madeBy: ${q(r.madeBy)}`);
+  if (r.chat !== undefined) lines.push(`chat: ${r.chat}`);
+  if (r.own !== undefined) lines.push(`own: ${q(r.own)}`);
+  if (r.unasked === true) lines.push("unasked: true");
   lines.push(`missed: ${r.missed}`);
   if (r.offline !== undefined) lines.push(`offline: ${r.offline}`);
   if (r.paused === true) lines.push("paused: true");
@@ -201,6 +217,10 @@ export interface RoutinePatch {
   level?: Level;
   /** null: the setting's. */
   offline?: RoutineOffline | null;
+  chat?: boolean;
+  /** null: no longer its bot's own idea (the person took it on), or no longer made unasked. */
+  own?: string | null;
+  unasked?: true | null;
 }
 
 /** The file name a routine's name gives (the `Routine` tool's rule): lower-case letters, digits and dashes only, so it
@@ -248,8 +268,23 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
       else lines.splice(at[0], at[1] - at[0], `paused: true${trailingComment(lines[at[0]]!)}`);
     } else if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
   }
+  if (patch.chat !== undefined) {
+    const at = keyRange(lines, "chat");
+    if (at === undefined) lines.push(`chat: ${patch.chat}`);
+    else lines.splice(at[0], at[1] - at[0], `chat: ${patch.chat}${trailingComment(lines[at[0]]!)}`);
+  }
+  if (patch.unasked !== undefined) {
+    const at = keyRange(lines, "unasked");
+    if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
+    if (patch.unasked === true) lines.push("unasked: true");
+  }
+  // Another moment for one that ran: it is to run then.
+  if (patch.schedule !== undefined) {
+    const at = keyRange(lines, "ran");
+    if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
+  }
   // The model and effort, set or taken out in place like `paused` above.
-  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16], ["agent", patch.agent, 128], ["folder", patch.folder, 4096], ["level", patch.level, 16]] as const) {
+  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16], ["agent", patch.agent, 128], ["folder", patch.folder, 4096], ["level", patch.level, 16], ["own", patch.own, 300]] as const) {
     if (value === undefined) continue;
     const at = keyRange(lines, key);
     if (value === null) {
@@ -264,7 +299,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
   if (patch.schedule !== undefined) {
     const schedule = patch.schedule.trim();
     try {
-      parseSpec(schedule);
+      parseWhen(schedule);
     } catch (err) {
       return { ok: false, reason: `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -299,11 +334,12 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     offline: patch.offline === undefined ? r.offline : patch.offline ?? undefined,
     agent: patch.agent === undefined ? r.agent : patch.agent.trim(), folder: patch.folder === undefined ? r.folder : patch.folder.trim(),
     name: patch.name === undefined ? r.name : patch.name.trim(),
-    paused: patch.paused ?? r.paused === true,
+    paused: patch.paused ?? r.paused === true, chat: patch.chat ?? r.chat, own: patch.own === undefined ? r.own : patch.own === null ? undefined : patch.own.trim(),
+    unasked: patch.unasked === undefined ? r.unasked : patch.unasked ?? undefined, ran: patch.schedule === undefined ? r.ran : undefined,
     body: patch.instructions === undefined ? r.body : n.body,
     triggers: r.triggers.map((t) => (t.type === "schedule" && "spec" in t && patch.schedule !== undefined ? { type: "schedule", spec: patch.schedule.trim() } : triggerKey(t))),
   };
-  const got = { id: n.id, missed: n.missed, level: n.level, madeBy: n.madeBy, timezone: n.timezone, model: n.model, effort: n.effort, offline: n.offline, agent: n.agent, folder: n.folder, name: n.name, paused: n.paused === true, body: n.body, triggers: n.triggers.map(triggerKey) };
+  const got = { id: n.id, missed: n.missed, level: n.level, madeBy: n.madeBy, timezone: n.timezone, model: n.model, effort: n.effort, offline: n.offline, agent: n.agent, folder: n.folder, name: n.name, paused: n.paused === true, chat: n.chat, own: n.own, unasked: n.unasked, ran: n.ran, body: n.body, triggers: n.triggers.map(triggerKey) };
   if (patch.schedule !== undefined && !r.triggers.some((t) => t.type === "schedule")) want.triggers.unshift({ type: "schedule", spec: patch.schedule.trim() });
   if (JSON.stringify(want) !== JSON.stringify(got)) return { ok: false, reason: `the change would read as more than it says: ${editFile}` };
   if (patch.instructions !== undefined && n.body.trim() !== patch.instructions.trim()) return { ok: false, reason: `the instructions wouldn't read back as written: ${editFile}` };
@@ -329,6 +365,19 @@ export function withPaused(text: string): string {
   const doc = splitFrontmatter(text);
   if (!doc) return text;
   return joinFrontmatter({ ...doc, lines: [...doc.lines.filter((l) => !/^paused\s*:/.test(l)), "paused: true"] });
+}
+
+/** The text with the moment its one run began. */
+export function withRan(text: string, at: string): string {
+  const doc = splitFrontmatter(text);
+  if (!doc) return text;
+  return joinFrontmatter({ ...doc, lines: [...doc.lines.filter((l) => !/^ran\s*:/.test(l)), `ran: ${q(at)}`] });
+}
+
+/** Its one-time trigger, when it has one. */
+export function onceOf(r: Pick<RoutineFile, "triggers">): OnceSpec | undefined {
+  for (const t of r.triggers) if (t.type === "schedule" && "parsed" in t && t.parsed.kind === "once") return t.parsed;
+  return undefined;
 }
 
 export function withId(text: string, id: string): string {

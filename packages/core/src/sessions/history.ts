@@ -273,7 +273,7 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
   if (event.type === "user_message" && (event.images !== undefined || event.files !== undefined)) {
     return {
       ...event,
-      ...(event.images === undefined ? {} : { images: event.images.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path), ...(r.file === undefined ? {} : { file: r.file }) })) }),
+      ...(event.images === undefined ? {} : { images: event.images.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path), ...(r.file === undefined ? {} : { file: r.file }), ...(r.width === undefined || r.height === undefined ? {} : { width: r.width, height: r.height }) })) }),
       ...(event.files === undefined ? {} : { files: event.files.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path), ...(r.file === undefined ? {} : { file: r.file }) })) }),
     };
   }

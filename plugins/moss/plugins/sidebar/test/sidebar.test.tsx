@@ -1,4 +1,4 @@
-import { fullest, planLine } from "../client/AccountMenu";
+import { fullest, planLine, planName } from "../client/AccountMenu";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
@@ -100,6 +100,16 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     expect(onOpenUsage).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
     expect(screen.getByRole("menuitem", { name: /Usage/ }).textContent).toBe("Usage43%");
+  });
+
+  test("beside the name stands the plan the ring is of; the environment's name only where no plan is known", () => {
+    const words = () => document.querySelector(".cl-sidebar__account-names")!.textContent;
+    setup({ account: { name: "Sam", detail: "Studio" }, plan: { source: "codex", plan: "pro", usedPercent: 43 }, onOpenUsage: () => undefined });
+    expect(words()).toBe("Sam· Pro");
+    cleanup();
+    setup({ account: { name: "Sam", detail: "Studio" }, plan: { source: "codex", plan: "codex", usedPercent: 43 }, onOpenUsage: () => undefined });
+    expect(words()).toBe("Sam· Studio");
+    expect([planName(undefined), planName({ usedPercent: 1 }), planName({ source: "a", plan: "Max 20x", usedPercent: 1 })]).toEqual([undefined, undefined, "Max 20x"]);
   });
 
   test("the fullest window that still runs is the one shown", () => {
@@ -306,6 +316,15 @@ describe("the sidebar across a reload of the window's document (a plugin with it
     reload(() => void setup());
     expect(screen.getByRole("button", { name: "Unfold moss" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("The panels as plugins")).toBeNull();
+  });
+
+  test("the actions scroll with the list, so a long one has the whole height; the first row and the person's stay", () => {
+    setup();
+    const scroller = document.querySelector(".cl-sidebar__scroll")!;
+    expect(scroller.contains(screen.getByRole("button", { name: "New session" }))).toBe(true);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__projects"))).toBe(true);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__top"))).toBe(false);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__footer"))).toBe(false);
   });
 
   test("the scroll position is written after a scroll and put back in a document loaded again", async () => {

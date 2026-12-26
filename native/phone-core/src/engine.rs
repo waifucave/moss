@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::cards::{is_bot_id, is_session_id};
 use crate::error::CoreError;
+use crate::names::computers_words;
 use crate::visible::{sealed_escape, unshown};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -296,7 +297,8 @@ pub struct SessionRow {
     pub icon: Option<String>,
     /// The coding session's own approval level (`SessionView.level`: one of `SESSION_LEVELS`). `None`: not given, or a value this
     /// core does not know (a newer engine's, an older one's absence): the session then follows its computer's level and the phone
-    /// shows it read only. Set by `set_session_level`.
+    /// shows it read only. Set by `set_session_level`. While it plans (`SessionView.planning`, which the engine
+    /// keeps at read-only): `plan:` and the level it goes on with once the person starts its plan.
     #[uniffi(default = None)]
     pub level: Option<String>,
     #[uniffi(default = false)]
@@ -311,7 +313,7 @@ pub struct SessionRow {
     #[uniffi(default = None)]
     pub side_of: Option<String>,
     /// The person put it somewhere in their list (`SessionView.under`): under the session `under` names, or at the top level with none. `false`: it stands
-    /// where it came from (`parent`).
+    /// where it came from (`parent`, `started_by`).
     #[uniffi(default = false)]
     pub placed: bool,
     #[uniffi(default = None)]
@@ -326,6 +328,24 @@ pub struct SessionRow {
     /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
     #[uniffi(default = None)]
     pub version: Option<ChatVersion>,
+    /// The session it goes on from (`SessionView.branchOf`): it stands under that one until the person puts it elsewhere.
+    #[uniffi(default = None)]
+    pub branch_of: Option<String>,
+    /// The session whose agent started this one (`SessionView.startedBy`), of the person's own sessions: it stands under that one until they put it
+    /// elsewhere. `None`: nobody's, or a member of a project, which stands in its project.
+    #[uniffi(default = None)]
+    pub started_by: Option<String>,
+    /// A sentence of a reply, independent of the counts of cards that really wait.
+    #[uniffi(default = None)]
+    pub input_question: Option<InputQuestion>,
+}
+
+/// Half-open UTF-16 range in the message numbered seq.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct InputQuestion {
+    pub seq: i64,
+    pub start: i64,
+    pub end: i64,
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -375,13 +395,23 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         Some((lead.to_owned(), name))
     });
     let (project_id, project_name) = project.unzip();
+    let started_by = get(v, "startedBy").filter(|b| project_id.is_none() && raw_str(b, "kind") == Some("session"))
+        .and_then(|b| raw_str(b, "session")).filter(|s| is_session_id(s) && *s != id).map(str::to_string);
     Some(SessionRow {
+        started_by,
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        branch_of: raw_str(v, "branchOf").filter(|id| is_session_id(id)).map(str::to_string),
         placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
         under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
+        input_question: get(v, "inputQuestion").and_then(|q| {
+            let seq = int(q, "seq")?;
+            let start = int(q, "start")?;
+            let end = int(q, "end")?;
+            (seq >= 0 && start >= 0 && end > start).then_some(InputQuestion { seq, start, end })
+        }),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
         version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {
@@ -408,7 +438,10 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
-        level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
+        level: known(v, "level").map(|own| match get(v, "planning") {
+            Some(p) => known(p, "then").map_or_else(|| PLAN_LEVEL.to_string(), |then| format!("{PLAN_LEVEL}:{then}")),
+            None => own,
+        }),
         id,
     })
 }
@@ -435,6 +468,10 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
     pub multi_select: bool,
     pub placeholder: Option<String>,
+    /// The finished plan the question asks about (a coding session that plans): its markdown, drawn in the conversation; the answers start it
+    /// or keep the session planning. `None`: an ordinary question.
+    #[uniffi(default = None)]
+    pub plan: Option<String>,
 }
 
 /// A question waiting in a conversation (`question_asked`), answered by `answer_question`.
@@ -524,6 +561,8 @@ pub enum ItemKind {
     TurnStarted { messages: Vec<u64> },
     /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
     MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
+    /// A coding agent a bot started is up (`agent_opened`): its session id, its backend, the environment it runs on and what it was started for.
+    AgentOpened { agent: String, backend: Option<String>, computer: Option<String>, title: Option<String> },
     /// A bot's agent start MOSS refused before anything began (`agent_start_refused`).
     AgentStartRefused { backend: String, reason: String },
     /// One reasoning block: `live` while it streams (`thinking_delta`), done when it closes (`thinking_block`, which
@@ -537,8 +576,146 @@ pub enum ItemKind {
     TurnStep { text: Option<String> },
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
     /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
-    ReplyBubble { text: String, first: bool },
+    /// `reply_to`, with the first one: the answer is a reply to that message.
+    ReplyBubble { text: String, first: bool, reply_to: Option<ReplyNote> },
+    /// A bot corrected a message of its own (`message_changed`), while the conversation is open: `text` takes the place of the words of the item whose
+    /// `note.message` is `message` (of a `ReplyFiles`, of its caption). `of`: the seq that item was shown under. A page has the message corrected already.
+    MessageChanged { message: String, of: u64, text: String },
+    /// A reaction to a message, the person's or the bot's own (`message_reaction`); `emoji` none: taken back. The bot has one for the
+    /// message, the person one for each `piece` of it (`ReactionMark.piece`): a new one takes the old one's place. `of` is the item it stands on.
+    MessageReaction { message: String, of: u64, by_person: bool, piece: String, emoji: Option<String> },
+    /// In a page, where a message stood that its sender took back (`message_gone`; `note.message` is its id). Live, it is a `MessageDelivery` with `TakenBack`.
+    MessageGone { by_person: bool },
     Other { kind: String },
+}
+
+/// What a message of a bot's conversation is besides its words, as it stands when it is read (the protocol's `MessageStamp`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct MessageNote {
+    /// Its id, which a reply to it, a reaction and a correction name; of files sent with a message, that message's.
+    pub message: String,
+    /// The message it answers.
+    pub reply_to: Option<ReplyNote>,
+    /// The person's reactions, each on its piece, and the bot's own on the whole message.
+    pub person: Vec<ReactionMark>,
+    pub bot: Option<String>,
+    /// When the bot corrected it last; the words are the corrected ones.
+    pub edited: Option<i64>,
+    /// These files were sent with the message `message`, in one.
+    pub with_message: bool,
+}
+
+/// Which message one answers (the protocol's `MessageReply`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplyNote {
+    pub message: String,
+    /// The first message of that thread of replies: all with the same one, and that one itself, are one thread.
+    pub thread: String,
+    /// How the message it answers begins, as it stands now, for when it isn't loaded; none from an older engine.
+    pub said: Option<ReplySaid>,
+    /// Which bubble of it is answered; none: the message as a whole.
+    pub on: Option<HeldBubble>,
+}
+
+/// One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece (`ReactionMark.piece`), and what it says, its own name first
+/// where it isn't words.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct HeldBubble {
+    pub piece: String,
+    pub words: Option<String>,
+}
+
+impl HeldBubble {
+    /// As `session.send` takes it.
+    pub(crate) fn said(&self) -> Result<Value, CoreError> {
+        if !message_piece(&self.piece) {
+            return Err(CoreError::refused("that isn't a piece of a message"));
+        }
+        let mut on = json!({ "piece": self.piece });
+        if let Some(words) = self.words.as_deref().and_then(piece_words) {
+            on["words"] = json!(words);
+        }
+        Ok(on)
+    }
+}
+
+/// What a piece says, as long as the protocol takes it (300 units); none for nothing.
+fn piece_words(words: &str) -> Option<String> {
+    let mut said = String::new();
+    for c in words.trim().chars() {
+        if said.encode_utf16().count() + c.len_utf16() > 300 {
+            break;
+        }
+        said.push(c);
+    }
+    (!said.is_empty()).then_some(said)
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplySaid {
+    pub by_person: bool,
+    pub text: String,
+    /// Its files' names.
+    pub files: Vec<String>,
+    pub taken_back: bool,
+}
+
+/// The person's reaction to one piece of a message (the protocol's `MessagePiece`): "0" and up, the nth piece a reply is cut into (`Markdown.pieces`,
+/// `replyPieces`); "f1" and up, a file of it by its `n`.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReactionMark {
+    pub piece: String,
+    pub emoji: String,
+}
+
+fn message_piece(s: &str) -> bool {
+    let n = s.strip_prefix('f').unwrap_or(s);
+    (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) && (n == s || n.len() < 3) && (!n.starts_with('0') || s == "0")
+}
+
+fn reply_note(v: &Value) -> Option<ReplyNote> {
+    let to = get(v, "replyTo")?;
+    let said = get(to, "said").and_then(|s| {
+        let by_person = match raw_str(s, "by")? { "person" => true, "bot" => false, _ => return None };
+        Some(ReplySaid { by_person, text: text(s, "text", 300).unwrap_or_default(), files: strings(s, "files", 260), taken_back: boolean(s, "takenBack").unwrap_or(false) })
+    });
+    let on = get(to, "on").and_then(|o| Some(HeldBubble { piece: raw_str(o, "piece").filter(|p| message_piece(p))?.to_string(), words: text(o, "words", 300) }));
+    Some(ReplyNote { message: message_named(to, "message")?, thread: message_named(to, "thread")?, said, on })
+}
+
+/// The person's reactions on a message; from an engine without pieces, the one there is stands on the first bubble.
+fn reaction_marks(v: &Value) -> Vec<ReactionMark> {
+    let Some(pieces) = get(v, "pieces").and_then(Value::as_object) else {
+        return emoji(v, "person").map(|emoji| ReactionMark { piece: "0".into(), emoji }).into_iter().collect();
+    };
+    pieces.keys().filter(|p| message_piece(p)).filter_map(|p| Some(ReactionMark { piece: p.clone(), emoji: emoji(get(v, "pieces")?, p)? })).collect()
+}
+
+/// A message's id (the protocol's `MessageId`).
+pub(crate) fn message_id(s: &str) -> bool {
+    let Some((place, mark)) = s.strip_prefix('m').and_then(|r| r.split_once('-')) else { return false };
+    (1..=15).contains(&place.len()) && place.bytes().all(|b| b.is_ascii_digit()) && mark.len() == 5 && mark.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+fn message_named(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|m| message_id(m)).map(str::to_string)
+}
+
+/// One emoji of a reaction, as the engine keeps it (at most the protocol's 32 units).
+fn emoji(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|e| !e.is_empty() && e.encode_utf16().count() <= 32 && !e.is_ascii()).map(str::to_string)
+}
+
+fn message_note(v: &Value) -> Option<MessageNote> {
+    let reactions = get(v, "reactions").unwrap_or(&Value::Null);
+    Some(MessageNote {
+        message: message_named(v, "message")?,
+        reply_to: reply_note(v),
+        person: reaction_marks(reactions),
+        bot: emoji(reactions, "bot"),
+        edited: int(v, "edited"),
+        with_message: message_named(v, "of").is_some(),
+    })
 }
 
 /// One file a reply showed the person (`ReplyFile` as the phone receives it: its name, kind, state and size, and
@@ -556,6 +733,9 @@ pub struct ReplyFile {
     pub preview: Option<String>,
     /// Its id in the library, when the library keeps it: `library_files` says whether it can be opened now.
     pub file: Option<String>,
+    /// How large a picture the person sent is shown, when its message says it: its place has that shape before `library_preview` answers.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 /// A file's id in the library (`KeptFileId`).
@@ -593,6 +773,19 @@ pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<Kept
             Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
         })
         .collect())
+}
+
+/// A picture small enough to come beside its message: base64, within the engine's own cap.
+fn small_picture(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string)
+}
+
+/// The small picture (base64 JPEG) of one file of the library, by its id in the list; one a message carries by `k.` and its id. None when there is
+/// none, or it can't be had now.
+pub async fn library_preview(c: &impl Caller, id: &str) -> Result<Option<String>, CoreError> {
+    let r = c.call_json("library.preview", json!({ "id": id })).await?;
+    answer_of(&r, "library.preview")?;
+    Ok(small_picture(&r, "picture"))
 }
 
 /// One file of the library's list (`library.list`).
@@ -682,14 +875,19 @@ fn attachment_name(path: &str) -> String {
 
 /// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
 fn attached(v: &Value) -> Vec<ReplyFile> {
-    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?), picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
-    of("images", true)
-        .into_iter()
-        .chain(of("files", false))
-        .take(20)
-        .zip(1..)
-        .map(|((name, picture, file), n)| ReplyFile { n, name, picture, state: "attached".into(), size: None, preview: None, file })
-        .collect()
+    let side = |f: &Value, k: &str| int(f, k).and_then(|n| u32::try_from(n).ok()).filter(|n| (1..=1_000_000).contains(n));
+    let of = |k: &str, picture: bool| {
+        arr(v, k)
+            .iter()
+            .filter_map(move |f| {
+                let name = attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?);
+                let (width, height) = side(f, "width").zip(side(f, "height")).unzip();
+                let file = raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string);
+                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height })
+            })
+            .collect::<Vec<_>>()
+    };
+    of("images", true).into_iter().chain(of("files", false)).take(20).zip(1..).map(|(f, n)| ReplyFile { n, ..f }).collect()
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -707,15 +905,16 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
                 return None;
             }
-            let preview = raw_str(f, "preview").filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string);
             Some(ReplyFile {
                 n,
                 name,
                 picture: raw_str(f, "kind") == Some("picture"),
                 state,
                 size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
-                preview,
+                preview: small_picture(f, "preview"),
                 file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
+                width: None,
+                height: None,
             })
         })
         .collect()
@@ -949,9 +1148,15 @@ pub struct SessionItem {
     pub kind: ItemKind,
     #[uniffi(default = None)]
     pub action: Option<ToolAction>,
+    /// Of the person's and the bot's own messages in a bot's conversation; none from an older engine.
+    #[uniffi(default = None)]
+    pub note: Option<MessageNote>,
 }
 
 const MESSAGE_MAX: usize = 1_000_000;
+
+/// A finished plan's longest text, in bytes (the engine cuts one at 100,000 units).
+const PLAN_MAX: usize = 400_000;
 
 /// The questions of an `AskUserQuestion` (`question_asked`, or one of `session.openQuestions`' `open`).
 fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
@@ -973,6 +1178,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
                     .collect(),
                 multi_select: boolean(q, "multiSelect").unwrap_or(false),
                 placeholder: text(q, "placeholder", 80),
+                plan: raw_str(q, "plan").filter(|p| !p.trim().is_empty() && p.len() <= PLAN_MAX).map(str::to_string),
             })
         })
         .collect();
@@ -1068,6 +1274,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             if messages.is_empty() { return other_item(v, kind_name, session, seq); }
             ItemKind::MessageDelivery { messages, state, why: text(v, "why", 500).filter(|w| !w.trim().is_empty()) }
         }
+        "agent_opened" => match agent_id(v) {
+            Some(agent) => ItemKind::AgentOpened { agent, backend: value(v, "backend", 128), computer: value(v, "computer", 120), title: text(v, "title", 120).filter(|t| !t.trim().is_empty()) },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
             (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
             _ => return other_item(v, kind_name, session, seq),
@@ -1081,21 +1291,33 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             },
         },
         "reply_bubble" => match (msg("text").filter(|t| !t.is_empty()), boolean(v, "first")) {
-            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first },
+            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first, reply_to: reply_note(v) },
             _ => return other_item(v, kind_name, session, seq),
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),
         },
+        "message_changed" => match (message_named(v, "message"), get(v, "of").and_then(Value::as_u64), msg("text").filter(|t| !t.is_empty())) {
+            (Some(message), Some(of), Some(text)) => ItemKind::MessageChanged { message, of, text },
+            _ => return other_item(v, kind_name, session, seq),
+        },
+        "message_reaction" => match (message_named(v, "message"), get(v, "of").and_then(Value::as_u64), raw_str(v, "by"), v.get("emoji")) {
+            (Some(message), Some(of), Some(by @ ("person" | "bot")), Some(given)) if given.is_null() || emoji(v, "emoji").is_some() => {
+                ItemKind::MessageReaction { message, of, by_person: by == "person", piece: raw_str(v, "piece").filter(|p| message_piece(p)).unwrap_or("0").into(), emoji: emoji(v, "emoji") }
+            }
+            _ => return other_item(v, kind_name, session, seq),
+        },
+        "message_gone" => ItemKind::MessageGone { by_person: raw_str(v, "by") == Some("person") },
         x => ItemKind::Other { kind: other(x) },
     };
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name) })
+    let note = if matches!(kind, ItemKind::User { .. } | ItemKind::Assistant { .. } | ItemKind::ReplyFiles { .. } | ItemKind::MessageGone { .. }) { message_note(v) } else { None };
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name), note })
 }
 
 /// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
 fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, kind: ItemKind::Other { kind: other(kind_name) } })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, note: None, kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -1151,6 +1373,13 @@ pub struct AgentBackend {
     pub computers: Vec<BackendComputer>,
     #[uniffi(default = false)]
     pub can_orchestrate: bool,
+    /// Where a new session can go on from (`AgentBackendView.branches`): `answer`, any finished one; `end`, the last one only. `None`: it can't
+    /// copy its conversation, or this core doesn't know the value.
+    #[uniffi(default = None)]
+    pub branches: Option<String>,
+    /// It can hold a side chat beside a session (`AgentBackendView.sideChats`).
+    #[uniffi(default = false)]
+    pub side_chats: bool,
 }
 
 pub fn backend(v: &Value) -> Option<AgentBackend> {
@@ -1162,6 +1391,8 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
         placement: raw_str(v, "placement").map(other).unwrap_or_default(),
         user_startable: boolean(v, "userStartable").unwrap_or(false),
         can_orchestrate: boolean(v, "canOrchestrate") == Some(true) && boolean(v, "userStartable") == Some(true),
+        branches: raw_str(v, "branches").filter(|b| matches!(*b, "answer" | "end")).map(str::to_string),
+        side_chats: boolean(v, "sideChats") == Some(true),
         computers: arr(v, "computers")
             .iter()
             .filter_map(|c| {
@@ -1387,6 +1618,19 @@ pub struct ComposerOffers {
     pub model: Option<String>,
     pub efforts: Vec<String>,
     pub effort: Option<String>,
+    /// The session's agent has a plan mode: `PLAN_LEVEL` may be chosen.
+    #[uniffi(default = false)]
+    pub plans: bool,
+    /// The levels that mean something else for its agent, each with the line shown in place of the level's own.
+    #[uniffi(default = [])]
+    pub level_notes: Vec<LevelNote>,
+}
+
+/// A level's own line for one session (`session.composerOffers`' `levelNotes`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LevelNote {
+    pub level: String,
+    pub note: String,
 }
 
 fn commands_of(r: &Value) -> Vec<PluginCommand> {
@@ -1421,6 +1665,9 @@ pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
         model: value(r, "model", 200),
         efforts: strings(r, "efforts", 32),
         effort: value(r, "effort", 32),
+        plans: boolean(r, "plans").unwrap_or(false),
+        level_notes: get(r, "levelNotes").map(|n| SESSION_LEVELS.iter()
+            .filter_map(|l| Some(LevelNote { level: l.to_string(), note: value(n, l, 200)? })).collect()).unwrap_or_default(),
     })
 }
 
@@ -1617,6 +1864,34 @@ pub async fn history(c: &impl Caller, session: &str, before: Option<i64>, n: u32
     page(&c.call_json("session.history", p).await?, Some(session.to_string()))
 }
 
+/// The person reacts to one piece of a message of a bot's conversation (`ReactionMark.piece`), or takes that back (`emoji` none). `words`: what the piece says,
+/// so the bot is told what was meant.
+pub async fn react(c: &impl Caller, session: &str, message: &str, piece: &str, emoji: Option<String>, words: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    need_message(message)?;
+    if !message_piece(piece) {
+        return Err(CoreError::refused("that isn't a piece of a message"));
+    }
+    let mut p = json!({ "id": session, "message": message, "piece": piece, "emoji": emoji });
+    if let Some(said) = piece_words(words) {
+        p["words"] = json!(said);
+    }
+    c.call_json("session.react", p).await.map(|_| ())
+}
+
+/// A thread of replies by any message in it, oldest first; `has_more`: replies between the first message and the newest ones were left out.
+pub async fn thread(c: &impl Caller, session: &str, message: &str) -> Result<MessagePage, CoreError> {
+    need_session(session)?;
+    need_message(message)?;
+    let r = c.call_json("session.thread", json!({ "id": session, "message": message })).await?;
+    answer_of(&r, "session.thread")?;
+    Ok(MessagePage { session: session.to_string(), items: arr(&r, "events").iter().filter_map(session_item).collect(), has_more: boolean(&r, "more").unwrap_or(false) })
+}
+
+pub(crate) fn need_message(message: &str) -> Result<(), CoreError> {
+    if message_id(message) { Ok(()) } else { Err(CoreError::refused("that isn't a message's id")) }
+}
+
 pub async fn stop(c: &impl Caller, session: &str) -> Result<(), CoreError> {
     need_session(session)?;
     c.call_json("session.interrupt", json!({ "id": session })).await.map(|_| ())
@@ -1656,27 +1931,49 @@ pub struct LevelOutcome {
 /// The levels a coding session has, in the order the sheet lists them (`SessionView.level`, `session.setLevel`).
 pub const SESSION_LEVELS: [&str; 5] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
 
+/// The phone's word for a session that plans, alone or as `plan:<level>` with the level it goes on with once its plan is started. No level of
+/// the engine's, which keeps such a session at read-only with `planning` beside it.
+pub const PLAN_LEVEL: &str = "plan";
+
 /// The engine's call for a coding session's own approval level (per session, never a bot's).
 pub const SET_LEVEL_METHOD: &str = "session.setLevel";
 
-/// Its params: the session, the level, and `confirmed: true` for "automatic" only.
+/// A level this core knows, by its key.
+fn known(v: &Value, key: &str) -> Option<String> {
+    value(v, key, 16).filter(|l| SESSION_LEVELS.contains(&l.as_str()))
+}
+
+/// `Some` for a level that plans, with the one it goes on with when it names one.
+fn plans(level: &str) -> Option<Option<&str>> {
+    let rest = level.strip_prefix(PLAN_LEVEL)?;
+    if rest.is_empty() { Some(None) } else { rest.strip_prefix(':').map(Some) }
+}
+
+/// Its params: the session, the level, and `confirmed: true` where fully automatic is what it comes to.
 pub fn level_params(session: &str, level: &str, confirmed: bool) -> Value {
-    let mut params = json!({ "id": session, "level": level });
-    if level == "automatic" && confirmed {
+    let then = plans(level);
+    let mut params = match then {
+        Some(None) => json!({ "id": session, "level": "read-only", "planning": {} }),
+        Some(Some(then)) => json!({ "id": session, "level": "read-only", "planning": { "then": then } }),
+        None => json!({ "id": session, "level": level }),
+    };
+    if then.flatten().unwrap_or(level) == "automatic" && confirmed {
         params["confirmed"] = json!(true);
     }
     params
 }
 
-/// Sets a coding session's approval level. "automatic" goes only after the person confirmed it on the phone, and then carries
-/// `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the caller shows the
-/// update line).
+/// Sets a coding session's approval level, or has it plan (`PLAN_LEVEL`). "automatic", now or after its plan, goes only after the person confirmed
+/// it on the phone, and then carries `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the
+/// caller shows the update line).
 pub async fn set_session_level(c: &impl Caller, session: &str, level: &str, confirmed: bool) -> Result<LevelOutcome, CoreError> {
     need_session(session)?;
-    if !SESSION_LEVELS.contains(&level) {
+    let then = plans(level);
+    let comes_to = then.flatten().unwrap_or(level);
+    if then != Some(None) && !SESSION_LEVELS.contains(&comes_to) {
         return Err(CoreError::invalid("not an approval level"));
     }
-    if level == "automatic" && !confirmed {
+    if comes_to == "automatic" && !confirmed {
         return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
     }
     let v = c.call_json(SET_LEVEL_METHOD, level_params(session, level, confirmed)).await?;
@@ -2009,6 +2306,8 @@ pub struct ScreenDisplays {
     pub computers_reason: Option<String>,
     /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
     pub os: Option<String>,
+    /// What can't be done from elsewhere while no one is at that computer, one plain sentence each: the computer's words.
+    pub away: Vec<String>,
 }
 
 /// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
@@ -2043,6 +2342,7 @@ pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<Screen
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
         os: screen_os(&r),
+        away: arr(&r, "away").iter().filter_map(Value::as_str).map(|l| computers_words(l, 256)).filter(|l| !l.trim().is_empty()).take(8).collect(),
     })
 }
 
@@ -2515,6 +2815,11 @@ impl SessionStatus {
     }
 }
 
+fn reply_size(r: &Option<ReplyNote>) -> usize {
+    r.as_ref().map_or(0, |r| r.message.len() + r.thread.len() + r.said.as_ref().map_or(0, |s| s.text.len() + s.files.iter().map(|f| f.len() + FIELD).sum::<usize>() + 2)
+        + r.on.as_ref().map_or(0, |o| o.piece.len() + opt(&o.words)) + FIELD) + FIELD
+}
+
 fn opt(s: &Option<String>) -> usize {
     s.as_ref().map_or(0, String::len) + FIELD
 }
@@ -2558,7 +2863,9 @@ impl SessionRow {
             + opt(&self.project_id)
             + opt(&self.project_name)
             + opt(&self.side_of)
+            + opt(&self.branch_of)
             + opt(&self.under)
+            + opt(&self.started_by)
             + 64
     }
 }
@@ -2571,7 +2878,7 @@ impl AskQuestion {
                 .questions
                 .iter()
                 .map(|q| {
-                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
+                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + opt(&q.plan) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
                 })
                 .sum::<usize>()
     }
@@ -2597,14 +2904,19 @@ impl SessionItem {
                 answers.iter().map(|a| a.question.len() + a.answer.len() + opt(&a.note)).sum::<usize>() + call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
             ItemKind::TurnStarted { messages } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
+            ItemKind::AgentOpened { agent, backend, computer, title } => agent.len() + opt(backend) + opt(computer) + opt(title),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
-            ItemKind::ReplyBubble { text, .. } => text.len() + 1,
+            ItemKind::ReplyBubble { text, reply_to, .. } => text.len() + 1 + reply_size(reply_to),
+            ItemKind::MessageChanged { message, text, .. } => message.len() + text.len() + 8,
+            ItemKind::MessageReaction { message, piece, emoji, .. } => message.len() + piece.len() + opt(emoji) + 9,
+            ItemKind::MessageGone { .. } => 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
             + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
+            + self.note.as_ref().map_or(0, |n| n.message.len() + reply_size(&n.reply_to) + n.person.iter().map(|r| r.piece.len() + r.emoji.len() + 2 * FIELD).sum::<usize>() + opt(&n.bot) + 9)
     }
 }
 
@@ -2663,7 +2975,25 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
 
 /// The calls that carry a value the person typed for the environment's secret store: sent once on the live link (never held for a dial or
 /// tried again), the value cleared once framed, never through the plain `call`, and answered with a fixed sentence when they fail.
-pub const PRIVATE_CALLS: [&str; 3] = ["secret.submit", "secret.save", "plugin.auth.signIn"];
+pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.auth.signIn", "unlock.enter"];
+
+/// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
+pub fn is_private(method: &str, params: &Value) -> bool {
+    PRIVATE_CALLS.contains(&method) || (method == "settings.set" && params.get("secretOnly") == Some(&Value::Bool(true)))
+}
+
+/// A setting that is a key, filled in or, with None, removed: the environment keeps it in its secret store and never sends it back.
+pub async fn settings_secret(c: &impl Caller, computer: &str, id: &str, value: Option<String>) -> Result<SettingsEntry, CoreError> {
+    need_computer(computer)?;
+    need_setting_id(id)?;
+    if value.as_ref().is_some_and(|v| v.trim().is_empty() || v.encode_utf16().count() > 8192) {
+        return Err(CoreError::invalid("invalid key"));
+    }
+    let mut params = json!({ "computer": computer, "id": id, "secretOnly": true });
+    params["value"] = value.map_or(Value::Null, Value::String);
+    let r = c.call_json("settings.set", params).await.map_err(|_| CoreError::refused("key not confirmed"))?;
+    settings_set_of(&r)
+}
 
 fn secret_name(s: &str) -> bool {
     (1..=96).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))

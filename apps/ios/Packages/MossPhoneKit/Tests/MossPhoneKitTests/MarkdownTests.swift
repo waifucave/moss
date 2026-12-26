@@ -113,14 +113,14 @@ extension MarkdownTests {
         XCTAssertFalse(Markdown.isOpenable(URL(string: "foo://bar")!))
     }
 
-    func testALinkWhoseWordsAreNotItsTargetShowsTheHost() {
+    func testALinkShowsItsWordsAlone() {
+        // The owner, 2026-12-23: a link shows its words alone on every surface. (The host stood after the words.)
         let b = Markdown.blocks("[https://bank.com](https://evil.example/login) and [the notes](https://example.com/n)")
-        XCTAssertEqual(text(b[0]), "https://bank.com (evil.example) and the notes (example.com)")
-        // Words that are the address or its host need no note.
+        XCTAssertEqual(text(b[0]), "https://bank.com and the notes")
         XCTAssertEqual(text(Markdown.blocks("[example.com](https://example.com/a)")[0]), "example.com")
         XCTAssertEqual(text(Markdown.blocks("[https://example.com/a](https://example.com/a)")[0]), "https://example.com/a")
         XCTAssertEqual(text(Markdown.blocks("see https://example.com/a")[0]), "see https://example.com/a")
-        // The note is words beside the link, never part of it.
+        // Where it goes stays the link's.
         let runs = Markdown.blocks("[bank](https://evil.example)")[0].text.runs
         XCTAssertEqual(runs.compactMap(\.link), [URL(string: "https://evil.example")])
     }
@@ -145,7 +145,7 @@ extension MarkdownTests {
     func testVoiceOverReadsTheRenderedWords() {
         let blocks = Markdown.blocks("## Title\n\n**bold** and [a link](https://example.com/x)\n\n- one\n- two\n\n1. first")
         let said = Markdown.plainText(blocks)
-        XCTAssertEqual(said, "Title\nbold and a link (example.com)\n\u{2022} one\n\u{2022} two\n1. first")
+        XCTAssertEqual(said, "Title\nbold and a link\n\u{2022} one\n\u{2022} two\n1. first")
         XCTAssertFalse(said.contains("**") || said.contains("]("))
     }
 }

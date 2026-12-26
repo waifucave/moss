@@ -4,7 +4,11 @@ import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.flow.Flow
 
 /** A page of one conversation's messages, oldest first (`bot.conversation`, `session.history`). */
-data class MessagePage(val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false)
+data class MessagePage(
+    val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false,
+    /** The stretch of the log it covers, its first and last place; `null` where the client doesn't say. */
+    val low: Long? = null, val high: Long? = null,
+)
 
 /**
  * What the phone's screens need from the engine: the same calls, names and labels as the iPhone's `EngineClient` protocol, so
@@ -58,11 +62,21 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
+    /** What a bot did by itself (`bot.looks`), by its conversation's session. */
+    suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing = throw MessageBoxNotOffered()
+    /** What a bot remembers, read only: its files, and the words of one. */
+    suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
+    suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */
     suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage
+    /**
+     * The same, before the place [from] in the log (a page's `low`) where one is known, and read on back until it reaches the place [back]; with
+     * none, until it holds a message, or the beginning.
+     */
+    suspend fun conversation(bot: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = conversation(bot, before, limit)
     /** `bot.markRead`. */
     suspend fun markRead(bot: String)
     /** The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more. */
@@ -88,14 +102,24 @@ interface EngineClient {
     suspend fun sessions(): List<SessionRow>
     /** `session.history`. */
     suspend fun history(session: String, before: Long?, limit: Int): MessagePage
+    /** As [conversation]'s. */
+    suspend fun history(session: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = history(session, before, limit)
 
     /** `session.send` with a `UserMessageInput` (the client id makes a resend one message). */
     suspend fun send(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList())
+    /** The same message, as an answer to a message of a bot's conversation ([ChatMessage.message]); [on]: the bubble of it that was held. */
+    suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit =
+        send(session, text, clientMessageId, images, files)
+    /** `session.react`: the person's reaction to one piece of a message of a bot's conversation; [emoji] `null` takes it back. [words]: what the piece says, so
+     *  the bot is told what was meant. Throws [MessageBoxNotOffered] on an older MOSS, as [thread] does. */
+    suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = throw MessageBoxNotOffered()
+    /** `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded. */
+    suspend fun thread(session: String, message: String): MessagePage = throw MessageBoxNotOffered()
     /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */
     suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
     /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */
     suspend fun messageBox(session: String): MessageBox = throw MessageBoxNotOffered()
-    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id. */
+    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made. */
     suspend fun act(session: String, act: BoxAct): String? = throw MessageBoxNotOffered()
     /** `session.interrupt`: Stop. */
     suspend fun stop(session: String)
@@ -138,6 +162,8 @@ interface EngineClient {
     suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece
     /** Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry. */
     suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> = emptyList()
+    /** The small picture (JPEG) of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. null: there is none now. */
+    suspend fun libraryPreview(id: String): ByteArray? = null
     /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
     suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
     /** What the kept files take, and where. */
@@ -195,6 +221,9 @@ interface EngineClient {
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
     suspend fun <T> host(request: HostRequest<T>): T { throw HostSettingsNotOffered() }
+    /** `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or null removes it. Throws
+     *  [KeyNeedsUpdate], having sent nothing, for an environment whose MOSS is older, and [NotSaved] for anything else. */
+    suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry { throw NotSaved() }
     /** `secret.save`: the value goes once over the live link to the environment's secret store. Throws [NotSaved] for anything else. */
     suspend fun saveSecret(name: String, purpose: String, value: String) { throw NotSaved() }
     /** `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken. */

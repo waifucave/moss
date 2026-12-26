@@ -7,6 +7,7 @@
 // registry API, which keeps the value's kind (REG_EXPAND_SZ stays REG_EXPAND_SZ; `setx` and `reg.exe`'s text would not
 // keep it, or garble a name outside ASCII), with the value passed in base64 so no code page or quoting touches it.
 import { win32 } from "node:path";
+import { answerOf } from "../platform/program-answer";
 
 const norm = (entry: string): string => entry.trim().replace(/^"(.*)"$/, "$1").replace(/[\\/]+$/, "").toLowerCase();
 
@@ -103,7 +104,7 @@ const spawnExec: Exec = async (argv, timeoutMs) => {
   const p = Bun.spawn([...argv], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true });
   const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, timeoutMs);
   try {
-    const [stdout, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+    const { code, stdout } = await answerOf(p, "the user's Path");
     return { code, stdout };
   } finally { clearTimeout(timer); }
 };

@@ -9,9 +9,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROGRAM_IDENTIFIERS } from "@waifucave/moss-protocol";
-import { coverAdvice, coverAt, coverName, isOurProgram, loadWindowList, PRESS_BOX_HALF, pressCover, pressCoverRead, windowIdOfMediaSource, type OsWindow } from "../src/main/overlap";
+import { coverAdvice, coverAt, coverName, drawnAt, isOurProgram, loadWindowList, PRESS_BOX_HALF, pressCover, pressCoverRead, windowIdOfMediaSource, type OsWindow } from "../src/main/overlap";
 
 const OURS = 4242;
+
+test("where a surface draws is the one rect around its regions, on the desktop", () => {
+  expect(drawnAt({ x: 500, y: 0 }, [{ x: 100, y: 0, width: 200, height: 32 }, { x: 50, y: 40, width: 300, height: 140 }])).toEqual({ x: 550, y: 0, width: 300, height: 180 });
+  expect(drawnAt({ x: 500, y: 0 }, [])).toBeNull();
+});
 const OTHER_APP = 777;
 const win = (over: Partial<OsWindow>): OsWindow => ({ id: 7, x: 0, y: 0, width: 100, height: 100, layer: 0, alpha: 1, pid: OURS, ...over });
 const bundles = new Map<number, string>([[OURS, PROGRAM_IDENTIFIERS.host.dist], [OTHER_APP, "com.example.screen-tint"]]);

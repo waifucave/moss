@@ -138,7 +138,7 @@ export class Library {
       if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
       if (q.from !== undefined && (q.from === "own") !== (r.session === undefined && r.kept === undefined)) continue;
       if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
-      if (!words.every((w) => r.low.includes(w)) || (from !== undefined && by(r, from) <= 0)) continue;
+      if (!words.every((w) => r.low.includes(w) || r.kept?.bot?.toLowerCase().includes(w) === true) || (from !== undefined && by(r, from) <= 0)) continue;
       const places = [...(r.kept === undefined || this.#kept === undefined ? [] : [this.#kept.on]), ...(v === undefined ? (r.on === undefined ? [] : [r.on]) : r.kept?.attached === true ? [] : this.#places(v, r))];
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;

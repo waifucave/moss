@@ -294,6 +294,8 @@ interface ScreenConfig {
   bell?: { id: string; title: string; minutes: number; side?: true }[];
   /** What of the panel floats in a small window, as the app tells the shell. */
   floating?: FloatingNow;
+  /** The window is small in a corner while an agent works with the screen. */
+  small?: boolean;
 }
 
 const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
@@ -420,7 +422,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
   return (
     <div ref={holder} style={{ display: "contents" }} {...(opens !== undefined ? { "data-opens": opens.length } : {})} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
-        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}) }} />
+        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}), ...(config.small === true ? { small: true, onWindow: () => {} } : {}) }} />
       </TestLayer>
     </div>
   );
@@ -429,6 +431,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
+  "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
   "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
   "browser-servers": ".cl-browser__placeholder",
@@ -456,6 +460,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-long-names": ".cl-session",
   "polish-long-names-files": ".cl-files",
   "polish-sidebar-kept": ".cl-sidebar",
+  "look-update": ".cl-sidebar__update", "look-update-waiting": ".cl-sidebar__update", "look-account-least": ".cl-sidebar__account-plan",
   "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
@@ -474,7 +479,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-news": ".cv-start__news", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
-  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-edit": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport", "chat-library": ".cl-library__cell", "chat-library-file": ".cl-conv-file:not([data-small])",
+  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-private-start": ".cv-start__line", "chat-private": ".cl-conv__private", "chat-private-close": ".cl-confirm__box", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-edit": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport", "chat-library": ".cl-library__cell", "chat-library-file": ".cl-conv-file:not([data-small])",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -716,9 +721,55 @@ const noted = (id: string, text: string, asks: boolean): ScreenConfig => {
     },
   };
 };
+const LONG_PERSON = "Alexandra Montgomery-Fairweather";
+/** The same decision at the end of a reply and further back while the rest of the work continues. */
+const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig => {
+  const { start, world } = showing(undefined), session = world!.extraSessions![0]!;
+  const question = "Should the index group the walks by distance or by starting point?";
+  const intro = "All twelve walks now have a trail map and a printable route card.\n\n";
+  const items = [
+    user(at(0, 15, 20), "Prepare the walking guide for print. Check the maps and leave the index for me to decide."),
+    bot(at(0, 15, 23), intro + question),
+  ];
+  if (scene !== "alone") {
+    items.push(bot(at(0, 15, 28), "I’ll check the map labels and page breaks while the index is open."));
+    for (const [i, line] of [
+      "### Map checks\n\nThe old towpath and the river path meet at the mill. Their arrows now lead to the same footbridge.",
+      "I moved the scale below the contour key so it stays visible when the page is folded.",
+      "The hill route has two trailheads. Both now appear in the small map on the back of the card.",
+      "### Route cards\n\nThe half-page cards fit in landscape. The longer directions on the marsh walk use both columns.",
+      "| Walk | Distance | Time |\n| --- | ---: | ---: |\n| Mill bridge | 3.2 km | 45 min |\n| Salt marsh | 5.6 km | 1 h 25 |\n| North ridge | 9.4 km | 2 h 40 |",
+      "Each route starts on a right-hand page, with its map opposite the notes for the walk.",
+      "### Black and white proof\n\nThe ferry stop now has its own symbol. It was hard to tell apart from the bus stop in grey.",
+      "I checked the elevation profiles against the route files. The ridge walk gains 320 metres.",
+      "The return leg of the harbour loop follows the breakwater. Its dashed line prints clearly now.",
+      "The station and market square labels no longer cross the street names on the town map.",
+      "### Final checks\n\nThe proof has all twelve maps. The print margins leave room for the binding on both sides.",
+      "- Every map has a north arrow and a scale.\n- All route numbers match the printed cards.\n- The cover and trail key are ready to print.",
+    ].entries()) items.push(bot(at(0, 15, 30 + i * 4), line));
+  }
+  return {
+    start,
+    world: {
+      transcripts: { [session.id]: { items, running: scene === "plan" } },
+      // The running scene also has a turn_started between the two messages (world.toEvents).
+      extraSessions: [{ ...session, title: "Riverside walking guide", root: "home/Studio/code/walks", inputQuestion: { seq: scene === "plan" ? 3 : 2, start: intro.length, end: intro.length + question.length } }],
+      ...(scene === "plan" ? { answers: { "usage.plans": () => ({ readings: [{ source: session.backend, computer: session.computer, plan: "Pro", window: "weekly", usedPercent: 94, readAt: NOW, resetsAt: NOW + 86_400_000 }] }) } } : {}),
+    },
+    // Return through this conversation's button. Escape would close a different story's dialog on the shared page.
+    ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
+  };
+};
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
+  { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
+  { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
+  { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
+  { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },
+  { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: { ...code(["session"], LONG_ITEMS), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }] } },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
+  ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
+    { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),
+  { id: "look-account-least", title: "A long name and a plan in the narrowest sidebar", notes: "1512 × 950. The name fades out; the plan's word and the ring stay whole.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, accountName: LONG_PERSON, settings: { sidebarWidth: 200 } } } },
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: LOOK_TABS },
   { id: "look-tab-cross", title: "The pointer on another session's tab", notes: "1512 × 950. The tab under the pointer shows its cross too, at the place the open one has it; no tab and no name moves.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-tab[data-tab="session-docs"] .cl-tab__close' }) },
   { id: "look-tab-cross-panel", title: "The pointer on another tab of the panel", notes: "1512 × 950. The same in the panel's row.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-panel-tabs .cl-tab:not([data-active]) .cl-tab__close' }) },
@@ -730,7 +781,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-float-empty", title: "A panel's tab with nothing to float", notes: "1512 × 950. A browser tab with no page yet: the first sign is dim.", config: { start: { route: CODE_TAB, panels: ["diff", "browser"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, browserTabs: [], extra: [REAL_BROWSER_PLUGIN] }, floating: {} } },
   { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
   { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
-  { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
+  { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }], act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
   { id: "look-edits", title: "Files the steps changed", notes: "1512 × 950. The lines added and removed in the row of steps, two of its pictures at its end, and under it one box over the text's width: a head line and a row per file, whose bars are by one measure everywhere.", config: code([], EDIT_ITEMS) },
   { id: "look-edits-many", title: "More files than the box shows", notes: "1512 × 950. A new, a deleted and a renamed file say so; two of one name carry their folder; a long name gives way in its middle; a file whose lines couldn't be counted has no bars.", config: code([], [...EDIT_ITEMS, ...MANY_EDIT_ITEMS]) },
   { id: "look-edits-panel", title: "The changes, opened from the box", notes: "1512 × 950. View changes was pressed: the panel stands at the files these steps changed, says in its head that it shows the session's changes, with the first of them in sight. Beside it the conversation is narrow.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
@@ -944,7 +995,7 @@ const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenCon
   } },
 ];
 // Chats: the choice on the page above, and a chat in the window. (`chat-start`, `chat-start-windows`: the page's own pictures.)
-const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; windows?: boolean; words?: string }): ScreenConfig => ({
+const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; isPrivate?: boolean; windows?: boolean; words?: string }): ScreenConfig => ({
   start: { route: { route: "new", params: sample.chat ? { chat: "1" } : {} }, tabs: ["session-panels"] },
   world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: ({ props }: { props: { belowRef?: (el: HTMLElement | null) => void } }) => <NewSessionSample {...sample} belowRef={props.belowRef} /> } }] },
 });
@@ -965,6 +1016,12 @@ const CHAT_READ_ONLY: ConversationItem[] = [
   tool(at(0, 16, 0), { name: "Read", detail: "sent-1/lease.pdf", computer: "Studio", output: "4 pages" }),
   bot(at(0, 16, 1), "Not in the first twelve months: section 4 fixes the rent until then. After that a raise needs three months' notice in writing."),
 ];
+// A private chat is in no list: the window has it from its own tab alone.
+const PRIVATE_CHATS: SessionView[] = [...CHATS, chatSession("chat-private", "A present for Sam", { private: true })];
+const PRIVATE_ITEMS: ConversationItem[] = [
+  user(at(0, 16, 0), "What could I give Sam for the new flat? Around 40."),
+  bot(at(0, 16, 0), "Three things that fit a new flat and that sum:\n\n- A **plant** that forgives a lot, such as a rubber plant\n- A good **bread knife**\n- A **lamp** for the hall, which is often forgotten"),
+];
 const MANY_CHATS: SessionView[] = [...CHATS, ...["Ideas for a birthday", "Names for a boat", "A letter to the school", "Soup without onions", "Trains to the coast", "What a mortgage costs", "Words for a toast", "Packing list"].map((title, i) => chatSession(`chat-more-${i}`, title, { updatedAt: NOW - (i + 2) * 3_600_000 }))];
 const CHAT_CODE: ConversationItem[] = [
   user(at(0, 16, 0), "How do I add up one column of a table?"),
@@ -981,6 +1038,8 @@ const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenCo
   { id: "chat-folder", title: "A folder for a chat", notes: "Under a chat's box stands Folder: one of the person's, added to the chat's own. No repositories here, and no worktree.", config: chatStart("folder", { chat: true, menu: "folder" }) },
   { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment. Under it the last three files of the library.", config: chatStart("start", { chat: true }) },
   { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
+  { id: "chat-private-start", title: "A private chat chosen", notes: "Private is on: one line says that it isn't saved; its question mark, what the model's provider reads.", config: chatStart("private", { chat: true, isPrivate: true, words: "What could I give Sam for the new flat?" }) },
+  { id: "chat-private", title: "A private chat", notes: "The same line at its top. It has a tab and no row in the sidebar.", config: inChat("chat-private", PRIVATE_ITEMS, PRIVATE_CHATS) },
   { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recent, and no coding session among them.", config: inChat("chat-new", []) },
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
   { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recent shows the newest eight, the others behind Show all. The pointer rests on the last message: try again, edit, copy, and the second of its two versions.", config: { ...chatCode, act: { kind: "hover", target: ".cl-conv-user__actions:has([data-asked=again])" } } },
@@ -1031,7 +1090,6 @@ const LONG_ROOM: SessionView = {
 };
 /** The run's computer is the long one too ("on <computer>" in a tool line). */
 const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_RUNS_ON)));
-const LONG_PERSON = "Alexandra Montgomery-Fairweather";
 const longRoom = (panels: string[]): ScreenConfig => ({
   start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels, tabs: [LONG_ROOM.id] },
   world: {
@@ -1230,6 +1288,22 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
+/** The small window while an agent works with the person's screen: the end of a conversation as it runs, and one with a draft in the box. */
+const SCREEN_STEP = (minute: number, title: string, status: "succeeded" | "running" = "succeeded") => tool(at(0, 16, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", status });
+const SCREEN_WORK: ConversationItem[] = [
+  user(at(0, 16, 24), "Lay out the invitation in Keynote like the old one, then export it as a PDF."),
+  bot(at(0, 16, 24), "The old one has the date in large type over the harbour picture, with the three lines of text below it. I'll build the new slide the same way."),
+  SCREEN_STEP(25, "open Keynote and the old invitation"),
+  SCREEN_STEP(25, "put the harbour picture on the slide"),
+  SCREEN_STEP(26, "set the date in the title"),
+  bot(at(0, 16, 29), "The picture and the date are in place. Now the three lines: Keynote only lets me drag the text box, so I'm using your mouse for a moment."),
+  SCREEN_STEP(29, "drag the text box under the date", "running"),
+];
+const SMALL: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+  { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+];
+
 /** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
 export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
 
@@ -1292,6 +1366,16 @@ export const screenStories: Story[] = [
   ...[...NEW_SESSION, ...CHAT_SCREENS].map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...SEARCH.map((s) => ({ id: `screen/${s.id}`, title: s.title, notes: s.notes, width: s.width ?? 1280, height: s.height ?? 800, desktop: true, subject: s.id === "places-hidden" ? ".cl-window__places" : s.id === "search-none" ? ".cl-search__none" : s.id === "search-row" ? ".cl-search__dots" : s.id === "search-beside" ? ".cl-search__beside img" : s.id === "search-files" ? ".cl-search__tile img" : s.id === "search-compose" ? ".cl-search .cv-start__box" : ".cl-search__row", render: () => <Screen config={s.config} /> })),
+  ...SMALL.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (380 × 520)`, notes: s.notes, width: 380, height: 520, desktop: true, subject: [".cl-small__stop", ".cl-conv__viewport"], render: () => <Screen config={s.config} /> })),
+  { id: "screen/small-window-place", title: "Where the small window stands (1512 × 982)", notes: "Bottom right of the screen the agent works on, clear of the Dock and the menu bar, over the app it works in (a stand-in).", width: 1512, height: 982, subject: [".cl-small__stop", ".cl-conv__viewport"],
+    render: () => (
+      <div className="g-desk">
+        <div className="g-desk__menus" />
+        <div className="g-desk__app"><div className="g-desk__slides"><i /><i /><i /></div><div className="g-desk__slide"><b>14 May</b><span>Harbour evening</span><span>Doors at six</span><span>Bring a lamp</span></div></div>
+        <div className="g-desk__small"><Screen config={SMALL[0]!.config} /><span className="g-frame__controls" aria-hidden="true"><span /><span /><span /></span></div>
+        <div className="g-desk__dock">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</div>
+      </div>
+    ) },
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 

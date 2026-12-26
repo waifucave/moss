@@ -180,7 +180,7 @@ export async function installStaged(staged: string, o: InstallTarget, expect: { 
   const id = v.plugin.id;
   // A download is installed only as its index names it: the same id, the same tree (§5.1).
   if (expect.id !== undefined && id !== expect.id) throw new ContractError("invalid", `the download is ${JSON.stringify(id)}, not ${expect.id}`);
-  if (expect.treeHash !== undefined && v.treeHash !== expect.treeHash) throw new ContractError("invalid", `the download's tree hash (${v.treeHash}) isn't the one its index lists (${expect.treeHash})`);
+  if (expect.treeHash !== undefined && v.treeHash !== expect.treeHash) throw new ContractError("invalid", "the download isn't the one its index lists, so it wasn't installed");
   // And the version it was listed as: what an update later compares against is the version recorded, so the two agree.
   if (expect.version !== undefined && manifestVersion(staged) !== expect.version) throw new ContractError("invalid", `the download says it is version ${JSON.stringify(manifestVersion(staged) ?? null)}, not ${expect.version} as listed`);
   // The caller's last word on the tree before it lands.

@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Copilot",
-  "description": "GitHub Copilot CLI (`copilot --acp`) as an agent bots can delegate to.",
+  "description": "GitHub Copilot CLI for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

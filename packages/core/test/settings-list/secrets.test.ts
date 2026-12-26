@@ -72,8 +72,13 @@ test("the value is not in the log, tool results or command output", async () => 
   await call({ action: "provider", name, provider: "moss/example" });
   expect(command && provider && web).toBe(true);
   expect((await call({ action: "list" })).text.includes("Read the calendar")).toBe(true);
+  // Each no says its own cause, never what stood in a field.
+  expect((await call({ action: "command", name: "other", command: "x", variable: "X" })).text).toBe("There is no saved secret other here that can be read: list shows them, request adds one.");
+  expect((await call({ action: "request", name })).text).toStartWith("Say what it is for in purpose");
+  expect((await call({ action: "web", name, url: 5 })).text).toBe("Check url. Never put a value in a field.");
+  expect((await call({ action: "setting", name, id: "x", environment: "Studio" })).text).toBe("That environment can't be reached now. Nothing was changed.");
   approve = false;
-  expect((await call({ action: "remove", name })).isError).toBe(true);
+  expect(await call({ action: "remove", name })).toEqual({ isError: true, text: "The person didn't allow it. Nothing was used or changed." });
   approve = true;
   expect((await call({ action: "remove", name })).isError).toBe(false);
   expect((await call({ action: "list" })).text).toBe("[]");

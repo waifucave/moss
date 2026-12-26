@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { engineLogTails, engineLogTailsIn, lastLines } from "./log-tail";
+import { engineLinesSince, engineLogTails, engineLogTailsIn, lastLines } from "./log-tail";
 
 test("the last 60 lines of a log, each cut to 400 characters, blank lines left out", () => {
   const text = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n\n");
@@ -51,4 +51,12 @@ test("the tails of a folder's daemon logs, and a folder that isn't there", () =>
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("what the engine said during a turn that never ended: from the message on, without the loop's measures, the first and the last lines", () => {
+  const before = "[agents] before\n";
+  const text = `${before}[agents] a_1: start took 5 ms\n  \n[loop] named step totals\n${Array.from({ length: 50 }, (_, n) => `line ${n}`).join("\n")}\n`;
+  const said = engineLinesSince(text, before.length, 4);
+  expect(said).toEqual(["[agents] a_1: start took 5 ms", "line 0", "(47 more)", "line 48", "line 49"]);
+  expect(engineLinesSince("a\nb\n", 2)).toEqual(["b"]);
 });

@@ -124,6 +124,21 @@ describe("rendering and order", () => {
     expect(() => orderServices(["nope"])).toThrow();
   });
 
+  test("MOSS Cloud is deployed only by its name, serves the accounts named until the settings say everyone, and joins the accounts Worker's audiences only where it is set up", () => {
+    expect(orderServices().map((s) => s.id)).not.toContain("cloud");
+    expect(orderServices(["cloud", "accounts"]).map((s) => s.id)).toEqual(["accounts", "cloud"]);
+    const cloud = SERVICES.find((x) => x.id === "cloud")!;
+    const varsOf = (extra: Record<string, string>) => (renderConfig(REPO_ROOT, cloud, resolveSettings(fixtureEnv(extra))).config as { vars: Record<string, string> }).vars;
+    expect(varsOf({})).toMatchObject({ ACCESS: "list", ALLOWED_ACCOUNTS: "", UPSTREAM_URL: "", CLOUD_AUDIENCE: "cloud.example.test", MONTH_FOR_ALL: "180", MONTH_STARTS_ON: "1", DAY_PER_PERSON: "0.15" });
+    for (const said of ["", "yes", "true", "Everyone"]) expect(varsOf({ MOSS_CLOUD_ACCESS: said }).ACCESS).toBe("list");
+    expect(varsOf({ MOSS_CLOUD_ACCESS: "everyone", MOSS_CLOUD_MONTH_DOLLARS: "40", MOSS_CLOUD_MONTH_STARTS_ON: "14" })).toMatchObject({ ACCESS: "everyone", MONTH_FOR_ALL: "40", MONTH_STARTS_ON: "14", PRICE_OUTPUT: "0.50" });
+    const s = resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test" }));
+    expect((renderConfig(REPO_ROOT, SERVICES[0]!, s).config as { vars: Record<string, string> }).vars.AUDIENCES).toBe("hooks.example.test,push.example.test,handshake.example.test,cloud.example.test");
+    expect(settingsProblems(resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "http://x", MOSS_CLOUD_MONTH_STARTS_ON: "31", MOSS_CLOUD_ACCESS: "all" }))).join()).toMatch(/MOSS_CLOUD_UPSTREAM_URL.*MOSS_CLOUD_MONTH_STARTS_ON.*MOSS_CLOUD_ACCESS/);
+    // What a real deploy of it asks for.
+    expect(nameStates({}, ["cloud"]).filter((n) => n.required).map((n) => n.name)).toEqual(["MOSS_SERVICES_DOMAIN", "MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_PERSON_KEY", "MOSS_CLOUD_STATUS_KEY"]);
+  });
+
   test("bad host names and a bad sign-in address are named without being echoed", () => {
     const p = settingsProblems(resolveSettings(fixtureEnv({ MOSS_SERVICES_DOMAIN: "not a host", MOSS_SUPABASE_URL: "http://x" })));
     expect(p.join("\n")).toContain("not a plain host name");
@@ -215,7 +230,7 @@ function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly str
 }
 const LIVE = { CLOUDFLARE_API_TOKEN: `${SENTINEL}-token`, CLOUDFLARE_ACCOUNT_ID: "acct-0123456789abcd" };
 const CONFIRM = "deploy abcd";
-const deploys = (runs: { cmd: readonly string[] }[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
+const deploys = <R extends { cmd: readonly string[] }>(runs: R[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
 
 describe("a real deploy", () => {
   test("is refused without its conditions: no credential, no domain, a name unset, and nothing runs", async () => {
@@ -280,8 +295,8 @@ describe("a real deploy", () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts,handshake"], fixtureEnv(LIVE), f.io)).toBe(0);
     const kinds = f.runs.map((r) => (r.cmd.includes("list") ? "list" : "deploy"));
-    // The names are read first, and again after each deploy that put secrets.
-    expect(kinds).toEqual(["list", "list", "deploy", "list", "deploy", "list"]);
+    // The names are read first, of the three other services an account's deletion could wait for too, and again after each deploy that put secrets.
+    expect(kinds).toEqual(["list", "list", "list", "list", "list", "deploy", "list", "deploy", "list"]);
     const [first, second] = deploys(f.runs) as unknown as typeof f.runs;
     expect(first!.cmd).toContain("--secrets-file");
     expect(first!.cmd[first!.cmd.indexOf("--secrets-file") + 1]).toBe("/dev/stdin");
@@ -380,6 +395,41 @@ describe("a real deploy", () => {
       expect(deploys(f.runs)).toHaveLength(0);
       expect(f.runs.some((r) => r.input !== undefined)).toBe(false);
     }
+  });
+
+  test("the key that switches on the deletion of accounts is put only where it is given: a deploy without it goes through", async () => {
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv({ ...LIVE, MOSS_SUPABASE_SERVICE_ROLE_KEY: "given" }), f.io)).toBe(0);
+    expect(Object.keys(JSON.parse(deploys(f.runs)[0]!.input!))).toEqual(["SIGNING_JWKS", "AUTH_SERVICE_ROLE_KEY"]);
+    expect(nameStates({}, ["accounts"]).find((n) => n.name === "MOSS_SUPABASE_SERVICE_ROLE_KEY")?.required).toBe(false);
+  });
+
+  test("the accounts Worker is told which services run, those Cloudflare has already and those in this deploy: an account's deletion waits for exactly these", async () => {
+    const told = async (only: string, remote: Record<string, string[]>, extra: Record<string, string> = {}) => {
+      let steps: string | undefined;
+      const f = fakeIo(REPO_ROOT, liveHandler({ "moss-accounts": ["SIGNING_JWKS"], ...remote }, (cmd) => {
+        const c = JSON.parse(readFileSync(cmd[cmd.indexOf("--config") + 1]!, "utf8")) as { name: string; vars: Record<string, string> };
+        if (cmd.includes("deploy") && c.name === "moss-accounts") steps = c.vars.DELETION_SERVICES;
+        return undefined;
+      }), [CONFIRM]);
+      const code = await main(["--deploy", "--no-build", "--only", only], fixtureEnv({ ...LIVE, ...extra }), f.io);
+      return { code, steps, said: [...f.out, ...f.err].join("\n"), deployed: deploys(f.runs).length };
+    };
+    const cloud = { MOSS_CLOUD_UPSTREAM_URL: "https://up.example.test", MOSS_CLOUD_UPSTREAM_MODEL: "m", MOSS_CLOUD_UPSTREAM_KEY: "k", MOSS_CLOUD_PERSON_KEY: "p", MOSS_CLOUD_STATUS_KEY: "s" };
+    expect(await told("accounts", { "moss-handshake": ["TICKET_SECRET"] })).toMatchObject({ code: 0, steps: "handshake" });
+    const both = await told("accounts,cloud", { "moss-handshake": ["TICKET_SECRET"] }, cloud);
+    expect([both.code, both.steps]).toEqual([0, "handshake,cloud"]);
+    expect(both.said).toContain("an account's deletion then waits for: handshake, cloud");
+    // A service that comes later is deployed together with accounts, or a deletion would not reach it.
+    const alone = await told("forwarder", { "moss-handshake": ["TICKET_SECRET"] });
+    expect([alone.code, alone.deployed]).toEqual([2, 0]);
+    expect(alone.said).toContain("forwarder is new: deploy accounts with it (--only accounts,forwarder)");
+    expect(await told("accounts,forwarder", { "moss-handshake": ["TICKET_SECRET"] })).toMatchObject({ code: 0, steps: "handshake,hooks" });
+    expect((await told("forwarder", { "moss-forwarder": ["TAG_KEYS", "ACCOUNT_ID_KEY", "TICKET_SECRET"] })).code).toBe(0);
+    // MOSS Cloud runs and the settings don't name it: the accounts Worker would hand out no more tokens for it.
+    const cut = await told("accounts", { "moss-cloud": ["UPSTREAM_KEY"] });
+    expect([cut.code, cut.deployed]).toEqual([2, 0]);
+    expect(cut.said).toContain("MOSS_CLOUD_UPSTREAM_URL is not set");
   });
 
   test("after each deploy the Worker's secret names are read again, and a secret that is missing stops the run", async () => {
@@ -506,7 +556,7 @@ describe("generated secrets", () => {
     expect(await main(["--generate", "all", "--out", out], {}, f.io)).toBe(0);
     expect(statSync(out).mode & 0o777).toBe(0o600);
     const values = parseEnvFile(readFileSync(out, "utf8"));
-    expect(Object.keys(values).sort()).toEqual(["MOSS_ACCOUNT_ID_KEY", "MOSS_FORWARDER_TICKET_SECRET", "MOSS_HANDSHAKE_TICKET_SECRET", "MOSS_SIGNING_JWKS", "MOSS_TAG_KEYS", "MOSS_VAPID_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY"]);
+    expect(Object.keys(values).sort()).toEqual(["MOSS_ACCOUNT_ID_KEY", "MOSS_CLOUD_PERSON_KEY", "MOSS_CLOUD_STATUS_KEY", "MOSS_FORWARDER_TICKET_SECRET", "MOSS_HANDSHAKE_TICKET_SECRET", "MOSS_SIGNING_JWKS", "MOSS_TAG_KEYS", "MOSS_VAPID_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY"]);
     const printed = f.out.join("\n");
     for (const v of Object.values(values)) expect(printed).not.toContain(v.slice(0, 12));
     expect(printed).toContain("MOSS_SIGNING_JWKS");
@@ -567,8 +617,10 @@ describe("post-deploy", () => {
       if (url.endsWith("/.well-known/jwks.json")) return json({ keys: [{ kty: "OKP", crv: "Ed25519", x: "a", kid: "k1" }] });
       if (url.endsWith("/config.json")) return json({ handshake: "https://handshake.example.test" });
       if (url.endsWith("/v1/vapid")) return json({ publicKey: "BPub" });
+      if (url.startsWith("https://cloud.")) return json({ error: { code: "not_found", message: "There is nothing here." } }, 404);
       return json({ error: "not_found" }, 404);
     }) as typeof fetch;
+    expect(await smoke(resolveSettings({ MOSS_SERVICES_DOMAIN: "example.test", MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test" }), ["cloud"], live)).toMatchObject([{ service: "cloud", url: "https://cloud.example.test/v1/none", ok: true }]);
     const ids = SERVICES.filter((x) => x.group === "default").map((x) => x.id);
     const good = await smoke(s, ids, live);
     expect(good.map((r) => r.ok)).toEqual([true, true, true, true, true]);

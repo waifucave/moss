@@ -1,6 +1,7 @@
 // Test support: several devices with real keys and real registries (`FileDeviceRegistry` in temp homes), each with
 // its own LinkTransport, joined by the in-memory wire. Each device's registry pairs it with the others unless a test
 // says not to; revoking goes through the registry, as it does in the core.
+import { fsWriteIo } from "../file-writes";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,4 +84,11 @@ export async function makeLinkCluster(
       for (const d of devices.values()) await d.transport.close();
     },
   };
+}
+
+/** A slow drive: every flush of the engine's own files takes `ms` longer, until the returned function is called. */
+export function slowDrive(ms: number): () => void {
+  const flush = fsWriteIo.flush!;
+  fsWriteIo.flush = async (path, kind) => { await Bun.sleep(ms); await flush(path, kind); };
+  return () => { fsWriteIo.flush = flush; };
 }

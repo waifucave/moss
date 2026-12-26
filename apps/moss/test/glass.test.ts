@@ -99,6 +99,17 @@ describe("the page goes see-through only where it has a material", () => {
   });
 });
 
+describe("drawn without graphics (the preload's data-opaque) a blur lets the sharp page through", () => {
+  test("so every surface that blurs what is under it has a ground of its own then, and no blur", () => {
+    const parts = readFileSync(join(here, "..", "src", "window", "parts.css"), "utf8");
+    const opaque = [...css.matchAll(/:root\[data-opaque\] ([^{]+)\{([^}]*)\}/g)].filter((m) => m[2]!.includes("backdrop-filter: none")).map((m) => m[1]!).join(" ");
+    for (const surface of [".conversation__head", ".page__head", ".panel__head", ".conversation__capsule", ".round-button", ".jump", ".composer__box)", ".composer__box[data-asking]::before", ".soft-edge > i", ".thread__ground", ".held__bar", ".held__menu"]) expect(opaque).toContain(surface);
+    // A new one that blurs is seen here: these are all there are in the parts' sheet.
+    const blurs = [...parts.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{[^}]*backdrop-filter: blur/g)].map((m) => m[1]!.trim());
+    expect(blurs).toEqual([".thread__ground", ".held__bar, .held__menu"]);
+  });
+});
+
 describe("nothing is born hidden under a bar", () => {
   test("the scrolling areas start below the bar (their top padding holds it), unless a card waits", () => {
     expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);

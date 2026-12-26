@@ -2,28 +2,31 @@
 // something to know, "Always allow" in view and the other answers behind "More options". Pure and shared: MOSS's own card page, MOSS Code's
 // and the sealed frame its parts place draw the same, and the phones follow it.
 import type { AccessKind } from "./approvals";
-import { APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER } from "./settings-list";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER, APP_ACCESS_UNLOCK, type UnlockAbout } from "./settings-list";
 
 /** The control over the card's other answers. It answers nothing, so a part draws it itself. */
 export const MORE_OPTIONS_TEXT = "More options";
 
 /** What such a card says: its question, its one note, how far its first answer reaches (`Card.say.always`), and what stands for the app
  *  where the system gives no icon. */
-export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "browser"; letter: string }
+export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "browser" | "lock"; letter: string; /** The card in its two short lines (`shortAccessCardOf`): `title` is the question then, and this what the asker wants. */ short?: { line: string; /** What stays in view under it. */ open: string[]; /** What stands behind the control. */ behind: string[] } }
 
 const textOf = (v: unknown): string | undefined => {
   const f = v as { type?: unknown; text?: unknown } | undefined | null;
   return f?.type === "text" && typeof f.text === "string" ? f.text : undefined;
 };
 
-/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?"): its first letter is the tile's. None in a question that
+/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?", "Connect Linear?", "Set up Google?"): its first letter is the tile's. None in a question that
  *  asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has the browser's mark then. */
 const letterOf = (title: string): string => {
-  const at = title.lastIndexOf(" to use ");
-  if (at < 0) return "";
-  const name = title.slice(at + 8).trim();
+  const at = title.lastIndexOf(" to use "), connects = /^(?:Connect|Set up) (.+)\?$/.exec(title)?.[1];
+  if (at < 0 && connects === undefined) return "";
+  const name = connects ?? title.slice(at + 8).trim();
   return (Array.from(name.normalize("NFC")).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? "?").toLocaleUpperCase("en");
 };
+
+/** Whether a card asks to unlock an environment's screen (engine: approvals/unlock-card.ts). */
+export const isUnlockCard = (card: { accessRow?: unknown }): boolean => card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_UNLOCK}`;
 
 /** An access card's words, or `undefined` for any other card (it keeps its ordinary drawing). */
 export function accessCardOf(card: { access?: unknown; accessRow?: unknown; say?: { always?: unknown }; fields: Readonly<Record<string, unknown>> }): AccessCardSaid | undefined {
@@ -31,9 +34,26 @@ export function accessCardOf(card: { access?: unknown; accessRow?: unknown; say?
   const title = textOf(card.fields.title);
   if (title === undefined) return undefined;
   const note = textOf(card.fields.reason), reach = card.say?.always;
-  const mark = card.access === "foreground" || card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_FOREGROUND}` ? "pointer"
+  const mark = isUnlockCard(card) ? "lock" : card.access === "foreground" || card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_FOREGROUND}` ? "pointer"
     : card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_OWN_BROWSER}` ? "browser" : "app";
   return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), ...(typeof reach === "string" && reach !== "" ? { reach } : {}), mark, letter: letterOf(title) };
+}
+
+/** The same card in the engine's two short lines (`CardSay.title` and `line`), as MOSS draws it: the fields named in `acts` stay in view under
+ *  them, each a plain line, and all else there is to know stands behind the control. An older engine's card stays as `accessCardOf` says it. */
+export function shortAccessCardOf(card: Parameters<typeof accessCardOf>[0] & { say?: { always?: unknown; title?: unknown; line?: unknown; acts?: unknown; said?: unknown; words?: unknown; labels?: unknown } }): AccessCardSaid | undefined {
+  const said = accessCardOf(card), say = card.say;
+  if (said === undefined || typeof say?.title !== "string" || typeof say.line !== "string") return said;
+  const names = (v: unknown): string[] => Array.isArray(v) ? v.filter((n): n is string => typeof n === "string") : [];
+  const acts = names(say.acts), told = new Set(["title", "what", "computer", "source", ...names(say.said)]);
+  const labels = (typeof say.labels === "object" && say.labels !== null ? say.labels : {}) as Record<string, unknown>;
+  const lineOf = (name: string): string[] => {
+    const text = textOf(card.fields[name]);
+    if (text === undefined || text === "") return [];
+    return [name === "reason" || acts.includes(name) || typeof labels[name] !== "string" ? text : `${labels[name] as string}: ${text}`];
+  };
+  const behind = Object.keys(card.fields).filter((name) => !acts.includes(name) && (name === "reason" || !told.has(name))).flatMap(lineOf);
+  return { ...said, title: say.title, short: { line: say.line, open: acts.flatMap(lineOf), behind: [...behind, ...[said.reach, say.words].filter((t): t is string => typeof t === "string" && t !== "")] } };
 }
 
 /** The card's answers in view and the ones behind "More options" (`CardOption.more`), each in the engine's order. */
@@ -45,8 +65,9 @@ export function splitOptions<T extends { more?: boolean }>(options: readonly T[]
 export const isIconPng = (v: unknown): v is string => typeof v === "string" && v.length <= 96_000 && v.startsWith("iVBORw0KGgo") && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
 
 /** The two marks, from MOSS's own icon set (plugin-sdk `icons.json`, 24 by 24, stroke 1.5; access-card.test.ts holds them to it). */
-export const ACCESS_MARKS: Readonly<Record<"pointer" | "browser", string>> = {
+export const ACCESS_MARKS: Readonly<Record<"pointer" | "browser" | "lock", string>> = {
   pointer: "M5.15 3.7 L19.11 8.66 Q21.6 9.55 19.1 10.71 L17.27 11.56 Q15.9 12.2 16.96 13.27 L20.16 16.49 Q21.3 17.65 20.15 18.8 L18.8 20.15 Q17.65 21.3 16.49 20.16 L13.27 16.96 Q12.2 15.9 11.56 17.27 L10.71 19.1 Q9.55 21.6 8.68 19.1 L3.79 5.08 Q3.05 2.95 5.15 3.7 Z",
+  lock: "M9 9.9 H15 C18.02 9.9 19.2 11.08 19.2 14.1 V16.7 C19.2 19.72 18.02 20.9 15 20.9 H9 C5.98 20.9 4.8 19.72 4.8 16.7 V14.1 C4.8 11.08 5.98 9.9 9 9.9 Z M8 9.9 V7.4 C8 1.9 16 1.9 16 7.4 V9.9 M12 14.2 V16.6",
   browser: "M9 3.65 H15 C18.85 3.65 20.35 5.15 20.35 9 V15 C20.35 18.85 18.85 20.35 15 20.35 H9 C5.15 20.35 3.65 18.85 3.65 15 V9 C3.65 5.15 5.15 3.65 9 3.65 Z M3.65 9.5 H20.35 M7.25 6.65 H7.35 M10.75 6.65 H10.85",
 };
 const markSvg = (path: string): string => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -54,13 +75,18 @@ const markSvg = (path: string): string => `<svg viewBox="0 0 24 24" width="20" h
 /** The app's icon, or its tile. */
 const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: string) => string): string =>
   isIconPng(icon) ? `<img class="access-icon" alt="" src="data:image/png;base64,${icon}">`
-    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" && said.letter !== "" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark === "pointer" ? "pointer" : "browser"])}</span>`;
+    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" && said.letter !== "" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark === "pointer" || said.mark === "lock" ? said.mark : "browser"])}</span>`;
 
 /** The icon, the question, the note and how far Always allow reaches: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
 export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${[said.note, said.reach].map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
+  const lines = said.short !== undefined ? said.short.open : [said.note, said.reach];
+  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.short === undefined ? "" : `<p class="access-line">${text(said.short.line)}</p>`}${lines.map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
 }
+
+/** What stands behind the control of a card in two short lines; empty where there is nothing. */
+export const accessBehindHtml = (said: AccessCardSaid, input: { escape: (text: string) => string; esc: (text: string) => string }): string =>
+  (said.short?.behind ?? []).map((line) => `<p class="access-note">${input.esc(input.escape(line))}</p>`).join("");
 
 /** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary
  *  shares the first row with the answer in view. */
@@ -70,6 +96,8 @@ export const ACCESS_CARD_CSS = `
 .access-tile { display: flex; align-items: center; justify-content: center; border-radius: 9px; font-weight: 600; font-size: 17px; color: var(--moss-card-text, var(--seal-text)); background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 10%, transparent) }
 .access-words { min-width: 0 }
 .access-ask { margin: 0; font-weight: 600; font-size: 1.04em }
+.access-line { margin: 2px 0 0 }
+.access-rest > .access-note { flex: 1 0 100%; margin: 0 }
 .access-note { margin: 2px 0 0; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
 /* The app's own page of the card: only as tall as it is, with no rule between the question and the answers. */
 .own-access { min-height: 0; gap: 12px }
@@ -125,4 +153,81 @@ export class AccessIcons {
     await Promise.race([on, new Promise<void>((done) => { timer = setTimeout(done, ms); })]);
     clearTimeout(timer);
   }
+}
+
+/** What an app's main process knows of the cards that ask to unlock a screen: whether one has a field for the password (`unlock.about`), read once when
+ *  the card arrives. The password itself is never here. */
+export class UnlockEntries {
+  readonly #held = new Map<string, UnlockAbout>();
+  readonly #asked = new Map<string, Promise<void>>();
+  constructor(private readonly ask: (cardId: string) => Promise<UnlockAbout | null | undefined>) {}
+
+  want(card: { id?: unknown; accessRow?: unknown }): void {
+    const id = card.id;
+    if (typeof id !== "string" || !isUnlockCard(card) || this.#held.has(id) || this.#asked.has(id)) return;
+    this.#asked.set(id, Promise.resolve().then(() => this.ask(id)).then((about) => {
+      if (about === null || about === undefined) return;
+      this.#held.set(id, about);
+      if (this.#held.size > 64) this.#held.delete(this.#held.keys().next().value!);
+    }).catch(() => { /* drawn without its field: the engine asks again */ }).finally(() => { this.#asked.delete(id); }));
+  }
+  /** The environment's name, on a card with a field. */
+  fieldOf(cardId: string): string | undefined {
+    const about = this.#held.get(cardId);
+    return about?.field === true ? about.computer : undefined;
+  }
+  async ready(card: { id?: unknown }, ms = 3_000): Promise<void> {
+    const on = typeof card.id === "string" ? this.#asked.get(card.id) : undefined;
+    if (on === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([on, new Promise<void>((done) => { timer = setTimeout(done, ms); })]);
+    clearTimeout(timer);
+  }
+}
+
+export const unlockFieldLabel = (computer: string): string => `Password for ${computer}`;
+export const unlockKeepLabel = (computer: string): string => `Keep it on ${computer} for next time`;
+export const unlockEmptyText = (computer: string): string => `Enter ${computer}'s password first.`;
+/** Where a card with that field stands in a place that can't take the password. */
+export const UNLOCK_OWN_CARD_ONLY = "this card takes a password: answer it on MOSS's own card";
+
+/** The field and its switch, on the app's own page of the card. The page's script reads them at the press alone. */
+export function unlockEntryHtml(computer: string, input: { escape: (text: string) => string; esc: (text: string) => string }): string {
+  const text = (t: string): string => input.esc(input.escape(t));
+  return `<div class="unlock-entry" data-empty="${text(unlockEmptyText(computer))}"><label>${text(unlockFieldLabel(computer))}<input type="password" class="unlock-password" maxlength="1024" autocomplete="new-password" autocapitalize="off" spellcheck="false" autofocus></label>
+<label class="unlock-keep"><input type="checkbox" role="switch" checked><span>${text(unlockKeepLabel(computer))}</span></label></div>`;
+}
+export const UNLOCK_ENTRY_CSS = `
+.unlock-entry { display: grid; gap: 10px; margin: 0 0 12px }
+.unlock-entry label { display: grid; gap: 4px; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
+.unlock-password { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--seal-text) 22%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--seal-text) 5%, transparent); color: var(--seal-text); font: inherit; font-size: 15px; outline: none }
+.unlock-password:focus-visible { border-color: color-mix(in srgb, var(--seal-text) 60%, transparent) }
+.unlock-entry .unlock-keep { display: flex; align-items: center; gap: 8px; color: var(--moss-card-text, var(--seal-text)) }
+.unlock-keep input { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: color-mix(in srgb, var(--seal-text) 22%, transparent); cursor: pointer }
+.unlock-keep input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: transform 120ms }
+.unlock-keep input:checked { background: var(--seal-text) }
+.unlock-keep input:checked::after { background: var(--seal-surface); transform: translateX(14px) }
+.unlock-keep input:focus-visible { outline: 2px solid color-mix(in srgb, var(--seal-text) 60%, transparent); outline-offset: 2px }
+@media (prefers-reduced-motion: reduce) { .unlock-keep input::after { transition: none } }
+`;
+/** In the page's script: what the field holds at an approve's press (`null`: no field; `undefined`: empty, and the page says so), and after a refusal. */
+export const UNLOCK_ENTRY_SCRIPT = `
+  const unlockEntry = () => document.querySelector(".unlock-entry");
+  const unlockGiven = () => {
+    const box = unlockEntry();
+    if (box === null) return null;
+    const field = box.querySelector(".unlock-password");
+    if (field.value === "") { const hint = document.querySelector(".state"); if (hint !== null) hint.textContent = box.dataset.empty; field.focus(); return undefined; }
+    return { password: field.value, keep: box.querySelector(".unlock-keep input").checked };
+  };
+  // Emptied as it is sent, and when the card goes.
+  const unlockEmpty = () => { const field = unlockEntry()?.querySelector(".unlock-password"); if (field) field.value = ""; };
+  addEventListener("pagehide", unlockEmpty);
+  const unlockOver = (accepted) => { if (!accepted) unlockEntry()?.querySelector(".unlock-password")?.focus(); };
+  // Return in the field presses Unlock (the browser's own click on the form's button); the form itself goes nowhere.
+  document.addEventListener("submit", (e) => e.preventDefault(), true);`;
+/** What an app's main process sends for it, checked: never logged, kept or put in an error. */
+export function unlockGivenOf(v: unknown): { password: string; keep: boolean } | undefined {
+  const o = v as { password?: unknown; keep?: unknown } | null;
+  return typeof o === "object" && o !== null && typeof o.password === "string" && o.password !== "" && o.password.length <= 1024 && typeof o.keep === "boolean" ? { password: o.password, keep: o.keep } : undefined;
 }

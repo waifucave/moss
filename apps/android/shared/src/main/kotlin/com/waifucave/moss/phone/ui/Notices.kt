@@ -30,7 +30,7 @@ fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
         Icon(MossIcon.Info.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(13.dp))
         Text(NoticeWords.row, style = MossType.name, color = c.text, modifier = Modifier.weight(1f))
-        if (unseen > 0) Text(NoticeWords.unseen(unseen), style = MossType.line, color = c.waiting)
+        if (unseen > 0) Text(NoticeWords.unseen(unseen), style = MossType.line, color = c.waitingText)
         Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
     }
 }

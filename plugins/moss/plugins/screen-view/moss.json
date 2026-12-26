@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Screen",
-  "description": "Watch and drive the screen of another of your environments: a picker of your environments and their displays, then the live view.",
+  "description": "See and control the screen of another of your environments.",
   "engines": {
     "moss": "^1.0.0"
   },

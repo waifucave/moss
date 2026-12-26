@@ -7,15 +7,17 @@
 // count as the user's (§3.1, §9.1).
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
-// user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
+// user messaged from another device: the sending device's signature decides whether the turn is the user's (N3), or, by the one door and unsigned, the word of the
+// engine there that the person wrote it (`KeptAct.person`).
 import type { AgentOffers } from "../agents/manager";
+import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { SIDE_CHATS_FEATURE, KEPT_FILE_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
+import { SIDE_CHATS_FEATURE, THREAD_MESSAGES_MAX, KEPT_FILE_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -33,15 +35,16 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
-import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { checkedLocal, listedFile, fetchReplyChunk, openReplyFile, osOpen, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import type { KeptFiles } from "../sessions/kept-files";
-import { findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
+import { fetchFile, findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
 import { join } from "node:path";
-import { FileStager, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
+import { namedBy } from "../sessions/library/index";
+import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
@@ -52,6 +55,7 @@ import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-d
 
 // The handler helpers are shared with every lane's methods (rpc/handler.ts, H-M1's ask).
 export { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { windowWords } from "../mcp-apps/window-words";
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 
 export interface SessionsMethodsDeps {
@@ -75,7 +79,9 @@ export interface SessionsMethodsDeps {
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
-  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
+  /** The person started the session's plan with no turn waiting on it: it goes on with the level it had. */
+  startAgentPlan?(id: string): Promise<void>;
   /** A session's own plugins changed: its agent's tools and skills follow. */
   pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
@@ -90,12 +96,14 @@ export interface SessionsMethodsDeps {
   changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
   connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
-  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled" | "isPlan" | "settlePlan">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -135,8 +143,10 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const M = SESSIONS_METHODS;
   /** A caller other than the user's own app and devices gets cards without their sealed parts. */
   const sealed = (ctx: MethodContext) => !readsSealed(ctx.caller);
+  /** The messages of a bot's conversation go out as they stand now. */
+  const standing = (id: string) => { const stands = host.standing(id); return stands === undefined ? {} : { stands, answered: (message: string) => host.message(id, message) }; };
   /** Which of the person's environments keeps a session, and what they do with it there (sessions/kept-there.ts). */
-  const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message) => bots.sendUserToSession(computer, id, input, message) });
+  const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message, person) => bots.sendUserToSession(computer, id, input, message, person) });
   type UserCaller = Extract<Caller, { kind: "user" }>;
   const isLocal = (caller: UserCaller) => (caller.client === "app" || caller.client === "cli") && (caller.device === undefined || caller.device === deps.localDevice);
   /** What each client off this computer staged, per session: the only images it may name (kept across restarts). */
@@ -225,6 +235,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     await new Promise<void>((r) => setTimeout(r, 0));
     if (!(await host.settled(id))) throw new ContractError("failed", "Your answer couldn't be saved on this environment. Check its disk, then restart MOSS there.");
   };
+  /** Where a file is on this disk, got from where it lies first; `near`: only when no other environment has to be asked. */
+  const placeOf = async (d: NamedFilesDeps, session: string, name: Named, near: boolean): Promise<{ path?: string; why?: string }> => {
+    const f = await findFile(d, session, name);
+    if (f === undefined) return { why: "The file isn't there any more." };
+    if ("path" in f) return { path: f.path };
+    if (near && ("computer" in f || "on" in f.kept)) return {};
+    return { path: await fetchFile(d, session, name, f) };
+  };
+  /** What a phone reads of a bot is of one in its list (`bot.list`), and only while it is paired. */
+  const seenByPhone = (ctx: MethodContext, bot: string): void => {
+    if (ctx.caller.kind !== "user" || !isPhoneCaller(ctx.caller)) return;
+    requirePairedPhone(ctx.caller, deps.phoneMay, "read a bot's memory");
+    if (!bots.has(bot)) throw new ContractError("not_found", `no bot ${bot}`);
+  };
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
     const v = view(id);
@@ -279,6 +303,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // The client's own stamp on the shared clock orders the user's messages (§6.4); without one, when it arrived.
       sentAt: message.sentAt ?? deps.clock.now(),
       clientMessageId: message.clientMessageId,
+      ...(message.replyTo === undefined ? {} : { answers: message.replyTo, ...(message.replyOn === undefined ? {} : { answersOn: message.replyOn }) }),
       ...(images === undefined ? {} : { images }),
       ...(attached.files === undefined ? {} : { files: attached.files }),
     };
@@ -287,7 +312,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (images !== undefined && !bots.botsRunHere().includes(v.bot)) {
         throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this environment", { code: IMAGE_REFERENCE_INVALID });
       }
-      const { seq } = await bots.sendUserTo(v.bot, input, message);
+      const saying = bots.sendUserTo(v.bot, input, message, true);
+      if (bots.botsRunHere().includes(v.bot)) ctx.stands?.();
+      const { seq } = await saying;
       attached.commit();
       return { seq };
     }
@@ -297,11 +324,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if (keeper !== undefined) {
       // A side thread takes no message from the person, wherever it runs: said before where it runs.
       if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
-      const { seq } = await there.send(keeper, id, input, message);
+      const { seq } = await there.send(keeper, id, input, message, true);
       attached.commit();
       return { seq };
     }
-    const { seq } = await host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
+    // (One that takes a stopped session up again stands once the session is open.)
+    const wakes = host.canResume(id), saying = host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
+    if (!wakes) ctx.stands?.();
+    const { seq } = await saying;
     attached.commit();
     return { seq };
   });
@@ -473,7 +503,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       if (ctx.caller.kind === "user") await there.whole(id);
       const v = view(id);
-      const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
+      const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller), ...standing(id) };
       // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
       // this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(before === undefined ? {} : { before }), limit }, opts, HISTORY_SCAN_STEP);
@@ -485,7 +515,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (ctx.caller.kind === "user") there.opened(id);
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
-        const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
+        const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller), ...standing(id) };
         // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
         // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
         // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
@@ -506,12 +536,18 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           if (!transientFor(ctx.caller, event.type)) return;
           stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         });
+        // The answer a code session is writing: whoever starts to follow in the middle of it gets it from its first word, before what comes
+        // next. (A phone's app puts the pieces together itself and doesn't take this for a code session yet.)
+        if (v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "reply_bubble")) && !isPhoneCaller(ctx.caller)) {
+          const written = host.writtenSoFar(id);
+          if (written !== "") stream!.send({ type: "reply_bubble", text: written, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        }
         // What the bot is doing right now, in words, to the person's own app and devices: after the records and live events
         // it is read from, so an answer is always sent before the step it ends.
         if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };
         const offFollows = host.follows(id);
         const soFar = host.replySoFar(id);
-        if (soFar !== "") stream!.send({ type: "reply_bubble", text: soFar, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        if (soFar !== "") stream!.send({ type: "reply_bubble", text: soFar, first: true, ...(host.replyingTo(id) === undefined ? {} : { replyTo: host.replyingTo(id) }), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         const steps = new TurnSteps({
           session: id,
           now: () => deps.clock.now(),
@@ -563,10 +599,28 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     // (One carried here from another environment is checked as that: its device's signature, and which environment brought it.)
     [M.sessionSend.name]: async (raw, ctx) => {
+      if (ctx.window === true) { const said = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId; if (typeof said === "string") windowWords.heard(said); }
       if (ctx.from === undefined) return send(raw, ctx);
       if (deps.sentThere === undefined) throw new ContractError("refused", "This environment takes no message from another one yet. Try again in a moment.");
       return deps.sentThere(raw, ctx);
     },
+
+    // The person's reaction to a message of a bot's conversation, on the environment that runs the bots (the one door brings it there).
+    [M.sessionReact.name]: handler(M.sessionReact, async ({ id, message, emoji, piece, words }, ctx) => {
+      const caller = requireUser(ctx, "react to a message");
+      refuseWhileUpdating(deps.updateGate);
+      reachable(id);
+      return host.react(id, { message, emoji, by: "person", ...(piece === undefined ? {} : { piece }), ...(words === undefined ? {} : { words }), device: caller.device ?? deps.localDevice });
+    }),
+
+    [M.sessionThread.name]: handler(M.sessionThread, async ({ id, message }, ctx) => {
+      if (view(id).kind !== "bot") throw new ContractError("refused", "Only a bot's conversation has threads of replies.");
+      const found = host.threadOf(id, message);
+      if (found === undefined) throw new ContractError("not_found", "That message isn't in this conversation.");
+      const { seqs } = found, more = seqs.length > THREAD_MESSAGES_MAX, shown = more ? [seqs[0]!, ...seqs.slice(1 - THREAD_MESSAGES_MAX)] : seqs;
+      const opts = { kind: "bot" as const, sealed: sealed(ctx), ...standing(id) };
+      return { thread: found.thread, events: shown.flatMap((seq) => projectRecords(host.history(id, { afterSeq: seq - 1, limit: 1 }), opts)), more };
+    }),
 
     // Try again (the conversation part's button): the host decides, under the session's own ordering (`resendFailedTurn`):
     // the latest turn failed, it began from the user's own message (by the turn's recorded origin), nothing since, once.
@@ -636,6 +690,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         }
         return { ok: true as const };
       }
+      // A finished plan: starting it is the person's own press. One no turn waits on any more (the engine stopped, or they did) reaches the agent as their message.
+      if (deps.questions?.isPlan(id, callId) === true) {
+        const user = requireUser(ctx, "answer a session's plan");
+        refuseWhileUpdating(deps.updateGate);
+        const said = deps.questions.settlePlan(id, callId, { answers: skipped === true ? {} : answers, ...(notes === undefined ? {} : { notes }) });
+        if (said !== undefined) {
+          if (said.start) await deps.startAgentPlan?.(id);
+          await answerKept(id);
+          const text = said.start ? "Start with the plan." : said.words;
+          if (text !== undefined) await host.sendUser(id, { text, device: user.device ?? deps.localDevice, sentAt: deps.clock.now(), clientMessageId: `${ANSWER_MESSAGE_ID_PREFIX}${callId}` });
+          return { ok: true as const };
+        }
+      }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
       if (skipped === true) requireUser(ctx, "skip an agent's question");
@@ -668,9 +735,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionRead.name]: handler(M.sessionRead, async ({ id, upTo }, ctx) => {
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id, upTo, dismissQuestion }, ctx) => {
       requireUser(ctx, "read a session");
-      if (upTo !== undefined || host.get(id)?.unread === true) host.setOwn(id, { unread: false, ...(upTo === undefined ? {} : { seen: upTo }) });
+      if (upTo !== undefined || dismissQuestion !== undefined || host.get(id)?.unread === true) host.setOwn(id, {
+        unread: false, ...(upTo === undefined ? {} : { seen: upTo }), ...(dismissQuestion === undefined ? {} : { dismissQuestion }),
+      });
       return { ok: true as const };
     }),
 
@@ -723,7 +792,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed, planning }, ctx) => {
       requireUser(ctx, "choose a session's level");
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
@@ -732,10 +801,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       // Following an environment that is there, or whose level isn't known here, is the same step.
-      const wanted = level ?? deps.followedLevel?.(id) ?? "automatic";
+      // A plan that is to go on at it is the same step; one that goes on at the level the session has now is none.
+      if (planning !== undefined && level !== "read-only") throw new ContractError("invalid", "a session plans at read-only");
+      const wanted = planning?.then ?? level ?? deps.followedLevel?.(id) ?? "automatic";
       if (wanted === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
       if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this environment can't change a session's level");
-      const applies = await deps.setAgentLevel(id, level);
+      const applies = await deps.setAgentLevel(id, level, planning);
       return { ok: true as const, applies };
     }),
 
@@ -806,6 +877,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentStyle(id, style);
       return { ok: true as const };
     }),
+    [M.sessionSetManyAgents.name]: handler(M.sessionSetManyAgents, async ({ id, on }, ctx) => {
+      requireUser(ctx, "let a session work with many agents at once");
+      if (view(id).kind !== "coding" || deps.setAgentMany === undefined) throw new ContractError("refused", MANY_REFUSED);
+      await deps.setAgentMany(id, on);
+      return { ok: true as const };
+    }),
     [M.sessionSetCompactAt.name]: handler(M.sessionSetCompactAt, async ({ id, size }, ctx) => {
       requireUser(ctx, "change when a session's conversation is made short");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
@@ -834,13 +911,61 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return botHome(deps.home, bot, path, session, check);
     }),
 
-    [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {
+    // For MOSS's main process: where a file its window shows is on this disk, or open it. The checks are `bot.home`'s and the reply-file door's.
+    [M.botFile.name]: handler(M.botFile, async ({ bot, file, action }, ctx) => {
+      const caller = requireUser(ctx, "open a bot's file");
+      const check = deps.homeReads;
+      if (caller.client !== "app" || !isLocal(caller) || !check) throw new ContractError("refused", "Bot files are unavailable here.");
+      if (!bots.has(bot)) throw new ContractError("not_found", "No such bot.");
+      const session = bots.mainSession(bot);
+      if (host.get(session)?.bot !== bot) throw new ContractError("refused", "This bot's conversation is unavailable.");
+      const opens = action === "open" || action === "reveal";
+      try {
+        if ("path" in file) {
+          if (!bots.botsRunHere().includes(bot)) throw new ContractError("refused", "Open the file where this bot runs.");
+          const { place } = await botHome(deps.home, bot, file.path, session, check, action === "reveal" ? "folder" : "place");
+          if (!opens) return { path: place };
+          if (action === "reveal") { await (replyDoorDeps().open ?? osOpen)(place, true); return {}; }
+          // One that would run when it is opened is shown in its folder, as a path in a tool's row is.
+          const head = Buffer.alloc(16), h = await open(place, "r");
+          try { await h.read(head, 0, 16, 0); } finally { await h.close(); }
+          await (replyDoorDeps().open ?? osOpen)(place, refusedKind(place, head) !== undefined);
+          return {};
+        }
+        if ("library" in file) {
+          const named = namedBy(file.library), d = namedDeps(true);
+          if (named === undefined) throw new ContractError("not_found", "no such file");
+          if (opens) { const r = await openNamed(d, named.session, named.name, action); return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {}; }
+          return placeOf(d, named.session, named.name, action === "near");
+        }
+        const { seq, n } = file, kept = isKept(session, seq, n);
+        if (opens) {
+          const r: Awaited<ReturnType<typeof openNamed>> = kept ? await openNamed(namedDeps(true), session, { seq, n }, action) : await openReplyFile(replyDoorDeps(), session, seq, n, action);
+          return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {};
+        }
+        if (kept) {
+          return placeOf(namedDeps(true), session, { seq, n }, action === "near");
+        }
+        const entry = listedFile(replyDoorDeps(), session, seq, n);
+        if (entry === undefined) throw new ContractError("not_found", "no file is listed there");
+        const path = await checkedLocal(replyDoorDeps(), session, entry);
+        return (await stat(path).catch(() => undefined))?.isFile() === true ? { path } : { why: `${entry.name} isn't there any more.` };
+      } catch (err) {
+        if (!(err instanceof ContractError)) throw new ContractError("refused", "The file couldn't be opened here.");
+        if (err.code !== "refused" && err.code !== "computer_offline" && err.code !== "not_found") throw err;
+        return { why: err.message.slice(0, 500) };
+      }
+    }),
+
+    // (A phone reads those of the bots it sees; what a bot remembers is changed at a computer.)
+    [M.memoryList.name]: handler(M.memoryList, async ({ bot }, ctx): Promise<{ entries: MemoryEntry[] }> => {
+      seenByPhone(ctx, bot);
       const dir = botPaths(deps.home, bot).memory;
       if (!bots.has(bot) && !existsSync(dir)) throw new ContractError("not_found", `no bot ${bot}`);
       return { entries: listMemory(dir) };
     }),
 
-    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }) => ({ text: readMemory(botPaths(deps.home, bot).memory, path) })),
+    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }, ctx) => { seenByPhone(ctx, bot); return { text: readMemory(botPaths(deps.home, bot).memory, path) }; }),
   };
 }
 
@@ -848,7 +973,7 @@ export interface PeerSessionMethodsDeps {
   /** The MOSS home, beside which a session's pictures are kept. Without it a relayed message carries none. */
   home?: string;
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere">>;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere" | "canResume">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -857,8 +982,8 @@ export interface PeerSessionMethodsDeps {
 }
 
 /** The receiving side of `peer.session.send` (§6.4): a user's message another computer relays to a session here, a bot's
- *  conversation this computer runs or any other session it runs. It counts as the user's turn only with the sending device's good signature (N3);
- *  otherwise it still arrives, as the user's words in a turn that isn't the user's. */
+ *  conversation this computer runs or any other session it runs. It counts as the user's turn with the sending device's good signature (N3), or,
+ *  unsigned and by the one door, when the engine that carried it took it from the person themselves (`KeptAct.person`); otherwise it still arrives, as the user's words in a turn that isn't the user's. */
 /** A picture of the person's next message to a session this computer keeps, typed at another of their computers. */
 export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHost, "get" | "keptHere"> }, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string {
   const v = o.host.get(p.id);
@@ -919,18 +1044,21 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         }
       }
       const signed = deps.devices === undefined ? false : await verifyUserMessage({ session: id, device, message }, { now: deps.clock.now(), sha256, devices: deps.devices });
-      const { seq } = await deps.host.sendUser(id, {
+      const wakes = deps.host.canResume?.(id) === true, saying = deps.host.sendUser(id, {
         text: message.text,
         device,
         sentAt: message.sentAt ?? sentAt,
         clientMessageId: message.clientMessageId,
+        ...(message.replyTo === undefined ? {} : { answers: message.replyTo, ...(message.replyOn === undefined ? {} : { answersOn: message.replyOn }) }),
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
-        relayed: { by: relayedBy, signed },
+        // A signature is what counts where there is one; without, the engine that took it from the person themselves (`MethodContext.person`).
+        relayed: { by: relayedBy, signed, ...(message.signature === undefined && ctx.person === true ? { person: true as const } : {}) },
         ...(spoken === undefined ? {} : { spoken }),
         ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
-      return { seq };
+      if (!wakes) ctx.stands?.();
+      return { seq: (await saying).seq };
     }),
   };
 }
@@ -968,7 +1096,7 @@ export function contractErrorOf(err: unknown): unknown {
 export function sentThere(methods: Record<string, MethodHandler>): (raw: unknown, ctx: MethodContext) => Promise<unknown> {
   return async (raw, ctx) => {
     if (ctx.sent === undefined || ctx.from === undefined) throw new ContractError("invalid", "a message from another environment says which device it is from");
-    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device } }); } catch (err) { throw contractErrorOf(err); }
+    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device }, ...(ctx.person === undefined ? {} : { person: ctx.person }), ...(ctx.stands === undefined ? {} : { stands: ctx.stands }) }); } catch (err) { throw contractErrorOf(err); }
   };
 }
 

@@ -60,6 +60,14 @@ struct CodeHome: View {
             if model.backends.isEmpty { await model.load() }
             if !compact { environments = (try? await client.environmentStates()) ?? [] }
         }
+        // Asked for from outside ("New session"): the words are in the box, and the keyboard comes up in it.
+        .task(id: PhoneDoors.shared.writeIn) {
+            guard !browsing, PhoneDoors.shared.writeIn == PhoneDoors.start else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            focused = true
+            PhoneDoors.shared.writeIn = nil
+        }
         .onChange(of: sessions.connection) { _, now in
             if now == .connected, model.loadFailed { Task { await model.load() } }
         }
@@ -131,7 +139,7 @@ struct CodeHome: View {
                             await finish(id)
                         }
                     } label: {
-                        MossGlyph(.upCircle, size: 36).frame(width: 44, height: 44).contentShape(.rect)
+                        CodeSendGlyph()
                     }
                     .accessibilityLabel("Start and send")
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -150,7 +158,7 @@ struct CodeHome: View {
                 }
             }
             .modifier(ComposerChrome(horizontal: compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side,
-                                     bottom: browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                     bottom: browsing && focused ? ComposerMetrics.lift : ComposerMetrics.tabGap,
                                      radius: focused ? 24 : spoken ? ComposerMetrics.spokenRadius : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }
@@ -216,7 +224,7 @@ struct CodeHome: View {
                     MossGlyph(model.permission?.symbol ?? .shieldPlain)
                         .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Approval level")
+                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Permission mode")
             }
         .padding(.horizontal, ComposerMetrics.side)
         .buttonStyle(.plain)

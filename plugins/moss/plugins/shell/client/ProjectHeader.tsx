@@ -7,7 +7,7 @@ import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-men
 import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
 import { hasUnsent, TellAll } from "./TellAll";
@@ -130,8 +130,8 @@ export function ProjectTools({ session, onEdit, telling }: { session: SessionVie
   return (
     <span className="cl-project-tools">
       {open && <TellAll project={session.id} name={about?.name ?? session.project!.name} from={button.current} aside={(session.needsYou?.cards ?? 0) + (session.needsYou?.questions ?? 0) > 0} onClose={() => setOpen(false)} {...(typeof telling === "object" ? { said: telling } : {})} />}
-      <button ref={button} type="button" className="cl-project__icon" aria-label={S.tellAll} title={S.tellAll} aria-haspopup="dialog" onClick={() => setOpen(true)}><MossIcon name="announcement" size={16} /></button>
-      <button type="button" className="cl-project__icon" aria-label={S.projectSettings} title={S.projectSettings} onClick={onEdit}><MossIcon name="gear" size={16} /></button>
+      <button ref={button} type="button" className="cl-project__icon" aria-label={S.tellAll} title={S.tellAll} aria-haspopup="dialog" onClick={() => setOpen(true)}><MossIcon name="announcement" size={20} /></button>
+      <button type="button" className="cl-project__icon" aria-label={S.projectSettings} title={S.projectSettings} onClick={onEdit}><MossIcon name="gear" size={20} /></button>
     </span>
   );
 }
@@ -152,12 +152,25 @@ export function useOpening(project: string | undefined): ProjectOpened | undefin
   return got?.project === undefined ? undefined : got;
 }
 
+/** The thin wave at each side of the day. */
+function DayWave() {
+  const id = `day${useId().replace(/\W/g, "")}`;
+  return (
+    <svg aria-hidden="true" height="4">
+      <defs>
+        <pattern id={id} width="12" height="4" patternUnits="userSpaceOnUse"><path d="M-3 2 Q0 -0.4 3 2 T9 2 T15 2" fill="none" stroke="currentColor" /></pattern>
+      </defs>
+      <rect width="100%" height="4" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
 /** The top of a project's main conversation. */
 export function ProjectOpening({ opened, onTake }: { opened: ProjectOpened; onTake(text: string): void }) {
   const { project: about, suggestions, looking } = opened;
   return (
     <section className="cl-opening" aria-label={about.name}>
-      <p className="cl-opening__day"><span>{runTitle(about.createdAt, Date.now())}</span></p>
+      <p className="cl-opening__day"><DayWave /><span>{runTitle(about.createdAt, Date.now())}</span><DayWave /></p>
       <p>{S.welcome(about.name)}</p>
       {looking ? <p role="status">{S.looking}</p> : suggestions.length > 0 && (
         <>

@@ -14,7 +14,7 @@
 //   * a tip that has its run already gets no second one.
 // A landing goes first. While a merge-queue group, or the check of a pull request into main, waits for a machine, no set starts, and what of a set has not
 // been asked for yet waits behind it. So a set starts in two steps: the big run (FIRST), and the other kinds only when every job of the big one asked for so
-// far has its machine and no landing waits (`--follow` does that). GitHub takes no job back that was asked for: those of the big run keep their place. What a
+// far has its machine and no landing waits (`--follow` does that), on the big run's own version (SET_BRANCH). GitHub takes no job back that was asked for: those of the big run keep their place. What a
 // set tests stays the same; only the moment changes. A set started by hand asks for all of it at once.
 // Following a set (`follow` in the step's outputs): what started runs waits for their end and then asks again as `ended`, so the chain goes on by itself
 // while the branch moves and ends when it stands still; the next push, or the schedule, starts it again. A waiter that ran out of time asks too, and the
@@ -25,6 +25,10 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
 export const BRANCH = "lane-int/moss";
+/** Where a set's second step runs: a branch the workflow puts at the version its big run has, as GitHub starts a workflow on a branch and never on a commit.
+ *  So one set proves one version, also when the shared branch moved while it waited. Nobody pushes here, and nothing starts when it moves (what the
+ *  workflow's own token pushes starts nothing). */
+export const SET_BRANCH = "lane-int/all-day";
 export const EVERY_HOURS = 11;
 
 /** `title`: ci.yml says in its run's title what it was (`run-name`); the others have one kind of full run each. */
@@ -85,9 +89,9 @@ export function owedOf(runs: readonly ManualRun[]): { first: ManualRun | undefin
 
 export interface Doors { gh(args: string[]): string; now(): Date; sleep(ms: number): void; say(line: string): void }
 
-/** The branch's manual runs, the newest hundred. */
-const listRuns = (d: Pick<Doors, "gh">, repo: string): ManualRun[] => d.gh(["api", "--method", "GET", `repos/${repo}/actions/runs`, "-f", `branch=${BRANCH}`, "-f", "event=workflow_dispatch", "-f", "per_page=100", "--jq", ".workflow_runs[] | {id, path, display_title, head_sha, status, conclusion, created_at}"])
-    .split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as ManualRun);
+/** The branch's manual runs and those of the sets' second steps, the newest hundred of each. */
+const listRuns = (d: Pick<Doors, "gh">, repo: string): ManualRun[] => [BRANCH, SET_BRANCH].flatMap((branch) => d.gh(["api", "--method", "GET", `repos/${repo}/actions/runs`, "-f", `branch=${branch}`, "-f", "event=workflow_dispatch", "-f", "per_page=100", "--jq", ".workflow_runs[] | {id, path, display_title, head_sha, status, conclusion, created_at}"])
+    .split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as ManualRun));
 
 const lines = <T>(text: string): T[] => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as T);
 interface AskedJob { name: string; status: string; created_at: string; completed_at: string | null }
@@ -119,10 +123,16 @@ export function landingsWaiting(d: Pick<Doors, "gh" | "now">, repo: string): str
 }
 
 const nameOf = (t: Target): string => `${t.file}${t.title === undefined ? "" : ` (${t.title})`}`;
-/** Asks GitHub for one kind on the branch's tip; false, and said, when it refuses. */
-function begin(d: Doors, repo: string, t: Target, why: string): boolean {
+/** Puts the sets' branch at a version; made when it isn't there yet. */
+function standAt(d: Doors, repo: string, sha: string): void {
+  try { d.gh(["api", "--method", "PATCH", `repos/${repo}/git/refs/heads/${SET_BRANCH}`, "-f", `sha=${sha}`, "-F", "force=true"]); }
+  catch { d.gh(["api", "--method", "POST", `repos/${repo}/git/refs`, "-f", `ref=refs/heads/${SET_BRANCH}`, "-f", `sha=${sha}`]); }
+}
+
+/** Asks GitHub for one kind on a branch's tip; false, and said, when it refuses. */
+function begin(d: Doors, repo: string, t: Target, why: string, branch = BRANCH): boolean {
   try {
-    d.gh(["workflow", "run", t.file, "--repo", repo, "--ref", BRANCH, ...Object.entries(t.inputs ?? {}).flatMap(([k, v]) => ["-f", `${k}=${v}`])]);
+    d.gh(["workflow", "run", t.file, "--repo", repo, "--ref", branch, ...Object.entries(t.inputs ?? {}).flatMap(([k, v]) => ["-f", `${k}=${v}`])]);
     d.say(`started ${nameOf(t)}: ${why}`);
     return true;
   } catch (e) { d.say(`::error::${nameOf(t)} could not be started: ${(e as Error).message.split("\n")[0]}`); return false; }
@@ -143,7 +153,13 @@ export function followSet(d: Doors, a: { repo: string; minutes: number }): { end
         const lacks = left.length > 0 && first!.status !== "completed" ? bigLacks(d, a.repo, first!.id) : undefined;
         if (landings.length > 0) say(`a landing goes first: ${landings.join(", ")} waits for machines${left.length > 0 ? `; ${left.length} kinds of the set wait behind it` : ""}`);
         else if (lacks !== undefined) say(`${left.length} kinds of the set wait for its big run: ${lacks}`);
-        else if (left.length > 0) { for (const t of left) if (!begin(d, a.repo, t, "the big run has its machines, and no landing waits")) failed.push(t); last = ""; }
+        else if (left.length > 0) {
+          let on = SET_BRANCH, where = `on its version ${first!.head_sha.slice(0, 10)}`;
+          // (Not moved: the kinds still run, on the shared branch's tip.)
+          try { standAt(d, a.repo, first!.head_sha); } catch (e) { d.say(`::warning::${SET_BRANCH} could not be put at ${first!.head_sha.slice(0, 10)} (${(e as Error).message.split("\n")[0]})`); on = BRANCH; where = `on the tip of ${BRANCH}`; }
+          for (const t of left) if (!begin(d, a.repo, t, `the big run has its machines, and no landing waits; ${where}`, on)) failed.push(t);
+          last = "";
+        }
         else { d.say("no run of the set is going"); return { ended: true, failed }; }
       } else say(`${going.length} still going: ${going.map((r) => r.display_title).join(", ")}`);
     } catch (e) { d.say(`GitHub didn't answer (${(e as Error).message.split("\n")[0]}); asked again`); }

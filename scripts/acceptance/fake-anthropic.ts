@@ -44,6 +44,7 @@
 //   ACCEPTANCE-SEARCH → a `tool_use` of the tool whose name ends in `WebSearch` (the bundled web plugin's), which the
 //                       run's fake search backend answers (fake-exa.ts)
 //   ACCEPTANCE-TAG-<id> → the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-<id>` (a reply only this turn can have caused)
+//   the words of `answersTo` → the reply a row gave for them (a conversation that is photographed holds nothing but people's words)
 //   ACCEPTANCE-SLOW   → a turn that keeps running: the stream starts (`ACCEPTANCE-SLOW-PARTIAL`) and doesn't end for two
 //                       minutes, or until the daemon drops the request (the reopen steps quit the app mid-turn)
 //   ACCEPTANCE-STREAM → a reply of about 300 words streamed two words at a time, 40 ms apart (about 6 s), ending
@@ -109,6 +110,24 @@ export interface FakeProvider {
 
 type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
 type Message = { role: string; content: string | Block[] };
+
+/** A bot messages its person with this tool; what it writes beside that stays its own (spec §6.4). So whatever the fake would say to a bot's person it sends
+ *  with it, as the last thing of its turn, and reads the conversation as if those calls were its plain words. */
+const SAY_TOOL = "MessagePerson", SAY_CALL = "toolu_acceptance_say_";
+/** The words of its last MessagePerson. */
+const sayWords = (messages: readonly { role: string; content: unknown }[]): string => {
+  const calls = messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content as { type?: unknown; id?: unknown; input?: { text?: unknown } }[]).filter((b) => b.type === "tool_use" && isSay(b.id));
+  return String(calls.at(-1)?.input?.text ?? "");
+};
+const isSay = (id: unknown): boolean => String(id ?? "").startsWith(SAY_CALL);
+export function saysAsWords(messages: readonly Message[]): Message[] {
+  return messages.flatMap((m) => {
+    if (!Array.isArray(m.content)) return [m];
+    const content = (m.content as (Block & { id?: unknown; tool_use_id?: unknown; input?: { text?: unknown } })[]).flatMap((b): Block[] =>
+      b.type === "tool_use" && isSay(b.id) ? [{ type: "text", text: String(b.input?.text ?? "") }] : b.type === "tool_result" && isSay(b.tool_use_id) ? [] : [b]);
+    return content.length === 0 && m.content.length > 0 ? [] : [{ ...m, content }];
+  });
+}
 
 /** The id of a load the fake makes before a scripted call. */
 const LOAD_CALL = "toolu_acceptance_load_";
@@ -227,7 +246,7 @@ export function requestRefusal(body: WireBody, betaHeader: string | null): strin
 export const withoutNotifications = (text: string): string => text
   .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "")
   .replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
-const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL)\b/;
+const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY)\b/;
 
 /** The echo plugin's tool on an agent's bridge: `mcp__<the session's bridge, moss_ and 16 hex>__<its server's key>__Echo`. */
 export const BRIDGE_ECHO = /^mcp__moss_[0-9a-f]{16}__acceptance-echo-echo__Echo$/;
@@ -283,6 +302,10 @@ export function newestDirective(text: string): string {
   return at < 0 ? text : text.slice(at);
 }
 
+const ANSWERS = new Map<string, { reply: string; title: string }>();
+/** From now on a message that is `words` gets `reply`, word for word, and its conversation is called `title`. */
+export function answersTo(words: string, reply: string, title: string): void { ANSWERS.set(words, { reply, title }); }
+
 export function startFakeAnthropic(o: { key: string; writePath: string; writeContent: string; ordinaryWritePath?: string; composedFetchUrl?: string; linkedFetchUrl?: string; hitFetchUrl?: string;
   /** The live preview's (scripts/preview): the title a session's title request gets, by the request's text (`USER MESSAGE:` and the first message); undefined answers as always. */
   titleFor?: (requestText: string) => string | undefined;
@@ -326,7 +349,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       record.stream = body.stream === true;
       record.tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
       { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id, backend: props.backend, worker: props.worker }; }
-      const messages = body.messages ?? [];
+      const messages = saysAsWords(body.messages ?? []);
+      // Its message is sent and it is asked again all the same (there was something to tell it): it has nothing to add.
+      const lastSent = [...(body.messages ?? [])].reverse().find((m) => m.role !== "system")?.content;
+      const said1 = Array.isArray(lastSent) && lastSent.length > 0 && (lastSent as (Block & { tool_use_id?: unknown })[]).every((b) => b.type === "tool_result" && isSay(b.tool_use_id));
       // Tools added mid-conversation (a plugin installed after the first turn) come as `tool_addition` blocks in a
       // `role: "system"` message, by definition or by reference to a deferred `tools` entry, not in `tools` (the cached
       // prefix stays as it was): Anthropic's mid-conversation system messages. They're offered from then on. Tools taken
@@ -429,12 +455,12 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const titleText = record.lastUserText.startsWith("USER MESSAGE:") ? o.titleFor?.(record.lastUserText) : undefined;
       if (said.includes("ACCEPTANCE-STREAM") && result === undefined && titleText === undefined) {
         record.answered = "stream";
-        return streamTurn(req.signal, id, model, record.stream, counted(raw, body), Number(/ACCEPTANCE-STREAM-(\d{1,2})\b/.exec(said)?.[1] ?? 1));
+        return streamTurn(req.signal, id, model, record.stream, counted(raw, body), Number(/ACCEPTANCE-STREAM-(\d{1,2})\b/.exec(said)?.[1] ?? 1), record.tools.includes(SAY_TOOL));
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
         // `ACCEPTANCE-SLOW-SILENT`: held before its first word, as a model that thinks is.
-        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"), counted(raw, body));
+        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"), counted(raw, body), record.tools.includes(SAY_TOOL));
       }
       let content: Record<string, unknown>[];
       let stop: string;
@@ -453,7 +479,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const since = messages.slice(turnStart + 1);
       const usedSince = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && (b as { name?: unknown }).name === name));
       const netDeferred = netTool !== undefined && (body.tools ?? []).some((t) => t.name === netTool && (t as { defer_loading?: unknown }).defer_loading === true);
-      const netLoaded = netTool !== undefined && messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === netTool));
+      const netLoaded = netTool !== undefined && loadedBefore(messages, netTool);
       const glossary = record.tools.find((t) => t === "Glossary" || t.endsWith("__Glossary"));
       // Any tool by the end of its name, with the input the line gives (`ACCEPTANCE-CALL <suffix> <json>`), called once in
       // this turn; a deferred one is loaded through Glossary first, as a model does.
@@ -477,7 +503,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const callTool = callWant === undefined ? undefined : record.tools.find((t) => toolNamed(t, callWant.tool));
       const callInput = callWant?.input;
       const callDeferred = callTool !== undefined && (body.tools ?? []).some((t) => t.name === callTool && (t as { defer_loading?: unknown }).defer_loading === true);
-      const callLoaded = callTool !== undefined && messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === callTool));
+      const callLoaded = callTool !== undefined && loadedBefore(messages, callTool);
       // A plugin's Review (the internal `reviewer.model` job, registry/plugin-review.ts): its report, naming the plugin
       // it was given, so the run sees the job got that plugin's tree.
       const reviewing = JSON.stringify((body as { system?: unknown }).system ?? "").includes("You review a plugin for MOSS");
@@ -516,7 +542,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         const blocks = callsWant.map((c, k) => ({ c, k, name: record.tools.find((t) => toolNamed(t, c.tool)) }));
         const missing = blocks.filter((b) => b.name === undefined).map((b) => b.c.tool);
         const deferred = (name: string) => (body.tools ?? []).some((t) => t.name === name && (t as { defer_loading?: unknown }).defer_loading === true);
-        const loaded = (name: string) => messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === name));
+        const loaded = (name: string) => loadedBefore(messages, name);
         const loading = [...new Set(blocks.map((b) => b.name).filter((n): n is string => n !== undefined && deferred(n) && !loaded(n)))];
         const loadedThisTurn = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && JSON.stringify((b as { input?: unknown }).input ?? {}).includes(name)));
         const toLoad = loading.find((n) => !loadedThisTurn(n));
@@ -724,6 +750,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       } else if (failTag !== undefined) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-${failTag}` }];
         stop = "end_turn";
+      } else if ((record.job === undefined || record.job === "title") && [...ANSWERS.keys()].some((words) => said.includes(words))) {
+        const { reply, title } = ANSWERS.get([...ANSWERS.keys()].find((words) => said.includes(words))!)!;
+        content = [{ type: "text", text: record.job === undefined ? reply : title }];
+        stop = "end_turn";
       } else if (/ACCEPTANCE-TAG-[A-Z0-9]+/.test(said)) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ${/ACCEPTANCE-TAG-[A-Z0-9]+/.exec(said)![0]}` }];
         stop = "end_turn";
@@ -739,6 +769,14 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         record.toolUse = glossary;
       }
       record.answered = stop === "tool_use" ? "tool_use" : "text";
+      // Refused in a routine's run (nothing goes out from there): it writes what it wanted to send as the run's report, as it is told to.
+      const notSent = said1 && (lastSent as (Block & { content?: unknown })[]).some((b) => JSON.stringify(b.content ?? "").includes("beginning with REPORT:"));
+      if (notSent) { content = [{ type: "text", text: `REPORT: ${sayWords(body.messages ?? [])}` }]; stop = "end_turn"; record.answered = "text"; }
+      else if (said1) { content = [{ type: "text", text: "Nothing to add." }]; stop = "end_turn"; record.answered = "text"; }
+      else if (stop === "end_turn" && record.tools.includes(SAY_TOOL) && content.length === 1 && String(content[0]!.text ?? "") !== "") {
+        content = [{ type: "tool_use", id: `${SAY_CALL}${n}`, name: SAY_TOOL, input: { text: content[0]!.text, ends_turn: true } }];
+        stop = "tool_use";
+      }
       const usage = { input_tokens: counted(raw, body), output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
       if (!record.stream) {
         return Response.json({ id, type: "message", role: "assistant", model, content, stop_reason: stop, stop_sequence: null, usage });
@@ -766,26 +804,40 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
 /** A long reply streamed slowly (ACCEPTANCE-STREAM): about 300 words in paragraphs, two words a delta, 40 ms apart; `times` over, it ends in words
  *  that are no directive, since who hears of it is a pretend model too. */
 const STREAM_WORDS = Array.from({ length: 300 }, (_, i) => (i > 0 && i % 60 === 0 ? `\n\nword${i}` : `word${i}`));
-function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number, times = 1): Response {
+/** The words of an answer as it is streamed: as text, or, to a bot's person, as the call that sends them. */
+function wordsAs(say: boolean, id: string): { opens: unknown; piece(text: string): unknown; closes: unknown[]; stop: string; whole(text: string): unknown } {
+  if (!say) return { opens: { type: "text", text: "" }, piece: (text) => ({ type: "text_delta", text }), closes: [], stop: "end_turn", whole: (text) => ({ type: "text", text }) };
+  const json = (partial_json: string) => ({ type: "input_json_delta", partial_json });
+  let first = true;
+  return {
+    opens: { type: "tool_use", id: `${SAY_CALL}${id}`, name: SAY_TOOL, input: {} }, stop: "tool_use",
+    piece: (text) => { const lead = first ? "{\"text\":\"" : ""; first = false; return json(`${lead}${JSON.stringify(text).slice(1, -1)}`); },
+    closes: [json("\",\"ends_turn\":true}")],
+    whole: (text) => ({ type: "tool_use", id: `${SAY_CALL}${id}`, name: SAY_TOOL, input: { text, ends_turn: true } }),
+  };
+}
+function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number, times = 1, say = false): Response {
+  const as = wordsAs(say, id);
   const usage = { input_tokens: tokens, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const words = Array.from({ length: times }, () => STREAM_WORDS).flat();
   const last = times === 1 ? "ACCEPTANCE-STREAM-DONE" : "and that is all of it";
   const whole = `${words.join(" ")} ${last}`;
-  if (!stream) return Response.json({ id, type: "message", role: "assistant", model, content: [{ type: "text", text: whole }], stop_reason: "end_turn", stop_sequence: null, usage });
+  if (!stream) return Response.json({ id, type: "message", role: "assistant", model, content: [as.whole(whole)], stop_reason: as.stop, stop_sequence: null, usage });
   const enc = new TextEncoder();
   const ev = (event: string, data: unknown): Uint8Array => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       c.enqueue(ev("message_start", { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage } }));
-      c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
+      c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: as.opens }));
       for (let i = 0; i < words.length; i += 2) {
         if (signal.aborted) { try { c.close(); } catch { /* gone */ } return; }
-        c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: `${words.slice(i, i + 2).join(" ")} ` } }));
+        c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: as.piece(`${words.slice(i, i + 2).join(" ")} `) }));
         await Bun.sleep(40);
       }
-      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: last } }));
+      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: as.piece(last) }));
+      for (const delta of as.closes) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta }));
       c.enqueue(ev("content_block_stop", { type: "content_block_stop", index: 0 }));
-      c.enqueue(ev("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 300 } }));
+      c.enqueue(ev("message_delta", { type: "message_delta", delta: { stop_reason: as.stop, stop_sequence: null }, usage: { output_tokens: 300 } }));
       c.enqueue(ev("message_stop", { type: "message_stop" }));
       c.close();
     },
@@ -795,27 +847,29 @@ function streamTurn(signal: AbortSignal, id: string, model: string, stream: bool
 
 /** A turn that keeps running (ACCEPTANCE-SLOW): the stream's start and a partial text at once, then nothing for two
  *  minutes or until the caller drops the request; a non-streaming request waits the same and then answers. */
-function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false, tokens = 10): Response | Promise<Response> {
+function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false, tokens = 10, say = false): Response | Promise<Response> {
+  const as = wordsAs(say, id);
   const usage = { input_tokens: tokens, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const hold = (): Promise<void> => new Promise((resolve) => {
     const t = setTimeout(resolve, holdMs);
     signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
   });
   if (!stream) {
-    return hold().then(() => Response.json({ id, type: "message", role: "assistant", model, content: [{ type: "text", text: "ACCEPTANCE-SLOW-DONE" }], stop_reason: "end_turn", stop_sequence: null, usage }));
+    return hold().then(() => Response.json({ id, type: "message", role: "assistant", model, content: [as.whole("ACCEPTANCE-SLOW-DONE")], stop_reason: as.stop, stop_sequence: null, usage }));
   }
   const enc = new TextEncoder();
   const ev = (event: string, data: unknown): Uint8Array => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       c.enqueue(ev("message_start", { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage } }));
-      c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
-      if (!silent) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-PARTIAL " } }));
+      c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: as.opens }));
+      if (!silent) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: as.piece("ACCEPTANCE-SLOW-PARTIAL ") }));
       await hold();
       if (signal.aborted) { try { c.close(); } catch { /* gone */ } return; }
-      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-DONE" } }));
+      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: as.piece("ACCEPTANCE-SLOW-DONE") }));
+      for (const delta of as.closes) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta }));
       c.enqueue(ev("content_block_stop", { type: "content_block_stop", index: 0 }));
-      c.enqueue(ev("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }));
+      c.enqueue(ev("message_delta", { type: "message_delta", delta: { stop_reason: as.stop, stop_sequence: null }, usage: { output_tokens: 5 } }));
       c.enqueue(ev("message_stop", { type: "message_stop" }));
       c.close();
     },

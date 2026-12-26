@@ -1,9 +1,9 @@
 // The files a user hands a plugin's page: the pickers' doors (`routePick`) and the media route (`grantResponse`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileGrants, grantMediaType, parseRange, routePick, type DialogRequest, type Grant, type PickRoute } from "../src/main/ui/file-grants";
+import { FileGrants, grantMediaType, HANDED_FILE_MAX, parseRange, readHanded, routePick, type DialogRequest, type Grant, type PickRoute } from "../src/main/ui/file-grants";
 import { layerCsp, layerHeaders } from "../src/main/ui/documents";
 
 let dir: string;
@@ -39,6 +39,16 @@ function route(over: Partial<PickRoute> & { paths?: string[] }): { r: PickRoute;
   };
   return { r, seen, registered, grants };
 }
+
+test("files for the box a session is started from: names and contents, never a path; one over the bound by its size, one that is gone by its name", async () => {
+  const small = join(dir, "small.txt"), big = join(dir, "big.bin");
+  writeFileSync(small, "hi");
+  writeFileSync(big, "");
+  truncateSync(big, HANDED_FILE_MAX + 1);
+  const got = await readHanded([small, big, join(dir, "gone.txt")]);
+  expect(got).toEqual([{ name: "small.txt", size: 2, data: new TextEncoder().encode("hi") }, { name: "big.bin", size: HANDED_FILE_MAX + 1 }, { name: "gone.txt" }]);
+  expect(JSON.stringify(got)).not.toContain(dir);
+});
 
 describe("the pickers' door", () => {
   test("a plugin without the files capability is refused, and no dialog opens", async () => {

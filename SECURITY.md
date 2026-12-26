@@ -47,9 +47,11 @@ These are in scope and genuinely interesting to us:
 
 - **Sandbox escape.** The agent's shell runs under the system's sandbox with an explicit writable
   set, and without the network: on macOS a Seatbelt profile that denies all network, on Linux
-  bubblewrap in a network namespace of its own with Unix sockets refused, and on Windows a separate
-  restricted account whose connections a filter keyed to that account blocks, loopback included.
-  No approval level, saved rule or grant opens the network to a sandboxed command; only a command
+  bubblewrap in a network namespace of its session's own with Unix sockets refused, and on Windows a
+  separate restricted account whose connections a filter keyed to that account blocks. Ports on
+  localhost are open to it on Linux, inside that namespace, and on Windows, the computer's own
+  ([docs/local-ports.md](docs/local-ports.md)). No approval level, saved rule or grant opens the
+  network to a sandboxed command; only a command
   the user approves on a card to run outside the sandbox has it. Anything that writes outside the
   writable set without consent, that reaches the network from inside the sandbox, or that writes
   MOSS's own settings, levels, credentials or plugins under `~/.moss`, which the fence denies at
@@ -63,8 +65,8 @@ These are in scope and genuinely interesting to us:
   Windows), authenticates every connection with a token and a role (`app`, `cli`, `remote`, `peer`,
   a plugin's, and others). Anything that authenticates without a valid token, or that reaches a
   method its role isn't given (from `remote`, `peer` or a plugin to `app` or `cli`), is in scope.
-- **The remote (phone) surface.** The remote role has a deliberately small method allowlist and a
-  filtered event stream. A remote client reaching a method or an event type outside those
+- **The remote (phone) surface.** The remote role has its own list of methods, and a filtered event
+  stream ([docs/phone-doors.md](docs/phone-doors.md)). A remote client reaching a method or an event type outside those
   allowlists — particularly raw model reasoning — is in scope.
 - **Secret handling.** Any path that writes an API key, OAuth token, or provider `encrypted_content`
   to disk, a log, a session transcript the model can read, or an error message.
@@ -77,7 +79,7 @@ These are in scope and genuinely interesting to us:
 
 ### Out of scope
 
-- **The agent doing what the user told it to do.** If a user grants `bypass` policy and the agent
+- **The agent doing what the user told it to do.** If a user sets a computer to fully automatic and the agent
   deletes their files, that's the tool working. The question we care about is whether a *gate* can
   be defeated, not whether a user can choose to remove one.
 - **Prompt injection that stays inside the agent's granted permissions.** Content that steers the

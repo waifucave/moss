@@ -359,13 +359,15 @@ data class HostRemovalResult(
  * plus this phone's pairing, Screen, Unpair, and About rows.
  */
 class SettingsModel(
-    private val client: EngineClient,
+    internal val client: EngineClient,
     val version: String,
     val app: PhoneApp = PhoneApp.moss,
     private val editingBot: Bot? = null,
     private val savedLook: (SettingsEntry) -> Unit = {},
     /** When this app was built and from which commit; null for a build that wasn't stamped. */
     val built: String? = null,
+    /** Another environment this model is about, by name, for a connector's page of its own; null for Settings. */
+    val there: String? = null,
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -403,10 +405,13 @@ class SettingsModel(
         private set
 
     /** What the bot should do, for the Instructions tab of its settings. */
+    /** The bot's last looks for something to do by itself; null where its environment doesn't offer them, or can't be asked now. */
+    suspend fun looks(bot: Bot): com.waifucave.moss.phone.model.OwnWorkListing? =
+        try { client.looks(bot.mainSession) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
-    val host = HostSettingsModel(client, app)
+    val host = HostSettingsModel(client, app, there)
     /** The icons of the apps in OpenSky's list. */
     val icons = AppIcons(client)
     var hostRevision by mutableStateOf(0)
@@ -414,7 +419,11 @@ class SettingsModel(
     /** The pages are the paired environment's: never of another one the list also shows. */
     val hostHere: Boolean get() = editingBot == null && host.offered && selectedList?.let { it.isSelf && it.online && !it.older } == true
     /** Whether the tabs may be drawn: the paired environment's pages have been asked for once. */
-    val tabsReady: Boolean get() = host.checked || selectedList?.isSelf != true
+    val tabsReady: Boolean get() = host.checked || (there == null && selectedList?.isSelf != true)
+    /** The environment these settings are of, by the name the person knows it by. */
+    val named: String? get() = there ?: computer?.name
+    /** "On Studio", where the person has more than one: said by the fields, so it is clear where a key goes. */
+    val place: String? get() = if (environments.size > 1) selectedList?.let { "On ${it.computer}" } else null
 
     /** A plugin's field that decides what the plugin runs or reaches: the list says it can't be changed there, and the plugin's own call
      *  asks on the engine's card. A key never goes this way. */
@@ -443,7 +452,7 @@ class SettingsModel(
         }
 
     /** The fields on one plugin's page. */
-    fun fieldsOf(plugin: String) = tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
+    fun fieldsOf(plugin: String) = if (there != null) appSections.firstOrNull { it.id == "plugin:$plugin" }?.entries.orEmpty() else tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
 
     /** The quiet line of a tab the environment's own pages fill, or null for the list's own line. */
     fun hostLine(id: String): String? = if (!hostHere) null else when (id) {
@@ -460,7 +469,8 @@ class SettingsModel(
         get() = if (editingBot != null) environments.firstOrNull { env ->
             (editingBot.computer.isNullOrEmpty() || env.computer == editingBot.computer) &&
                 env.entries.any { it.belongs == SettingBelongs.Bot(editingBot.id) && it.section == "bot:${editingBot.id}" }
-        } else environments.firstOrNull { it.computer == selectedEnvironment }
+        } else if (there != null) environments.firstOrNull { it.computer == there } // (Never another one's in its place: what is entered goes to the one that was named.)
+        else environments.firstOrNull { it.computer == selectedEnvironment }
             ?: environments.firstOrNull { it.isSelf }
             ?: environments.firstOrNull()
 
@@ -564,6 +574,7 @@ class SettingsModel(
 
     private fun resetHostSettings() {
         host.reset()
+        listFailed = false
         environments = emptyList()
         selectedEnvironment = ""
         olderMoss = false
@@ -579,6 +590,7 @@ class SettingsModel(
         try {
             val list = client.settingsList(null)
             olderMoss = false
+            listFailed = false
             environments = list
             if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
                 selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
@@ -590,6 +602,7 @@ class SettingsModel(
             throw e
         } catch (e: Exception) {
             // Keep the last list shown if a refresh fails while offline or reconnecting.
+            listFailed = true
         }
         loadedSettings = true
         hostRevision++
@@ -770,17 +783,51 @@ class SettingsModel(
         sendSet(entry, value = SettingValue.Text(text), confirmed = false)
     }
 
-    /** Sends a secret directly to the environment (or `null` to remove it). Never keeps the secret string in this model. */
-    suspend fun setSecret(entry: SettingsEntry, value: String?) {
-        if (!canEdit(entry) || entry.knownKind != SettingKind.secret) return
-        val payload = if (value != null) {
-            val trimmed = value.trim()
-            if (trimmed.isEmpty()) return
-            SettingValue.Text(trimmed)
-        } else {
-            SettingValue.Null
+    /** Sends a key once to the environment's secret store (or `null` to remove it), the way of an entry card's answer. Neither this model nor a line it
+     *  leaves ever holds it. */
+    suspend fun setSecret(entry: SettingsEntry, value: String?): Boolean {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.secret) return false
+        val env = selectedList?.computer ?: return false
+        val key = rowKey(env, entry.id)
+        val typed = value?.trim()
+        if (key in savingKeys || typed?.isEmpty() == true) return false
+        savingKeys = savingKeys + key
+        rowErrors = rowErrors - key
+        try {
+            replace(client.saveSettingKey(env, entry.id, typed), env)
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: KeyNeedsUpdate) {
+            rowErrors = rowErrors + (key to "Update MOSS on $env first: it is too old to take a key from this phone.")
+        } catch (_: Exception) {
+            rowErrors = rowErrors + (key to if (typed == null) "It wasn't removed. Try again." else "It wasn't saved. Try again.")
+        } finally {
+            savingKeys = savingKeys - key
         }
-        sendSet(entry, value = payload, confirmed = false)
+        return false
+    }
+    private var savingKeys by mutableStateOf(emptySet<String>())
+    /** Whether a key of this row is on its way. */
+    fun saving(entry: SettingsEntry) = selectedList?.let { rowKey(it.computer, entry.id) in savingKeys } == true
+
+    // Before the environment has answered
+
+    /** Why Settings has nothing of the environment yet. */
+    enum class Waiting { loading, away, failed }
+    private var listFailed by mutableStateOf(false)
+    /** Null once the environment's tabs are there, or when there is nothing to wait for. */
+    val waiting: Waiting? get() = when {
+        olderMoss || (loadedSettings && computer == null) || (environments.isNotEmpty() && tabsReady) -> null
+        connection is ConnectionState.Unreachable && computer != null -> Waiting.away
+        environments.isEmpty() && loadedSettings && listFailed -> Waiting.failed
+        else -> Waiting.loading
+    }
+    val waitingText: String? get() = when (waiting) {
+        null -> null
+        Waiting.loading -> "Loading ${named?.let { "$it's" } ?: "your environment's"} settings"
+        Waiting.away -> "${named ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
+        Waiting.failed -> "${named ?: "Your environment"}'s settings didn't load."
     }
 
     private suspend fun sendSet(
@@ -802,9 +849,7 @@ class SettingsModel(
             replace(updated, env)
             if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
                 updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
-            if (entry.knownKind != SettingKind.secret) {
-                drafts = drafts - key
-            }
+            drafts = drafts - key
         } catch (e: SettingsRefused) {
             rowErrors = rowErrors + (key to e.words)
         } catch (e: CancellationException) {

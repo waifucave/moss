@@ -43,6 +43,9 @@ public final class KeptFiles {
     @ObservationIgnored var metered: () async -> Bool = FetchedFiles.metered
     /// Between two looks at a link that is gone, and before a piece that failed is asked for again.
     @ObservationIgnored var pause: Duration = .seconds(1)
+    /// The small pictures of those the person sent, by their id, as far as they were on screen; and those that have none now.
+    public private(set) var small: [String: UIImage] = [:]
+    private(set) var without: Set<String> = []
     /// Why the last press didn't get it, by the same key.
     public private(set) var refused: [String: String] = [:]
     init(client: any EngineClient, fetches: Fetches = .shared) { self.client = client; self.fetches = fetches }
@@ -54,7 +57,32 @@ public final class KeptFiles {
         guard !ids.isEmpty, let said = try? await client.keptFiles(Array(ids.prefix(Self.asked))) else { return }
         for f in said where states[f.id] != f { states[f.id] = f }
         // Deleted for every device of the person's.
-        for f in said where f.state == .deleted && here.contains(f.id) { FetchedFiles.drop(f.id); fetches.here.remove(f.id) }
+        for f in said where f.state == .deleted && (here.contains(f.id) || small[f.id] != nil) { FetchedFiles.drop(f.id); fetches.here.remove(f.id); small[f.id] = nil }
+    }
+
+    /// Whether a picture the person sent stands here as one: its small picture, or the place it takes until that comes.
+    func pictured(_ file: ChatReplyFile) -> Bool {
+        guard file.picture, let id = file.file, let shown = file.shown, shown.width > 0, shown.height > 0 else { return false }
+        return small[id] != nil || (!without.contains(id) && word(file) == nil)
+    }
+    /// It is on screen: its small picture is brought, once, and stays on this phone. While the link is gone it is waited for; one there is none
+    /// of now keeps the sign of a file.
+    func look(_ file: ChatReplyFile) async {
+        guard file.picture, let id = file.file, file.shown != nil, small[id] == nil else { return }
+        if let had = FetchedFiles.small(id).flatMap(UIImage.init(data:)) { small[id] = had; return }
+        while !Task.isCancelled {
+            do {
+                guard let bytes = try await client.libraryPreview("k." + id), let image = UIImage(data: bytes) else { without.insert(id); return }
+                guard states[id]?.state != .deleted else { return }
+                FetchedFiles.keep(small: bytes, of: id)
+                small[id] = image; without.remove(id)
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if await client.connectionState() == .connected { without.insert(id); return }
+                while !Task.isCancelled, await client.connectionState() != .connected { try? await Task.sleep(for: pause) }
+            }
+        }
     }
     /// Asks, and while one of them lies only on an environment that is off, again, so its card changes when that is back.
     func follow(_ ids: [String]) async {
@@ -89,6 +117,11 @@ public final class KeptFiles {
     var asks: Fetches.Large? { fetches.asks.first { $0.by == ObjectIdentifier(self) } }
     func decide(_ yes: Bool) { if let key = asks?.id { fetches.decide(key, yes) } }
 
+    /// "61 of 96 MB": the unit once, where both have the same.
+    static func words(_ got: Int64, of all: Int64) -> String {
+        let a = words(got), b = words(all), unit = b.split(separator: " ").last.map { " " + $0 } ?? ""
+        return (!unit.isEmpty && a.hasSuffix(unit) ? String(a.dropLast(unit.count)) : a) + " of " + b
+    }
     static func words(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
     /// Why it can't be opened now, as its card says it; nil: it can.
@@ -108,14 +141,15 @@ public final class KeptFiles {
     func shut(_ file: ChatReplyFile) -> Bool { word(file) != nil || (file.file == nil && (file.state == "too_large" || file.state == "attached")) }
     /// The line under its name: how it stands, else where it is and how large.
     func line(_ file: ChatReplyFile, in message: ChatMessage) -> String? {
-        if file.state == "too_large", file.file == nil { return "Too large to fetch" }
+        if file.state == "too_large", file.file == nil { return "Too large for this device" }
         if let word = word(file) { return word }
         return line(Self.key(file, message), kept: file.file != nil, size: size(file))
     }
     func line(_ key: String, kept: Bool, size: Int64?) -> String? {
         if let c = coming[key] {
-            guard let all = c.size, all > 2_000_000 else { return c.waits ? "Waiting for the link" : "Getting it" }
-            return (c.waits ? "Waiting for the link · " : "") + "\(Self.words(c.got)) of \(Self.words(all))"
+            let waits = c.waits ? "Waiting for \(states[key]?.on ?? "your environment")" : nil
+            guard let all = c.size, all > 2_000_000 else { return waits ?? "Getting it" }
+            return [waits, Self.words(c.got, of: all)].compactMap { $0 }.joined(separator: " · ")
         }
         if let words = refused[key] { return words }
         let on = !kept ? nil : here.contains(key) ? "On this phone" : states[key]?.on.map { "On \($0)" }

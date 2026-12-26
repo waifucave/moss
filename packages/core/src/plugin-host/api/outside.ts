@@ -35,6 +35,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { outputOf } from "../../platform/program-answer";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
 import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
@@ -321,13 +322,12 @@ export function findProgram(name: string, path: string | undefined, skip: readon
 
 /** Reads a stream to text, keeping at most `max` bytes. `onText`, when given, sees every chunk as text (all of it, also
  *  what the cap drops) as it arrives. */
-async function capped(stream: ReadableStream<Uint8Array> | null | undefined, max: number, onText?: (text: string) => void): Promise<{ text: string; cut: boolean }> {
-  if (stream === null || stream === undefined) return { text: "", cut: false };
+async function capped(stream: AsyncIterable<Uint8Array>, max: number, onText?: (text: string) => void): Promise<{ text: string; cut: boolean }> {
   const parts: Uint8Array[] = [];
   let kept = 0;
   let cut = false;
   const decoder = onText === undefined ? undefined : new TextDecoder();
-  for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
+  for await (const chunk of stream) {
     if (decoder !== undefined) onText?.(decoder.decode(chunk, { stream: true }));
     if (kept >= max) { cut = true; continue; }
     const take = chunk.subarray(0, max - kept);
@@ -435,7 +435,7 @@ export function outsideApi(o: {
         };
       }
       try {
-        const [out, err, code] = await Promise.all([capped(child.stdout, OUTSIDE_OUTPUT_MAX, onText), capped(child.stderr, OUTSIDE_OUTPUT_MAX), child.exited]);
+        const [out, err, code] = await Promise.all([capped(outputOf(child, child.stdout, `${ctx.pluginId}'s ${program}`), OUTSIDE_OUTPUT_MAX, onText), capped(outputOf(child, child.stderr, `${ctx.pluginId}'s ${program}`), OUTSIDE_OUTPUT_MAX), child.exited]);
         if (!timedOut && code === 0 && !child.signalCode && ctx.pluginId === "preview" && ctx.record.source === "bundled" && program === "xcrun" && at === "/usr/bin/xcrun") {
           const id = argv[2];
           o.preview?.observed(argv, ctx.caller.kind === "session" ? ctx.caller.sessionId : undefined, async () => {

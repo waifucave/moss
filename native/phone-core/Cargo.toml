@@ -34,6 +34,8 @@ curve25519-dalek = "=5.0.0"
 sha2 = "=0.11.1"
 hmac = "=0.13.0"
 hkdf = "=0.13.0"
+# The version the link's own QUIC brings.
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
 p256 = { version = "=0.14.0", features = ["ecdsa"] }
 base64 = "=0.22.1"
 getrandom = "=0.4.3"

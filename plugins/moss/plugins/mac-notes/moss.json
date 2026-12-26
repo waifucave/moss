@@ -1,0 +1,37 @@
+{
+  "manifest": 1,
+  "name": "Notes",
+  "description": "Lets your bots find, read and write notes in Apple's Notes on this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "notes"
+  },
+  "contributes": {
+    "mcpServers": {
+      "notes": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "find_notes",
+          "read_note"
+        ]
+      }
+    }
+  }
+}

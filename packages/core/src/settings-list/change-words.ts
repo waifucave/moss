@@ -1,10 +1,14 @@
 // What a card says of a change MOSS would make in a turn the person's own message didn't start: a question in plain words and what it would
 // set, row by row, with the name the person knows a thing by. And for every action, whose card asks: none (it reads), the engine's own, or ours.
 import type { SETTINGS_ACTIONS, SettingsTools } from "./bot-tools";
+import type { ToolPermission } from "../contracts/tool-settings";
 
 type Action = keyof typeof SETTINGS_ACTIONS;
 type Params = Record<string, unknown>;
 type Dispatch = Pick<SettingsTools, "dispatch">;
+
+/** The question of a card that changes what tools may do, by what they would be. */
+export const TOOLS_ASK: Readonly<Record<ToolPermission, string>> = { allow: "Always allow these tools?", ask: "Ask before these tools?", deny: "Never allow these tools?" };
 
 /** `engine`: the engine asks on every path of it. A question: ours asks it. */
 type Asks = "reads" | "engine" | string | ((p: Params) => string);
@@ -23,6 +27,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "account.signOut": "Sign out of your account here?",
   "routine.edit": "Change this routine?",
   "routine.runNow": "Run this routine now?",
+  "routine.remove": "Remove this routine?",
   "coding.set": (p) => (p.text === null ? "Remove this note?" : p.note === undefined ? "Change what your coding agent is told?" : "Change this note?"),
   "plugin.field": "Change this plugin's setting?",
   "plugin.setEnabled": (p) => (p.enabled === true ? "Turn this plugin on?" : "Turn this plugin off?"),
@@ -39,7 +44,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "device.rename": "Rename this device?",
   "device.relay.set": "Change the relay your devices use?",
   "main.set": "Change the main environment?",
-  "tool.setPermission": (p) => (p.permission === "allow" ? "Always allow these tools?" : p.permission === "deny" ? "Never allow these tools?" : "Ask before these tools?"),
+  "tool.setPermission": (p) => TOOLS_ASK[p.permission as ToolPermission] ?? "Change these tools?",
   "tool.setAvailability": "Change when bots have these tools?",
   "tool.takeBackRule": "Take back what you always allowed this bot?",
   "notify.setMuted": (p) => (p.muted === true ? "Mute this plugin's notifications?" : "Let this plugin notify you again?"),
@@ -73,7 +78,7 @@ export async function engineAsks(d: Dispatch, a: Action, p: Params): Promise<boo
 
 const LABELS: Readonly<Record<string, string>> = {
   id: "ID", pluginId: "Plugin", entryId: "What fills it", point: "Place", url: "Address", mode: "Relay", device: "Environment", server: "Tools of", tool: "Tool", bot: "Bot", rule: "Rule", path: "Folder",
-  token: "What you gave", visualAnswers: "Visual answers", field: "Setting", value: "New value", availability: "When", index: "Sign-in", effort: "Effort",
+  token: "What you gave", visualAnswers: "Visual answers", ownWork: "Starts things by itself", field: "Setting", value: "New value", availability: "When", index: "Sign-in", effort: "Effort",
 };
 /** Said by the question already. */
 const SAID = new Set(["enabled", "pinned", "muted", "on", "permission"]);

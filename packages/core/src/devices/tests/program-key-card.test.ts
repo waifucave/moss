@@ -2,6 +2,7 @@
 // there, its data wiped). The holder asks the person on its OWN card, one per device and program, which the presenting
 // computer never sees or answers. A yes takes the key (the old one dead at once), the person's no declines it for good,
 // a newer key replaces the open card, and a key still waiting is asked about again after a restart.
+import { fileWritesSettled } from "../../file-writes";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -185,6 +186,7 @@ describe("part 3: the holder's card for a new key with no hand-over (lane XC, xc
       await settle();
     }
     expect(w.open()).toHaveLength(0);
+    await fileWritesSettled();
     // Twenty declined; the list keeps the last sixteen (the file stays bounded).
     const file = JSON.parse(await Bun.file(join(w.dir, "devices", "registry.json")).text()) as { programDeclined?: Record<string, { moss?: string[] }> };
     expect(file.programDeclined?.[w.a.id]?.moss).toHaveLength(16);

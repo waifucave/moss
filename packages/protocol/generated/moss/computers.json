@@ -119,6 +119,131 @@
         "additionalProperties": false
       }
     },
+    "unlock.about": {
+      "doc": "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, and the key one is sealed to. Null once the card is over.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string",
+            "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+          }
+        },
+        "required": [
+          "card"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "computer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
+                  "field": {
+                    "type": "boolean"
+                  },
+                  "ask": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{24}$"
+                  },
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  }
+                },
+                "required": [
+                  "computer",
+                  "field",
+                  "ask",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unlock.enter": {
+      "doc": "The password typed on that card, before it is answered: checked by the environment it opens, and kept there when `keep`. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string",
+            "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "sealed": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{60,8192}$"
+          },
+          "keep": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "card",
+          "keep"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "say": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "secret.saved": {
       "doc": "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
       "owner": "J",
@@ -1577,7 +1702,9 @@
                           "instructions",
                           "connector",
                           "rule",
-                          "skill"
+                          "skill",
+                          "command",
+                          "agent"
                         ]
                       },
                       "name": {
@@ -1680,7 +1807,7 @@
       }
     },
     "others.take": {
-      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector and a skill each wait for a yes on a card of their own.",
+      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector, a skill, a command and an agent each wait for a yes on a card of their own.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -3715,6 +3842,224 @@
         "additionalProperties": false
       }
     },
+    "computers.atWork": {
+      "doc": "Which bots, sessions and agents use an app or the screen of this environment now, for the menu bar's sign.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "looks": {
+                  "type": "boolean"
+                },
+                "unreached": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "looks",
+                "since"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "computers.screenUse": {
+      "doc": "Who works with this environment's whole screen now, for the window that goes small in a corner meanwhile.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "bot": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "since"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "small": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "list",
+          "small"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "computers.screenCard": {
+      "doc": "Where the island draws while an agent works with the screen, in the desktop's own points (null: nowhere): the sign that names the agent goes below it.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "number"
+                  },
+                  "height": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "hold.list": {
       "doc": "A computer's holds and its user-working mark.",
       "owner": "J",
@@ -4477,6 +4822,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -5191,6 +5541,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -5899,6 +6254,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -6604,6 +6964,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "grant": {
             "type": "string",
@@ -7312,6 +7677,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -7985,6 +8355,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -8657,6 +9032,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "grant": {
             "type": "string",
@@ -9405,6 +9785,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -10113,6 +10498,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "grant": {
             "type": "string",
@@ -10955,6 +11345,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -11692,6 +12087,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -12414,6 +12814,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -13096,6 +13501,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "grant": {
             "type": "string",
@@ -13807,6 +14217,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -14473,6 +14888,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -15135,6 +15555,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           },
           "grant": {
             "type": "string",
@@ -15805,6 +16230,11 @@
               "holder"
             ]
           },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "grant": {
             "type": "string",
             "minLength": 1,
@@ -15908,6 +16338,11 @@
             "maxLength": 256
           },
           "input": {},
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "level": {
             "type": "string",
             "enum": [
@@ -16731,6 +17166,11 @@
               "epoch",
               "holder"
             ]
+          },
+          "asked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
           }
         },
         "required": [
@@ -19230,6 +19670,64 @@
         "additionalProperties": false
       }
     },
+    "terminal.runLine": {
+      "doc": "Runs a shell command an agent wrote in a block of its own, at the person's press: in a terminal tab beside the session (`SessionView.terminals`, `line`), in the person's shell and the session's folder. Pressed again once it has ended, it runs in the same tab.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "session",
+          "seq",
+          "at",
+          "line"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "terminalId"
+        ],
+        "additionalProperties": false
+      }
+    },
     "terminal.write": {
       "doc": "What lane E's runtime derived from the user's key presses or a paste in the terminal panel.",
       "owner": "J",
@@ -19887,6 +20385,167 @@
           "computer",
           "holds",
           "userWorking"
+        ]
+      }
+    },
+    "computers_at_work_changed": {
+      "doc": "A bot, a session or an agent began or ended using an app or the screen of this environment, or went to another app: the whole list.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "computers_at_work_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "looks": {
+                  "type": "boolean"
+                },
+                "unreached": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "looks",
+                "since"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "list"
+        ]
+      }
+    },
+    "computers_screen_use_changed": {
+      "doc": "A bot, a session or an agent took this environment's whole screen or let it go: everyone who has it now.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "computers_screen_use_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "bot": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "since"
+              ]
+            }
+          },
+          "small": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "list",
+          "small"
         ]
       }
     },

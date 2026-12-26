@@ -33,9 +33,9 @@
 // dependency of the wrapper — falling back to the single hop only for a DIRECT install (e.g. a dev
 // `bun add <tarball> --optional` in `packages/core` itself, which is top-level-resolvable).
 import { createRequire } from "node:module";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { programAnswer } from "../platform/program-answer";
 import { DIST_BUILD, isCompiledBinary, noteIgnoredEnvOverride } from "../build-kind";
 import { bundleRuntimePath } from "./bundle-layout";
 import { CODING_AGENT_BINARY_VERSION } from "./versions";
@@ -166,8 +166,8 @@ export function winterBinaryVersion(path: string, deps: VersionProbeDeps = {}): 
   const key = `${path}\0${statKey(path) ?? ""}`;
   if (explicitVersionCache.has(key)) return explicitVersionCache.get(key);
   const runVersion = deps.runVersion ?? ((p: string) => {
-    const r = spawnSync(p, ["--version"], { encoding: "utf8", timeout: 5000 });
-    return r.status === 0 ? r.stdout.trim().split("\n").pop()?.trim() : undefined;
+    const r = programAnswer(p, ["--version"], { limitMs: 5_000 });
+    return r.code === 0 ? r.stdout.trim().split("\n").pop()?.trim() : undefined;
   });
   const reported = runVersion(path);
   explicitVersionCache.set(key, reported);

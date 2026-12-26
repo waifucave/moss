@@ -23,8 +23,8 @@ export interface SecretReadOptions {
   cwd: string;
 }
 
-/** The places, each as written and as it really is, and whether it is on the disk. */
-interface Place { paths: string[]; cls: SecretClass; there: boolean }
+/** The places, each as written and as it really is, whether it is on the disk, and as the list writes it. */
+interface Place { paths: string[]; cls: SecretClass; there: boolean; name: string }
 
 /** How long the places' real paths are kept (a search judges every hit against the same places). */
 const PLACES_TTL_MS = 5_000;
@@ -42,7 +42,7 @@ export function placesOf(userHome: string, os: Os): Place[] {
   const places = secretReadPlaces(os, userHome).map((p): Place => {
     let there = false;
     try { lstatSync(p.path); there = true; } catch { /* not on this disk */ }
-    return { cls: p.cls, there, paths: [...new Set([p.path, realPathOf(p.path, userHome)])] };
+    return { cls: p.cls, name: p.name, there, paths: [...new Set([p.path, realPathOf(p.path, userHome)])] };
   });
   cache = { key, at: now, places };
   return places;

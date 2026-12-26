@@ -72,7 +72,7 @@ describe("the root and the shell", () => {
   test("a spot the part doesn't declare waits (its fillers aren't mounted)", () => {
     const s = setup();
     const { shellFrame, info } = mountShell(s);
-    expect(s.rt.resolve(shellFrame, info.mount, "composer")).toMatchObject({ items: [], undeclared: true });
+    expect(s.rt.resolve(shellFrame, info.mount, "conversation.message.action")).toMatchObject({ items: [], undeclared: true });
   });
 
   test("resolving the same spot again keeps its mounts (no remount, no reload)", () => {
@@ -531,6 +531,10 @@ describe("the composer spot's mount record", () => {
     // The window's shell is only the part in `app.root` (what the window shows, where it is, its drag): never a composer, a
     // tab or any other part, whatever capabilities its plugin holds (F2's fix round).
     expect(s.rt.mainShell(child, comp.mount)).toBeUndefined();
+    // What a window had open and what stood in its boxes is for the app's own parts alone.
+    expect(s.rt.ownPart(shell.shellFrame, shell.info.mount)).toEqual({ windowId: WIN, pluginId: "moss/shell" });
+    expect(s.rt.ownPart(child, comp.mount)).toBeUndefined();
+    expect([s.rt.ownDocument(shell.shellFrame), s.rt.ownDocument(child)]).toEqual([{ windowId: WIN }, undefined]);
     expect(s.rt.mainShell(shell.shellFrame, tab.mount)).toBeUndefined();
   });
 });
@@ -755,6 +759,33 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     const token = new URL((reload!.m as { url: string }).url).searchParams.get("mount")!;
     const again = s.rt.serveDocument("fixture-composer", token);
     expect(s.rt.mountForDocument(again!).assets.module).toBe(`/_b/fixture-composer/${"cd".repeat(8)}/index.js`);
+    // It had drawn: the frame keeps its height until the new document tells its own.
+    expect(reload!.m).not.toHaveProperty("first");
+  });
+
+  test("while a plugin's page is being built its place is told so, and the part comes by itself; an entry nobody builds is no such thing", () => {
+    const views = (over: object) => [...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture().map((p) => ({ ...p, clientEntry: undefined, ...over }))];
+    const s = setup(composerFixture());
+    const shell = mountShell(s);
+    s.rt.setRegistry(views({}));
+    const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+    const item = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0]! as { url: string; mount: string };
+    const load = (url: string) => {
+      const token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("fixture-composer", token);
+      return s.rt.describe(frame(url, shell.shellFrame), WIN, token);
+    };
+    const waiting = load(item.url);
+    expect([waiting.preparing, waiting.module]).toEqual([true, undefined]);
+    s.sent.length = 0;
+    s.rt.setRegistry(views({ clientBuild: { base: "/x", file: "index.js", sha256: "cd".repeat(32) } }));
+    const reloads = s.sent.filter((x) => x.m.type === "child-reload");
+    expect(reloads.map((x) => x.m)).toEqual([expect.objectContaining({ child: item.mount, first: true })]);
+    const there = load((reloads[0]!.m as { url: string }).url);
+    expect([there.preparing, there.module]).toEqual([undefined, `/_b/fixture-composer/${"cd".repeat(8)}/index.js`]);
+    s.rt.setRegistry(views({ clientEntry: "client/index.cjs" }));
+    const odd = load((s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url);
+    expect([odd.preparing, odd.module]).toEqual([undefined, undefined]);
   });
 
   test("a frame that holds unsaved work keeps its document when its plugin's module changes (an update), and takes the new one once it lets go", () => {
@@ -973,6 +1004,19 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
     // A document that isn't bound to a mount holds nothing.
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
+  });
+
+  test("a window isn't loaded again while somebody types in it, in its own page or in a plugin's; what waited comes once they don't", () => {
+    for (const where of ["window", "plugin"] as const) {
+      const { s, shell, child } = withFixtureFrame(), at = where === "window" ? shell.shellFrame : child;
+      const loads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+      s.rt.typing(at, true);
+      s.rt.engineBack();
+      expect([where, loads(), s.rt.heldTitles()]).toEqual([where, 0, []]);
+      s.rt.typing(at, true);
+      s.rt.typing(at, false);
+      expect([where, loads()]).toEqual([where, 1]);
+    }
   });
 
   test("the app is told each time the held count changes: a frame held, let go, reloaded or removed while held (the unsaved report reads it); a repeat is no change", () => {
@@ -1268,6 +1312,32 @@ describe("the E-M1 review's fixes", () => {
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
   });
 
+  test("another engine answers: the window's document loads again, once; one with work that isn't saved keeps its document until it lets go, a draft doesn't hold it", () => {
+    const s = setup([]);
+    const shell = mountShell(s);
+    const loads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+    const bind = () => {
+      const url = (s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url;
+      const token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("moss", token);
+      const at = frame(url, s.rootFrame);
+      s.rt.describe(at, WIN, token);
+      return at;
+    };
+    s.rt.holdAwake(shell.shellFrame, true, true);
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    // On its way already: not twice.
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    const at = bind();
+    s.rt.holdAwake(at, true);
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    s.rt.holdAwake(at, false);
+    expect(loads()).toBe(2);
+  });
+
   test("a window's old document is replaced once the new one says it has drawn; a second load before that changes the window once, within the first one's time; one that never says so takes the place all the same, and the log says it", () => {
     const later: { fn: () => void; ms: number }[] = [], lines: string[] = [];
     const s = setup([], { later: (fn, ms) => later.push({ fn, ms }), log: (l) => lines.push(l) });
@@ -1330,6 +1400,20 @@ describe("the E-M1 review's fixes", () => {
     s.rt.holdAwake(shell.shellFrame, false);
     expect([reloads(), respots()]).toEqual([[], 1]);
     expect([composer(), reloads()]).toEqual([["fixture-composer"], [shell.info.mount]]);
+  });
+
+  test("nor while somebody types in it: what is new comes when they don't any more", () => {
+    const lines: string[] = [], s = setup(undefined, { log: (l) => lines.push(l) });
+    const shell = mountShell(s);
+    s.rt.typing(shell.shellFrame, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
+    s.sent.length = 0;
+    const composer = () => s.rt.resolve(shell.shellFrame, s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!.mount, "composer").items.map((i) => i.pluginId);
+    const sent = (type: string) => s.sent.filter((x) => x.m.type === type).length;
+    expect([composer(), sent("child-reload"), sent("respot")]).toEqual([["moss/composer"], 0, 0]);
+    expect(lines.filter((l) => l.includes("lets go"))).toEqual([`layers: ${shell.info.mount} is being typed in: fixture-composer is placed once it lets go`]);
+    s.rt.typing(shell.shellFrame, false);
+    expect([sent("respot"), composer(), sent("child-reload")]).toEqual([1, ["fixture-composer"], 1]);
   });
 });
 

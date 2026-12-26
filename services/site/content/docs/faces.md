@@ -22,19 +22,19 @@ The faces are alive: they blink and look about. With your system's *reduce motio
 
 ## Change a face
 
-- **On macOS, Windows or Linux**, right-click the bot in MOSS, open its settings and choose **Face**.
+- **On macOS, Windows or Linux**, open the bot’s conversation in MOSS and press its name at the top.
 - **On iPhone or Android**, open the bot’s conversation in MOSS. Press and hold its face at the top.
 
 Choose a shape, colour, pair of eyes and temper. **Material** changes the finish. Try **Flat**, **Glow**, **Clay**, **Glass** or **Fold** and compare the previews. All five are available on desktop, iPhone and Android. Renaming a bot keeps its look.
 
 ## Moods
 
-A face shows what its bot is doing, and the word for it is always beside it:
+A face shows what its bot is doing. Rest the pointer on it in the strip of bots to read the word for it:
 
 | Mood | When |
 | :- | :- |
 | **Idle** | waiting for you |
-| **Listening** | hearing you while you hold the talk button. Not in this release yet: no bot shows it so far |
+| **Listening** | you are writing to it, or holding the talk button |
 | **Thinking** | working out what to do |
 | **Working** | using a tool: files, commands, the web, its browser |
 | **Needs you** | a card or a question is waiting for you |

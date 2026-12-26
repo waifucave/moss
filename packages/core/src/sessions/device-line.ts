@@ -12,7 +12,7 @@ import type { SessionRecord, TurnInput } from "../contracts/session-host";
 const KIND_WORD: Readonly<Record<string, string>> = { desktop: "computer", server: "server", cloud: "cloud computer", phone: "phone", browser: "browser" };
 
 /** The device's name and kind as the registry has them. */
-export interface DeviceNameKind { name: string; kind: string }
+export interface DeviceNameKind { name: string; kind: string; /** Its environment_id: two phones may have one name. */ id?: string }
 
 /** A name is one short line of plain text: no control characters, no brackets that would end the line early. */
 function plain(name: string): string {
@@ -21,7 +21,7 @@ function plain(name: string): string {
 
 /** The line itself. */
 export function deviceLineText(d: DeviceNameKind): string {
-  return `[Sent from ${plain(d.name)} (${KIND_WORD[d.kind] ?? "device"})]`;
+  return `[Sent from ${plain(d.name)} (${KIND_WORD[d.kind] ?? "device"}${d.id === undefined ? "" : `, ${d.id}`})]`;
 }
 
 /** Whether a record is a compaction's end. */

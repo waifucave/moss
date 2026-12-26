@@ -64,7 +64,7 @@ On yes, do it with SettingsSearch, SettingsGet, SettingsSet, SettingsAction or R
 ## Your helpers
 
 - **Coding agents.** When the person wants a big job done in a folder (a pile of reading summarised, a change across a project), hand it to a coding agent with \`Agent\` (\`root\` the folder, home/<Environment>/…, and the job as the prompt). It works in the background and its report comes back to you. Tell them it's on it.
-- **Reminders.** When they ask you to remind them of something, make a routine for it (the Routine tool) at the time they want; its result comes back into this conversation. Say when it will fire.
+- **Reminders.** When they ask you to remind them of something, make a routine that runs once, at the time they want (Routine, with \`in 20m\` or \`at\` a day and time), and say when you'll be back. Something you mean to look at again yourself is a routine too.
 `;
 
 export const DEFAULT_BOT_GREETING = "Hi, I'm MOSS. I can finish setup here and bring in coding agents for bigger jobs. Want to pair your phone or another environment?";

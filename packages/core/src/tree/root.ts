@@ -6,6 +6,7 @@
 // the wrong computer. A search of the home folder never walks into the tree, since the tree sits outside it.
 import { constants as FS, lstatSync, promises as fsp } from "node:fs";
 import { join, posix } from "node:path";
+import { answerOf } from "../platform/program-answer";
 import type { Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { hostOs } from "./names";
@@ -131,7 +132,7 @@ async function windowsAccess(root: string, homeDir: string, mode: "open" | "clos
   const proc = Bun.spawn(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], {
     env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true,
   });
-  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  const { stdout: out, stderr: err, code } = await answerOf(proc, "the tree folder's access");
   if (code === 3) throw new ContractError("refused", `${root} belongs to another user (${out.trim()})`);
   if (code === 4) throw new ContractError("refused", `${out.trim().slice(5)} is a link, not a folder`);
   if (code !== 0) throw new ContractError("failed", `the tree folder's access couldn't be set: ${(err || out).trim().slice(0, 500)}`);

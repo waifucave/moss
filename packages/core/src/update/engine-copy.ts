@@ -48,6 +48,7 @@ import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, type SidecarSpec } 
 import { TEST_KEYCHAIN_ENV } from "../auth/test-isolation";
 import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
+import { programAnswer } from "../platform/program-answer";
 import { heldSteps, isHeldError, runHeld, runHeldAsync, type Waits } from "../platform/rename-retry";
 
 export const ENGINE_MARKER = join("bin", "engine.json");
@@ -482,9 +483,8 @@ export function engineVersionEnv(source: Record<string, string | undefined>, tes
  *  be started because another program holds it is thrown as it is, for the caller's wait (`heldSteps`); an answer, right or wrong, is taken as it is. */
 export function engineVersionOf(binary: string): string | undefined {
   try {
-    const r = spawnSync(binary, ["--version"], { env: engineVersionEnv(process.env), timeout: 10_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, encoding: "utf8" });
-    if (r.error !== undefined) throw r.error;
-    return r.status === 0 ? r.stdout.trim().split("\n")[0] : undefined;
+    const r = programAnswer(binary, ["--version"], { env: engineVersionEnv(process.env), limitMs: 10_000, startThrows: true });
+    return r.code === 0 ? r.stdout.trim().split("\n")[0] : undefined;
   } catch (err) {
     if (isHeldError(err)) throw err;
     return undefined;

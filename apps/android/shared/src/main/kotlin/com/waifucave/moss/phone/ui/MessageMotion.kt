@@ -189,7 +189,7 @@ internal fun Modifier.moves(room: ChatRoom?, after: Int, comes: Boolean = false,
 @Composable
 internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, ground: Color, soft: Color, /** The rim of what it becomes, where that wears one. */ rim: Color? = null): Modifier {
     val measurer = rememberTextMeasurer()
-    val old = remember(from) { measurer.measure(from.words, MossType.body.copy(color = soft), maxLines = 1, softWrap = false) }
+    val old = remember(from) { measurer.measure(from.words, MossType.chat.copy(color = soft), maxLines = 1, softWrap = false) }
     val path = remember { Path() }
     remember(from) { moves.becomes = Double.NaN; room.start(moves); true }
     return drawWithContent {
@@ -198,7 +198,7 @@ internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, grou
         val w = from.size.width + (size.width - from.size.width) * grown
         val h = from.size.height + (size.height - from.size.height) * grown
         path.reset()
-        path.addRoundRect(RoundRect(Rect(0f, size.height - h, w, size.height), CornerRadius(20.dp.toPx())))
+        path.addRoundRect(RoundRect(Rect(0f, size.height - h, w, size.height), CornerRadius(BUBBLE_RADIUS.toPx())))
         drawPath(path, ground)
         clipPath(path) {
             this@drawWithContent.drawContent()

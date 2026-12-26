@@ -11,7 +11,7 @@
 import { chatOf, oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { botFaceLook, sessionShardState, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
-import { brandOf, metaLine, modelLabel, motionOf, statusLine, strongest, type BackendLook, type BotState, type Motion } from "./look";
+import { brandOf, metaLine, modelLabel, motionOf, statusLine, strongest, waitsForPerson, type BackendLook, type BotState, type Motion } from "./look";
 import { S } from "./strings";
 
 export type BlockType = "main" | "sub" | "bot";
@@ -33,6 +33,8 @@ export interface Block {
   /** The agent's name: the mark's accessible name and tooltip, and the block's announcement. */
   agent?: string;
   status: string;
+  /** It waits for the person: drawn so whatever else it does (its frame, its dot), as the sidebar's row is. */
+  needsYou?: true;
   motion: Motion;
   /** The agent's colour (and a gradient's second), at full strength: the mark wears it; what moves wears it softened. */
   brand?: string;
@@ -134,7 +136,7 @@ export function buildModel(
     add({
       id: botBlockId(bot), type: "bot", bot, title, meta: S.bot, status,
       // Its face's own colour, as MOSS's faces kit resolves it from its name and pins; the pins draw its face.
-      motion, brand: botFaceLook(botNames.get(bot) ?? title, botFaces.get(bot) as never).color, ...(botFaces.get(bot) !== undefined ? { face: botFaces.get(bot)! } : {}), botState, startedAt: b.startedAt, messageable: false,
+      motion, brand: botFaceLook(botNames.get(bot) ?? title, botFaces.get(bot) as never).color, ...(botFaces.get(bot) !== undefined ? { face: botFaces.get(bot)! } : {}), botState, ...(botState === "asking" ? { needsYou: true as const } : {}), startedAt: b.startedAt, messageable: false,
     });
   }
 
@@ -180,7 +182,7 @@ export function buildModel(
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
       meta: metaLine([s.project && (s.id === s.project.id ? "Project lead" : s.project.name), look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
-      status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
+      status: statusLine(s), ...(waitsForPerson(s) ? { needsYou: true as const } : {}), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
       environment: s.computer, shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
       startedAt: s.startedAt, messageable: motion !== "ended",
     });

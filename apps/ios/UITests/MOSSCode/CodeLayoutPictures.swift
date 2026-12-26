@@ -62,7 +62,8 @@ final class CodeLayoutPictures: XCTestCase {
         display.tap()
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
-        XCTAssertTrue(app.buttons["Display"].exists, "the environment has two displays")
+        XCTAssertTrue(identified("screen-in-control").exists)
+        XCTAssertTrue(app.staticTexts["When no one is there"].exists)
         app.buttons["Turn the picture"].tap()
         let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
@@ -97,6 +98,63 @@ final class CodeLayoutPictures: XCTestCase {
         app.buttons["Hide keyboard"].tap()
     }
 
+    /// The buttons beside the watched screen: its sound, copy and paste, and what is under More. Paste is iOS's own button, and it asks nothing.
+    func testScreenButtons() throws {
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launch()
+        let display = identified("screen-display-1")
+        try ready(display)
+        display.tap()
+        let sound = app.buttons["Sound"], clipboard = app.buttons["Clipboard"], more = app.buttons["More"]
+        try ready(sound)
+        XCTAssertEqual(sound.value as? String, "Off", "off at every opening")
+        sound.tap()
+        let on = NSPredicate { _, _ in sound.value as? String == "On" }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: on, evaluatedWith: nil)], timeout: 15), .completed)
+        more.tap()
+        try ready(item("Display, 1920 × 1080"))
+        try capture("screen-watch-more", when: item("Direct touch"))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "· Direct")).firstMatch.exists, "how the watch runs")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        try ready(clipboard)
+        clipboard.tap()
+        let paste = app.buttons["Paste"].firstMatch
+        try ready(paste)
+        XCTAssertGreaterThan(paste.frame.width, 80, "it is there to be pressed")
+        try capture("screen-watch-clipboard", when: item("Copy"))
+        app.buttons["Copy"].firstMatch.tap()
+        // "Copied" goes sooner than a test on a slow machine looks: the paste below shows that it was.
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
+        clipboard.tap()
+        try ready(paste)
+        paste.tap()
+        // The sample computer says what it was given: what was copied a moment ago, with no question in between.
+        let pasted = app.staticTexts["Pasted there: The numbers from the sheet"]
+        XCTAssertTrue(pasted.waitForExistence(timeout: 15), app.debugDescription)
+        try capture("screen-watch-pasted", when: pasted)
+        XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
+    }
+
+    /// ⌘V on a keyboard attached to the phone pastes what is on the phone, and iOS asks nothing.
+    func testScreenPasteKeys() throws {
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launch()
+        let display = identified("screen-display-1")
+        try ready(display)
+        display.tap()
+        let clipboard = app.buttons["Clipboard"], copy = app.buttons["Copy"].firstMatch
+        try ready(clipboard)
+        clipboard.tap()
+        try ready(copy)
+        copy.tap()
+        XCTAssertTrue(app.buttons["Paste"].firstMatch.waitForNonExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Pasted there: The numbers from the sheet"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
+    }
+
     func testSession() throws {
         try launch("session")
         try capture("layout-rest", when: app.buttons["Copy answer"])
@@ -129,6 +187,95 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.buttons["Open the chat"])
         app.buttons["Open the chat"].tap()
         try ready(identified("session-title"))
+    }
+
+    /// A new session goes on from an answer: from the menu, the mark under it, or an earlier one held; where it works is asked.
+    func testBranch() throws {
+        try launch("session", session: "c2", scenario: "branches")
+        try capture("branch-answer", when: app.buttons["branch-answer"])
+        app.buttons["session-more"].tap()
+        try capture("branch-menu", when: item("Branch off"))
+        item("Branch off").tap()
+        try capture("branch-where", when: app.buttons["branch-worktree"])
+        app.buttons["branch-worktree"].tap()
+        try ready(item("Move the settings page to the new form (branch)"))
+        // In the list it stands under the session it goes on from.
+        identified("sidebar-open").tap()
+        try capture("branch-made", when: identified("list-row"))
+        try launch("session", session: "c2", scenario: "branches")
+        let earlier = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+        try ready(earlier)
+        earlier.press(forDuration: 1)
+        try capture("branch-held", when: app.buttons["Go on from here in a new session"].firstMatch)
+        try launch("session", session: "c4", scenario: "branches")
+        app.buttons["session-more"].tap()
+        try ready(item("Branch off"))
+        item("Branch off").tap()
+        try capture("branch-refused", when: app.descendants(matching: .any)["branch-refused"].firstMatch)
+    }
+
+    /// A side chat is begun: the first one from the menu, one beside earlier ones, and one about an answer that is held.
+    func testSideAsk() throws {
+        try launch("session", session: "c2", scenario: "branches")
+        app.buttons["session-more"].tap()
+        try capture("side-ask-menu", when: item("Side chats"))
+        item("Side chats").tap()
+        try capture("side-ask-first", when: identified("side-ask-field"))
+        app.buttons["Done"].firstMatch.tap()
+        let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+        try ready(answer)
+        answer.press(forDuration: 1)
+        try capture("side-ask-held", when: app.buttons["Ask about this in a side chat"].firstMatch)
+        app.buttons["Ask about this in a side chat"].firstMatch.tap()
+        try ready(identified("side-ask-about"))
+        identified("side-ask-field").tap()
+        identified("side-ask-field").typeText("Why that one first?")
+        try capture("side-ask-about", when: app.buttons["side-ask-send"])
+        app.buttons["side-ask-send"].tap()
+        try capture("side-ask-begun", when: identified("side-chats-back"))
+        try launch("session", session: "c1", scenario: "sideChats")
+        app.buttons["session-more"].tap()
+        try ready(item("Side chats"))
+        item("Side chats").tap()
+        try capture("side-ask-list", when: identified("side-ask-field"))
+    }
+
+    /// A session is put under another one from its menu, and stands there in the list.
+    func testNest() throws {
+        try launch("session", session: "c3", scenario: "nested")
+        app.buttons["session-more"].tap()
+        try capture("nest-menu", when: item("Move to top level"))
+        // Every entry stands in the menu whole, over the message box.
+        for name in ["New session", "Folders", "Options"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
+        XCTAssertLessThanOrEqual(app.buttons["Options"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
+        item("Nest under").tap()
+        try capture("nest-under", when: identified("nest-under-c1"))
+        XCTAssertTrue(identified("nest-under-c2").isSelected)
+        // Not itself, and not the one that stands under it.
+        XCTAssertFalse(identified("nest-under-c3").exists)
+        XCTAssertFalse(identified("nest-under-c4").exists)
+        identified("nest-under-c1").tap()
+        try ready(identified("sidebar-open"))
+        identified("sidebar-open").tap()
+        try capture("nest-put", when: identified("list-row"))
+    }
+
+    /// With the largest letters the menu's entries don't all fit: it scrolls to the last one.
+    func testMenuLargest() throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "nested", "-open", "c3", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try ready(app.buttons["session-more"])
+        app.buttons["session-more"].tap()
+        try capture("nest-menu-largest", when: app.buttons["Pin"].firstMatch)
+        app.buttons["Nest under"].firstMatch.tap()
+        try capture("nest-under-largest", when: identified("nest-under-c1"))
+        app.buttons["Done"].firstMatch.tap()
+        try ready(app.buttons["session-more"])
+        app.buttons["session-more"].tap()
+        try ready(app.buttons["Options"].firstMatch)
+        app.buttons["Options"].firstMatch.tap()
+        try ready(identified("session-awake"))
     }
 
     /// The folders a chat works in beside its own.

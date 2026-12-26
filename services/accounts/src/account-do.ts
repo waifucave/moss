@@ -16,9 +16,9 @@ import { DurableObject } from "cloudflare:workers";
 
 import { fromB64, fromB64u } from "../../shared/encoding";
 import type { Env } from "./env";
-import { retryDelayMs, runDeletionStep } from "./deletion";
+import { retryDelayMs, runDeletionStep, stepsOf } from "./deletion";
 import { verifyEd25519 } from "./verify";
-import { type AccountDevice, DELETION_STEPS, type DeletionStep, type DeletionView, deleteStatement, type DeviceKind, leaveStatement, LIMITS, mintStatement, type Os } from "./wire";
+import { type AccountDevice, type DeletionStep, type DeletionView, deleteStatement, type DeviceKind, leaveStatement, LIMITS, mintStatement, type Os } from "./wire";
 
 interface Deleting {
   /** The account (the object's name), for the alarm's retries. */
@@ -99,7 +99,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   private deletionView(d: Deleting): DeletionView {
-    return { deletedAt: d.since, pending: DELETION_STEPS.filter((s) => !d.done.includes(s)) };
+    return { deletedAt: d.since, pending: stepsOf(this.env).filter((s) => !d.done.includes(s)) };
   }
 
   private static readonly GONE: Reply<never> = { status: 410, error: "account_deleted" };
@@ -153,12 +153,13 @@ export class AccountDO extends DurableObject<Env> {
   private async runDeletion(account: string): Promise<void> {
     const d = this.deleting();
     if (!d) return;
-    for (const step of DELETION_STEPS) {
+    const steps = stepsOf(this.env);
+    for (const step of steps) {
       if (d.done.includes(step)) continue;
-      if (step === "sign-in" && DELETION_STEPS.some((s) => s !== "sign-in" && !d.done.includes(s))) break;
+      if (step === "sign-in" && steps.some((s) => s !== "sign-in" && !d.done.includes(s))) break;
       if (await runDeletionStep(this.env, account, step)) d.done.push(step);
     }
-    if (DELETION_STEPS.every((s) => d.done.includes(s))) {
+    if (steps.every((s) => d.done.includes(s))) {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.migrate();

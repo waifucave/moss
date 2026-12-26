@@ -1,0 +1,37 @@
+{
+  "manifest": 1,
+  "name": "Reminders",
+  "description": "Lets your bots read, add and finish your reminders on this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "reminders"
+  },
+  "contributes": {
+    "mcpServers": {
+      "reminders": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "lists",
+          "find_reminders"
+        ]
+      }
+    }
+  }
+}

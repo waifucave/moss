@@ -5,6 +5,8 @@
 //
 // What the client says it can do, on each request that may use it: the tasks extension (`io.modelcontextprotocol/tasks`, long work the
 // server hands back as a task; `runtime-sdk/turn-loop/connector-tasks.ts`) and questions to the person in a form or as a page to open.
+import { showsPages } from "../../mcp-apps/resource";
+
 export const CURRENT_PROTOCOL = "2026-07-28";
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
@@ -20,8 +22,10 @@ export const UNSUPPORTED_VERSION = -32022;
 const OWN_CODES: ReadonlySet<unknown> = new Set([HEADER_MISMATCH, MISSING_CAPABILITY, UNSUPPORTED_VERSION]);
 export const isCurrentError = (code: unknown): boolean => OWN_CODES.has(code);
 
-/** `params` with what each request of the current protocol carries. `tasks`: the caller can wait for a task and for the person. */
-export function currentParams(params: Record<string, unknown>, client: { name: string; version: string }, tasks: boolean): Record<string, unknown> {
+/** `params` with what each request of the current protocol carries. `tasks`: the caller can wait for a task and for the person; `pages`: it can be
+ *  shown a tool's page (MCP Apps). */
+export function currentParams(params: Record<string, unknown>, client: { name: string; version: string }, { tasks = false, pages = false }: { tasks?: boolean; pages?: boolean } = {}): Record<string, unknown> {
+  const extensions = { ...(tasks ? { [TASKS_EXTENSION]: {} } : {}), ...(pages ? showsPages() : {}) };
   const own = typeof params._meta === "object" && params._meta !== null ? params._meta as Record<string, unknown> : {};
   return {
     ...params,
@@ -29,7 +33,7 @@ export function currentParams(params: Record<string, unknown>, client: { name: s
       ...own,
       [VERSION_META]: CURRENT_PROTOCOL,
       [`${META}clientInfo`]: client,
-      [`${META}clientCapabilities`]: tasks ? { elicitation: { form: {}, url: {} }, extensions: { [TASKS_EXTENSION]: {} } } : {},
+      [`${META}clientCapabilities`]: { ...(tasks ? { elicitation: { form: {}, url: {} } } : {}), ...(tasks || pages ? { extensions } : {}) },
     },
   };
 }

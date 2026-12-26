@@ -15,10 +15,11 @@ import { LOCAL_MODEL_NOTE, withLocalModel, type LocalAwareDeps } from "../../src
 import { noConnectionTo, onAnyNetwork, remoteHost } from "../../src/local-model/link";
 import { Offline } from "../../src/local-model/offline";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
-import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
+import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
 import { readingDir, readingPaths } from "../../src/local-model/reading";
 import { LocalModelService } from "../../src/local-model/service";
 import { smallSession } from "../../src/local-model/small-session";
+import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { activeCatalog } from "../../src/runtime-sdk/model-plugins/catalog-source";
 import { catalogModelListings } from "../../src/runtime-sdk/models-list";
@@ -27,7 +28,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, stagedFolder, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, madeUpModel, stagedFolder, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -237,14 +238,17 @@ describe("who answers a bot's turn", () => {
   });
 
   test("a turn that had already said or done something is never begun again elsewhere", async () => {
-    const mine = own(async (_i, ctl) => {
-      ctl.record({ type: "assistant_delta", threadId: "b_luna", delta: "Let me" });
-      ctl.record({ type: "provider_retry", threadId: "b_luna", attempt: 1, maxRetries: 1, retryDelayMs: 1, status: null, message: "unknown" });
-      return { reason: "failed", failure: "error", text: "Unable to connect" };
-    });
-    const { driver, small } = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false });
-    expect((await driver.turn(user("hello"), control())).reason).toBe("failed");
-    expect(small).toEqual([]);
+    // By an event, or in a bot's own thread, where its words and its messages are none.
+    for (const begins of [(ctl: TurnControl) => { ctl.record({ type: "assistant_delta", threadId: "b_luna", delta: "Let me" }); }, (ctl: TurnControl) => { ctl.alive!(); }]) {
+      const mine = own(async (_i, ctl) => {
+        begins(ctl);
+        ctl.record({ type: "provider_retry", threadId: "b_luna", attempt: 1, maxRetries: 1, retryDelayMs: 1, status: null, message: "unknown" });
+        return { reason: "failed", failure: "error", text: "Unable to connect" };
+      });
+      const { driver, small } = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false });
+      expect((await driver.turn(user("hello"), control())).reason).toBe("failed");
+      expect(small).toEqual([]);
+    }
   });
 
   test("turned off or not possible here: a bot with its own model fails as before, and one on the local model says why", async () => {
@@ -361,7 +365,7 @@ describe("the local model on this computer", () => {
   });
 
   test("asked before the files are looked at: an answer at once, and the files are looked at beside it", async () => {
-    const service = new LocalModelService({ dir: stagedFolder(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    const service = new LocalModelService({ dir: stagedFolder(), model: madeUpModel(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
     cleanUpWith(() => service.close());
     expect(service.state()).toEqual({ state: "unavailable", reason: "MOSS is still starting." });
     await service.apply();
@@ -370,7 +374,7 @@ describe("the local model on this computer", () => {
 
   test("files that come after the engine started are found, with no restart", async () => {
     const dir = temp();
-    const service = new LocalModelService({ dir, home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    const service = new LocalModelService({ dir, model: madeUpModel(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
     cleanUpWith(() => service.close());
     await service.apply();
     expect(service.state()).toEqual({ state: "unavailable", reason: "This build of MOSS has no local model." });
@@ -396,13 +400,14 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localAddress("b_luna"), endpointOrigin: "user", local: true } } as never;
     options.modelProviders = { catalog: localModel()!.file };
   };
-  const driverFor = (home: string, records: { type: string; [k: string]: unknown }[] = []) => {
+  const driverFor = (home: string, records: { type: string; [k: string]: unknown }[] = [], over: Partial<BotDriverDeps> = {}) => {
     const ctx = context(home, localModel()!.model);
     const deps: BotDriverDeps = {
       home, spawn, provider: fill, sandbox: () => ({ enabled: false }), stopGraceMs: 5_000,
       canUseTool: () => async (_name, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
       log: (l) => { if (process.env.A3_DEBUG) console.error(l); },
       small: smallSession({ home, os: "linux", records: () => records }),
+      ...over,
     };
     return botDriverFactory(deps)(ctx);
   };
@@ -420,6 +425,27 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     expect(JSON.stringify(ask)).not.toContain("auto memory");
     await a.stop();
     await b.stop();
+  }, 60_000);
+
+  test("on Windows, where the shells are MOSS's own, it is given PowerShell alone of them, in a few words", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const home = temp();
+    const d = driverFor(home, [], {
+      small: { ...smallSession({ home, os: "windows", records: () => [] }), coreTools: new Set(["PowerShell"]) },
+      coreTools: (ctx) => windowsShellTools({
+        spawner: { run: async () => ({ kind: "exited", code: 0, stdout: "", stderr: "" }) } as never, caller: ctx.caller as never, kind: "bot",
+        cwd: () => home, sandbox: () => ({ enabled: false }) as never, userHome: home, temp: home, mossHome: home,
+      }),
+    });
+    await d.turn(user("hello"), control());
+    const ask = f.asked()[0]!;
+    expect(ask.tools!.map((t) => t.function.name).sort()).toEqual([...SMALL_TOOLS, "PowerShell"].sort());
+    const shell = ask.tools!.find((t) => t.function.name === "PowerShell")!.function as unknown as { description: string; parameters: { properties: object } };
+    expect(shell.description).toBe(SMALL_TOOL_WORDS["PowerShell"]!.description!);
+    expect(Object.keys(shell.parameters.properties)).toEqual(["command"]);
+    expect(JSON.stringify(ask).length).toBeLessThan(6_000);
+    await d.stop();
   }, 60_000);
 
   test("uses a tool, and a long result reaches it cut", async () => {

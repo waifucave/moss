@@ -2,14 +2,16 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { S } from "../strings";
 
-export function Cut({ height, children, foot }: {
+export function Cut({ height, whole: first = false, children, foot }: {
   /** How much shows before "Show more", in points. */
   height: number;
+  /** All of it at first. */
+  whole?: boolean;
   children: ReactNode;
   /** Beside "Show more": what else there is to do or to say. */
   foot?: ReactNode;
 }) {
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(first);
   const [long, setLong] = useState(false);
   const id = useId();
   const body = useRef<HTMLDivElement>(null);

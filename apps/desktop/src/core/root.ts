@@ -7,6 +7,7 @@ import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
+import { giveKeyboard } from "./keyboard";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
@@ -67,7 +68,7 @@ function connecting() {
       settings(devices) {
         afterConnection = devices ? "day-devices" : "day-settings";
         const detail = host.querySelector("p");
-        if (detail) detail.textContent = devices ? "Environments need the local engine. Devices will open when it connects." : "Settings will open when the local engine connects.";
+        if (detail) detail.textContent = devices ? "Devices opens as soon as MOSS Code has started." : "Settings opens as soon as MOSS Code has started.";
       },
     });
   }
@@ -121,9 +122,15 @@ function releaseWords(n: ReleaseNoticeView): { text: string; action?: { label: s
 const releaseBanner = document.getElementById("moss-release")!;
 /** The release notice as a banner over a shell that is showing (the older app that is already open, updating itself). */
 async function drawRelease(): Promise<void> {
-  const state = await root.call("registry.state").catch(() => undefined) as { release?: ReleaseNoticeView } | undefined;
+  const state = await root.call("registry.state").catch(() => undefined) as { release?: ReleaseNoticeView; away?: boolean; down?: boolean } | undefined;
   releaseBanner.replaceChildren();
   // With no shell mounted the stage's note says it (renderOrNote); the banner is for a shell that is showing.
+  if (state?.release === undefined && state?.away === true && shown !== undefined && info.context.surface === undefined) {
+    // The engine went while the window was at work: the window can't know what happened since.
+    releaseBanner.hidden = false;
+    releaseBanner.append(t(state.down === true ? "root.down" : "root.away"));
+    return;
+  }
   if (state?.release === undefined || shown === undefined) { releaseBanner.hidden = true; return; }
   const w = releaseWords(state.release);
   releaseBanner.hidden = false;
@@ -208,20 +215,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
       change();
       return frame.contentWindow?.postMessage("moss:here", "*");
     }
-    frame.inert = false;
-    frame.style.pointerEvents = "none";
-    const taken = (e?: MessageEvent) => {
-      if (e !== undefined && (e.source !== frame.contentWindow || e.data !== "moss:taken")) return;
-      window.removeEventListener("message", taken);
-      clearTimeout(limit);
-      // Loaded again meanwhile: the one after it has its own change.
-      if (!frame.isConnected) return;
-      if (document.activeElement !== frame) frame.focus();
-      change();
-    };
-    const limit = setTimeout(() => taken(), 1_000);
-    window.addEventListener("message", taken);
-    frame.contentWindow?.postMessage("moss:keyboard", "*");
+    giveKeyboard(frame, change);
   };
   const change = () => {
     frame.style.opacity = "";
@@ -283,7 +277,7 @@ async function render(): Promise<void> {
         connecting();
         const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t verify the local engine." : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t connect safely. Quit it and open it again." : undefined);
         syncDrag();
         return;
       }

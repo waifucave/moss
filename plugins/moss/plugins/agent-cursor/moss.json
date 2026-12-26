@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Cursor",
-  "description": "Cursor's CLI (`cursor-agent acp`) as an agent bots can delegate to.",
+  "description": "Cursor's agent for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

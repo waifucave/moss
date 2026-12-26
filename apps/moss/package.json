@@ -12,6 +12,7 @@
     "build": "bun run scripts/build.ts",
     "dist": "bun run scripts/build.ts && electron-builder --dir --publish never",
     "render": "bun run scripts/render.ts",
+    "mock": "bun run mock/serve.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.window.json && tsc --noEmit -p tsconfig.tools.json"
   },

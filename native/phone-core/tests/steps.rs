@@ -41,11 +41,11 @@ fn a_step_that_is_no_text_is_other() {
 #[test]
 fn an_answers_bubbles_come_as_they_are_written() {
     let i = engine::session_item(&fixture("reply_bubble")).expect("reply_bubble decodes");
-    assert_eq!(i.kind, ItemKind::ReplyBubble { text: "Egg fried rice. It takes ten minutes and one pan.\n\n".into(), first: true });
+    assert_eq!(i.kind, ItemKind::ReplyBubble { text: "Egg fried rice. It takes ten minutes and one pan.\n\n".into(), first: true, reply_to: None });
     let bubble = |v: Value| engine::session_item(&v).expect("an item").kind;
     let of = |text: Value, first: Value| bubble(json!({ "type": "reply_bubble", "seq": 4, "sessionId": "s1", "ts": 9, "text": text, "first": first }));
     // Its blank lines and marks are kept: the pieces joined are the answer.
-    assert_eq!(of(json!("You need:\n\n- **Rice**\n\n"), json!(false)), ItemKind::ReplyBubble { text: "You need:\n\n- **Rice**\n\n".into(), first: false });
+    assert_eq!(of(json!("You need:\n\n- **Rice**\n\n"), json!(false)), ItemKind::ReplyBubble { text: "You need:\n\n- **Rice**\n\n".into(), first: false, reply_to: None });
     for (text, first) in [(json!(""), json!(true)), (json!(7), json!(true)), (json!("Rice"), Value::Null)] {
         assert!(matches!(of(text, first), ItemKind::Other { .. }));
     }

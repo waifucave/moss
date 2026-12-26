@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { queuedText, queueFileWrite } from "../file-writes";
 import { join } from "node:path";
-import type { SessionEvent } from "@waifucave/moss-protocol";
+import { agentErrorText, type SessionEvent } from "@waifucave/moss-protocol";
 import type { ModelRole } from "../settings";
 import { agentErrorDetail, readableFailureText } from "../projector/errors";
 
@@ -330,7 +330,7 @@ export class RoleHealthRegistry {
  */
 export function recordDispatchOutcome(event: SessionEvent, tag: string, roleHealth: RoleHealthRegistry): void {
   if (event.type === "agent_error") {
-    const classified = classifyDispatchAgentError(event.code, event.message);
+    const classified = classifyDispatchAgentError(event.code, agentErrorText(event));
     if (classified !== undefined) roleHealth.recordFailure("pins.dispatch", tag, classified);
   } else if (event.type === "turn_completed" && event.stopReason === "end_turn") {
     roleHealth.recordSuccess("pins.dispatch");

@@ -14,9 +14,8 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
-/** One panel: the download card until its editor is there, then the canvas with a strip over it. An editor MOSS
- *  builds itself (`app.bundled`) has no download: it starts from the plugin's own folder, in MOSS's look (the layer's
- *  tokens, live), its own chrome off. */
+/** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS
+ *  (`app.bundled`) and starts from the plugin's own folder, in MOSS's look (the layer's tokens, live), its own chrome off. */
 export function OfficePanel({ aside, save, app, documentId, usedLast, session, editor, bundle }: { /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; onDirty(dirty: boolean): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const own = usePluginApi();
   const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
@@ -92,7 +91,7 @@ function DownloadCard({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl
   return (
     <section className="office__card" aria-label={`${app.title}: get the editor`}>
       <h2 className="office__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p>{app.title} runs {app.kind} in this panel.{app.bundled === undefined ? ` It downloads once, ${aboutSize(view.size)}, from ${app.source}.` : ""}</p>
       <p className="office__credit">{creditOf(app)}</p>
       {view.fetched === "fetching" ? (
         <div className="office__progress" data-office-progress="">

@@ -5,8 +5,11 @@ public struct MessagePage: Hashable, Sendable {
     public var session: String
     public var messages: [ChatMessage]
     public var hasMore: Bool
-    public init(session: String, messages: [ChatMessage], hasMore: Bool = false) {
-        self.session = session; self.messages = messages; self.hasMore = hasMore
+    /// The stretch of the log it covers, its first and last place; `nil` where the client doesn't say.
+    public var low: Int64?
+    public var high: Int64?
+    public init(session: String, messages: [ChatMessage], hasMore: Bool = false, low: Int64? = nil, high: Int64? = nil) {
+        self.session = session; self.messages = messages; self.hasMore = hasMore; self.low = low; self.high = high
     }
 }
 
@@ -20,6 +23,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
+    /// It keeps reactions, and which message a reply answers, for every message that has an id there (`ChatMessage.message`).
+    var keepsReplies: Bool { get }
 
     /// Pairing. `code` is the text of the QR the computer shows (`device.pair.begin`'s `qr`); the proposal holds the
     /// four words both screens show. `confirmPairing` is the person's yes when the words agree.
@@ -29,12 +34,22 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Remote viewers can read a bot's routines and current activity.
     func routines(bot: String) async throws -> RoutineListing
+    /// What a bot did by itself (`bot.looks`), by its conversation's session.
+    func looks(session: String) async throws -> OwnWorkListing
+    /// What a bot remembers (`memory.list`, `memory.read`), to read.
+    func memory(bot: String) async throws -> [BotMemoryFile]
+    func memoryText(bot: String, path: String) async throws -> String
+    /// What a bot is looking at now; no engine serves a phone this yet.
+    func screenNow(bot: String) async throws -> BotScreenNow?
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     /// `bot.conversation`: a page of the bot's one conversation, newest last.
     func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// The same, before the place `from` in the log (a page's `low`) where one is known, and read on back until it reaches the place `back`;
+    /// with none, until it holds a message, or the beginning.
+    func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage
     /// Read history for search without changing a transcript's live subscription or position.
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
@@ -62,15 +77,24 @@ public protocol EngineClient: AnyObject, Sendable {
     func memberActivity(session: String) async throws -> String?
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// As `conversation`'s.
+    func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage
 
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// The same message, as an answer to a message of a bot's conversation (`ChatMessage.message`); `on`: the bubble of it that was held.
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws
+    /// `session.react`: the person's reaction to one piece of a message of a bot's conversation; `emoji` `nil` takes it back. `words`: what the piece says, so
+    /// the bot is told what was meant.
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
+    /// `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded.
+    func thread(session: String, message: String) async throws -> MessagePage
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
     /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
     func messageBox(session: String) async throws -> MessageBox
-    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id.
+    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made.
     @discardableResult
     func act(session: String, _ act: BoxAct) async throws -> String?
     /// `session.interrupt`: Stop.
@@ -106,6 +130,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    /// A small picture of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. nil: there is none now.
+    func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
@@ -148,11 +174,18 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
     func secretPending() async throws -> [PrivatePrompt]
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool
+    /// `unlock.about` and `unlock.enter`: a card that asks to unlock an environment's screen, and the password typed on it, sealed by the phone's core. Nil: it was
+    /// taken; else the card's words for why not.
+    func unlockAbout(card: String) async throws -> UnlockAbout?
+    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or nil removes it. Throws
+    /// `KeyNeedsUpdate`, having sent nothing, for an environment whose MOSS is older, and `NotSaved` for anything else.
+    func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry
     /// What Settings does on the paired environment beside the list (`HostRequest`). Throws `HostSettingsNotOffered` on an older
     /// MOSS and `SettingsRefused` with the engine's words when it says no.
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A
@@ -207,6 +240,8 @@ public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
     case title(String), pinned(Bool), archived(Bool)
+    /// Under another session in the list, or at the top level.
+    case under(String?)
 
     public func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
@@ -214,6 +249,7 @@ public enum SessionEdit: Sendable, Encodable {
         case .title(let title): try value.encode(["title": title])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
+        case .under(let session): try value.encode(["under": session])
         }
     }
 }
@@ -251,7 +287,15 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage { try await conversation(bot: bot, before: before, limit: limit) }
+    func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage { try await history(session: session, before: before, limit: limit) }
+    var keepsReplies: Bool { false }
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+    }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw RepliesNotOffered() }
+    func thread(session: String, message: String) async throws -> MessagePage { throw RepliesNotOffered() }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
     @discardableResult
@@ -270,6 +314,10 @@ public extension EngineClient {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
+    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
+    func memory(bot: String) async throws -> [BotMemoryFile] { [] }
+    func memoryText(bot: String, path: String) async throws -> String { "" }
+    func screenNow(bot: String) async throws -> BotScreenNow? { nil }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
@@ -307,6 +355,8 @@ public extension EngineClient {
     /// A client that doesn't offer the one settings list reads as an older MOSS.
     func secretPending() async throws -> [PrivatePrompt] { [] }
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
+    func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
+    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
@@ -314,6 +364,7 @@ public extension EngineClient {
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }

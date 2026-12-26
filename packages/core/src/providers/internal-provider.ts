@@ -42,6 +42,7 @@
  * does not itself declare.
  */
 import type { SecretStore } from "../auth/secret-store";
+import { accountProviders } from "../runtime-sdk/account-use";
 import { credentialInventory } from "../runtime-sdk/keychain";
 import { internalEffortNoEscalationFor, rowForTag } from "../runtime-sdk/provider-selection";
 import { providerBaseUrlFor, REASONING_EFFORTS, type Settings } from "../settings";
@@ -139,7 +140,8 @@ export function buildInternalProvider(cfg: {
 }): { provider: Provider } | { refusal: InternalProviderBuildRefusal } {
   const { providerId } = cfg;
   const account = internalCredentialAccountFor(providerId);
-  if (account === undefined) {
+  const byAccount = accountProviders().has(providerId);
+  if (account === undefined && !byAccount) {
     return { refusal: { code: "provider-unsupported", detail: `${providerId} has no credential slot on this daemon` } };
   }
   const adapter = internalAdapterFor(providerId, cfg.testBackendUrl === undefined ? {} : { tokenUrl: `${cfg.testBackendUrl}/oauth/token` });
@@ -173,8 +175,8 @@ export function buildInternalProvider(cfg: {
     adapter,
     context: {
       connection: { providerId, ...(baseUrl === undefined ? {} : { baseUrl }), ...(local ? { local: true } : {}) },
-      credentials: credentialStoreOverSecretStore(cfg.secrets, cfg.renewal !== undefined && cfg.renewal.handles(account) ? cfg.renewal : undefined),
-      authRef: { kind: "keychain", account },
+      credentials: credentialStoreOverSecretStore(cfg.secrets, cfg.renewal !== undefined && account !== undefined && cfg.renewal.handles(account) ? cfg.renewal : undefined),
+      authRef: account === undefined ? { kind: "none" } : { kind: "keychain", account },
       stallTimeoutMs: 60_000,
       log: () => {},
     },

@@ -2,7 +2,7 @@
   "manifest": 1,
   "name": { "en": "waifucave forwarder" },
   "description": {
-    "en": "Brings your routines' webhooks from hooks.waifucave.com to the computer that holds each routine. Each webhook is encrypted to your computers when it arrives and deleted once delivered; one held for a computer that is away waits up to 7 days."
+    "en": "Brings your routines' webhooks from hooks.waifucave.com to the environment that holds each routine. They are encrypted to your environments and deleted once delivered; one for an environment that is off waits up to 7 days."
   },
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun", "start": "each" },

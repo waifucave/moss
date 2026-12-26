@@ -8,7 +8,7 @@ import type { TerminalInputEvent } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { TerminalPanel, TerminalTabs } from "./TerminalPanel";
+import { TerminalAway, TerminalPanel, TerminalTabs } from "./TerminalPanel";
 import { folderName, oscTitle } from "./title";
 import { kept, screenOf } from "./screen";
 import type { TerminalTab } from "./types";
@@ -21,7 +21,9 @@ export interface TerminalEntryProps {
    *  The host's handle for closing it (its shell ends) is set while this view is mounted. */
   single?: { control: { current: { close(): void } | null } };
   /** The terminal the session's agent opened that this view shows, by the name the agent gave it. */
-  agentTab?: { id: string; title: string };
+  agentTab?: { id: string; title: string; /** Its environment, while that can't be reached. */ away?: string };
+  /** When the person came to type in it (ms): the cursor goes there. */
+  typeAsk?: number;
 }
 
 /** The terminal's size on open; the view resizes it once it is laid out. */
@@ -102,6 +104,14 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [term, props.session, props.agentTab?.id]);
 
+  // Its environment is back, and it wasn't there to be joined before.
+  const away = props.agentTab?.away, wasAway = useRef(away);
+  useEffect(() => {
+    if (wasAway.current !== undefined && away === undefined && active === undefined && props.agentTab !== undefined) void join(props.agentTab);
+    wasAway.current = away;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [away]);
+
   // The name the agent gives it with its next command.
   const agentTitle = props.agentTab?.title;
   useEffect(() => {
@@ -141,7 +151,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   // As a host's tab, the tab is titled with what this terminal shows.
   useTabTitle(props.single !== undefined && active !== undefined ? shows[active] : undefined);
 
-  if (!active) return null;
+  if (!active) return away === undefined ? null : <TerminalAway environment={away} />;
   return (
     <>
       {props.single === undefined && (
@@ -153,7 +163,9 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
         tabs={tabs}
         active={active}
         chunks={chunks}
-        onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)}
+        {...(away === undefined ? {} : { away })}
+        {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
+        onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.catch(() => undefined)}
       />
     </>
   );

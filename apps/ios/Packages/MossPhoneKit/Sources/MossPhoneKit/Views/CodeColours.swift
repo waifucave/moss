@@ -32,7 +32,7 @@ enum CodeColours {
         add("javascript js jsx mjs", "js", "JavaScript"); add("ts tsx typescript", "js", "TypeScript"); add("java", "js", "Java"); add("php", "js", "PHP"); add("dart", "js", "Dart")
         add("css", "js", "CSS"); add("scss", "js", "SCSS"); add("swift", "swift", "Swift"); add("rust rs", "rust", "Rust"); add("go golang", "go", "Go"); add("c h", "c", "C")
         add("cpp c++ cc", "c", "C++"); add("cs csharp", "c", "C#"); add("objc", "c", "Objective-C"); add("kotlin kt", "kotlin", "Kotlin"); add("python py", "python", "Python")
-        add("ruby rb", "ruby", "Ruby"); add("bash sh shell zsh fish", "shell", "Shell"); add("sql", "sql", "SQL"); add("json jsonc", "data", "JSON"); add("yaml yml", "data", "YAML")
+        add("ruby rb", "ruby", "Ruby"); add("bash sh shell zsh fish", "shell", "Shell"); add("powershell pwsh ps1", "shell", "PowerShell"); add("sql", "sql", "SQL"); add("json jsonc", "data", "JSON"); add("yaml yml", "data", "YAML")
         add("toml", "data", "TOML"); add("html", nil, "HTML"); add("xml", nil, "XML"); add("markdown md", nil, "Markdown"); add("diff", nil, "Diff"); add("text txt plain plaintext", nil, "Text")
         return out
     }()
@@ -85,9 +85,9 @@ enum CodeColours {
         }
         switch kind {
         case .keyword: return both(0x7D3F98, 0xB68ACD)
-        case .string: return both(0x2F6B3A, 0x9CC79B)
+        case .string: return both(0x376A14, 0xA9EA7B)
         case .number: return both(0x0B6B6B, 0x84D0D0)
-        case .call: return both(0x6F5A00, 0xD6C784)
+        case .call: return both(0x1D5F9E, 0x7CBCF8)
         case .type: return both(0x8A5220, 0xDBB28B)
         case .comment: return UIColor(Theme.subtle)
         }

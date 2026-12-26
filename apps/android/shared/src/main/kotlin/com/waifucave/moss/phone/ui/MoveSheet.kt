@@ -73,6 +73,7 @@ internal fun MoveSheet(moving: () -> MoveModel, open: (String) -> Unit, close: (
                             line(if (names.size == 1) "The folder you added, ${names[0]}, stays where it is: the chat can't open it from there."
                                 else "The folders you added, ${names.joinToString(", ")}, stay where they are: the chat can't open them from there.")
                         }
+                        s.left.forEach { line(it) }
                         if (s.agent == "silent") quiet("Its agent didn't answer, so this list is from the record.")
                         if (!s.note.isNullOrEmpty()) Folded("What its agent says") { quiet(s.note) }
                         Things(s.things, model)

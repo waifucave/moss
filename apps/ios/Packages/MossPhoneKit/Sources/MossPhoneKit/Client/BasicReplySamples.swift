@@ -38,6 +38,19 @@ enum BasicReplySamples {
                 "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
                 "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
                 "Want me to turn it into a shopping list?"])
+        // A report of four short paragraphs, one with line breaks and one with a list; another message right after it; a reply to the report, a
+        // reaction on its second bubble. The desktop's and Android's own pictures show the same.
+        case "basic-words-report":
+            let report = "Your site runs at the new place now. Two things didn't come along.\n\nThey are still at the old host:\nthe guestbook\nthe mailing list\n\nTo bring them over I need:\n\n- your password there\n- a yes to 12 euros a month\n\nCan you sign in there today?"
+            var all = [ChatMessage(id: "report-1", role: .user, text: "How is the move of the club's website going?", at: SampleData.ago(400)),
+                       ChatMessage(id: "report-2", role: .bot, text: report, at: SampleData.ago(320)),
+                       ChatMessage(id: "report-3", role: .bot, text: "The old site stays up until Friday, so nobody notices anything.", at: SampleData.ago(300)),
+                       ChatMessage(id: "report-4", role: .user, text: "Yes, tonight after eight.", at: SampleData.ago(200)),
+                       ChatMessage(id: "report-5", role: .bot, text: "Good. I'll remind you at eight.", at: SampleData.ago(100))]
+            all[1].reactions = ["1": "👍"]
+            all[3].answers(ReplyLink(id: "report-2", thread: "report-2", said: .init(mine: false, text: report), on: .init(piece: "3", words: "Can you sign in there today?")))
+            all[4].answers(ReplyLink(id: "report-4", thread: "report-2", said: .init(mine: true, text: all[3].text)))
+            return all
         case "basic-words-list":
             return said("What do I need for it?", [
                 "Not much, and you may have most of it at home.",
@@ -50,12 +63,10 @@ enum BasicReplySamples {
                 "I'd take the one at 9:35: you arrive before lunch."])
         case "basic-words-all":
             return said("Can you show all the moss-bot stuff you have", [
-                "Here are the five forms I can use. I've shown the three I can demo right now.",
-                "**1. Choices.** Tap a button and it sends those exact words.",
-                part(#"{"type":"choices","items":["Morning","Afternoon","Evening"]}"#),
-                "**2. Links.** Tap to open a real public web page.",
+                "Here are the four forms I can use. I've shown the two I can demo right now.",
+                "**1. Links.** Tap to open a real public web page.",
                 part(#"{"type":"links","items":[{"title":"Serious Eats","caption":"Recipes and kitchen science","url":"https://www.seriouseats.com/"},{"title":"BBC Good Food","caption":"Everyday recipes","url":"https://www.bbcgoodfood.com/"}]}"#),
-                "**3. Map.** Pins for places I know.",
+                "**2. Map.** Pins for places I know.",
                 part(#"{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"#),
                 "Photos and a coding session are the other two: I need a picture or a session to show them."])
         // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
@@ -83,11 +94,11 @@ enum BasicReplySamples {
             prompt = "Open the session for the settings changes."
             data = #"{"type":"session","id":"c2","title":"Move the settings page"}"#
         case "basic-photos":
-            prompt = "Show me the icon options."
-            data = #"{"type":"photos","items":[{"file":1,"title":"Ball","caption":"The original expression"},{"file":2,"title":"Wink","caption":"One eye closed"}]}"#
-            files = [1,2].map { i in
-                ChatReplyFile(n: i, name: "Icon \(i)", picture: true, state: "ok",
-                              preview: UIImage(named: "AppIconPreview\(i)")?.pngData()?.base64EncodedString())
+            prompt = "Which places have a view of the water?"
+            data = #"{"type":"photos","items":[{"file":1,"title":"Harbour house","caption":"Two rooms, right at the water"},{"file":2,"title":"Lighthouse room","caption":"One bed, high up"},{"file":3,"title":"Dune cabin"}]}"#
+            // One of them stands upright: each keeps its shape.
+            files = [("Harbour house.jpg", 0.54, false), ("Lighthouse room.jpg", 0.62, true), ("Dune cabin.jpg", 0.08, false)].enumerated().map { i, p in
+                ChatReplyFile(n: i + 1, name: p.0, picture: true, state: "ok", preview: SampleData.picture(p.1, night: p.2, tall: p.2))
             }
         case "basic-map":
             prompt = "Show me a few stops for a walk in Lisbon."

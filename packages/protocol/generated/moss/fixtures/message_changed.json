@@ -1,0 +1,9 @@
+{
+  "type": "message_changed",
+  "seq": 25,
+  "sessionId": "s_alpha",
+  "ts": 1781270013000,
+  "message": "m18-k3f9z",
+  "of": 18,
+  "text": "The train leaves at 9:40, not 9:14."
+}

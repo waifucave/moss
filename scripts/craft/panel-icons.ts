@@ -1,4 +1,4 @@
-// Control names for the seven editors outside icons.json (Sheets and Design are there).
+// Control names for the eight editors outside icons.json (Sheets and Design are there).
 // A name belongs to a particular source revision. Only the MOSS kit contributes geometry.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ export type Panel = keyof typeof panels;
 export const panelNames = Object.keys(panels) as Panel[];
 
 /** Editors that look their icons up by name in craft-libs' registry (and those of the page's own set beside it). */
-export function registryPanel(id: string): id is "vectorcraft" | "pdfcraft" | "wordcraft" {
-  return id === "vectorcraft" || id === "pdfcraft" || id === "wordcraft";
+export function registryPanel(id: string): id is "vectorcraft" | "pdfcraft" | "wordcraft" | "photocraft" {
+  return id === "vectorcraft" || id === "pdfcraft" || id === "wordcraft" || id === "photocraft";
 }
 
 /** Editors whose icons are an enum of their own, one drawing a variant. */
@@ -37,9 +37,10 @@ export function checkVectorKeys(registry: string, controls: ReadonlyMap<string, 
     throw new Error("The Vector panel column needs 22 distinct drawings");
 }
 
-export function checkBundledRegistry(id: "vectorcraft" | "pdfcraft" | "wordcraft", source: string, controls: ReadonlyMap<string, string>, glyphs = "") {
+export function checkBundledRegistry(id: "vectorcraft" | "pdfcraft" | "wordcraft" | "photocraft", source: string, controls: ReadonlyMap<string, string>, glyphs = "") {
   if (id === "vectorcraft") checkVectorKeys(source, controls);
   else if (id === "pdfcraft") checkNames("PDF", source, /^\s*icon!\(\s*"([\w.-]+)"/gm, 91, controls);
+  else if (id === "photocraft") checkNames("Photo", source, /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 48, controls);
   else {
     checkNames("Documents", source, /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 328, controls);
     checkNames("formatting", glyphs, /\bTextIcon\("([\w.-]+)"\)/g, 62, panelControls("wordcraft"));

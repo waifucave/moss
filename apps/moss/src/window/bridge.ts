@@ -16,6 +16,16 @@ export function bridge(): MossBridge {
 
 /** A time beside a row or a bubble: "now", minutes, the hour today, the day this week, else the date. A time to come
  *  (a routine's next run) is its hour today, else its day and hour. */
+/** The centred line over a stretch of messages, as on the iPhone and the iPad: "Today 10:00", "Yesterday 10:00", then the day. */
+export function dividerTime(at: number, now: number = Date.now()): string {
+  const then = new Date(at), hour = then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (t: number): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days === 0) return `Today ${hour}`;
+  if (days === 1) return `Yesterday ${hour}`;
+  return `${then.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${hour}`;
+}
+
 export function shortTime(at: number, now: number = Date.now()): string {
   const d = now - at;
   if (d < -60_000) {

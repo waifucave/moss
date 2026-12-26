@@ -25,6 +25,8 @@ public final class CardsModel {
     let privateEntries: PrivateEntries
     /// The icons of the apps its cards ask about.
     public let icons: AppIcons
+    /// The cards that ask to unlock an environment's screen.
+    let unlocks: UnlockCards
     public private(set) var cards: [Card] = []
     public private(set) var answering: Set<String> = []
     public private(set) var notes: [String: CardNote] = [:]
@@ -57,6 +59,7 @@ public final class CardsModel {
                 settleWait: Duration = .milliseconds(1200)) {
         privateEntries = PrivateEntries(client: client)
         icons = AppIcons(client: client)
+        unlocks = UnlockCards(client: client)
         self.client = client; self.app = app; self.now = now; self.settleWait = settleWait
     }
     // MARK: What counts as on screen
@@ -92,6 +95,9 @@ public final class CardsModel {
     public private(set) var appActive = true
     /// The surfaces presented now: settled, in front, the app active. Only their viewport is handed to the cards.
     public private(set) var presentedSurfaces: Set<String> = []
+    /// How often a surface came to stand presented. It can leave and come back between two draws of the view, which then sees no change of the viewport;
+    /// this count still changes, so what was reported before, and dropped with the surface's old place, is reported again.
+    public private(set) var presentations: [String: Int] = [:]
     /// Per surface, the frame it waits for: the view presents a frame and answers `framePresented(_:ticket:)`.
     public private(set) var frameRequest: [String: Int] = [:]
 
@@ -119,7 +125,7 @@ public final class CardsModel {
     }
     /// The surface left the screen (or its conversation is reloaded): nothing from it counts.
     public func surfaceGone(_ id: String) {
-        surfaces[id] = nil; presentedSurfaces.remove(id); frameRequest[id] = nil
+        surfaces[id] = nil; presentedSurfaces.remove(id); presentations[id] = nil; frameRequest[id] = nil
     }
     /// The app's scene phase: only an active app's surfaces count.
     public func setAppActive(_ active: Bool) {
@@ -155,6 +161,18 @@ public final class CardsModel {
         surfaces[id] = s
         requestFrame(id)
     }
+    /// Answers a surface's request for a frame, and any that was made while that frame was on its way. A view is told once of what changes twice in one
+    /// frame, so the later request may reach nobody: it is found here, or the surface would never settle and the card take no yes.
+    func present(_ id: String, from first: Int, frame: @MainActor () async -> Void) async {
+        var ticket = first
+        while true {
+            await frame()
+            guard !Task.isCancelled else { return }
+            framePresented(id, ticket: ticket)
+            guard let next = frameRequest[id], next != ticket else { return }
+            ticket = next
+        }
+    }
     /// The view's word that a frame was presented after the request `ticket`. A request made before the surface last
     /// changed is stale and ignored. An unsettled surface whose layout held settles; a settled one counts its reports.
     public func framePresented(_ id: String, ticket: Int) {
@@ -167,6 +185,7 @@ public final class CardsModel {
             s.settled = true
             surfaces[id] = s
             presentedSurfaces.insert(id)
+            presentations[id, default: 0] += 1
             return
         }
         let held = s.pending; s.pending = []
@@ -262,6 +281,7 @@ public final class CardsModel {
         for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)) }
         for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { opened[id] = nil; settleTasks[id]?.cancel(); settleTasks[id] = nil; settling.remove(id) }
         settle(moved)
+        unlocks.keepOnly(Set(new.map(\.id)))
     }
 
     /// Cards still waiting for an answer (not expired, not answered elsewhere).
@@ -341,16 +361,22 @@ public final class CardsModel {
         return kids.map(\.id).filter { isTicked($0, of: card) }
     }
 
-    public func answer(_ card: Card, with option: CardOption) async {
+    public func answer(_ card: Card, with option: CardOption) async { await answer(card, with: option, password: nil, keep: false) }
+    /// With the password typed on a card that asks to unlock a screen: it goes first, sealed, and the answer only once it was right.
+    func answer(_ card: Card, with option: CardOption, password: String?, keep: Bool) async {
         // Only the card as it is on screen now, whole, every cut field opened, and not inside its wait.
         guard cards.contains(card), mayAnswer(card, with: option) else { return }
         answering.insert(card.id)
         defer { answering.remove(card.id) }
+        if option.kind == .approve, unlocks.about[card.id]?.field == true {
+            guard let password, await unlocks.enter(password, keep: keep, for: card), cards.contains(card) else { return }
+        }
         do {
             answeredHere.insert(card.id)
             try await client.answer(card: card, option: option, children: children(for: card, with: option))
             replace(with: cards.filter { $0.id != card.id })
             notes[card.id] = nil
+            if option.kind != .deny { await findSetUp(card) }
         } catch let e as CardAnswerError {
             answeredHere.remove(card.id)
             switch e {
@@ -364,6 +390,19 @@ public final class CardsModel {
             answeredHere.remove(card.id)
             notes[card.id] = .failed
         }
+    }
+
+    /// The connector a yes given on this phone wants to set up: its page opens, and this is empty again.
+    public private(set) var setUpAsked: SetUpPlace?
+    public func setUpOpened() { setUpAsked = nil }
+    /// "Set up GitHub?" leads to that connector's page, on the environment the card is of. Where that one can't be asked now, the card said where the steps are.
+    private func findSetUp(_ card: Card) async {
+        guard let row = card.accessRow, row.hasPrefix("connector:") else { return }
+        var there: String?
+        if let on = card.computer, let list = try? await client.settingsList(computer: nil), let at = list.first(where: { $0.computer == on }), !at.isSelf { there = on }
+        else if let on = card.computer, await client.hosts().contains(where: { !$0.isActive && $0.name == on }) { return }
+        let plugins = (try? await client.host(.plugins(there: there))) ?? []
+        setUpAsked = plugins.first { $0.setUp?.connector == String(row.dropFirst("connector:".count)) }.map { SetUpPlace(plugin: $0.id, there: there) }
     }
 
     /// Takes a settled card off the screen.

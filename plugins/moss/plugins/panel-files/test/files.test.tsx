@@ -28,6 +28,13 @@ describe("the files panel", () => {
     expect(screen.getByText("Listing…")).toBeTruthy();
   });
 
+  test("git's own store isn't among the files; the project's other dot files are", () => {
+    render(<FilesPanel root={ROOT} listing={{ ...LISTING, [ROOT]: [{ path: `${ROOT}/.git`, name: ".git", type: "dir" }, ...LISTING[ROOT]!] }} onOpen={() => undefined} />);
+    expect(screen.queryByRole("treeitem", { name: ".git" })).toBeNull();
+    expect(screen.getByRole("treeitem", { name: ".gitignore" })).toBeTruthy();
+    expect(screen.getByRole("treeitem", { name: ".github" })).toBeTruthy();
+  });
+
   test("a file opens in the viewer, with line numbers", () => {
     const onOpen = mock((_p: string) => undefined);
     const { rerender } = render(<FilesPanel root={ROOT} listing={LISTING} onOpen={onOpen} />);

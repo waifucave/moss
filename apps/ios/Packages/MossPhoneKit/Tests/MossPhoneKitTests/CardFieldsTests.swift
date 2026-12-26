@@ -260,6 +260,7 @@ final class CardFieldsTests: XCTestCase {
         model.surface("s", inFront: true)
         model.layout("s", top, userScrolling: false); frame(model, "s")
         XCTAssertTrue(model.isPresented("s"))
+        XCTAssertEqual(model.presentations["s"], 1)
         model.sighted(card, on: "s")
         let ticket = model.frameRequest["s"]
         model.layout("s", bottom, userScrolling: false)          // moved, same size
@@ -268,11 +269,31 @@ final class CardFieldsTests: XCTestCase {
         frame(model, "s")
         XCTAssertFalse(model.mayAnswer(card), "the report from before the move is dropped, the stale frame ignored")
         XCTAssertTrue(model.isPresented("s"), "settled again at its new place")
+        XCTAssertEqual(model.presentations["s"], 2, "which tells the cards to report again, however quickly it came back")
         // The person's own scroll moves it too, and they are looking: a report then counts.
         model.layout("s", top, userScrolling: true)
         XCTAssertTrue(model.isPresented("s"), "the person's drag does not unsettle it")
         model.sighted(card, on: "s"); frame(model, "s")
         XCTAssertTrue(model.mayAnswer(card))
+    }
+
+    /// The surface moves again while the frame it asked for is on its way, and the view isn't told of the new request: it settles all the same.
+    @MainActor
+    func testARequestTheViewWasNotToldOfIsAnsweredToo() async throws {
+        let (model, card) = await tallModel()
+        let size = CGSize(width: 400, height: 900)
+        func at(_ height: CGFloat) -> CardsModel.SurfaceLayout { .init(contentSize: size, visible: CGRect(x: 0, y: 0, width: 400, height: height)) }
+        model.surface("s", inFront: true)
+        model.layout("s", at(300), userScrolling: false)
+        var frames = 0
+        await model.present("s", from: try XCTUnwrap(model.frameRequest["s"])) {
+            frames += 1
+            if frames == 1 { model.layout("s", at(670), userScrolling: false) }
+        }
+        XCTAssertEqual(frames, 2)
+        XCTAssertTrue(model.isPresented("s")); XCTAssertNil(model.frameRequest["s"])
+        model.sighted(card, on: "s"); frame(model, "s")
+        XCTAssertTrue(model.sighted.contains(card.id + "#" + card.hash))
     }
 
     /// (c) A change of the content's size drops what was reported in that pass, for a cut part's last line too.

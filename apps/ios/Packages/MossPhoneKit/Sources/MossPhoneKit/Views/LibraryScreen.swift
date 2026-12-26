@@ -15,7 +15,9 @@ final class LibraryModel {
     private(set) var errorText: String?
     /// The one the person is asked about before it is deleted.
     var deleting: LibraryItem?
-    @ObservationIgnored private var next: String?
+    private var next: String?
+    /// The list goes on further back.
+    var hasMore: Bool { next != nil }
     @ObservationIgnored private var paging = false
     init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
 
@@ -60,8 +62,9 @@ final class LibraryModel {
         }
     }
     /// The last one shown came into view.
-    func more(after item: LibraryItem) async {
-        guard item.id == items.last?.id, let from = next, !paging else { return }
+    func more(after item: LibraryItem) async { if item.id == items.last?.id { await more() } }
+    func more() async {
+        guard let from = next, !paging else { return }
         paging = true
         defer { paging = false }
         let asked = query
@@ -70,6 +73,10 @@ final class LibraryModel {
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))
     }
+    /// The person stopped it (`KeptFiles.stop`): nothing went wrong.
+    @ObservationIgnored private var halted: Set<String> = []
+    func stopped(_ item: LibraryItem) -> Bool { halted.remove(Self.key(item)) != nil }
+    func stop(_ item: LibraryItem) { halted.insert(Self.key(item)); kept.stop(Self.key(item)) }
     func open(_ item: LibraryItem) async -> URL? { await kept.fetch(Self.key(item), kept: !item.kept.isEmpty, name: item.name, at: .library(id: item.id)) }
     /// What it is told by, as on a message's card: the library's id for one it keeps.
     static func key(_ item: LibraryItem) -> String { item.kept.first ?? item.id }

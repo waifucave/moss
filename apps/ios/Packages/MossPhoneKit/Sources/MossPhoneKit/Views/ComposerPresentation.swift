@@ -381,11 +381,14 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
 /// and the question are two pieces of one material.
 struct ComposerChrome: ViewModifier {
     @Environment(\.transcriptEdges) private var edges
+    @Environment(\.accessibilityReduceMotion) private var still
     /// Gutters, parametrized for the focus choreography: at rest the compact pill floats with a
     /// narrower width and 6 pt bottom breath; with the keyboard up the composer widens to 8 pt
     /// sides and retains a small 8 pt lift above the keyboard. Non-composer wearers (the question
     /// box) keep the resting values.
     var horizontal: CGFloat = 16
+    /// A change of this one slides the sides, with the keys that come up or go.
+    var widens = false
     var bottom: CGFloat = 6
     var radius: CGFloat = 22
 
@@ -399,6 +402,7 @@ struct ComposerChrome: ViewModifier {
             }
         }
         .padding(.horizontal, horizontal)
+        .animation(still || Motion.stillForTests ? nil : .smooth(duration: 0.28), value: widens)
         .padding(.bottom, bottom)
     }
 }

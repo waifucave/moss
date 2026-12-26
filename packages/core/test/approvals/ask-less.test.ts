@@ -258,11 +258,11 @@ describe("the broker at ask for risky actions", () => {
     expect(await safe.request(editOf(["/Users/k/Library/Preferences/p.plist"]))).toEqual({ allowed: true, by: "level", level: "ask-risky" });
   });
 
-  test("a .git or a PATH folder: a card at ask-risky and accept edits with no reviewer, no saved rule and no \"always\"; automatic runs it", async () => {
+  test("held to its drawn folders (a system whose levels open nothing), a .git or a PATH folder: a card at ask-risky and accept edits with no reviewer, no saved rule and no \"always\"; automatic runs it", async () => {
     for (const level of ["ask-risky", "accept-edits"] as const) {
       for (const path of ["/Users/k/code/proj/.git/hooks/pre-commit", "/Users/k/bin/ls"]) {
         let reviewed = 0;
-        const b = brokerAt(level, async () => { reviewed++; return "safe"; });
+        const b = brokerAt(level, async () => { reviewed++; return "safe"; }, { opensOn: () => "none" });
         const card = answerNext(b, "approve");
         expect(await b.request(editOf([path], { ruleKey: `builtin:Write(${path})` }))).toMatchObject({ allowed: true, by: "card" });
         const shown = await card;
@@ -271,7 +271,7 @@ describe("the broker at ask for risky actions", () => {
       }
     }
     // A rule saved for that key (before this, or by hand) answers nothing: the card comes again.
-    const b = brokerAt("ask-risky");
+    const b = brokerAt("ask-risky", undefined, { opensOn: () => "none" });
     const first = answerNext(b, "always");
     expect(await b.request(editOf(["/Users/k/Downloads/a.md"], { effect: "execute", ruleKey: "builtin:Write(/Users/k/bin/ls)" }))).toMatchObject({ allowed: true, remembered: true });
     await first;
@@ -571,7 +571,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
   };
   const levels: Record<string, Level> = { Studio: "ask-risky", Laptop: "automatic" };
   const check = botApprovalCheck(recorder, {
-    hostTools: () => ["SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Secrets", "SendMessage", "ListAgents", "TaskStop", "Agent", "AgentModels", "Glossary", "PluginValidate", "PluginStatus", "PluginInstall", "Suggest", "McpResources", "write_stdin", "get_file", "Routine"], bundledTool: bundled, toolPlugin: (_c, tool) => (tool.startsWith("mcp__web__") ? "moss/web" : undefined), readOnlyTool: readOnly, seenUrl: (c, u) => seen.seen(c.sessionId, u),
+    hostTools: () => ["SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Secrets", "SendMessage", "ListAgents", "TaskStop", "Agent", "AgentModels", "Glossary", "PluginValidate", "PluginStatus", "PluginInstall", "Suggest", "McpResources", "write_stdin", "get_file", "Routine", "MessagePerson", "EditMessage", "ReactToMessage", "SearchConversation", "ReadConversation"], bundledTool: bundled, toolPlugin: (_c, tool) => (tool.startsWith("mcp__web__") ? "moss/web" : undefined), readOnlyTool: readOnly, seenUrl: (c, u) => seen.seen(c.sessionId, u),
     fetchBudget: (c, u) => seen.take(c.sessionId, u), messageTarget: (_c, to) => targets[to], levelOf: (c) => levels[c],
   });
   const call = async (tool: string, input: Record<string, unknown>) => {
@@ -587,8 +587,11 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
     // write_stdin gives more input to a command exec_command already started and judged, one of this session's own: never a new command.
     // get_file copies a file this conversation was given into the session's own folder.
     // A routine runs at its environment's level or at its maker's lower one, never above unasked, and what it does is judged when it runs.
+    for (const doing of ["list", "read"]) expect([doing, await call("Routine", { do: doing, id: "x" })]).toMatchObject([doing, { effect: "read" }]);
     for (const t of ["TaskStop", "Agent", "write_stdin", "get_file", "Routine"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
-    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBot", "Glossary", "ListAgents", "MakeBot", "McpResources", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "Routine", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Suggest", "TaskStop", "attach_environment", "get_file", "list_environments", "transfer_files", "write_stdin"]);
+    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBot", "EditMessage", "Glossary", "ListAgents", "MakeBot", "McpResources", "MessagePerson", "PluginInstall", "PluginStatus", "PluginValidate", "ReactToMessage", "ReadConversation", "RequestAccess", "Routine", "SearchConversation", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Suggest", "TaskStop", "attach_environment", "get_file", "list_environments", "transfer_files", "write_stdin"]);
+    // A bot's talk with its own person: a message, a correction, a reaction, a look at their own conversation. Its words were never on a card.
+    for (const t of ["MessagePerson", "EditMessage", "ReactToMessage", "SearchConversation", "ReadConversation"]) expect([t, await call(t, {})]).toMatchObject([t, { effect: "read" }]);
     // A settings request owns its own change card. A command and web request go back to the broker at use.
     for (const t of ["Secrets", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet"]) {
       expect([t, await call(t, {})]).toMatchObject([t, { effect: "read" }]);

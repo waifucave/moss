@@ -125,7 +125,7 @@ object MarkdownTables {
 
     private fun escaped(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-    private fun line(words: List<MdInline>): String = words.filter { !it.muted }.joinToString("") { r ->
+    private fun line(words: List<MdInline>): String = words.joinToString("") { r ->
         var s = escaped(r.text).replace("\n", "<br>")
         if (r.code) s = "<code>$s</code>"
         if (r.strike) s = "<s>$s</s>"

@@ -19,7 +19,8 @@ import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plug
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import type { Clip } from "./clip";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
-import type { HelperIo, ScreenHelperStart } from "./helper";
+import type { DisplayHelper, DisplayHelperSays } from "./display";
+import type { HelperIo, HelperProcess, ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
 import { spawnHelperDirect, spawnHelperProcess, spawnProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
@@ -55,6 +56,41 @@ export async function copyHere(binary: string, clip: Clip, env: Record<string, s
   const code = await p.exited;
   clearTimeout(over);
   if (code !== 0) throw new Error("the clipboard couldn't be written");
+}
+
+/** Starts the helper that keeps the display on (`--awake`), for `DisplayKeeper`: the engine's own child, which needs no permission of macOS's and ends with
+ *  its input. `undefined`: this computer has no helper, or nobody is signed in to a desktop. */
+export async function startDisplayHelper(says: DisplayHelperSays, o: Pick<ScreenHelperOptions, "platform" | "execPath" | "realpath" | "exists" | "desktop" | "env"> = {}): Promise<DisplayHelper | undefined> {
+  const platform = o.platform ?? process.platform;
+  if (platform !== "darwin" && platform !== "win32" && platform !== "linux") return undefined;
+  const binary = bundledScreenBinary({ platform, ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
+  if (!(o.exists ?? existsSync)(binary)) return undefined;
+  const env = platform === "win32" ? windowsHelperEnv(o.env) : platform === "linux" ? (await (o.desktop ?? readDesktopSession)())?.env : {};
+  return env === undefined ? undefined : displayProcess([binary, "--awake"], env, says);
+}
+
+/** Starts what opens this Mac's lock screen (`--unlock`), for `MossScreenOpener`: MOSS Screen itself, so that macOS's permission is its own. `undefined`: there
+ *  is none here. */
+export function startUnlockHelper(io: HelperIo, o: Pick<ScreenHelperOptions, "platform" | "execPath" | "realpath" | "exists" | "mossHome" | "launch"> = {}): HelperProcess | undefined {
+  if ((o.platform ?? process.platform) !== "darwin") return undefined;
+  const binary = bundledScreenBinary({ platform: "darwin", ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
+  if (!(o.exists ?? existsSync)(binary)) return undefined;
+  return spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))(), ["--unlock"]);
+}
+
+/** The process behind it, by its command line (tests start a stand-in). */
+export function displayProcess(argv: string[], env: Record<string, string>, says: DisplayHelperSays): DisplayHelper {
+  let rest = "";
+  const utf8 = new TextDecoder();
+  const p = spawnProcess(argv, {
+    data: (chunk) => {
+      const lines = (rest + utf8.decode(chunk, { stream: true })).split("\n");
+      rest = lines.pop()!.slice(-4_096);
+      for (const l of lines) says.line(l);
+    },
+    exit: () => says.gone(),
+  }, undefined, { env, windowsHide: true });
+  return { look: () => { p.write(new TextEncoder().encode("look\n")); }, end: () => p.kill() };
 }
 
 /** The guide's program, inside the helper's app (`GUIDE_FILE`). */

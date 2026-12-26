@@ -1,7 +1,7 @@
 import Foundation
 import MossEngineClient
 import MossEngineCore
-import MossPhoneKit
+@testable import MossPhoneKit
 import OSLog
 import Security
 import SwiftUI
@@ -105,6 +105,70 @@ class EngineFlowTests: XCTestCase {
         print("IW receipt end \(name)")
     }
 
+    /// A side chat begun about an answer, on the real engine: it carries the answer's words over the question and is answered, and the session
+    /// it stands beside has nothing of it. `cannot`: a session whose agent can't hold one. (The menu of a held answer is a finger's: the fake
+    /// build's `SideChatUITests` presses it; this begins what it opens.)
+    @MainActor
+    private func asksBeside(in folder: String, on environment: String, cannot: String, client: any EngineClient) async throws {
+        func row(_ id: String) async -> SessionRow? { try? await client.sessions().first { $0.id == id } }
+        func said(_ id: String) async -> [ChatMessage] { ((try? await client.history(session: id, before: nil, limit: 60))?.messages ?? []).filter { $0.role == .user || $0.role == .agent } }
+        func shown(_ id: String) async throws -> ConversationModel {
+            let found = await row(id)
+            let model = ConversationModel(source: .session(try XCTUnwrap(found)), client: client)
+            model.opensSessions = true
+            await model.load()
+            await model.loadComposer()
+            try await eventually("what the agent can do") { model.box != nil && model.agent != nil }
+            return model
+        }
+        let id = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: folder))
+        try await client.send(session: id, text: "Which file first?", clientMessageId: UUID().uuidString, images: [], files: [])
+        try await eventually("the answer to ask about", seconds: 60) {
+            let there = await said(id), now = await row(id)
+            return there.contains { $0.role == .agent } && now?.status == .idle
+        }
+        let session = try await shown(id)
+        XCTAssertTrue(session.asksBeside)
+        let answer = try XCTUnwrap(session.messages.last { $0.role == .agent })
+        let before = await said(id)
+
+        let ask = SideAsk(session: id, about: answer.text, client: client)
+        ask.draft = "Why that one?"
+        let begun = await ask.send()
+        let chat = try XCTUnwrap(begun?.chat, ask.note ?? "")
+        XCTAssertNil(begun?.unsent, "the question went")
+        try await eventually("the side chat in the list") { await row(chat)?.sideOf == id }
+        try await eventually("its answer", seconds: 60) {
+            let there = await said(chat), now = await row(chat)
+            return there.contains { $0.role == .agent } && now?.status == .idle
+        }
+        let inChat = await said(chat)
+        XCTAssertEqual(inChat.map(\.role), [.user, .agent])
+        XCTAssertEqual(inChat.first?.text, "\u{201c}\(answer.text)\u{201d}\n\nWhy that one?")
+        XCTAssertEqual(inChat.last?.text, "Coding reply")
+        let after = await said(id)
+        XCTAssertEqual(after.map(\.id), before.map(\.id), "the session has nothing of it")
+        let sessions = SessionsListModel(client: client)
+        await sessions.load()
+        XCTAssertEqual(sessions.beside.of(id).map(\.id), [chat])
+        XCTAssertFalse(sessions.sessions.contains { $0.id == chat }, "it is its session's, never one of the list")
+        print("IW side chat: begun about an answer, its words quoted, answered; the session has nothing of it")
+
+        let other = try await shown(cannot)
+        let name = try XCTUnwrap(other.agent?.name)
+        XCTAssertFalse(other.asksBeside)
+        XCTAssertEqual(other.commands.first { $0.name == "btw" }?.off, SideAsk.off(name))
+        let refused = SideAsk(session: cannot, about: nil, client: client)
+        refused.draft = "Why that one?"
+        let none = await refused.send()
+        XCTAssertNil(none)
+        XCTAssertEqual(refused.note, "\(name) can't hold a side chat.", "the engine's own words")
+        XCTAssertEqual(refused.draft, "Why that one?")
+        await sessions.load()
+        XCTAssertEqual(sessions.beside.of(cannot).count, 0)
+        print("IW side chat: refused for an agent that can't hold one")
+    }
+
     /// A chat on the real engine: a folder given and taken back, a message written anew beside what was said, and the chat moved to another
     /// environment, where it goes on.
     @MainActor
@@ -150,6 +214,32 @@ class EngineFlowTests: XCTestCase {
         XCTAssertTrue(first.contains("Second question") && !first.contains("Second question, said better"), "the chat it was written anew from stays as it was")
         print("IW anew: a version up to the message, answered; the first one stays")
 
+        // A new session goes on from the first answer: it ends with it. What the agent can do is that environment's to say.
+        let agent = try await client.backends(on: "Studio").first { $0.id == "moss-code" }
+        XCTAssertEqual(agent?.branches, .answer)
+        let answer = try XCTUnwrap(conversation.first { $0.role == .agent })
+        let onward = try await client.act(session: id, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: answer.id)), .folder))
+        let branch = try XCTUnwrap(onward)
+        try await eventually("the new session in the list") { await row(branch)?.branchOf == id }
+        let kept = await said(branch)
+        XCTAssertEqual(kept.map(\.text), ["First question", answer.text])
+        // The same from an answer as it is heard, not read from the log: its place is the one the mark under it names.
+        let found = await row(branch)
+        let open = ConversationModel(source: .session(try XCTUnwrap(found)), client: client)
+        open.start()
+        try await eventually("the new session loaded") { open.offers != nil }
+        open.draft = "On from there"
+        let went = await open.send()
+        XCTAssertTrue(went)
+        try await eventually("its answer, live", seconds: 60) { !open.isRunning && open.messages.filter { $0.role == .agent }.count == 2 }
+        let heard = try XCTUnwrap(open.messages.last { $0.role == .agent })
+        try await eventually("at rest", seconds: 60) { await row(branch)?.status == .idle }
+        let onceMore = try await client.act(session: branch, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: heard.id)), .folder))
+        open.stopListening()
+        let third = await said(try XCTUnwrap(onceMore))
+        XCTAssertEqual(third.map(\.text), ["First question", answer.text, "On from there", heard.text])
+        print("IW branch: a new session from an earlier answer, answered, and one from an answer heard live")
+
         _ = try await harness.run("laptop")
         try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }
         try await eventually("Laptop's agents", seconds: 60) { (try? await client.backends(on: "Laptop"))?.contains { $0.id == "moss-code" } == true }
@@ -179,7 +269,32 @@ class EngineFlowTests: XCTestCase {
         let moved = await said(version).map(\.text)
         XCTAssertTrue(moved.contains("First question") && moved.contains("Second question, said better"), "\(moved)")
         try await say("And on Laptop", in: version)
+        let far2 = try await client.act(session: version, .branch(nil, .folder))
+        let onLaptop = try XCTUnwrap(far2)
+        try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
+    }
+
+    /// The MOSS folder of this very app, which the Files app shows whole: after a start it holds nothing at all; the engine puts a file in it and
+    /// reads one the person put there.
+    @MainActor
+    private func mossFolder(_ harness: Harness) async throws {
+        let files = FileManager.default, root = MossFolder.root
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: root.path(percentEncoded: false)).sorted() }
+        XCTAssertEqual(try names(), [], "nothing of the app's own is kept in the folder the person sees")
+        let long = String(repeating: "A line of a long file.\n", count: 40_000)
+        _ = try await harness.run("folderWrite", ["path": "Trip/plan.txt", "text": long])
+        XCTAssertEqual(try String(contentsOf: root.appending(path: "Trip/plan.txt"), encoding: .utf8), long)
+        try "Milk".write(to: root.appending(path: "Shopping.txt"), atomically: true, encoding: .utf8)
+        let read = try await harness.run("folderRead", ["path": "Shopping.txt"]) as? String
+        XCTAssertEqual(read, "Milk")
+        let seen = try await harness.run("folderNames") as? [String]
+        XCTAssertEqual(seen, ["Shopping.txt", "Trip"])
+        XCTAssertEqual(try names(), ["Shopping.txt", "Trip"])
+        let holds = await MossFolder.holds()
+        XCTAssertEqual(holds, .init(files: 2, bytes: Int64(long.utf8.count + 4)))
+        for name in try names() { try files.removeItem(at: root.appending(path: name)) }
+        print("IW folder: empty after a start; a file of \(long.utf8.count) bytes came, and one of the person's was read")
     }
 
     @MainActor
@@ -214,6 +329,8 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
         try await linkUp("the link up", client)
+
+        if app == .moss { try await mossFolder(harness) }
 
         // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
         let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
@@ -435,6 +552,7 @@ class EngineFlowTests: XCTestCase {
             let withChat = try await client.sessions()
             XCTAssertEqual(withChat.first { $0.id == chatID }?.chat, true)
             try await chatGoesFurther(chatID, client: client, harness: harness)
+            try await asksBeside(in: folder, on: environment, cannot: sid, client: client)
             let agents = try await client.backends()
             XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
             let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,

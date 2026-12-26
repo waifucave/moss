@@ -23,6 +23,54 @@ final class AccessCardTests: XCTestCase {
         XCTAssertFalse(card.drawnNames.contains("access"), "its marks are no fields")
     }
 
+    /// "Set up GitHub?": a yes leads to its page in Settings, a no nowhere, nor a yes to a card that sets nothing up by hand.
+    func testAYesToSetUpLeadsToTheConnectorsPage() async throws {
+        func answered(_ scenario: FakeEngineClient.Scenario, _ option: String) async throws -> String? {
+            let model = CardsModel(client: FakeEngineClient(scenario: scenario), app: .moss, now: { SampleData.now }, settleWait: .zero)
+            await model.load()
+            try await Task.sleep(for: .milliseconds(50))
+            let card = try XCTUnwrap(model.cards.first)
+            model.seenOnScreen(card)
+            await model.answer(card, with: try XCTUnwrap(card.options.first { $0.id == option }))
+            XCTAssertTrue(model.cards.isEmpty)
+            XCTAssertNil(model.setUpAsked?.there)
+            return model.setUpAsked?.plugin
+        }
+        let yes = try await answered(.connectToken, "approve"), no = try await answered(.connectToken, "deny"), calendar = try await answered(.connect, "approve")
+        XCTAssertEqual(yes, "moss/github"); XCTAssertNil(no); XCTAssertNil(calendar)
+    }
+
+    /// A bot of another environment asked: the page is that one's, as long as it can be asked. An older MOSS here, which would show its own, opens none.
+    func testAYesToACardOfAnotherEnvironmentLeadsToThePageThere() async throws {
+        func answered(_ prepare: (FakeEngineClient) async -> Void) async throws -> SetUpPlace? {
+            let client = FakeEngineClient(scenario: .connectThere)
+            let model = CardsModel(client: client, app: .moss, now: { SampleData.now }, settleWait: .zero)
+            await model.load()
+            try await Task.sleep(for: .milliseconds(50))
+            await prepare(client)
+            let card = try XCTUnwrap(model.cards.first)
+            model.seenOnScreen(card)
+            await model.answer(card, with: try XCTUnwrap(card.options.first { $0.kind == .approve }))
+            return model.setUpAsked
+        }
+        let there = try await answered { _ in }, off = try await answered { await $0.setOnline("Laptop", false) }, older = try await answered { await $0.setKnowsOthers(false) }
+        XCTAssertEqual(there, SetUpPlace(plugin: "moss/github", there: "Laptop")); XCTAssertNil(off); XCTAssertNil(older)
+    }
+
+    /// In the engine's two short lines what it wants read before the answer stays in view, and all else stands behind the control.
+    func testWhatTheEngineWantsReadStaysInView() throws {
+        var card = try read()
+        card.fields["reads"] = .text("Your events")
+        card.say?.title = "Connect Apple Calendar?"; card.say?.line = "Alpha wants to find a free evening."; card.say?.labels["reads"] = "Reads"
+        XCTAssertEqual(card.about?.lines, ["This app can run commands.", "Reads: Your events", "Always allow counts for all bots and agents on Laptop."])
+        XCTAssertEqual(card.about?.open, [])
+        card.say?.acts = ["reason"]
+        let about = try XCTUnwrap(card.about)
+        XCTAssertEqual(about.question, "Connect Apple Calendar?"); XCTAssertEqual(about.does, "Alpha wants to find a free evening.")
+        XCTAssertEqual(about.open, ["This app can run commands."])
+        XCTAssertEqual(about.lines, ["Reads: Your events", "Always allow counts for all bots and agents on Laptop."])
+    }
+
     func testTheMouseAndTheOwnBrowserHaveTheirMarks() {
         XCTAssertEqual(SampleData.accessCards.compactMap(\.about).map(\.mark), [.app, .app, .pointer])
         XCTAssertEqual(AccessAbout.mark(row: "opensky:browser-extension"), .browser)

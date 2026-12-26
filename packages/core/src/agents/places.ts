@@ -63,7 +63,7 @@ export interface StartPlacesOptions {
   now?(): number;
   /** The worktree of each start, by the start's own id, written before git makes it: one that is asked for again, also after the engine ended in the middle
    *  of it, has the same one. */
-  begun?: { read(): unknown; write(all: Record<string, Begun>): void };
+  begun?: { read(): unknown; write(all: Record<string, Begun>): Promise<void> };
 }
 
 /** A worktree's name, and the git that makes it. */
@@ -201,9 +201,9 @@ export class StartPlaces {
       return { root: this.#treeOf(work, await realpath(this.o.userHome)), branch };
     };
     const add = async (name: string, branch: string): Promise<Worktree> => {
-      const note = (git?: number): void => { if (start !== undefined) this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
-      note();
-      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: note });
+      const note = async (git?: number): Promise<void> => { if (start !== undefined) await this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
+      await note();
+      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: (git: number) => void note(git).catch(() => undefined) });
       if (!made.ok) throw refuse("worktree", `git couldn't make the worktree. ${lastLine(made.err)}`.trim());
       return as(name, branch);
     };
@@ -233,9 +233,9 @@ export class StartPlaces {
   }
 
   #begun(): Record<string, Begun> { return z.record(z.string(), Begun).safeParse(this.o.begun?.read()).data ?? {}; }
-  #note(start: string, as: Begun): void {
+  #note(start: string, as: Begun): Promise<void> | undefined {
     const { [start]: _was, ...others } = this.#begun();
-    this.o.begun?.write({ ...Object.fromEntries(Object.entries(others).slice(1 - BEGUN_KEPT)), [start]: as });
+    return this.o.begun?.write({ ...Object.fromEntries(Object.entries(others).slice(1 - BEGUN_KEPT)), [start]: as });
   }
 
   /** The session of a worktree just made didn't start: it goes again, with its branch. git keeps one that holds changes. */
@@ -381,14 +381,14 @@ const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.lo
 const STARTING_AGAIN_MS = 250, STARTING_WAIT_MS = 60_000;
 /** What an environment tells of itself is as things stand at that moment: held back and told later it would undo what was told since. It isn't asked
  *  again here; whoever tells it tells it anew (`SessionLists`, `KeptTold`, the cards). */
-const TOLD: ReadonlySet<AgentPlaceCall> = new Set(["session.told", "session.offer", "session.cards", "list.changed"]);
+const TOLD: ReadonlySet<AgentPlaceCall> = new Set(["session.told", "session.offer", "session.cards", "list.changed", "session.terminals"]);
 const isStarting = (err: unknown): boolean => err instanceof ContractError && err.detail?.["reason"] === "starting";
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
-  kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(from: string, raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** An agent of a bot that runs on that computer. */ beginAgent(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
+  kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(from: string, raw: unknown): unknown; /** The terminals of a session that computer keeps (computers/shared-terminals.ts). */ terminals(from: string, raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** An agent of a bot that runs on that computer. */ beginAgent(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -494,9 +494,10 @@ export class AnyPlace {
       case "session.offer":
       case "session.cards":
       case "list.changed":
+      case "session.terminals":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params, from) : call === "agent.begin" ? this.o.kept.beginAgent(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params, from) : call === "agent.begin" ? this.o.kept.beginAgent(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : call === "session.terminals" ? this.o.kept.terminals(from, params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);

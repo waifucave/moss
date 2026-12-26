@@ -3,9 +3,15 @@
 import { describe, expect, test } from "bun:test";
 import { runProgramOpenerConformance } from "../../contracts/conformance/program-opener";
 import type { ProgramOpenerWorld } from "../../contracts/program-opener";
-import { EngineProgramOpener } from "../program-opener";
+import { EngineProgramOpener, opensPlaces } from "../program-opener";
 
 runProgramOpenerConformance((world) => new EngineProgramOpener(world));
+
+test("a program runs, to be sent to a place, once a connection of it opens places; one that draws no window is no app of it", () => {
+  const c = (program: string, ...features: string[]) => ({ role: "app", program, features });
+  expect(opensPlaces([c("code"), c("moss", "app.show")], "code")).toBe(false);
+  expect(opensPlaces([c("code", "app.show"), c("code")], "code")).toBe(true);
+});
 
 describe("EngineProgramOpener", () => {
   test("two presses while MOSS starts wait for one start, and each place is shown once", async () => {
@@ -28,6 +34,15 @@ describe("EngineProgramOpener", () => {
     // After it is up a press starts nothing.
     expect(await o.openIn("code", "moss", { kind: "window" })).toEqual({ opened: true, started: false });
     expect(starts).toBe(1);
+  });
+
+  test("a place the engine leads to after a yes: the program is started once where it isn't up, and one that doesn't start is an error with words", async () => {
+    const shown: string[] = [];
+    let up = false;
+    const world: ProgramOpenerWorld = { connected: () => up, show: async (p, what) => void shown.push(`${p} ${JSON.stringify(what)}`), start: async () => (up = true) };
+    await new EngineProgramOpener(world).open("moss", { kind: "settings", section: "plugins", item: "plugin:moss/google." });
+    expect(shown).toEqual(['moss {"kind":"settings","section":"plugins","item":"plugin:moss/google."}']);
+    await expect(new EngineProgramOpener({ ...world, connected: () => false, start: async () => false }).open("moss", { kind: "window" })).rejects.toThrow("MOSS didn't start.");
   });
 
   test("only an own program is a place: constructor, toString and __proto__ are refused with words, never a throw", async () => {

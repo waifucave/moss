@@ -46,6 +46,22 @@ export function setPlistString(xml, key, value) {
   return xml.replace(/<dict>/, `<dict>\n\t<key>${key}</key>\n\t<string>${esc}</string>`);
 }
 
+/** The plist without this key and its list, the lists inside that one included. */
+export function withoutPlistArray(xml, key) {
+  const start = new RegExp(`\\s*<key>${key}</key>\\s*(<array/>|<array>)`).exec(xml);
+  if (start === null) return xml;
+  let end = start.index + start[0].length;
+  const tags = /<array>|<\/array>/g;
+  tags.lastIndex = end;
+  for (let depth = start[1] === "<array>" ? 1 : 0; depth > 0;) {
+    const tag = tags.exec(xml);
+    if (tag === null) throw new Error(`Info.plist: the list of ${key} has no end`);
+    depth += tag[0] === "<array>" ? 1 : -1;
+    end = tags.lastIndex;
+  }
+  return xml.slice(0, start.index) + xml.slice(end);
+}
+
 export function setPlistTrue(xml, key) {
   const re = new RegExp(`<key>${key}</key>\\s*<(true|false)/>`);
   if (re.test(xml)) return xml.replace(re, `<key>${key}</key>\n\t<true/>`);
@@ -108,8 +124,7 @@ export function makeHostHelper({ appPath, appName, appId, devMain, devPackage })
   xml = setPlistString(xml, "CFBundleIdentifier", identifier);
   xml = setPlistTrue(xml, "LSUIElement");
   // The app's URL schemes and document types belong to the app, not to its host.
-  xml = xml.replace(/\s*<key>CFBundleURLTypes<\/key>\s*<array>[\s\S]*?<\/array>/, "");
-  xml = xml.replace(/\s*<key>CFBundleDocumentTypes<\/key>\s*<array>[\s\S]*?<\/array>/, "");
+  xml = withoutPlistArray(withoutPlistArray(xml, "CFBundleURLTypes"), "CFBundleDocumentTypes");
   writeFileSync(join(hc, "Info.plist"), xml);
   if (existsSync(join(contents, "PkgInfo"))) cpSync(join(contents, "PkgInfo"), join(hc, "PkgInfo"));
   if (devMain !== undefined) {

@@ -9,8 +9,10 @@ import com.waifucave.moss.phone.client.LevelChange
 import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
+import com.waifucave.moss.phone.client.PageReach
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.vm.PrefsPinStore
 import com.waifucave.moss.phonecore.AnswerKeyHolder
 import com.waifucave.moss.phonecore.CardView
@@ -22,6 +24,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
 import com.waifucave.moss.phonecore.Pairing
@@ -224,7 +227,10 @@ class CoreEngineClient(
         PhoneCore(
             PrefixedSecretStorage(store, prefix),
             CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null),
-        )
+        ).also {
+            // The files on this phone the person's agents may use: one folder, the MOSS app's.
+            if (app == PhoneApp.moss) it.serveFolder(PhoneFolder(MossFolder.root(ctx).path, MossFolder.arriving(ctx).path, emptyList()))
+        }
     }
 
     /** Loads the encrypted host index from [store], transparently upgrading a single legacy pairing with zero user step. */
@@ -578,7 +584,9 @@ class CoreEngineClient(
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
-        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first)) }
+        (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
+        (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
+        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first, it.replyTo?.let { r -> Typed.link(r, i.session) })) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -609,7 +617,7 @@ class CoreEngineClient(
     private fun observe(i: SessionItem): List<MarkChange> {
         questions.note(i)
         val t = tracker(i.session)
-        synchronized(t) { return Typed.observe(i, t) }
+        synchronized(t) { return Typed.observe(i, t, isBot(i.session)) }
     }
 
     private fun message(i: SessionItem): ChatMessage? {
@@ -647,6 +655,16 @@ class CoreEngineClient(
         return synchronized(this) { seqAt[session]?.get(before) ?: seqAt[session]?.ceilingEntry(before)?.value }
     }
 
+    /** An engine's page is so many events, whatever they are: read on back until it holds a message, or reaches [back] ([PageReach]). */
+    private suspend fun reach(from: Long?, back: Long?, bot: Boolean, page: suspend (Long?) -> com.waifucave.moss.phonecore.MessagePage): com.waifucave.moss.phonecore.MessagePage {
+        var session = ""
+        val seq = { i: SessionItem -> i.seq.toLong() }
+        // A coding session shows its calls and reasoning as well; a bot's conversation has nothing to look at without a message.
+        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null } != null }
+        val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }, drawn) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
+        return com.waifucave.moss.phonecore.MessagePage(session, read.items, read.hasMore)
+    }
+
     /** `again`: this is the newest page, and that reads it once more: an empty one has no event to follow from, so it is followed from now and read again. */
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage, again: (suspend () -> com.waifucave.moss.phonecore.MessagePage)? = null): MessagePage {
         if (again != null && p.items.isEmpty()) {
@@ -663,7 +681,8 @@ class CoreEngineClient(
             msgs = msgs.map(questions::answered)
         }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
-        return MessagePage(p.session, msgs, p.hasMore)
+        val stretch = PageReach.Read(p.items, p.hasMore) { it.seq.toLong() }
+        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high)
     }
 
     /** Looks back at most two older pages for the questions answered on this page (bounded, never looping). */
@@ -1165,14 +1184,18 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
+    override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
+    override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
+    override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
 
-    override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = io {
+    override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = conversation(bot, before, limit, null, null)
+    override suspend fun conversation(bot: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = io {
         val main = synchronized(this) { bots[bot]?.mainSession }
         main?.let { synchronized(this) { sessionKinds[it] = "bot" } }
-        val read = suspend { c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt()) }
+        val read = suspend { reach(if (before == null) null else from ?: beforeSeq(main, before), back, bot = true) { at -> c().conversation(bot, at, limit.coerceIn(1, 500).toUInt()) } }
         val p = read()
         synchronized(this) { sessionKinds[p.session] = "bot" }
         page(p, if (before == null) read else null)
@@ -1231,6 +1254,11 @@ class CoreEngineClient(
         val link = lock.withLock { conn?.takeIf { app == PhoneApp.moss && it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.secretSave(name, purpose, value) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
     }
+    override suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry = io {
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        if ("settings.secret" !in link.features()) throw KeyNeedsUpdate()
+        try { Typed.settingsEntry(link.settingsSecret(computer, id, value)) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
     override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean = io {
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.providerKey(plugin, index.toUInt(), key) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
@@ -1284,9 +1312,10 @@ class CoreEngineClient(
     override suspend fun moveStand(session: String): MoveStand? = io { moving { calls.moveStand(session) } }
     override suspend fun move(session: String, act: MoveAct): String? = io { moving { calls.move(session, act) } }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
-    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
+    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage = history(session, before, limit, null, null)
+    override suspend fun history(session: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage =
         io {
-            val read = suspend { c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt()) }
+            val read = suspend { reach(if (before == null) null else from ?: beforeSeq(session, before), back, isBot(session)) { at -> c().history(session, at, limit.coerceIn(1, 500).toUInt()) } }
             page(read(), if (before == null) read else null)
         }
 
@@ -1294,6 +1323,16 @@ class CoreEngineClient(
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
+    }
+
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = io {
+        if (replyTo == null) send(session, text, clientMessageId, images, files)
+        else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
+    }
+    override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = io { offered { c().react(session, message, piece, emoji, words) } }
+    override suspend fun thread(session: String, message: String): MessagePage = io {
+        val p = offered { c().thread(session, message) }
+        MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)
     }
 
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
@@ -1304,16 +1343,24 @@ class CoreEngineClient(
     private suspend fun <T> boxed(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
         if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw MessageBoxNotOffered() else throw e
     }
+    /** The same for one of the core's own typed calls. */
+    private suspend fun <T> offered(call: suspend () -> T): T = boxed { try { call() } catch (e: CoreException.Rpc) { throw EngineRpcError(e.code, e.computersWords) } }
     override suspend fun messageBox(session: String): MessageBox = io { boxed { calls.messageBox(session) } }
     override suspend fun act(session: String, act: BoxAct): String? = io {
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
-            // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-            BoxAct.SideChat, is BoxAct.Anew -> {
-                suspend fun beside() = sessions().filter { if (act == BoxAct.SideChat) it.sideOf == session else it.version?.from == session }.map { it.id }
+            // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat, is BoxAct.Anew, is BoxAct.Branch -> {
+                suspend fun beside() = sessions().filter { when (act) {
+                    BoxAct.SideChat -> it.sideOf == session
+                    is BoxAct.Anew -> it.version?.from == session
+                    else -> it.branchOf == session && it.version == null
+                } }.map { it.id }
                 val before = beside()
-                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                try {
+                    ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                } catch (e: EngineRpcError) { throw if (act is BoxAct.Anew || e.words.isBlank()) e else EnvironmentRefused(e.words) }
             }
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }
@@ -1526,6 +1573,8 @@ class CoreEngineClient(
     override suspend fun keptFiles(ids: List<String>): List<KeptFile> = io {
         c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on, f.size?.toLong()) }
     }
+
+    override suspend fun libraryPreview(id: String): ByteArray? = io { c().libraryPreview(id)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) } }
 
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 

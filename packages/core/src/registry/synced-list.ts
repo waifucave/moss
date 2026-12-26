@@ -140,6 +140,9 @@ class PeerOffline extends Error {
   }
 }
 
+/** A part that waits for this computer's own yes (`helper.asks`: macOS allowed it here, and nowhere else): its switch is this computer's alone. */
+const hereAlone = (r: Pick<PluginRecord, "manifest"> | undefined): boolean => (r?.manifest?.helper as { asks?: unknown } | undefined)?.asks !== undefined;
+
 /** The synced plugin list on one computer: the `RecordSource` the stream reads and applies into. */
 export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   readonly #o: SyncedPluginListOptions;
@@ -388,7 +391,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   #derive(r: PluginRecord, recs: readonly PluginRecord[], prev: SyncedPlugin | undefined, rank: number): SyncedPlugin {
     const kids = recs.filter((c) => c.parent === r.id);
     const switches: Record<string, boolean> = {};
-    for (const c of kids) switches[c.id] = c.enabled;
+    for (const c of kids) if (!hereAlone(c)) switches[c.id] = c.enabled;
     for (const x of [r, ...kids]) if (x.parts !== undefined) switches[`${x.id}${APP_PARTS_SUFFIX}`] = x.parts.app.enabled;
     const scopes: Record<string, Scope> = {};
     for (const x of [r, ...kids]) {
@@ -577,7 +580,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       if (k.endsWith(APP_PARTS_SUFFIX)) {
         const owner = k.slice(0, -APP_PARTS_SUFFIX.length);
         if ((owner === id || parentOf(owner) === id) && mine(owner, "app")) reg.setSwitches(owner, { appParts: on });
-      } else if (parentOf(k) === id && mine(k, "on")) reg.setSwitches(k, { enabled: on });
+      } else if (parentOf(k) === id && mine(k, "on") && !hereAlone(reg.get(k))) reg.setSwitches(k, { enabled: on });
     }
     for (const x of [id, ...reg.list().filter((c) => c.parent === id).map((c) => c.id)]) {
       const want = v.scopes?.[x] ?? null;

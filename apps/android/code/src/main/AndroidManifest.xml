@@ -7,7 +7,8 @@
      service and its type, and the notification its line needs (asked for once; a refusal changes nothing else, the service runs).
      The activity also opens the pairing QR's link, https://moss.waifucave.com/pair/code#<code>, when the phone's own Camera
      reads it (an App Link: the site's assetlinks.json names this app's signing certificate, and Android checks it once, at
-     install). Only this app's own path is claimed; the app reads nothing else from an Intent. -->
+     install). Only this app's own path is claimed; that activity reads nothing else from an Intent. What other apps share
+     (words, links, pictures, files) comes in by DoorActivity and waits in a message box, unsent; the icon's shortcuts use the same door. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -41,6 +42,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="moss.waifucave.com" android:path="/pair/code" />
                 <data android:path="/pair/code/" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="com.waifucave.moss.phone.ui.DoorActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
         <service

@@ -31,6 +31,7 @@ import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
 import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome, programMissingRefusal } from "../agents/bridge/messenger";
 import { isNotDeliveredOff } from "../links/outbox";
 import { plainText, type BotService } from "./service";
+import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
 export interface CoreToolDef {
@@ -91,6 +92,7 @@ export interface BotToolsDeps {
   bots: Pick<BotService, "list" | "has" | "mainSession" | "deliverTo">;
   /** Lane K's agent rows; without them, the agents are the host's own agent sessions. */
   agents?: AgentRows;
+  environments?: EnvironmentNames;
   /** The send limit, shared by every session's tools; one of the tools' own otherwise. */
   limiter?: SendLimiter;
 }
@@ -172,12 +174,12 @@ function what(disposition: Disposition, waitingFor?: string, waitingForBackend?:
 }
 
 /** One line of `ListAgents`. */
-export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined, resumable?: (id: string) => boolean): string {
+export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined, resumable?: (id: string) => boolean, environments: EnvironmentNames = PLAIN_ENVIRONMENTS): string {
   const parts = [v.id, v.kind];
   if (v.bot !== undefined) parts.push(`bot ${botName(v.bot) ?? v.bot}${botName(v.bot) !== undefined && botName(v.bot) !== v.bot ? ` (${v.bot})` : ""}`);
   parts.push(v.status + (v.failure ? ` (${v.failure})` : "") + (v.status === "stopped" && resumable?.(v.id) === true ? ", resumable" : ""));
   if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
-  parts.push(`on ${v.computer}`);
+  parts.push(`on ${environments.said(v.computer)}`);
   if (v.backend) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
   if (v.root) parts.push(`in ${v.root}`);
@@ -308,7 +310,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           .filter((v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))
           .sort((a, b) => rank(a) - rank(b) || a.startedAt - b.startedAt);
         if (all.length === 0) return { text: "No running sessions match.", isError: false };
-        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents), deps.agents?.resumable?.bind(deps.agents)));
+        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents), deps.agents?.resumable?.bind(deps.agents), deps.environments));
         if (all.length > LIST_AGENTS_MAX) shown.push(`… and ${all.length - LIST_AGENTS_MAX} more; narrow it with kind or bot.`);
         return { text: shown.join("\n"), isError: false };
       },

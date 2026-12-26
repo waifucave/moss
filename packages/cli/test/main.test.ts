@@ -14,8 +14,8 @@ import { agentResumeCommand } from "../src/agents-cli";
 // (process.argv.slice(2)), matching what main.ts passes.
 
 describe("routeCliInvocation — bare / policy-flag entry (Findings 3 & 4)", () => {
-  test("bare `moss` on a TTY → chat, no existing session", () => {
-    expect(routeCliInvocation([], true)).toEqual<CliRoute>({ kind: "chat" });
+  test("bare `moss` on a TTY → the chat with the bots", () => {
+    expect(routeCliInvocation([], true)).toEqual<CliRoute>({ kind: "bots" });
   });
 
   test("bare `moss --auto` / `--plan` on a TTY → chat (Finding 3 — previously fell through to help)", () => {

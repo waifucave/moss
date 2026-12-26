@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Files",
-  "description": "A code session's files panel: a filterable tree of the session's folder, read from the environment that holds it, and the file that's open. Never in a bot's tab.",
+  "description": "The Files panel of a coding session: its folder, and the file that's open.",
   "engines": {
     "moss": "^1.0.0"
   },

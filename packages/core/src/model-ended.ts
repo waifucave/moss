@@ -110,10 +110,12 @@ export function withEndedModels(own: DriverFactory, d: EndedModelDeps): DriverFa
       const record: TurnControl["record"] = (e) => {
         if (e.type !== "agent_error" || e["code"] !== "model_not_found") return ctl.record(e);
         refused = endedRefusalText(d.catalog(), model, movedFrom, "bot");
-        return ctl.record(refused === undefined ? e : { ...e, message: refused });
+        if (refused === undefined) return ctl.record(e);
+        const { detail: _detail, ...rest } = e;
+        return ctl.record({ ...rest, message: refused });
       };
       const end = await turn(input, Object.create(ctl, { record: { value: record } }) as TurnControl);
-      return refused === undefined || end.reason !== "failed" ? end : { ...end, text: refused };
+      return refused === undefined || end.reason !== "failed" ? end : { ...end, text: refused, said: refused };
     };
     return driver;
   };

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThrowawaySecretStore, throwawaySecretStoreAvailable } from "@waifucave/moss-test-harness";
 import { KeychainSecretStore, daemonSecretStore, osSecretsBackend } from "../../src/auth/secret-store";
+import { TEST_SECRETS_FILE_ENV } from "../../src/auth/test-isolation";
 import { daemonMcpOAuthStore } from "../../src/runtime-sdk/mcp-oauth-store";
 import { TokenAuthority, TOKEN_NAMES } from "../../src/auth/tokens";
 import { ContractError } from "../../src/contracts/common";
@@ -329,6 +330,32 @@ describe.skipIf(realStore === "skip")("the real OS store holds the key", () => {
     } finally {
       await store.dispose();
       rmSync(h, { recursive: true, force: true });
+    }
+  }, 60_000);
+  test("an engine of the acceptance run keeps its secrets in its own home's file, sign-ins too, and another test engine doesn't", async () => {
+    if (realStore !== "run") return;
+    const store = createThrowawaySecretStore({ id: `sf-run-${process.pid}` });
+    const service = store.service, run = home(), a = join(run, "a", ".moss"), b = join(run, "b", ".moss"), other = home();
+    const osStore = osSecretsBackend(), before = process.env[TEST_SECRETS_FILE_ENV];
+    for (const h of [a, b]) mkdirSync(h, { recursive: true });
+    process.env[TEST_SECRETS_FILE_ENV] = run;
+    try {
+      const [one, two] = [daemonSecretStore({ home: a, service }), daemonSecretStore({ home: b, service: `${service}.b` })];
+      await one.set("groq:default", VALUE);
+      await two.set("groq:default", VALUE);
+      await daemonMcpOAuthStore(service, a).write("mcp-oauth:srv", VALUE);
+      expect([existsSync(join(a, SECRETS_FILE_NAME)), existsSync(join(b, SECRETS_FILE_NAME))]).toEqual([true, true]);
+      for (const name of ["groq:default", "mcp-oauth:srv"]) expect([name, await osStore.get({ service, name })]).toEqual([name, null]);
+      expect(await two.delete("groq:default")).toBe(true);
+      expect([await one.get("groq:default"), await two.get("groq:default"), await one.get("mcp-oauth:srv")]).toEqual([VALUE, null, VALUE]);
+      await daemonSecretStore({ home: other, service }).set("exa-api-key", VALUE);
+      expect([existsSync(join(other, SECRETS_FILE_NAME)), await osStore.get({ service, name: "exa-api-key" })]).toEqual([false, VALUE]);
+    } finally {
+      if (before === undefined) delete process.env[TEST_SECRETS_FILE_ENV]; else process.env[TEST_SECRETS_FILE_ENV] = before;
+      for (const s of [service, `${service}.b`]) await osStore.delete({ service: `${s}.key`, name: "secrets-file-key" }).catch(() => false);
+      await osStore.delete({ service, name: "exa-api-key" }).catch(() => false);
+      await store.dispose();
+      for (const h of [run, other]) rmSync(h, { recursive: true, force: true });
     }
   }, 60_000);
   test("the daemon's own wiring on this OS (defaultSecretsBackend and the MCP sign-in store, not the test shortcut): the file holds everything, the real OS store only the key, and no clear value is anywhere in the home", async () => {

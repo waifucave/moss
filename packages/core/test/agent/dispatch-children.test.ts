@@ -576,7 +576,7 @@ describe("the completion wake", () => {
     const child = await t.spawnOne({ title: "Kid" });
     const ev = (e: Record<string, unknown>) => t.hub.append(child, { sessionId: child, threadId: "main", ...e } as never);
     ev({ type: "assistant_message", text: "Reading the files." });
-    ev({ type: "agent_error", code: "bad_request", message: "the provider refused the request: Your credit balance is too low to access the Anthropic API." });
+    ev({ type: "agent_error", code: "bad_request", message: "Anthropic refused this message. Try again, or choose another model.", detail: "the provider refused the request: Your credit balance is too low to access the Anthropic API." });
     ev({ type: "turn_completed", stopReason: "error", inputTokens: 0, outputTokens: 0 });
     t.driverFor(child).turnRunning = false;
     t.dc.onTurnSettled(child);

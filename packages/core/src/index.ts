@@ -68,6 +68,8 @@ export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_US
 export { ENGINE_BUILD } from "./engine-build";
 export { runErase, ERASE_USAGE } from "./deletion/erase-command";
 export { dropMossOsItems } from "./deletion/erase-home";
+export { forgetUnlockPassword } from "./screen/unlock";
+export { startUnlockHelper } from "./screen/binary";
 export { tombstoneProblem } from "./deletion/tombstones";
 export { acquireLock, tryFileLock, AlreadyRunningError, LockHeldNoDaemonError, LockFailedError, classifyLockFailure, endpointAnswers, type Lock, type AcquireLockOptions } from "./lock";
 export { resolveMossProfile, keychainService, profileDisplayName, cliCommandName, type MossProfile } from "./profile";

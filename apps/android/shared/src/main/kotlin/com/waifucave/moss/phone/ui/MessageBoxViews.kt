@@ -44,13 +44,14 @@ internal fun CommandList(rows: List<SlashCommand>, pick: (SlashCommand) -> Unit)
         val list = rememberLazyListState()
         LazyColumn(Modifier.heightIn(max = 240.dp).fadesAtItsFoot { list.canScrollForward }, list, contentPadding = PaddingValues(vertical = 8.dp)) {
             items(rows, key = { it.name }) { row ->
-                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(row) }.testTag("command-${row.name}").heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+                Column(Modifier.fillMaxWidth().clickable(enabled = row.off == null, role = Role.Button) { pick(row) }.testTag("command-${row.name}").heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NameText("/" + row.name, MossType.body, c.text)
+                        NameText("/" + row.name, MossType.body, if (row.off == null) c.text else c.secondary)
                         row.takes?.let { NameText(it, MossType.line, c.secondary, Modifier.weight(1f, fill = false)) }
                     }
-                    if (row.about.isNotEmpty()) NameText(row.about, MossType.footnote, c.secondary)
+                    if (row.off != null) Text(row.off, style = MossType.footnote, color = c.secondary)
+                    else if (row.about.isNotEmpty()) NameText(row.about, MossType.footnote, c.secondary)
                 }
             }
         }
@@ -105,15 +106,15 @@ internal fun QuietStop(interrupting: Boolean, onClick: () -> Unit) {
 /** Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, send: (queue: Boolean) -> Unit) {
+internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, size: androidx.compose.ui.unit.Dp, send: (queue: Boolean) -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     Box {
         Box(Modifier.size(44.dp).clip(CircleShape).combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = if (joins) "Queue" else null,
             onLongClick = if (joins) ({ menu = true }) else null, onClick = { send(false) })
             .semantics { contentDescription = if (joins) "Send" else "Queue" }.testTag("send-while-working"), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(36.dp).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
-                Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
+                Icon(MossIcon.ArrowUp.vector, null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {

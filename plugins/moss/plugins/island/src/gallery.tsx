@@ -8,9 +8,10 @@ import { cardGeometry, ISLAND, islandRect, stripRect, topInset, waitingRect, typ
 import { FLUID } from "./model/fluid";
 import { MORPH } from "./model/morph";
 import { NEEDS_YOU, tabState } from "./model/tabs";
-import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, APPROVAL_START, LINK, NO_INTERNET, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
+import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_AGENT, APPROVAL_ALWAYS, APPROVAL_START, LINK, NO_INTERNET, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
 import { QuestionCardContent, SealedCardContent } from "./ui/CardContent";
 import { APP_KIT } from "./ui/hosted";
+import { IslandHostContext, type IslandHost } from "./ui/host";
 import { LiquidCard } from "./ui/Liquid";
 import { NeedsYou, OpenIsland } from "./ui/OpenIsland";
 import { mockSealedKit } from "./mock-kit";
@@ -47,6 +48,9 @@ function AppCard({ children }: { children: ReactNode }): ReactElement {
   } as never), []);
   return <TestLayer runtime={runtime}><SealedKitContext.Provider value={APP_KIT}>{children}</SealedKitContext.Provider></TestLayer>;
 }
+
+/** A coding agent's card, with the line that opens its session. */
+const AgentCard = (): ReactElement => <IslandHostContext.Provider value={{ openSession: async () => true } as unknown as IslandHost}><SealedCardContent card={APPROVAL_AGENT} /></IslandHostContext.Provider>;
 
 /** The island's tabs in every story: Needs you, then the usage plugin's Usage and the devices plugin's Devices. */
 const USAGE = { id: "usage", title: "Usage" };
@@ -271,6 +275,22 @@ export const ISLAND_STORIES: Story[] = [
     height: 360,
     sealed: { visible: 7 },
     render: () => <Desktop shape={NOTCH} width={W} height={360}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL_START} />} /></Desktop>,
+  },
+  {
+    id: "island/card-agent",
+    title: "Card on top: a coding agent asks, and its session can be opened",
+    width: W,
+    height: 230,
+    sealed: { visible: 5 },
+    render: () => <Desktop shape={NOTCH} width={W} height={230}><Strip shape={NOTCH} counts={{ waiting: 1, working: 1 }} /><MeasuredCard content={<AgentCard />} /></Desktop>,
+  },
+  {
+    id: "island/card-agent-dark",
+    title: "The same over a dark desktop",
+    width: W,
+    height: 230,
+    sealed: { visible: 5 },
+    render: () => <Desktop shape={NOTCH} width={W} height={230} dark><Strip shape={NOTCH} counts={{ waiting: 1, working: 1 }} /><MeasuredCard content={<AgentCard />} /></Desktop>,
   },
   {
     id: "island/card-rows",

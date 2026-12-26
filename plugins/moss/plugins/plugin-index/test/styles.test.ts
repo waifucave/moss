@@ -40,6 +40,12 @@ describe("the plugin-index stylesheet", () => {
     expect(positioned.filter((p) => p.escapes).map((p) => p.selector).filter((x) => x !== ".cl-plugin-index__menu")).toEqual([]);
   });
 
+  test("the front's rows are 63 and 88 high, its heads 15, its round tags small and quiet", () => {
+    const of = (prelude: string, property: string) => parseCss(css).filter((r) => r.prelude === prelude).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-page li.cl-plugin-index__plugin", "min-height"), of(".cl-plugin-index__known", "min-height"), of(".cl-plugin-index__subhead", "font-size")]).toEqual(["63px", "88px", "var(--moss-font-size-body)"]);
+    expect([of(".cl-plugin-index__chip", "font-size"), of(".cl-plugin-index__chip", "background"), of(".cl-plugin-index__segment", "padding")]).toEqual(["var(--moss-plugin-moss-size-meta)", "var(--moss-color-raised)", "0 12px"]);
+  });
+
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });

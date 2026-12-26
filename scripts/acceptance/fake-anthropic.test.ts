@@ -1,7 +1,9 @@
 // The acceptance fake's documented rules (`requestRefusal`): what the real API refuses with a 400 is refused, what its
 // docs accept is accepted. Each case names the rule in fake-anthropic.ts it exercises.
+import { NOT_IN_A_RUN } from "../../packages/core/src/runtime-sdk/turn-loop/copied-chat";
 import { describe, expect, test } from "bun:test";
-import { netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
+import { TITLE_INSTRUCTION } from "../../packages/core/src/agent/titles";
+import { answersTo, netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
 
 const BETA = "mid-conversation-output-config-2026-07-01";
 const effort = { role: "system", content: [], output_config: { effort: "high" } };
@@ -265,5 +267,33 @@ test("the project provider uses both reports from this conversation before summa
     const two = (await send(u("STORE-CHECK-CATALOG"))).content[0]!.text!;
     expect((await send(u(two))).content[0]!.text).toBe("One check is still running.");
     expect((await send(u(two), a(), u(one))).content[0]!.text).toBe("Both checks passed. The layout fits and the catalog loads.");
+  } finally { fake.close(); }
+});
+
+test("to a bot's person it sends its words with the tool, and reads what it sent as its words", async () => {
+  const fake = startFakeAnthropic({ key: "k", writePath: "/tmp/x", writeContent: "x" });
+  try {
+    const ask = async (messages: unknown[], tools = [{ name: "MessagePerson" }]) => (await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "k" }, body: JSON.stringify({ model: "claude-opus-5-5", tools, messages }) })).json()) as { content: { type: string; id?: string; name?: string; input?: unknown; text?: string }[]; stop_reason: string };
+    const first = { role: "user", content: "ACCEPTANCE-TAG-ONE" }, sent = await ask([first]);
+    expect(sent.content[0]).toMatchObject({ type: "tool_use", name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE", ends_turn: true } });
+    const over = [first, { role: "assistant", content: sent.content }], result = { type: "tool_result", tool_use_id: sent.content[0]!.id, content: "Sent." };
+    // Asked again all the same: nothing more. With the person's next words beside the answer: those.
+    expect((await ask([...over, { role: "user", content: [result] }])).content[0]).toMatchObject({ type: "text", text: "Nothing to add." });
+    expect((await ask([...over, { role: "user", content: [result, { type: "text", text: "and now?" }] }])).content[0]).toMatchObject({ name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK" } });
+    // Refused in a routine's run, in MOSS's own words: what it wanted to send is the report it ends with.
+    expect((await ask([...over, { role: "user", content: [{ ...result, is_error: true, content: NOT_IN_A_RUN.MessagePerson }] }])).content[0]).toMatchObject({ type: "text", text: "REPORT: ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
+    expect((await ask([first], [])).content[0]).toMatchObject({ type: "text", text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
+  } finally { fake.close(); }
+});
+
+test("a message a row gave an answer for gets it word for word, its conversation the name that goes with it, and any other message the usual reply", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-int", writeContent: "x" });
+  const words = 'Run it:\n\n```sh\necho "a \\ b"\n```\n';
+  answersTo("How do I start the shop here?", words, "Starting the shop");
+  const ask = async (text: string, system?: string) => ((await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, ...(system === undefined ? {} : { system }), messages: [{ role: "user", content: [{ type: "text", text }] }] }) })).json()) as { content: { text: string }[] }).content[0]!.text;
+  try {
+    expect(await ask("How do I start the shop here?")).toBe(words);
+    expect(await ask("PERSON: How do I start the shop here?", TITLE_INSTRUCTION)).toBe("Starting the shop");
+    expect(await ask("How do I stop it?")).toBe("ACCEPTANCE-REPLY-OK");
   } finally { fake.close(); }
 });

@@ -20,6 +20,8 @@ export interface TerminalTabView {
   folder?: string;
   /** The agent opened it itself (`agent-terminals.ts`): it may stop and close it. */
   yours?: true;
+  /** A command the person ran from a reply. */
+  line?: true;
   running: boolean;
   exitCode?: number | null;
 }
@@ -31,6 +33,8 @@ interface Tab {
   title?: string;
   /** The agent's own tab, by the name it gave it: what a program calls itself doesn't change it. */
   named?: string;
+  /** The person ran it from a reply (`named` is its line): not the agent's own. */
+  line?: true;
   raw: string;
   exited?: { code: number | null };
   /** What the sandbox of the agent's own command said with its end: for the agent, not a word of the terminal's. */
@@ -74,12 +78,12 @@ export class TerminalTabs {
   readonly #tabs = new Map<string, Tab>();
 
   /** A terminal the window opened beside a session. One opened beside none is nobody's to read. */
-  opened(id: string, session: string | undefined, folder?: string, named?: string): void {
+  opened(id: string, session: string | undefined, folder?: string, named?: string, line = false): void {
     if (session === undefined) return;
-    this.#tabs.set(id, { id, session, raw: "", heard: new Set(), ...(folder === undefined ? {} : { folder }), ...(named === undefined ? {} : { named }) });
+    this.#tabs.set(id, { id, session, raw: "", heard: new Set(), ...(folder === undefined ? {} : { folder }), ...(named === undefined ? {} : { named }), ...(line ? { line } : {}) });
   }
 
-  /** The agent's next command in a tab of its own. */
+  /** The next command in a tab that holds one. */
   again(id: string, named: string): void {
     const t = this.#tabs.get(id);
     if (t === undefined) return;
@@ -125,7 +129,7 @@ export class TerminalTabs {
 
   list(session: string): TerminalTabView[] {
     return [...this.#tabs.values()].filter((t) => t.session === session).map((t) => ({
-      id: t.id, ...(t.named === undefined ? {} : { yours: true as const }), title: t.named ?? t.title ?? lastPart(t.folder) ?? "Terminal", running: t.exited === undefined,
+      id: t.id, ...(t.line === true ? { line: true as const } : t.named === undefined ? {} : { yours: true as const }), title: t.named ?? t.title ?? lastPart(t.folder) ?? "Terminal", running: t.exited === undefined,
       ...(t.folder === undefined ? {} : { folder: t.folder }), ...(t.exited === undefined ? {} : { exitCode: t.exited.code }),
     }));
   }

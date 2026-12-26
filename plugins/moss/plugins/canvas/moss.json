@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Canvas",
-  "description": "MOSS Code's start page: every session as a block on a canvas, the lines between them, and on the window's bar how many run and wait and a + for a new session; the page a session is started from; the Projects page; and the Routines page.",
+  "description": "MOSS Code's start page, with every session as a block and the lines between them, and its Projects and Routines pages.",
   "engines": {
     "moss": "^1.0.0"
   },

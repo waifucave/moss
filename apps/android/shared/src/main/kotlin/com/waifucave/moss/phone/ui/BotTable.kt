@@ -85,7 +85,7 @@ private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean): Modifier {
     SideEffect { kept.limit = limit }
     return onGloballyPositioned { kept.top = it.positionInRoot().y }.drawWithContent {
         val down = kept.down
-        val stands = Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(20.dp.toPx()))) }
+        val stands = Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(BUBBLE_RADIUS.toPx()))) }
         clipPath(stands) { this@drawWithContent.drawContent() }
         // The rim goes round the ground as it stands now; one that is still growing wears its own (`becomes`).
         if (!grows || down > 0f) drawRim(stands, rim)

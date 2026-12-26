@@ -22,6 +22,16 @@ export const S = {
   proposalFailed: "It couldn't be started. Try again.",
   proposalAside: (title: string) => `Not started: ${title}`,
   proposalWhere: (folder: string, environment: string | undefined, worktree: boolean) => `${folder}${environment === undefined || environment === folder ? "" : ` on ${environment}`}${worktree ? ", in a worktree of its own" : ""}`,
+  runLine: "Run in the terminal",
+  runningLine: "Running",
+  lineSays: "What it says",
+  lineEnded: "Finished",
+  lineFailed: (code: number) => `Failed with code ${code}`,
+  lineStopped: "Stopped",
+  lineAway: (environment: string | undefined) => `${environment ?? "Its environment"} can't be reached now.`,
+  lineRefused: "It wasn't run. Press again.",
+  openTerminal: "Open the terminal",
+  typeInTerminal: "Type in terminal",
   openedTerminal: (title: string) => `Opened a terminal: ${title}`,
   startingSession: "Starting a session",
   needsYou: "Needs you",
@@ -48,14 +58,17 @@ export const S = {
   turnCompacting: "Compacting the conversation",
   /** What goes on beside a turn: its agents and commands in the background. */
   needsInput: "Needs your input",
+  dismissInput: "Dismiss reminder",
   tokens: (count: string) => `${count} tokens`,
+  runningAgents: (all: number, finished: number) => `Running ${all === 1 ? "an agent" : `${all} agents`}${finished > 0 ? ` (${finished} finished)` : ""}`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   /** An agent its call only sent off: what it does then stands under the call. */
   agentAway: "In the background",
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   /** The person is using an app the agent needs: it goes on by itself when they stop. */
-  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
+  waitsForApp: (app: string, locked?: boolean) => (locked === true ? `Waiting until you unlock ${app}` : `Waiting until you stop using ${app}`),
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
+  turnUnreachable: (attempt: number, max: number) => `Can't reach the provider, trying again (${attempt} of ${max})`,
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
   // Messages.
@@ -103,7 +116,12 @@ export const S = {
   /** After a run's sentence, when some of its calls failed. */
   toolSomeFailed: (count: number) => `, ${count} failed`,
   toolInterrupted: "Interrupted",
+  /** In the row of a call whose agent works on in the background. */
+  agentAtWork: "Working",
   toolReviewing: "Safety check",
+  larger: "Larger",
+  pageLarger: (name: string) => `Show ${name} larger`,
+  pageBack: "Back to the conversation",
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */
@@ -124,6 +142,7 @@ export const S = {
   resultEdited: "Edited",
   toolOpenDiff: (path: string) => `Open the diff for ${path}`,
   toolShowDetails: "Show details",
+  showTasks: "Show background tasks",
   toolHideDetails: "Hide details",
 
   // Approvals.
@@ -176,6 +195,16 @@ export const S = {
   questionGoOn: "Next",
   questionSend: "Send",
   questionSendAll: "Send all",
+  plan: "Plan",
+  planStart: "Start",
+  planKeep: "Keep planning",
+  planSend: "Send",
+  planWords: "What should change?",
+  planThen: "Goes on with",
+  planThenIs: (level: string) => `Once started it goes on with: ${level}`,
+  planStarted: "Started",
+  planKept: "Kept planning",
+  planOver: "Not started",
   questionOwnAnswer: "Answer with your own words",
 
   // Routines.

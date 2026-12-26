@@ -38,7 +38,7 @@ export function SandboxRow({ call: given }: { call: ((method: string) => Promise
   if (core === undefined || row === undefined || !row.supported) return null;
   const press = (): void => {
     setNote(undefined);
-    void call("sandbox.setup").then(setRow, () => setNote("The engine didn't answer. Try again in a moment."));
+    void call("sandbox.setup").then(setRow, () => setNote("MOSS didn't answer. Try again in a moment."));
   };
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-sandbox={row.working ? "working" : row.kind}>

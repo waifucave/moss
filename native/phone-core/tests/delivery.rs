@@ -103,3 +103,18 @@ fn a_refused_agent_start_decodes_and_a_bad_one_does_not() {
     let Some(ItemKind::AgentStartRefused { reason, .. }) = refused(json!("codex"), json!("r".repeat(9000))) else { panic!("decodes") };
     assert_eq!(reason.chars().count(), 2000);
 }
+
+#[test]
+fn an_agent_a_bot_started_decodes_with_its_session() {
+    let opened = |v: Value| {
+        let mut e = json!({ "type": "agent_opened", "seq": 3, "sessionId": "b_kite", "ts": 1 });
+        for (k, x) in v.as_object().unwrap() { e[k] = x.clone(); }
+        engine::session_item(&e).unwrap().kind
+    };
+    assert_eq!(
+        opened(json!({ "agent": "c_abc12345", "backend": "codex", "computer": "Studio", "title": "Move the settings page" })),
+        ItemKind::AgentOpened { agent: "c_abc12345".into(), backend: Some("codex".into()), computer: Some("Studio".into()), title: Some("Move the settings page".into()) }
+    );
+    assert_eq!(opened(json!({ "agent": "c_abc12345" })), ItemKind::AgentOpened { agent: "c_abc12345".into(), backend: None, computer: None, title: None });
+    assert!(matches!(opened(json!({ "backend": "codex" })), ItemKind::Other { .. }), "no session to open");
+}

@@ -129,7 +129,8 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     const before = daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended").length;
     await app.request("session.send", { id: session, message: { text: `CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: `m${++turn}` } });
     const end = await until(`turn ${turn}`, () => daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended")[before]);
-    return JSON.stringify(end);
+    const log = daemon.mossParts.bots()!.host.history(session);
+    return JSON.stringify(log.filter((r) => r.type === "driver" && r.event.type === "tool_result" && r.seq < end.seq && r.seq > (log.findLast((x) => x.type === "turn_started" && x.seq < end.seq)?.seq ?? 0)));
   }
   const value = async (id: string): Promise<unknown> => ((await app.request("settings.list")) as { computers: { self: boolean; entries: { id: string; value?: unknown }[] }[] }).computers.find((c) => c.self)!.entries.find((e) => e.id === id)?.value;
   /** The change is asked for in the chat; the open page hears of it, reads it, and it goes back the same way. */
@@ -200,17 +201,16 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     await thereAndBack(ofList(id), () => say("SettingsSet", { id, value: 7 }), () => say("SettingsSet", { id, value: 3 }), () => value(id), 7);
   }, 120_000);
 
-  test("a tool's permission: always block at once; always allow after the person's one yes", async () => {
+  test("a tool's permission: every change waits for the person's one yes, Ask and Always block too", async () => {
     const now = async () => ((await app.request("tool.permissions")) as { plugins: { pluginId: string; server: string; tools: { name: string; permission: string }[] }[] }).plugins.find((x) => x.pluginId === "notes");
     const server = (await until("the plugin's tool", now)).server;
     const set = (permission: string) => () => say("SettingsAction", { action: "tool.setPermission", params: { server, tool: "Look", permission } });
     const is = async () => (await now())!.tools.find((t) => t.name === "Look")!.permission;
-    await thereAndBack((e) => e.type === "tool_settings_changed", set("deny"), set("ask"), is, "deny");
-    const allowing = set("allow")();
-    await yes("Always allow these tools?");
-    await allowing;
+    const allowed = (permission: string, title: string) => async () => { const going = set(permission)(); await yes(title); return going; };
+    await thereAndBack((e) => e.type === "tool_settings_changed", allowed("deny", "Never allow these tools?"), allowed("ask", "Ask before these tools?"), is, "deny");
+    await allowed("allow", "Always allow these tools?")();
     expect(await is()).toBe("allow");
-    await set("ask")();
+    await allowed("ask", "Ask before these tools?")();
     expect(await is()).toBe("ask");
   }, 120_000);
 

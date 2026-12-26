@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,31 +37,41 @@ import java.util.Date
 /** A bot's routines: when each runs and how it stands, and what the person does with it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit, onChat: () -> Unit = {}) {
+internal fun BotRoutines(bot: Bot, client: EngineClient, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
     val model = remember(bot.id, client) { RoutinesModel(bot, client) }
     var editing by remember(bot.id) { mutableStateOf<RoutineEditModel?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
     LaunchedEffect(model) { model.load() }
-    Scaffold(containerColor = c.grouped, topBar = {
-        TopAppBar(title = { NameText("Routines", MossType.title, c.text) },
-            navigationIcon = { PanelButton(openPanel, rail = true) },
-            actions = { IconButton(onClick = { scope.launch { model.load() } }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { NameText(bot.name, MossType.title, c.text) }
-            val rows = model.routines
-            when {
-                model.failed -> item { TextButton(onClick = { scope.launch { model.load() } }) { Text("Couldn’t load routines. Try again") } }
-                rows == null -> item { Loading { model.load() } }
-                rows.isEmpty() -> item { Text("No routines. Ask ${bot.name} to make one.", color = c.secondary) }
-                else -> items(rows, key = { it.id }) { r -> RoutineRow(r, model, { editing = RoutineEditModel(r, model) }, onChat) }
+    var shown by remember(bot.id) { mutableStateOf(RoutineKind.Active) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    PlacePage("Routines", nav, actions = { RoundButton(MossIcon.Plus.vector, "Ask ${bot.name} for a routine", onClick = onChat) }) { pad ->
+        val rows = model.routines
+        when {
+            model.failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { scope.launch { model.load() } }) { Text("Couldn’t load routines. Try again", color = c.text) } }
+            rows == null -> Loading { model.load() }
+            rows.isEmpty() -> EmptyPage(model.away ?: "Ask ${bot.name} to make one.")
+            else -> LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }, list, contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (kind in RoutineKind.entries) Box(Modifier.clip(CircleShape).background(if (shown == kind) c.barPill else androidx.compose.ui.graphics.Color.Transparent).clickable(role = Role.Tab) { shown = kind }
+                            .semantics { selected = shown == kind }.heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("routines-" + kind.name), contentAlignment = Alignment.Center) {
+                            Text(kind.title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (shown == kind) c.text else c.quiet)
+                        }
+                    }
+                }
+                items(rows.filter { RoutineKind.of(it) == shown }, key = { it.id }) { r -> RoutineRow(r, model, { editing = RoutineEditModel(r, model) }, onChat) }
+                model.away?.let { item { Text(it, style = MossType.footnote, color = c.quiet) } }
             }
-            model.away?.takeIf { rows != null && !model.failed }?.let { item { Text(it, style = MossType.footnote, color = c.secondary) } }
         }
     }
     editing?.let { e -> RoutineEditor(e, bot) { editing = null } }
+}
+
+/** Which of them are shown, by how they stand. */
+internal enum class RoutineKind(val title: String) { Active("Active"), Paused("Paused"), Done("Completed");
+    companion object { fun of(r: PhoneRoutine) = when (r.state) { "paused" -> Paused; "active", "waiting-for-ok" -> Active; else -> Done } }
 }
 
 @Composable
@@ -68,23 +79,26 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var going by remember(r.id) { mutableStateOf(false) }
     val edits = r.editable && !model.asks
-    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").cardSurface(c).then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 6.dp),
+    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FadingText(r.name, MossType.name, c.text, maxLines = 2)
-            Text(when (r.state) {
-                "active" -> "On"
+        Icon((if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(24.dp), tint = if (r.state == "active") c.text else c.quiet)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FadingText(r.name, MossType.chat, c.text, maxLines = 2)
+            Text((listOf(r.whens.joinToString(", ")) + if (r.state == "active") emptyList() else listOf(when (r.state) {
                 "waiting-for-ok" -> "Waiting for approval"
                 "bot-removed" -> "Bot removed"
                 "duplicate" -> "A copy of another routine"
                 else -> r.state.replaceFirstChar { it.uppercase() }
-            }, color = c.secondary)
-            r.whens.forEach { Text(it, color = c.text) }
-            r.lastRunAt?.let { Text("Last run " + moment(it), color = c.secondary, style = MossType.footnote) }
-            if (r.state == "active") r.nextRunAt?.let { Text("Next run " + moment(it), color = c.secondary, style = MossType.footnote) }
-            r.pausedWhy?.let { Text(it, color = c.secondary) }
-            model.notes[r.id]?.let { Text(it, color = c.secondary, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
+            })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.line, color = c.quiet)
+            r.own?.let { own ->
+                val did = if (r.runs != null && r.brought != null) " · ${r.brought} of ${r.runs} runs brought something" else ""
+                Text("${model.bot.name}’s idea: $own$did", color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-own-${r.id}"))
+            }
+            r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
+            model.notes[r.id]?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
         }
         Box {
             IconButton(onClick = { menu = true }, enabled = model.busy == null) { Icon(MossIcon.More.vector, "Options for ${r.name}", tint = c.text) }
@@ -94,20 +108,23 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
                     choice("Ask ${model.bot.name} to run it now") { if (model.ask(r, "run")) onChat() }
                     if (r.state == "active") choice("Ask ${model.bot.name} to pause it") { if (model.ask(r, "pause")) onChat() }
                     if (r.state == "paused") choice("Ask ${model.bot.name} to resume it") { if (model.ask(r, "resume")) onChat() }
+                    choice("Ask ${model.bot.name} to remove it") { if (model.ask(r, "remove")) onChat() }
                 } else {
                     if (r.state == "active") choice("Run now") { model.run(r) }
                     if (r.state == "active" || r.state == "waiting-for-ok") choice("Pause") { model.pause(r, true) }
                     if (r.state == "paused") choice("Resume") { model.pause(r, false) }
                     if (r.editable) choice("Edit") { onEdit() } else choice("Ask ${model.bot.name} about it") { onChat() }
+                    if (r.state != "duplicate") choice("Remove") { going = true }
                 }
             }
         }
     }
+    if (going) AlertDialog(onDismissRequest = { going = false }, containerColor = c.card, title = { Text("Remove “${r.name}”?") }, text = { Text("It doesn’t run any more. What its runs did stays.") },
+        confirmButton = { TextButton(onClick = { going = false; scope.launch { model.remove(r) } }, modifier = Modifier.testTag("routine-remove-yes")) { Text("Remove", color = c.text) } },
+        dismissButton = { TextButton(onClick = { going = false }) { Text("Cancel", color = c.text) } })
 }
 
 private fun effortLabel(level: String) = if (level == "xhigh") "Extra high" else level.replaceFirstChar { it.uppercase() }
-
-private fun moment(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 
 /** A routine's name, when it runs, what it does and the model it runs on. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -164,6 +181,7 @@ private fun Picker(label: String, value: String, fields: TextFieldColors, choice
 private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
     val c = MossTheme.colors
     var clock by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("When", style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -194,15 +212,32 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(96.dp).testTag("routine-count"), colors = fields)
                 Box(Modifier.weight(1f)) { Picker("Unit", model.unit.name.replaceFirstChar { it.uppercase() }, fields, RoutineSchedule.Unit.entries.map { u -> u.name.replaceFirstChar { it.uppercase() } to { model.unit = u } }) }
             }
+            RoutineEditModel.Form.once -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { day = true }, modifier = Modifier.testTag("routine-day")) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(model.moment)), color = c.text) }
+                OutlinedButton(onClick = { clock = true }, modifier = Modifier.testTag("routine-time")) { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(model.moment)), color = c.text) }
+            }
             RoutineEditModel.Form.written -> OutlinedTextField(model.line, { model.line = it.take(200) }, placeholder = { Text("every 6h, or 0 8 * * 1-5") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("routine-line"), colors = fields)
         }
         if (model.form != RoutineEditModel.Form.written && model.schedule.complete) Text(model.schedule.words(), style = MossType.footnote, color = c.secondary)
     }
+    val once = model.form == RoutineEditModel.Form.once
+    fun moment(change: Calendar.() -> Unit) { model.moment = Calendar.getInstance().apply { timeInMillis = model.moment; change(); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }
+    if (day) {
+        // (The picker's days are at midnight UTC.)
+        val here = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val picked = rememberDatePickerState(initialSelectedDateMillis = Calendar.getInstance(utc).apply { clear(); set(here.get(Calendar.YEAR), here.get(Calendar.MONTH), here.get(Calendar.DAY_OF_MONTH)) }.timeInMillis)
+        DatePickerDialog(onDismissRequest = { day = false }, confirmButton = { TextButton(onClick = {
+            picked.selectedDateMillis?.let { ms -> val d = Calendar.getInstance(utc).apply { timeInMillis = ms }; moment { set(d.get(Calendar.YEAR), d.get(Calendar.MONTH), d.get(Calendar.DAY_OF_MONTH)) } }
+            day = false
+        }) { Text("Done", color = c.text) } }, dismissButton = { TextButton(onClick = { day = false }) { Text("Cancel", color = c.text) } }) { DatePicker(picked) }
+    }
     if (clock) {
-        val time = rememberTimePickerState(model.hour, model.minute)
+        val shown = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val time = rememberTimePickerState(if (once) shown.get(Calendar.HOUR_OF_DAY) else model.hour, if (once) shown.get(Calendar.MINUTE) else model.minute)
         AlertDialog(onDismissRequest = { clock = false }, containerColor = c.card, text = { TimePicker(time) },
-            confirmButton = { TextButton(onClick = { model.hour = time.hour; model.minute = time.minute; clock = false }) { Text("Done", color = c.text) } },
+            confirmButton = { TextButton(onClick = { if (once) moment { set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute) } else { model.hour = time.hour; model.minute = time.minute }; clock = false }) { Text("Done", color = c.text) } },
             dismissButton = { TextButton(onClick = { clock = false }) { Text("Cancel", color = c.text) } })
     }
 }

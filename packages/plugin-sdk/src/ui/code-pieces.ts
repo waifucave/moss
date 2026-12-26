@@ -2,6 +2,8 @@
 // no dependency, so a page without React (a card's sealed frame) cuts it the same way: an unknown language, or a block past `MAX_COLOURED`, stays plain.
 // The words are never changed: joining the pieces gives the code back.
 export type Piece = "keyword" | "string" | "number" | "call" | "type" | "comment";
+/** A piece of a code: its words, what they are, and whether they are strong (a Markdown's headings and strong words). */
+export interface CodePiece { text: string; is?: Piece; strong?: true }
 
 /** Past this many characters a block stays plain: a pasted log costs nothing. */
 export const MAX_COLOURED = 20_000;
@@ -24,7 +26,10 @@ const FAMILY: Record<string, string> = {
   javascript: "js", js: "js", jsx: "js", ts: "js", tsx: "js", typescript: "js", mjs: "js", java: "js", php: "js", dart: "js", css: "js", scss: "js",
   swift: "swift", rust: "rust", rs: "rust", go: "go", golang: "go", c: "c", h: "c", cpp: "c", "c++": "c", cc: "c", cs: "c", csharp: "c", objc: "c",
   kotlin: "kotlin", kt: "kotlin", python: "python", py: "python", ruby: "ruby", rb: "ruby", bash: "shell", sh: "shell", shell: "shell", zsh: "shell", fish: "shell",
+  // (Windows' own shells: a command, what it is given, quotes, options and `$names` stand the same way in them.)
+  powershell: "shell", pwsh: "shell", ps1: "shell", cmd: "shell", bat: "shell", batch: "shell",
   sql: "sql", json: "data", jsonc: "data", yaml: "data", yml: "data", toml: "data",
+  markdown: "markdown", md: "markdown", mdx: "markdown",
 };
 const HASH_COMMENTS = new Set(["python", "ruby", "data"]);
 
@@ -48,10 +53,11 @@ function expression(family: string): RegExp {
 }
 
 /** The code cut into pieces, each with what it is (or nothing for plain text); undefined when the language isn't one of ours. */
-export function pieces(code: string, language: string | undefined): { text: string; is?: Piece }[] | undefined {
+export function pieces(code: string, language: string | undefined): CodePiece[] | undefined {
   const family = language === undefined ? undefined : FAMILY[language.toLowerCase()];
   if (family === undefined || code.length > MAX_COLOURED) return undefined;
   if (family === "shell") return shellPieces(code);
+  if (family === "markdown") return markdownPieces(code);
   const out: { text: string; is?: Piece }[] = [];
   let last = 0;
   for (const m of code.matchAll(expression(family))) {
@@ -65,12 +71,30 @@ export function pieces(code: string, language: string | undefined): { text: stri
   return out;
 }
 
+/** A heading's line (`call`), the sign a list's line begins with (`keyword`), code within a line or between fences and an address (`string`). Everything else is words; between two stars or lines they are strong, as a heading's are. */
+const MARKDOWN = /(?<string>^ {0,3}(?<fence>`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\k<fence>[ \t]*$|$(?![\s\S])))?|(?<tick>`+)(?!`)[^\n]*?[^`\n]\k<tick>(?!`)|<https?:[^>\s]+>|(?<=\]\()[^)\s]+)|(?<call>^ {0,3}#{1,6}[ \t][^\n]*)|(?<strong>(?<two>\*\*|__)(?![\s*_])[^\n]*?[^\s*_]\k<two>)|(?<keyword>^[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]))/gm;
+
+function markdownPieces(code: string): CodePiece[] {
+  const out: CodePiece[] = [];
+  let last = 0;
+  for (const m of code.matchAll(MARKDOWN)) {
+    const { string, call, strong } = m.groups!;
+    // A list's own room before its sign stays plain.
+    const room = string === undefined && call === undefined && strong === undefined ? /^[ \t]*/.exec(m[0])![0].length : 0;
+    if (m.index + room > last) out.push({ text: code.slice(last, m.index + room) });
+    out.push(strong !== undefined ? { text: strong, strong: true } : call !== undefined ? { text: call, is: "call", strong: true } : { text: m[0].slice(room), is: string !== undefined ? "string" : "keyword" });
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) out.push({ text: code.slice(last) });
+  return out;
+}
+
 /** The pieces of each line, for what draws a line at a time: a string over several lines keeps its colour in every one. */
-export function byLine(cut: readonly { text: string; is?: Piece }[]): { text: string; is?: Piece }[][] {
-  const lines: { text: string; is?: Piece }[][] = [[]];
+export function byLine(cut: readonly CodePiece[]): CodePiece[][] {
+  const lines: CodePiece[][] = [[]];
   for (const p of cut) p.text.split("\n").forEach((text, i) => {
     if (i > 0) lines.push([]);
-    if (text !== "") lines.at(-1)!.push(p.is === undefined ? { text } : { text, is: p.is });
+    if (text !== "") lines.at(-1)!.push({ ...p, text });
   });
   return lines;
 }

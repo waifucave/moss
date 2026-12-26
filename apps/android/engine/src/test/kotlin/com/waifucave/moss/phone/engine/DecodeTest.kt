@@ -94,6 +94,16 @@ class DecodeTest {
     }
 
     @Test
+    fun aCardsTwoLinesAndWhatStandsOpenAreRead() {
+        fun say(more: String) = Decode.card("""{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{"command":{"type":"code","code":"ls"}},"options":[{"id":"a","kind":"approve","label":"A"}],"say":{"ask":"Alpha wants to run ls"$more}}""", "h")!!.say!!
+        val said = say(""","title":"Run a command?","line":"Alpha wants to list the files.","acts":["command"],"words":"Its own words"""")
+        assertEquals(listOf("Run a command?", "Alpha wants to list the files.", "Its own words"), listOf(said.title, said.line, said.words))
+        assertEquals(listOf("command"), said.acts)
+        // An older engine sends none of them.
+        assertNull(say("").acts); assertNull(say("").title)
+    }
+
+    @Test
     fun childrenAreReadAndOneThatIsNoCardSaysSo() {
         val withChildren = """{"id":"card_123456","kind":"plugin-ok","issuedAt":1,"fields":{"title":{"type":"text","text":"T"}},"options":[{"id":"a","kind":"approve","label":"A"}],"children":[{"id":"c1","label":"Child","checked":true},{"id":"c2","label":{"fr":"Deux","en":"Two"},"checked":false}]}"""
         val c = Decode.card(withChildren, "h")!!

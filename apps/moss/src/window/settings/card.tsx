@@ -14,7 +14,7 @@ export function Card(props: { title: string; children: ReactNode; note?: string;
 }
 
 export function Waiting(props: { what: string }) {
-  return <p className="muted">Waiting for the engine's {props.what}.</p>;
+  return <p className="muted">Loading the {props.what}…</p>;
 }
 
 /** A read still on its way: draws nothing, and says so (`data-loading`), so what is pressed below it is pressed once the

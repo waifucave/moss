@@ -183,7 +183,7 @@ describe("makeDaemonRoutineRunner — runHeadless", () => {
       const store = new SessionStore(makeHome());
       const hub = new SessionHub(store);
       const moss = mossOver(hub, async (sessionId) => {
-        hub.append(sessionId, { type: "agent_error", sessionId, threadId: "main", message: classified.message, code: classified.code });
+        hub.append(sessionId, { type: "agent_error", sessionId, threadId: "main", message: "What the person reads.", detail: classified.message, code: classified.code });
         hub.append(sessionId, { type: "turn_completed", sessionId, threadId: "main", stopReason: "error", inputTokens: 0, outputTokens: 0 });
       });
       const result = await makeDaemonRoutineRunner({ store, hub, moss }).runHeadless({ prompt: "x", policy: "auto", cwd: "/tmp", origin: "routine/r7" });

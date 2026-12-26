@@ -4,6 +4,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PROGRAM_IDENTIFIERS } from "@waifucave/moss-protocol";
+import { iconAsk, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 
 export type AppProfile = "dist" | "dev";
 
@@ -50,6 +51,8 @@ export interface LaunchArgs {
   /** `--quit`: the Linux launcher's "Quit MOSS" and a second launch on Windows: a running MOSS quits; a first launch with it
    *  starts nothing. Other flags (Chromium's own) may ride with it. */
   quit: boolean;
+  /** `--open-bot=<id>`, `--new-bot`: a line of the menu on MOSS's icon (Windows' tasks, the Linux launcher's "New bot"). */
+  ask?: IconAsk;
 }
 
 export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
@@ -61,10 +64,12 @@ export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
   const idleMeasure = value("--moss-idle-measure");
   const render = value("--moss-render");
   // Only 2 is a scale; anything else is the default (1).
+  const ask = iconAsk(argv, MOSS_ICON_FLAGS);
   const scale = render !== undefined && value("--moss-render-scale") === "2" ? (2 as const) : undefined;
   return {
     headless: smoke !== undefined || idleMeasure !== undefined || render !== undefined || argv.includes("--moss-headless"),
     quit: argv.includes("--quit"),
+    ...(ask !== undefined ? { ask } : {}),
     ...(smoke !== undefined ? { smoke } : {}),
     ...(idleMeasure !== undefined ? { idleMeasure } : {}),
     ...(render !== undefined ? { render } : {}),

@@ -88,6 +88,7 @@ struct MoveSheet: View {
                 Text(names.count == 1 ? "The folder you added, \(names[0]), stays where it is: the chat can't open it from there."
                      : "The folders you added, \(names.joined(separator: ", ")), stay where they are: the chat can't open them from there.")
             }
+            ForEach(s?.left ?? [], id: \.self) { Text($0) }
             if s?.agent == "silent" { quiet("Its agent didn't answer, so this list is from the record.") }
             if let note = s?.note, !note.isEmpty {
                 fold("What its agent says", $noted)

@@ -73,7 +73,7 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     expect(parseStatus("moss-core v1.2.3 up 3s · \\\\.\\pipe\\moss-core")).toEqual({ version: "1.2.3", endpoint: "\\\\.\\pipe\\moss-core" });
     expect(parseStatus("\u001b[36mmoss-core v1.2.3\u001b[0m \u001b[2mup 1m 4s · /tmp/h/run/core.sock\u001b[0m\nprovider: (none configured)")).toEqual({ version: "1.2.3", endpoint: "/tmp/h/run/core.sock" });
     expect(parseStatus("moss-core v1.2.3 (dev) up 3s · /x")).toEqual({ version: "1.2.3", endpoint: "/x" });
-    expect(parseStatus("MOSS isn't responding — start MOSS, or run: moss daemon run")).toBeUndefined();
+    expect(parseStatus("MOSS isn't responding. Open MOSS, or run: moss daemon run")).toBeUndefined();
   });
 
   test("the person's path reads processes by name and folder, a task's command, and what is kept on purpose", () => {

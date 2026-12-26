@@ -3,7 +3,7 @@
 // bot's agent, and the first message then finds it running. Step timings are one line in the log (`start-timing.ts`).
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { WARM_IDLE_MS } from "../driver";
-import { StepTimer } from "../start-timing";
+import { FirstTurn, StepTimer } from "../start-timing";
 import { World, waitFor } from "./world";
 
 setDefaultTimeout(120_000);
@@ -180,4 +180,20 @@ describe("the start's step timer", () => {
     timer.mark("b");
     expect(timer.line()).toBe("start took 125 ms: a 5, b 120");
   });
+});
+
+test("the first turn's line names what passed until its first words, once", async () => {
+  let now = 0;
+  const said: string[] = [];
+  const turn = new FirstTurn((line) => said.push(line), () => now);
+  const after = (ms: number, then: () => void) => { now += ms; then(); };
+  after(20, () => turn.once("the runtime asked for"));
+  after(300, () => turn.frame({ type: "system", subtype: "init" }));
+  now += 5;
+  for await (const _ of turn.prompts((async function* () { yield { type: "user" }; yield { type: "user" }; })())) { /* on its way */ }
+  after(70, () => turn.once("its turn began"));
+  after(10, () => turn.frame({ type: "system", subtype: "status" }));
+  after(400, () => turn.frame({ type: "stream_event" }));
+  after(50, () => { turn.frame({ type: "assistant" }); turn.once("its turn began"); });
+  expect(said).toEqual(["first turn took 805 ms: the runtime asked for 20, the runtime answered 300, the message came 5, its turn began 70, first words 410"]);
 });

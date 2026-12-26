@@ -1,47 +1,26 @@
 name: a push ends the lane's older runs
 
-# A push to a lane's branch ends that branch's older ordinary runs, the ones in progress too: an own run of ci.yml and a quick iPhone run on a head that
-# is no longer the branch's. A full, scoped or single-area run, a full iPhone run and an own run started with `keep` were started on purpose for their
-# head and go on (scripts/ci/lane-runs.ts end-older says which is which). It starts nothing, checks nothing and is in no gate. main, lane-int/* and the
-# merge queue are not lane branches, so their runs are never touched.
+# A push to a lane's branch ends the own run of the head before it, in progress too, wherever the push came from. No machine is asked for: this run joins
+# that run's group (ci.yml's `concurrency`: its own run's group is named after its head), GitHub ends what is in the group, and this run, whose one job never
+# starts, is over at once. A job that looked for the older runs stood in line behind the very runs it was to end (2026-12-24: seventeen of them, with about a
+# hundred runs open). The new head's own run is in another group, so this can't end it, however late GitHub begins it.
+# An own run started with `keep`, a scoped, full or single-area run and the phones' runs are in no such group and go on. `scripts/ci/lane start` ends the rest of what
+# a new head makes stale, from the computer that pushes (scripts/ci/lane-runs.ts make-room); a newer run of a workflow started by hand ends its older one by
+# that workflow's own group. main, lane-int/* and the merge queue are not lane branches, so their runs are never touched.
 on:
   push:
     branches: ["lane/**"]
 
-permissions:
-  contents: read
-  actions: write
+permissions: {}
 
 concurrency:
-  group: push-ends-older-${{ github.ref }}
+  group: CI-${{ github.ref }}-all-own-${{ github.event.before }}
   cancel-in-progress: true
 
 jobs:
-  end-older:
-    name: end the older runs
-    if: ${{ !github.event.deleted }}
+  nothing:
+    name: nothing to run
+    if: ${{ false }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/ci
-            .bun-version
-          sparse-checkout-cone-mode: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-
-      - name: End the branch's older ordinary runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          REF_NAME: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
-          bun scripts/ci/lane-runs.ts end-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --repo "$REPO"
+      - run: "true"

@@ -3,11 +3,13 @@
 // (lane A, with lane D for the bot's session). `SendMessage` and `ListAgents` are the bot's own tools (lane D's
 // bots/tools.ts, the controller's ruling: one `ListAgents`): `SendMessage` reaches an agent through the
 // session host, as it reaches any session, and `ListAgents` lists the agents from `AgentManager.sessionHooks().agents`.
+import type { HeldTools } from "./held-tools";
 import { callRefusal, checkAgentStart, listedAs, modelName, modelsMeant, splitWorker, storedKeyOf, type CheckedStart } from "./start-check";
 import { ContractError, isContractError } from "../contracts/common";
 import type { AgentBackendOptions, BackendModelOption, Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentManager } from "./manager";
 import { isNotDeliveredOff } from "../links/outbox";
+import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 
 export interface CoreToolDef {
   name: string;
@@ -38,6 +40,7 @@ function str(input: unknown, key: string): string | undefined {
 }
 
 export interface AgentToolOptions {
+  environments?: EnvironmentNames;
   backends?: () => string[];
   /** The runtime's own `TaskStop`, which this one hides (A-M3's `shadowBuiltins`): a task id that names none of the
    *  bot's agents is passed on to it, so the bot's background commands and monitors still stop. */
@@ -50,9 +53,9 @@ export interface AgentToolOptions {
    *  choose or allow for the bot asks the user first, and a no refuses the call. Asked only of a start that uses a key MOSS
    *  holds (`storedKeyOf`), and not where the start's own card said so (`keyShown`). */
   checkModel?: (model: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
-  /** A plugin's agent definition by the name Glossary gives it (`<plugin>:<id>`). It brings words only (the
-   *  controller's ruling): its instructions go before the bot's brief, and nothing else of it is taken; the backend,
-   *  the model, the effort, the folder, the computer and the tools are the bot's alone. */
+  /** A plugin's agent definition by the name Glossary gives it (`<plugin>:<id>`). It brings its
+   *  words, which go before the bot's brief, and the list of tools it is held to, which only narrows; the backend,
+   *  the model, the effort, the folder and the computer are the bot's alone. */
   definition?: (name: string) => AgentDefinitionView | undefined;
   /** The bot's own model now: MOSS's own agents (`moss`, `moss-code`) run on it when the bot names none, rather
    *  than on the user's default, which may be a provider the bot doesn't use. */
@@ -114,6 +117,8 @@ export interface AgentDefinitionView {
   backend?: string;
   model?: string;
   effort?: string;
+  /** The tools it is held to (held-tools.ts): only MOSS's own coding agent keeps a session to them. */
+  held?: HeldTools;
 }
 
 /** The task an agent started from a definition gets: the definition's instructions, then the bot's brief. The same text
@@ -140,7 +145,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         "has is enough (\"acme/ember\"). A model's faster modes, where its provider offers them, are lines of their own",
         "(\"moss-code/anthropic/claude-opus-5-5-fast\"). Leave root out unless the task is about a certain folder: the agent",
         "then works in your own work folder. A refusal says what to do instead; nobody was asked for it. How many agents you",
-        "may have at once is the person's setting \"Agents per bot\": change it only when they ask you to.",
+        "may have at once is the person's setting \"Agents at once\": change it only when they ask you to.",
       ].join(" "),
       inputSchema: {
         type: "object",
@@ -152,8 +157,8 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           worker: { type: "string", description: `Who runs it: "<agent>" for its default model, or "<agent>/<model>" as AgentModels lists it, or with a part of the model's name.${backends.length > 0 ? ` Agents here: ${backends.join(", ")}.` : ""}` },
           root: { type: "string", description: "The folder it works in: home/<Environment>/ and its path under that environment's home folder (home/Studio/Projects/site, never home/Studio/Users/…). Left out: your own work folder on the environment it runs on." },
           effort: { type: "string", description: "The agent's effort level, where its model offers one (AgentModels lists them)." },
-          computer: { type: "string", description: "The environment to run on, by name; left out, the one holding the root, or yours without one." },
-          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings words only: the worker, the folder and the rest stay yours to give." } }),
+          environment_id: { type: "string", description: "The environment to run on, by its environment_id or name; left out, the one holding the root, or yours without one." },
+          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings its words, and its list of tools where it has one (then the worker is moss-code, on this environment); the worker, the folder and the rest stay yours to give." } }),
         },
         required: ["prompt", "worker"],
         additionalProperties: false,
@@ -171,21 +176,23 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         const { agent: backend } = splitWorker(worker);
         if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent ${backend.slice(0, 64)} here (${backends.join(", ")}); AgentModels lists each one's lines`));
         let place: CheckedStart | undefined;
+        const on = environmentOf((input ?? {}) as Record<string, unknown>);
         // What the approval check knows this start by; its line is exact by now, so its key is known before it is looked at again.
         const wish = () => {
           const runs = place?.runs?.model ?? splitWorker(worker).model ?? opts.botModel?.();
           const key = storedKeyOf(backend, runs) === undefined ? undefined : runs;
-          return { backend, computer: place?.computer ?? str(input, "computer") ?? "", text: prompt, ...(key === undefined ? {} : { key }) };
+          return { backend, computer: place?.computer ?? on ?? "", text: prompt, ...(key === undefined ? {} : { key }) };
         };
         const settle = (end: { ran: boolean; theirs?: boolean; unopened?: boolean }): void => {
           try { opts.settled?.(wish(), end); } catch { /* the count is a convenience */ }
         };
         let r: Awaited<ReturnType<AgentManager["start"]>>;
         let model: string | undefined;
+        const title = str(input, "description") ?? def?.name;
         let effort: string | undefined;
         try {
           effort = str(input, "effort");
-          const computer = str(input, "computer");
+          const computer = on;
           // What the approval check found before any card, looked at again now that it starts.
           place = await checkAgentStart({ worker, ...(root === undefined ? {} : { root }), ...(computer === undefined ? {} : { computer }), ...(effort === undefined ? {} : { effort }) }, {
             bot: caller.bot, ...(look === undefined ? {} : { look }), ...(opts.modelsOf === undefined ? {} : { modelsOf: opts.modelsOf }), ...(opts.botModel === undefined ? {} : { botModel: opts.botModel }),
@@ -200,10 +207,9 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
               return { text: verdict.reason, isError: true };
             }
           }
-          const title = str(input, "description") ?? def?.name;
           r = await manager.start({
             caller: { kind: "bot", bot: caller.bot, session: caller.session, origin: caller.origin, ...(caller.level === undefined ? {} : { level: caller.level }) },
-            backend, prompt, root: place.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id } }),
+            backend, prompt, root: place.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }) }),
             ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(place.computer !== "" ? { computer: place.computer } : {}), ...(title ? { title } : {}),
           });
         } catch (err) {
@@ -222,7 +228,11 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           if (u !== undefined && !u.up) return { text: `Not started: ${line} didn't come up: ${u.why.replace(/[\s.]+$/, "")}. ${u.theirs ? "Ask the person before you try again." : `Try it once more with what that says put right (another model${place.model === undefined ? "" : `, or "${backend}" alone for its default`}).`}`, isError: true };
         }
         return {
-            text: `Started agent ${r.sessionId} (${line})${from} in ${place.root}. It runs in the background: you'll get a task notification when it finishes, with its report and its transcript (${r.transcript}). ListAgents shows it; TaskStop stops it.`,
+            // What tells it from the others, and where it is; how it reports is in the description.
+            text: [
+              `Started agent ${r.sessionId}${from}. Its report comes to you when it finishes.`, ...(title === undefined ? [] : [`title: ${title.replace(/\s+/g, " ").trim().slice(0, 100)}`]),
+              `worker: ${line}`, ...(place.computer === "" ? [] : [`environment: ${(opts.environments ?? PLAIN_ENVIRONMENTS).said(place.computer)}`]), `folder: ${place.root}`, "status: running", `transcript: ${r.transcript}`,
+            ].join("\n"),
             isError: false,
         };
       },
@@ -235,7 +245,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         type: "object",
         properties: {
           agent: backends.length > 0 ? { type: "string", enum: backends, description: "Which agent." } : { type: "string", description: "Which agent (an agent backend's id)." },
-          computer: { type: "string", description: "The environment you mean, by name; yours by default." },
+          environment_id: { type: "string", description: "The environment you mean, by its environment_id or name; yours by default." },
           search: { type: "string", description: "Only the lines containing this text (a provider, a model's name); the list is long for MOSS's own agents." },
         },
         required: ["agent"],
@@ -245,10 +255,11 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         const backend = str(input, "agent") ?? str(input, "backend");
         if (!backend) return fail(new ContractError("invalid", "AgentModels needs an agent"));
         if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent ${backend.slice(0, 64)} (${backends.join(", ")})`));
-        const unknown = `${backend} has no model list before it first runs${str(input, "computer") === undefined ? "" : ` on ${str(input, "computer")!.slice(0, 80)}`}. Start it with worker "${backend}" for its default model, or "${backend}/<model>" when the person named one: it is tried as you write it.`;
+        const at = environmentOf((input ?? {}) as Record<string, unknown>);
+        const unknown = `${backend} has no model list before it first runs${at === undefined ? "" : ` on ${at.slice(0, 80)}`}. Start it with worker "${backend}" for its default model, or "${backend}/<model>" when the person named one: it is tried as you write it.`;
         if (opts.modelsOf === undefined) return { text: unknown, isError: false };
         try {
-          const o = await opts.modelsOf(listedAs(backend), str(input, "computer"));
+          const o = await opts.modelsOf(listedAs(backend), at);
           if (o === undefined || !o.known || o.models.length === 0) return { text: `${unknown}${o?.default?.model !== undefined ? ` Its default is ${o.default.model}.` : ""}`, isError: false };
           return { text: `${backend}'s lines:\n${linesWords(backend, o, str(input, "search"))}`, isError: false };
         } catch (err) {

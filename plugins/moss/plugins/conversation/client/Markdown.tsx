@@ -9,10 +9,12 @@ import { memo, useContext, useMemo, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeColours, coloured } from "@waifucave/moss-plugin-sdk/code-colours";
+import { shellLineAt } from "@waifucave/moss-plugin-sdk/shell-line";
 import { Formula, replyMath } from "./math";
 import { Link, opensFile } from "./Link";
 import { wholePath } from "./links";
 import { CopyButton } from "./parts";
+import { ShellLine } from "./ShellLine";
 import { S } from "./strings";
 
 /** The text of a hast node, for copying a code block as written. */
@@ -107,13 +109,18 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
     pre: ({ node, children }) => {
       const code = (node as HastNode | undefined)?.children?.find((c) => c.type === "element");
       const language = languageOf(code);
+      const shown = <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>;
+      // A finished reply's command that can be run where the conversation runs them: exactly the line that shows.
+      const at = streaming === true || bare === true ? undefined : (node as Parameters<typeof closedAt>[1])?.position?.start?.offset;
+      const line = at === undefined ? undefined : shellLineAt(text, at, true);
+      if (at !== undefined && line !== undefined && line === hastText(code).replace(/\n$/, "")) return <ShellLine at={at} line={line} language={language!} onCopy={onCopy}>{shown}</ShellLine>;
       const plain = (
         <div className="cl-conv-code" data-language={language}>
           {bare !== true && <div className="cl-conv-code__bar">
             <span className="cl-conv-code__lang"><bdi>{language ?? ""}</bdi></span>
             <CopyButton text={hastText(code).replace(/\n$/, "")} label={S.copyCode} onCopy={onCopy} />
           </div>}
-          <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>
+          {shown}
         </div>
       );
       if (renderFence === undefined || language === undefined) return plain;

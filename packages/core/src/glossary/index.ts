@@ -67,6 +67,7 @@ export interface GlossaryOptions {
 export const CORE_TOOL_NAMES: readonly string[] = [
   ...BUILTIN_TOOL_NAMES, "Agent", "Task", "SendMessage", "ListAgents", "TaskStop", "Glossary", "Search", "ReadPage", "Skill", "ToolSearch",
   "WebFetch", "WebSearch", "AskQuestion", "PluginValidate", "PluginInstall", "PluginStatus", "Suggest", "McpResources",
+  "MessagePerson", "EditMessage", "ReactToMessage", "SearchConversation", "ReadConversation",
 ];
 
 /** MOSS's own names, besides the core tools': a plugin's skill or agent never takes one, or one that reads as one. */

@@ -5,7 +5,7 @@
 // * A view is a running plugin's (on, and running or waiting) that has components, `ui` entries, themes, locales or a
 //   bot. Its files are its folder's (`assetBase`: for a bundled plugin, the private copy of its verified bytes). Its
 //   `clientEntry` is the manifest's `client.entry` when that is a built module (`.js`/`.mjs`); a TypeScript entry gets
-//   `clientBuild` once the registry's load-time build (`registry/client-builds.ts`) lands, and its parts mount then. Everything under `moss` shares the `moss` layer; any other
+//   `clientBuild` once the registry's load-time build (`registry/client-builds.ts`) lands, and its parts' places say meanwhile that they are being prepared. Everything under `moss` shares the `moss` layer; any other
 //   plugin's layer is its id with `/` written `--`. `ui`, `themes`, `locales` and the bot are its active entries.
 // * `plugin.layer.api` runs as the user (`client: app`), from the `ui` side of the capability gate: only the calls a
 //   component may make, each needing what the plugin's OK granted. `pluginId` is the one the app bound the mount to,
@@ -35,6 +35,7 @@ import { handler, MethodError, toMethodError, type MethodHandler } from "../rpc/
 import type { PluginDownloads } from "../plugin-downloads/store";
 import { DOWNLOADS_MAX, downloadIsFor } from "@waifucave/moss-plugin-sdk";
 import { PLACED_MAX } from "../registry/placed";
+import { BUILT_AT_LOAD } from "../registry/client-builds";
 import { thisPlatform } from "../registry/core";
 
 /** The registry states whose plugins show UI: on and running, or waiting for a point. */
@@ -144,7 +145,8 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
     layer: layerOf(r.id),
     ...(iconOf(m) !== undefined ? { icon: iconOf(m) } : {}),
     assetBase: r.folder,
-    ...(client !== undefined && /\.m?js$/.test(client.entry) ? { clientEntry: client.entry } : {}),
+    // (One that is neither built nor loadable is named too: the app then says that the part couldn't start.)
+    ...(client !== undefined && !BUILT_AT_LOAD.test(client.entry) ? { clientEntry: client.entry } : {}),
     ...(client?.isolated === true ? { isolated: true as const } : {}),
     // It declares servers of its own (`host.outside.servers`): the app lets its layer frame their loopback pages.
     ...(declaresServers(m) ? { servesPages: true as const } : {}),

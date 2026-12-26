@@ -47,7 +47,7 @@ function github(key: { privateKey: string }, releases: Release[]) {
     const b = files.get(u);
     return b !== undefined && b.length <= opts.maxBytes ? b : undefined;
   };
-  return { fetch, asked };
+  return { fetch, asked, files };
 }
 
 function server(releases: Release[]) {
@@ -57,7 +57,7 @@ function server(releases: Release[]) {
   const gh = github(key, releases);
   const lines: string[] = [];
   const path = serverPluginBun(home, "linux");
-  const ensure = (bunVersion: string) => ensurePluginBun({ path, bunVersion, target: TARGET, channel: "latest", publicKey: key.publicKey, fetch: gh.fetch, log: (l) => lines.push(l) });
+  const ensure = (bunVersion: string, channel: "latest" | "beta" = "latest") => ensurePluginBun({ path, bunVersion, target: TARGET, channel, publicKey: key.publicKey, fetch: gh.fetch, log: (l) => lines.push(l) });
   return { home, path, ensure, gh, lines };
 }
 
@@ -70,6 +70,16 @@ describe("plain Bun for plugins on a server", () => {
     const asked = s.gh.asked.length;
     expect(await s.ensure("1.4.4")).toEqual({ kind: "in place" });
     expect(s.gh.asked.length).toBe(asked);
+  });
+
+  posix("the local model's release, the newest in the list and a pre-release, is passed over on either channel", async () => {
+    for (const channel of ["latest", "beta"] as const) {
+      const s = server([{ tag: "v1.0.0", bun: "1.4.4" }]);
+      const model = { tag_name: "local-model-lfm3-vl-2b-1add221a", draft: false, prerelease: true, assets: ["LFM3-VL-2B-QAD-Q4_0.gguf", "mmproj-LFM3-VL-2B-Q8_0.gguf", "LICENSE"].map((name) => ({ name, browser_download_url: `https://github.com/waifucave/moss/releases/download/local-model-lfm3-vl-2b-1add221a/${name}` })) };
+      s.gh.files.set(RELEASES, enc(JSON.stringify([model, ...JSON.parse(new TextDecoder().decode(s.gh.files.get(RELEASES)!))])));
+      expect(await s.ensure("1.4.4", channel)).toEqual({ kind: "installed", version: "1.4.4", from: "release" });
+      expect(s.gh.asked.filter((u) => u.includes("local-model"))).toEqual([]);
+    }
   });
 
   posix("a Bun-version bump (a self-update moved the daemon's Bun) fetches the new one; the old one waits as .old", async () => {

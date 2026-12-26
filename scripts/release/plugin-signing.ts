@@ -45,6 +45,7 @@ export function declaredExecutables(pluginsRoot: string, target: ShipTarget): De
     for (const unit of declaredFor(join(pluginsRoot, id), target)) {
       for (const d of [...unit.fetches, ...unit.ciArtifacts]) for (const [p, e] of Object.entries(d.executables ?? {})) out.push(declaredExecutable(`${id}/${unit.base}${d.into}/${p}`, e));
       for (const p of unit.programs ?? []) out.push(declaredExecutable(`${id}/${unit.base}${p.out}`, {}));
+      if (unit.helper !== undefined) out.push(declaredExecutable(`${id}/${unit.base}${unit.helper.app}`, { entitlements: unit.helper.entitlements ?? [] }));
     }
   }
   return out;
@@ -67,7 +68,7 @@ export function insideHelper(rel: string, helpers: readonly DeclaredHelper[]): b
 /**
  * The plugins tree's signing, in order: every Mach-O file (`machO`, paths in the tree) outside a helper app, under
  * `identifierOf(path)` and with the entitlements a build file declares for it, then each helper app as a bundle under
- * its declared identifier (last, so nothing signed after it breaks its seal). A helper with no identifier throws.
+ * its declared identifier and the entitlements its build file declares (last, so nothing signed after it breaks its seal). A helper with no identifier throws.
  */
 export function pluginSigningPlan(machO: readonly string[], helpers: readonly DeclaredHelper[], executables: readonly DeclaredExecutable[], identifierOf: (rel: string) => string): SignStep[] {
   const steps: SignStep[] = [];
@@ -77,7 +78,7 @@ export function pluginSigningPlan(machO: readonly string[], helpers: readonly De
   }
   for (const h of helpers) {
     if (h.identifier === undefined) throw new Error(`plugins/${h.app}: its manifest names no helper.identifier, so it can't be signed as its own app`);
-    steps.push({ path: h.app, identifier: h.identifier, entitlements: [], bundle: true });
+    steps.push({ path: h.app, identifier: h.identifier, entitlements: executables.find((e) => e.file === h.app)?.entitlements ?? [], bundle: true });
   }
   return steps;
 }

@@ -536,6 +536,12 @@ describe("Windows containment (lane C's AgentJob)", () => {
     expect(() => spawnPlan("C:\\x.bat", ["%PATH%"], "win32")).toThrow();
   });
 
+  test.skipIf(process.platform === "win32")("an agent that goes while a long message is written to it breaks the pipe, and the engine goes on", async () => {
+    const p = launchContained({ command: "/bin/sh", args: ["-c", "exec 0<&-; sleep 0.3; exit 3"], cwd: tmpdir(), env: { PATH: "/usr/bin:/bin" } });
+    p.write("x".repeat(3_000_000));
+    expect((await p.exited).code).toBe(3);
+  });
+
   test("an agent that can't join its job is ended and refused; a backend with no job refuses to start", async () => {
     const job = { assign: () => false, contains: () => false, terminate: () => true, close: () => {} };
     const p = launchContained({ command: process.execPath, args: ["-e", "setTimeout(() => {}, 30000)"], cwd: tmpdir(), env: { PATH: process.env["PATH"] ?? "" } }, { job });

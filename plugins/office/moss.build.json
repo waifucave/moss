@@ -1,5 +1,5 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): MOSS's own GridCraft build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Documents, Sheets and Slides, MOSS's own WordCraft, GridCraft and DeckCraft builds (vendor/craft), from releases of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
@@ -9,6 +9,20 @@
         "format": "zip",
         "strip": 0,
         "into": "editors/gridcraft-web"
+      },
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/wordcraft-0.21.0-web.zip",
+        "sha256": "abb81b57ca4c93ec15991cfea1344580c121ea7b654959fa3f15e21943611418",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/wordcraft-web"
+      },
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/deckcraft-0.20.0-web.zip",
+        "sha256": "cc02d08cb593d9fb507a64cda68166f7ea5fcf7169f468ceaf09662e057fe351",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/deckcraft-web"
       }
     ],
     "darwin-arm64": [

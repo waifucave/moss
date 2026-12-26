@@ -219,7 +219,7 @@ function privacy(): Html {
   return html`<section class="band" id="privacy" aria-labelledby="privacy-title">
 <div class="band__head">
 <h2 id="privacy-title">Your own model, and what leaves your environment</h2>
-<p class="lead">MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else, bring yours: sign in to a subscription you already have or paste an API key, from OpenAI, Anthropic, Google, OpenRouter, xAI and many more, or run a model on your own environment with Ollama or LM Studio.</p>
+<p class="lead">MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else, bring yours: sign in to a subscription you already have or paste an API key, from OpenAI, Anthropic, Google, OpenRouter, xAI and many more, or run a model on your own environment with Ollama or LM Studio.</p>
 </div>
 <div class="split split--wide">
 ${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a provider. Three suggestions, Codex by signing in, Anthropic (added) and OpenCode Go by API key, with More providers below them.", caption: "The setup guide that greets you on first open." })}
@@ -228,14 +228,14 @@ ${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a 
 <ul class="connects__list">
 <li><strong>Your model provider</strong> gets what you write and what the bot reads to answer you: files, pages, command output, pictures you attach. A few background jobs use it too: titles, a safety check before commands, and, in MOSS Code, passes that read idle sessions to keep its memory and to clear away ones with nothing worth keeping. With a voice set up, what it speaks and what you say to it go to your voice provider.</li>
 <li><strong>Web searches go to Exa</strong>, a search company, from the start, with no account or key. Exa gets the words searched for and your IP address. To stop it, switch off the Web search and fetch plugin in MOSS Code, or with <code>moss plugin disable moss/web</code>. Pages a bot reads are fetched straight from your computer.</li>
-<li><strong>Updates</strong> come from this project's releases on GitHub. Both apps check when they start and every 4 hours, download a new version on their own and install it when MOSS has nothing running. There is no switch to turn this off. GitHub sees your IP address and which version you have.</li>
+<li><strong>Updates</strong> come from this project's releases on GitHub. Both apps check when they start and every 4 hours, download a new version on their own and install it when MOSS has nothing running. There is no switch to turn this off. GitHub sees your IP address and which version you have. MOSS's small model comes from there too, once, after the first start.</li>
 <li><strong>Paired devices</strong> find each other through a small WaifuCave service, and learn their own network address from Cloudflare's and Google's public STUN servers. n0's address lookup helps them find each other, and when two can't connect directly, a relay carries their traffic: n0's public relays unless you pick your own. What passes between your devices is encrypted end to end, but a relay sees their IP addresses, which are online and how much they send.</li>
 <li><strong>The time</strong>: while your devices are linked, they ask Cloudflare's and Google's public time servers, so they agree on it.</li>
 <li><strong>Webhook routines</strong> get the calls that start them through a WaifuCave forwarder, which seals each one for your environments on arrival and holds it at most 7 days.</li>
 <li><strong>Downloads you OK</strong> come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave. A plugin can then reach what its card said it may.</li>
 <li><strong>Your keys</strong> stay on your computer: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps (or, with no secret store, a key file only you can read).</li>
 </ul>
-<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS has no analytics, no telemetry and no crash reports. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic Console sign-in, billed to your API account, can.</p>
+<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS has no analytics, no telemetry and no crash reports. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic API key can.</p>
 </div>
 </div>
 </section>`;

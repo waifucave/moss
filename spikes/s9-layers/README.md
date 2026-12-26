@@ -1,6 +1,6 @@
 # Clover S9 layers
 
-Standalone package: `prototype/` sits below the root `spikes/*` workspace glob and has its own npm lockfile, so the root workspaces and lockfiles are untouched. Electron is pinned to **45.2.3 (Chromium 156.0.8078.80)**, the stable release when the spike started; keeping it fixed keeps every rerun comparable. See the [report](../../docs/research/2026-11-05-s9-layers.md) and the [retained evidence](evidence/README.md).
+Standalone package: `prototype/` sits below the root `spikes/*` workspace glob and has its own npm lockfile, so the root workspaces and lockfiles are untouched. Electron is pinned to **45.2.3 (Chromium 156.0.8078.80)**, the stable release when the spike started; keeping it fixed keeps every rerun comparable. See the [report](../../docs/archive/research/2026-11-05-s9-layers.md) and the [retained evidence](evidence/README.md).
 
 ## Local checks: launch nothing
 

@@ -3,6 +3,10 @@
 > References to an external product's Cowork do not imply MOSS Cowork is available; see the
 > [Cowork implementation map](docs/cowork-status.md).
 
+> **Written in September 2026.** MOSS's table is the engine's own list from before the agent runtime
+> brought its tools; what a session gets now is in [docs/claude/tool-surface.md](docs/claude/tool-surface.md).
+> The file stays for the comparison, and because the code's comments name it.
+
 Two reference tables: MOSS's built-in agent tools, and Claude Code's fixed built-in
 catalogue. **Deferred = Yes** means the tool is hidden behind `ToolSearch` (schema not
 loaded / not callable until loaded); **No** means always visible.

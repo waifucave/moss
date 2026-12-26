@@ -4,6 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { otherToolsOf } from "../../../src/tree/run-tool";
 import type { Caller } from "@waifucave/moss-protocol";
 import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
@@ -279,6 +280,20 @@ test("a listing keeps a tool's readOnlyHint annotation, true only and reduced to
   }
 });
 
+test("a connector that says of none of its tools whether it only reads is unmarked; one that says it of any, true or false, isn't, nor is a plugin's own server", async () => {
+  const wrapped = { provenance: { wrapped: "mcp-config" } };
+  const registry = fakeRegistry([entry("notes", "a", { type: "host" }), entry("billing", "b", { type: "host" }), entry("rows", "c", { type: "host" }), entry("own", "d", { type: "host" })],
+    { notes: "/nonexistent", billing: "/nonexistent", rows: "/nonexistent", own: "/nonexistent" }, {}, { notes: wrapped, billing: wrapped, rows: wrapped });
+  const host = fakeHost((server) => ({ a: ["Search", "Add"], b: ["Pay", "Refund"], c: ["Drop"], d: ["Draw"] })[server] ?? [], { meta: {}, read: () => ({}), annotations: { Search: { readOnlyHint: true }, Drop: { readOnlyHint: false } } });
+  const mcp = new PluginMcp({ registry, host: host.host, self: () => "Studio", computers: () => ["Studio"] });
+  try {
+    await mcp.refresh();
+    expect(mcp.toolListing().map((l) => [l.plugin, l.connector, l.unmarked]).sort()).toEqual([["billing", true, true], ["notes", true, undefined], ["own", undefined, undefined], ["rows", true, undefined]]);
+  } finally {
+    mcp.close();
+  }
+});
+
 test("with no tick list from the host (no node yet), a per-computer server fails closed: it never starts, isn't listed or called", async () => {
   const registry = fakeRegistry([entry("acme", "blender", { type: "host", perComputer: true }), entry("moss", "web", { type: "host" })], { acme: "/nonexistent", moss: "/nonexistent" });
   const fake = fakeHost();
@@ -291,6 +306,69 @@ test("with no tick list from the host (no node yet), a per-computer server fails
     expect(fake.opened.map((o) => o.server)).toEqual(["web"]);
     // Still declared, for J's node to tick (localServers reads the registry).
     expect(mcp.localServers()).toEqual([{ server: "acme-blender", plugin: "acme", bundled: false }]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a session that used the screen is said to be done with it, once; one that didn't, and another plugin's server, hear nothing", async () => {
+  const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio" });
+  try {
+    await mcp.refresh();
+    const heard: unknown[] = [];
+    for (const { plugin, channel } of fake.opened) { const send = channel.send.bind(channel); channel.send = (m, as) => { if (String(m.method).startsWith("notifications/opensky/")) heard.push([plugin, m.method, m.params, m.id]); return send(m, as); }; }
+    const use = (server: string, session: string) => mcp.call({ server, tool: "WebSearch", input: {}, as: BOT, session });
+    await use("opensky", "b_alpha");
+    await use("web", "b_other");
+    expect(mcp.screenSessions()).toEqual(["b_alpha"]);
+    mcp.screenEnded("b_other");
+    expect(heard).toEqual([]);
+    mcp.screenEnded("b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toEqual([["moss/opensky", "notifications/opensky/screen-ended", { _meta: { "moss/session": "b_alpha" } }, undefined]]);
+    // The next use counts again.
+    await use("opensky", "b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toHaveLength(2);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a call that may work with the screen says who makes it, another plugin's doesn't; the island's place reaches the ones that used the screen", async () => {
+  const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", appAccess: { meta: "x", version: 1, answer: async () => "cancel", who: async ({ session }) => ({ "opensky/who": { name: session } }) } });
+  try {
+    await mcp.refresh();
+    const heard: { plugin: string; method: unknown; params: Record<string, unknown> }[] = [];
+    for (const { plugin, channel } of fake.opened) { const send = channel.send.bind(channel); channel.send = (m, as) => { heard.push({ plugin, method: m.method, params: m.params as Record<string, unknown> }); return send(m, as); }; }
+    const use = (server: string) => mcp.call({ server, tool: "WebSearch", input: {}, as: BOT, session: "b_alpha" });
+    await use("web");
+    await use("opensky");
+    expect(heard.filter((h) => h.method === "tools/call").map((h) => (h.params["_meta"] as Record<string, unknown>)["opensky/who"])).toEqual([undefined, { name: "b_alpha" }]);
+    mcp.tellScreens("notifications/opensky/screen-card", { card: null });
+    expect(heard.filter((h) => h.method === "notifications/opensky/screen-card").map((h) => h.plugin)).toEqual(["moss/opensky"]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a call that takes longer than its limit fails timeout, and the server is told to end it", async () => {
+  const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", callTimeoutMs: 30 });
+  try {
+    await mcp.refresh();
+    const sent: Record<string, unknown>[] = [];
+    const channel = fake.opened[0]!.channel, send = channel.send.bind(channel);
+    channel.send = (m, as) => { sent.push(m as Record<string, unknown>); return send(m, as); };
+    fake.hang(true);
+    await expect(mcp.call({ server: "web", tool: "WebSearch", input: { query: "slow" }, as: BOT, session: "b_alpha" })).rejects.toMatchObject({ code: "timeout" });
+    expect(sent.map((m) => m.method)).toEqual(["tools/call", "notifications/cancelled"]);
+    expect(sent[1]!.params).toMatchObject({ requestId: sent[0]!.id });
   } finally {
     mcp.close();
   }
@@ -1997,8 +2075,10 @@ test("one home (an attached session's list): no environment field, a bundled plu
     entry("moss/sky", "sky", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("moss/browse", "browse", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("acme", "blender", { type: "host", perComputer: true, tools: { "*": "preload" } }),
-  ], { "moss/sky": "/nonexistent", "moss/browse": "/nonexistent", acme: "/nonexistent" }, { "moss/sky": { helper: { app: "Sky Helper.app" } } });
-  const running: Record<string, string[]> = { sky: ["Studio", "Laptop"], browse: ["Studio", "Laptop"], "acme-blender": ["Studio", "Laptop"] };
+    entry("moss/mac-calendar", "calendar", { type: "host", perComputer: true, tools: { "*": "on-demand" } }),
+  ], { "moss/sky": "/nonexistent", "moss/browse": "/nonexistent", acme: "/nonexistent", "moss/mac-calendar": "/nonexistent" }, { "moss/sky": { helper: { app: "Sky Helper.app" } }, "moss/mac-calendar": { helper: { of: "moss/mac-connect", asks: "calendar" } } });
+  const CALENDAR = "calendar";
+  const running: Record<string, string[]> = { sky: ["Studio", "Laptop"], browse: ["Studio", "Laptop"], "acme-blender": ["Studio", "Laptop"], [CALENDAR]: ["Studio", "Laptop"] };
   const remote = { server: "acme-maya", plugin: "acme", tools: [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } } }, load: "on-demand" as const }], computers: ["Laptop"], reachable: true };
   const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: (s) => running[s] ?? [], remoteServers: () => [remote], otherServers: () => [remote] });
   try {
@@ -2009,17 +2089,39 @@ test("one home (an attached session's list): no environment field, a bundled plu
     expect(placed.map((s) => s.server)).toContain("acme-maya");
     // One home: this computer's servers only, each tool's own schema, the same wherever the session is attached.
     const one = mcp.servers("bot", undefined, undefined, { oneHome: true });
-    expect(one.map((s) => s.server).sort()).toEqual(["acme-blender", "browse", "sky"]);
+    expect(one.map((s) => s.server).sort()).toEqual(["acme-blender", "browse", CALENDAR, "sky"]);
+    // The person's own apps borrow a helper that acts on no screen: they answer from home, and another environment's is reached by its name.
+    expect(one.find((s) => s.server === CALENDAR)!.tools.some((t) => t.followsAttach === true)).toBe(false);
     for (const s of one) for (const t of s.tools) expect(Object.keys((t.inputSchema.properties ?? {}) as Record<string, unknown>)).not.toContain("computer");
     expect(one.find((s) => s.server === "sky")!.tools.every((t) => t.followsAttach === true)).toBe(true);
     expect(one.find((s) => s.server === "browse")!.tools.some((t) => t.followsAttach === true)).toBe(false);
     expect(one.find((s) => s.server === "acme-blender")!.tools.some((t) => t.followsAttach === true)).toBe(false);
     expect(one.find((s) => s.server === "sky")!.computers).toEqual(["Studio", "Laptop"]);
     // What only the Laptop has: found through Glossary and run with run_tool, never in the list.
-    expect(mcp.remoteOnly("bot").map((s) => s.server)).toEqual(["acme-maya"]);
+    expect(mcp.remoteOnly("bot").map((s) => [s.server, s.home === true, s.computers])).toEqual([["acme-maya", false, ["Laptop"]], [CALENDAR, true, ["Laptop"]]]);
     expect(mcp.remoteOnly("bot")[0]!.tools[0]!.inputSchema).toEqual(remote.tools[0]!.inputSchema);
   } finally {
     mcp.close();
+  }
+});
+
+test("one of the person's own apps that is off at home and on on another environment: found for run_tool under its own name, there alone, and in no list of home's", async () => {
+  const listed = { server: "calendar", plugin: "moss/mac-calendar", tools: [{ name: "FindEvents", inputSchema: { type: "object" as const }, load: "on-demand" as const }], computers: ["Laptop"], reachable: true };
+  for (const state of ["off", "missing"]) {
+    const registry = fakeRegistry([], state === "off" ? { "moss/mac-calendar": "/nonexistent" } : {}, { "moss/mac-calendar": { helper: { of: "moss/mac-connect", asks: "calendar" } } }, { "moss/mac-calendar": { enabled: false, state: "off" } });
+    const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: () => ["Laptop"], otherServers: () => [listed] });
+    try {
+      await mcp.refresh();
+      for (const kind of ["bot", "coding"] as const) {
+        expect(mcp.servers(kind, undefined, undefined, { oneHome: true })).toEqual([]);
+        const [there, ...more] = mcp.remoteOnly(kind);
+        expect(more).toEqual([]);
+        expect([there!.home, there!.computers]).toEqual([undefined, ["Laptop"]]);
+        expect(otherToolsOf([there!])[0]).toMatchObject({ full: "mcp__calendar__FindEvents", app: true, computers: ["Laptop"] });
+      }
+    } finally {
+      mcp.close();
+    }
   }
 });
 

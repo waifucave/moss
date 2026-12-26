@@ -6,6 +6,7 @@
 // origin, `grantResponse`), which serves a file the plugin holds a READ grant for, with HTTP range support, and nothing else.
 import { closeSync, constants, createReadStream, fstatSync, openSync, realpathSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
+import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { apiCallAllowed } from "@waifucave/moss-plugin-sdk";
 
@@ -224,6 +225,22 @@ export function parseRange(header: string | null, size: number): { start: number
   const end = b === "" ? size - 1 : Math.min(Number(b), size - 1);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= size || end < start) return "unsatisfiable";
   return { start, end };
+}
+
+/** The largest file the new session's message box takes. */
+export const HANDED_FILE_MAX = 20 * 1024 * 1024;
+/** Files given to the app from outside, for a session that isn't there yet: their names and what is in them, never a path. One over the bound
+ *  comes with its size alone, and one that can't be read without either, so that the box can say so. */
+export async function readHanded(paths: readonly string[]): Promise<{ name: string; size?: number; data?: Uint8Array }[]> {
+  const out: { name: string; size?: number; data?: Uint8Array }[] = [];
+  for (const path of paths) {
+    const name = neutralName(path);
+    try {
+      const { size } = await stat(path);
+      out.push(size > HANDED_FILE_MAX ? { name, size } : { name, size, data: new Uint8Array(await readFile(path)) });
+    } catch { out.push({ name }); }
+  }
+  return out;
 }
 
 /** What `/_g/<id>` answers for the plugin whose layer asked: its own READ grant on a file, with range support, or a refusal.

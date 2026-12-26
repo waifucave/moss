@@ -101,7 +101,7 @@ export async function validateTree(reader: PluginFolderReader, opts: {
   const topId = top.id ?? opts.folderName;
   const namespace = top.namespace ?? topId;
   const cards: Cards = { styled: top.restylesCards, window: false, skins: [] };
-  if (top.manifest) await checkFiles(reader, "", top.manifest, topId, top.bot, findings, cards);
+  if (top.manifest) await checkFiles(reader, "", top.manifest, topId, top.bot, findings, cards, opts.bundled);
 
   const children: { folder: string; ok: boolean; report: ManifestReport }[] = [];
   const childFolders = (await reader.listDirs("plugins")).sort();
@@ -121,7 +121,7 @@ export async function validateTree(reader: PluginFolderReader, opts: {
     const report = validateManifest(childText, {
       folderName: folder, parent: { id: topId, namespace }, bundled: opts.bundled, apiVersion: opts.apiVersion, file,
     });
-    if (report.manifest) await checkFiles(reader, `${base}/`, report.manifest, topId, report.bot, findings, cards);
+    if (report.manifest) await checkFiles(reader, `${base}/`, report.manifest, topId, report.bot, findings, cards, opts.bundled);
     if (report.restylesCards) cards.styled = true;
     if ((await reader.listDirs(`${base}/plugins`)).length > 0) {
       findings.warn(file, "nested_children", [], "child plugins are one level deep; the plugins inside this child are not loaded");
@@ -153,7 +153,7 @@ export async function validateTree(reader: PluginFolderReader, opts: {
 
 /** The files a manifest names exist, stay inside the folder, and are well formed when they are themes, layouts or
  *  string tables. */
-async function checkFiles(reader: PluginFolderReader, base: string, m: Manifest, topId: string, isBot: boolean, f: TreeFindings, cards: Cards): Promise<void> {
+async function checkFiles(reader: PluginFolderReader, base: string, m: Manifest, topId: string, isBot: boolean, f: TreeFindings, cards: Cards, bundled = false): Promise<void> {
   const file = `${base}${MANIFEST_FILE}`;
   const at = (path: string) => `${base}${path.startsWith("./") ? path.slice(2) : path}`;
   const must = async (path: string | undefined, where: Seg[], refuses: "plugin" | "contribution" | "entry", glob = false): Promise<boolean> => {
@@ -173,11 +173,12 @@ async function checkFiles(reader: PluginFolderReader, base: string, m: Manifest,
   await must(m.client?.entry, ["client", "entry"], "plugin");
   for (const [i, css] of (m.client?.css ?? []).entries()) await must(css, ["client", "css", i], "plugin");
   // A plugin MOSS lists but can't run yet (`availability: not-yet`) never starts its helper, so a helper app not built
-  // yet is a warning there, not a refusal: the plugin stays off (not yet) rather than invalid. Every other plugin's
-  // helper must exist.
+  // yet is a warning there, not a refusal: the plugin stays off (not yet) rather than invalid. So it is for one of MOSS's
+  // own tree, which travels to every system while its Mac app is built for a Mac alone (the release refuses a Mac's app without
+  // it). Every other plugin's helper must exist.
   const notYet = m.availability?.status === "not-yet";
   for (const [p, bin] of Object.entries(m.helper?.bin ?? {})) {
-    if (notYet && !(await reader.exists(at(bin)))) f.warn(file, "file_missing", ["helper", "bin", p], `"${bin}" doesn't exist yet; the plugin isn't available yet, so it never starts it`);
+    if ((notYet || bundled) && !(await reader.exists(at(bin)))) f.warn(file, "file_missing", ["helper", "bin", p], notYet ? `"${bin}" doesn't exist yet; the plugin isn't available yet, so it never starts it` : `"${bin}" doesn't exist in this copy; it is built for a Mac`);
     else await must(bin, ["helper", "bin", p], "plugin");
   }
   const c = m.contributes ?? {};

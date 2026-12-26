@@ -363,6 +363,8 @@ export class ScreenHost {
   /** What the helper was last told of the sound; 0: none. */
   private soundKbps = 0;
 
+  private blinded = false;
+
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
     this.timeouts = { ...DEFAULT_HELPER_TIMEOUTS, ...opts.helperTimeouts };
@@ -396,9 +398,15 @@ export class ScreenHost {
     this.busy++;
     this.clearIdle();
     try {
-      const { helper, grants } = await this.readGrants(await this.ensureHelper());
+      const took = this.parts(), up = await this.ensureHelper();
+      took.mark("its program");
+      const { helper, grants } = await this.readGrants(up);
+      took.mark("the permissions");
       if (grants !== undefined && !grants.screenRecording) return { displays: [], reason: SCREEN_RECORDING_OFF };
-      return { displays: await helper.displays() };
+      const displays = await helper.displays();
+      took.mark("the list");
+      this.opts.log?.(`displays listed in ${took.said()}`);
+      return { displays };
     } catch (e) {
       return { displays: [], reason: e instanceof Error ? e.message : "the screen helper didn't answer" };
     } finally {
@@ -465,6 +473,9 @@ export class ScreenHost {
   private guidedForPart = false;
 
   /** Calls `fn` when the permission window opens and once it has closed. */
+  /** Whether the permission window is open now. */
+  get guiding(): boolean { return this.guides > 0; }
+
   watchGuide(fn: (open: boolean) => void): () => void {
     this.guideWatchers.add(fn);
     return () => { this.guideWatchers.delete(fn); };
@@ -600,6 +611,16 @@ export class ScreenHost {
     helper?.shutdown();
   }
 
+  /** How long each part of what a person waits for took: `mark` at the end of one, `said` for the log. */
+  private parts(): { mark(name: string): void; said(): string } {
+    const began = this.now(), done: string[] = [];
+    let last = began;
+    return {
+      mark: (name) => { const t = this.now(); done.push(`${name} ${Math.round(t - last)}`); last = t; },
+      said: () => `${Math.round(last - began)} ms (${done.join(", ")})`,
+    };
+  }
+
   private async readGrants(helper: HelperClient) {
     if (helper.knowsPermissions) {
       try { return await this.checkedGrants(helper, false); }
@@ -706,7 +727,10 @@ export class ScreenHost {
     if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
     const same = this.find(a.device, a.display);
     if (same !== undefined && same.live) return answerOf(same);
-    const { helper, grants } = await this.readGrants(await this.ensureHelper());
+    const took = this.parts(), up = await this.ensureHelper();
+    took.mark("its program");
+    const { helper, grants } = await this.readGrants(up);
+    took.mark("the permissions");
     this.clearIdle();
     if (grants !== undefined && !grants.screenRecording) {
       this.touch();
@@ -718,6 +742,7 @@ export class ScreenHost {
       throw new ScreenError("no_display", `this environment has no display ${a.display}`);
     }
     if (this.settling !== undefined) await this.settling;
+    took.mark("the display");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
       throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
@@ -728,6 +753,7 @@ export class ScreenHost {
       this.touch();
       throw new ScreenError("offline", e instanceof Error ? e.message : "that device can't be reached");
     }
+    took.mark("the link");
     if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     if (helper.closed || this.helper !== helper) throw new ScreenError("failed", "the screen helper stopped");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
@@ -795,7 +821,8 @@ export class ScreenHost {
     }
     if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
     viewer.live = true;
-    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}`);
+    took.mark("the capture");
+    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}; ready in ${took.said()}`);
     return answerOf(viewer);
   }
 
@@ -991,7 +1018,7 @@ export class ScreenHost {
         // The sound ends with the stream it went with.
         this.soundKbps = 0;
         this.tuneSound();
-        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
+        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}${typeof ev.encoderMs === "number" && typeof ev.captureMs === "number" ? `, the encoder in ${Math.round(ev.encoderMs)} ms, the system's capture in ${Math.round(ev.captureMs)} ms` : ""}`);
         return;
       }
       case "stats":
@@ -1094,9 +1121,22 @@ export class ScreenHost {
   // Video: the helper's frames to each viewer
   // -----------------------------------------------------------------------------------------------
 
+  /** While this Mac's lock screen is opened with the person's password no picture of it goes to anybody, and no viewer types into it (screen/unlock.ts). */
+  blind(on: boolean): void {
+    this.blinded = on;
+    const cap = this.capture;
+    if (on || cap === undefined) return;
+    for (const v of cap.viewers) v.needKey = true;
+    this.askKey(cap, true);
+  }
+
   private onVideo(frame: Uint8Array): void {
     const head = peekFrame(frame);
     const cap = this.capture;
+    if (this.blinded && head !== undefined && (head.kind === FRAME_KIND.frame || head.kind === FRAME_KIND.sound)) {
+      if (head.kind === FRAME_KIND.frame) this.helperAck(head.timestamp);
+      return;
+    }
     if (head === undefined) {
       this.opts.log?.("helper: a video message that is not a stream frame was dropped");
       return;
@@ -1514,7 +1554,7 @@ export class ScreenHost {
   private forwardInput(v: Viewer, c: Control, input: HeldInput): void {
     const cap = this.capture;
     const helper = this.helper;
-    if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
+    if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c || this.blinded) return;
     // Recheck on input so both a new Accessibility grant and its withdrawal reach an
     // existing session. No process restart; while the person is at work the read is renewed beside the input (`keepGrantsFresh`), so theirs rarely waits. The input that arrives
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once

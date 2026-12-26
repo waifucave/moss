@@ -1,12 +1,12 @@
-// A paired phone that serves its browser as an ENVIRONMENT (`tree/computer-tools.ts`, `tree/route.ts`): `list_environments` lists it as
-// kind "phone", online only while its app is open and connected; `attach_environment` attaches to it (no workspace_roots) or answers
-// unavailable when it is closed; while attached, the shell and the file tools answer one plain line and nothing runs; attached back
-// to this computer, Read works again. An in-memory directory and router; no link, no runtime, no disk.
+// A paired phone as an ENVIRONMENT (`tree/computer-tools.ts`, `tree/route.ts`): `list_environments` lists it as kind "phone", online only
+// while its app is open and connected; `attach_environment` attaches to it, its MOSS folder the workspace root, or answers unavailable when
+// it is closed; while attached, a command answers one plain line and nothing runs, and the file tools go to its folder (what they do there:
+// `phone-files.test.ts`); attached back to this computer, Read is this computer's again. An in-memory directory and router; no link, no runtime, no disk.
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { computerTools } from "../../src/tree/computer-tools";
 import { TreeDoor } from "../../src/tree/door";
-import { phoneOnlyLine, TreeRouter, type PhoneEnvironment } from "../../src/tree/route";
+import { phoneNoShellLine, TreeRouter, type PhoneEnvironment } from "../../src/tree/route";
 import type { TreeComputer, TreeDirectory } from "../../src/tree/tree";
 import { NO_HOOKS } from "../../src/runtime-sdk/turn-loop/hooks";
 
@@ -24,7 +24,7 @@ function world(o: { online?: boolean } = {}) {
   };
   const phone: PhoneEnvironment = { name: PHONE, device: PHONE_DEVICE, online: o.online ?? true, os: "ios", alias: "Sam's iPhone" };
   const phones = () => [phone];
-  const deps = { directory, names: () => ["Alpha"], phones, resolve: () => { throw new Error("no tree path in this test"); } };
+  const deps = { directory, names: () => ["Alpha"], phones, resolve: (path: string) => { if (path.startsWith(`home/${PHONE}`)) return { computer: PHONE, path: "/" }; throw new Error("no other tree path in this test"); } };
   const router = new TreeRouter(deps, caller, { shell: "attached" });
   const ran: string[] = [];
   const book: string[] = [];
@@ -62,26 +62,24 @@ describe("a phone as an environment", () => {
     expect(w.router.route("Read", { file_path: "notes.txt" }).kind).not.toBe("refused");
   });
 
-  test("attached to a phone: the answer has no workspace_roots; Read, Write, Edit, Glob, Grep, the shell and transfer_files answer one line and nothing runs", async () => {
+  test("attached to a phone: its MOSS folder is the root, the file tools go there, and a command answers one line and nothing runs", async () => {
     const w = world();
     const r = await w.tool("attach_environment").run({ environment_id: PHONE });
     expect(r.isError).toBe(false);
-    expect(r.fields).toEqual({ environment_id: "pppppppp", status: "attached", persists_across_turns: true });
-    expect(r.text).toContain("It has MOSS's built-in browser only: a new tab opens on the phone, while its MOSS app is open; a tab you opened elsewhere stays where it is. Clicks and typing there are JavaScript events");
-    expect(r.text).toContain("apps and the person's own browser can't be used from one: call attach_environment with");
+    expect(r.fields).toEqual({ environment_id: "pppppppp", status: "attached", workspace_roots: [`home/${PHONE}`], persists_across_turns: true });
+    expect(r.text).toContain(`your file tools act in its MOSS folder, home/${PHONE}/…, and a new tab of the built-in browser opens there`);
+    expect(r.text).toContain("It has no shell");
     expect(w.book).toEqual([PHONE_DEVICE]);
-    const line = phoneOnlyLine(PHONE, "Alpha");
+    const line = phoneNoShellLine(PHONE, "Alpha");
     expect(line).not.toContain("\n");
-    expect(line).toContain("a phone has MOSS's built-in browser only");
     expect(line).toContain("attach_environment with Alpha");
-    for (const [tool, input] of [["Read", { file_path: "/etc/hosts" }], ["Write", { file_path: "a.txt", content: "x" }], ["Edit", { file_path: "a.txt", old_string: "a", new_string: "b" }], ["Glob", { pattern: "*.ts" }], ["Grep", { pattern: "x" }], ["Bash", { command: "ls" }]] as const) {
-      expect(w.router.route(tool, input)).toEqual({ kind: "refused", reason: line });
-      expect(await w.door.dispatchRoutedCall({ name: tool, input, callId: `c-${tool}` }, new AbortController().signal)).toEqual({ kind: "denied", reason: line });
-    }
+    expect(w.router.route("Bash", { command: "ls" })).toEqual({ kind: "refused", reason: line });
+    expect(await w.door.dispatchRoutedCall({ name: "Bash", input: { command: "ls" }, callId: "c-Bash" }, new AbortController().signal)).toEqual({ kind: "denied", reason: line });
     expect(w.door.phoneLineFor()).toBe(line);
-    const t = await w.tool("transfer_files").run({ from: "a.txt", to: "home/Alpha/a.txt" });
-    expect(t).toEqual({ text: line, isError: true });
     expect(w.ran).toEqual([]);
+    for (const [tool, input] of [["Read", { file_path: "a.txt" }], ["Write", { file_path: "a.txt", content: "x" }], ["Edit", { file_path: "a.txt", old_string: "a", new_string: "b" }], ["Glob", { pattern: "*.ts" }], ["Grep", { pattern: "x" }]] as const) {
+      expect(w.router.route(tool, input)).toMatchObject({ kind: "other", computer: PHONE, cwd: `home/${PHONE}` });
+    }
     const envs = ((await w.tool("list_environments").run({})).fields as { environments: Record<string, unknown>[] }).environments;
     expect(envs.map((e) => [e.name, e.status, e.selected_for_turn])).toEqual([["Alpha", "online", false], [PHONE, "attached", true]]);
   });

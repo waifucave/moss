@@ -102,8 +102,10 @@ import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-co
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { packageApp, packageLocalApps } from "./local-mac";
+import { whileBusyCommand } from "./disk-image";
 import { nameGuardPath, runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
+import { filesIn, sizeLines, sizeProblems } from "./installer-sizes";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
 import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
@@ -113,6 +115,7 @@ import {
   notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
 } from "./lib";
+import { readUnpackPart, unpackPartProblem } from "./windows-unpack";
 import { coreFeedFile, pluginBunFeedFile, pluginsFeedFile } from "../../packages/update-feed/src/index";
 
 export type BuildOs = "mac" | "win";
@@ -640,6 +643,11 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     for (const p of problems) console.error(`release/build: ${p}`);
     if (problems.length > 0) return 2;
   }
+  // Our installers replace one part of electron-builder's script: it must still be the one we replace.
+  if (a.os === "win" && !a.dryRun) {
+    const problem = unpackPartProblem(readUnpackPart(desktop));
+    if (problem !== undefined) { console.error(`release/build: ${problem}`); return 2; }
+  }
   const target = DAEMON_TARGET[a.os];
   const exe = a.os === "win" ? ".exe" : "";
   const builder = ["bun", "x", ...releaseBuilderArgs(a, process.env, dev?.hash)];
@@ -815,17 +823,20 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         // level only spends minutes on. (The dmg's own format is in each electron-builder.yml.)
         ...(a.os === "mac" ? { ELECTRON_BUILDER_COMPRESSION_LEVEL: "3" } : {}),
       };
+      // A dmg whose scratch volume won't let go ends electron-builder: on a Mac the step is made again on that one answer (disk-image.ts). Not MOSS Code's
+      // where MOSS is packed beside it, from what that step has made.
+      const packed = (cmd: readonly string[]): readonly string[] => (a.os === "mac" ? whileBusyCommand(cmd) : cmd);
       if (a.signOnly) {
         // The stash was cleared above. afterPack signals only after copying the entire helper.
         await packageLocalApps(
           () => packageApp(`the dmg and the zip on ${a.channel}`, builder, desktop, { ...withStash, MOSS_LOCAL_PARALLEL_PACK: "1" }),
           () => existsSync(join(stash, ".ready")),
-          () => packageApp(`MOSS's dmg and zip on ${a.channel}`, mossBuilder, mossDir, withStash),
+          () => packageApp(`MOSS's dmg and zip on ${a.channel}`, packed(mossBuilder), mossDir, withStash),
         );
       } else {
-        must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, builder, desktop, withStash);
+        must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, packed(builder), desktop, withStash);
         // MOSS, from the very same stage (apps/moss/electron-builder.yml packs apps/desktop/out/daemon and out/plugins).
-        must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, mossBuilder, mossDir, withStash);
+        must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, packed(mossBuilder), mossDir, withStash);
       }
       // MOSS's outputs beside MOSS Code's, its update files under MOSS's names; on Windows its unpacked app stays in its folder.
       const moved = moveMossOutputs(mossOut, outDir, a.os);
@@ -980,6 +991,10 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     // Everything this build left against the artifact table (scripts/release/artifacts.ts), both ways: a file the table doesn't
     // name, and a file of the table that wasn't built.
     problems.push(...builtArtifactProblems(version, [a.os], a.channel, readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)));
+    // None too large to release (GitHub's 2 GiB, red from 1.9).
+    const sizes = filesIn(outDir);
+    for (const line of sizeLines(sizes)) console.log(`release/build: ${line}`);
+    problems.push(...sizeProblems(sizes));
     const measured = measuresIn(outDir);
     for (const ch of a.channel === "latest" ? (["latest", "beta"] as const) : (["beta"] as const)) {
       const path = join(outDir, feedFile(ch, a.os));

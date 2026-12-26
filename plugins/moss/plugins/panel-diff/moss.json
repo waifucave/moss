@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Diff",
-  "description": "A code session's changes panel: base against working tree, per file, unified or split. Never in a bot's tab.",
+  "description": "The Changes panel of a coding session: what changed, file by file.",
   "engines": {
     "moss": "^1.0.0"
   },

@@ -1,4 +1,4 @@
-import { fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { connectorAnswer, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { plain } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -250,6 +250,22 @@ describe("the Plugins page: what is installed", () => {
   const known = (id: string) => document.querySelector<HTMLElement>(`[data-connector="${id}"]`)!;
   const hear = async (core: { emit: (type: string, e: never) => void }) => { await act(async () => { core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" } as never); await settle(); }); };
 
+  test("the person's own apps on a Mac stand first and connect with one press; what needs setting up opens its page, with its steps", async () => {
+    const part = (id: string, over: object = {}) => ({ id, name: id, about: "Looks it up.", asks: "macOS asks next.", plugin: `moss/${id}`, on: false, ...over });
+    const { core } = await mount({}, "found", {
+      "plugin.connector.list": () => ({ ...connectorsOf(1), parts: [part("calendar"), part("mail", { on: true, picture: "aWNvbg==" }), part("google", { setUp: true })] }) as never,
+      "plugin.install": () => ({ id: "moss/calendar", state: "off", card: "card_9" }) as never,
+    });
+    expect(names("Popular plugins")).toEqual(["calendar", "mail", "google", "site 0"]);
+    // A picture where there is one, else the first letter.
+    expect([known("mail").querySelector("img")?.getAttribute("src"), known("calendar").querySelector("img")]).toEqual(["data:image/png;base64,aWNvbg==", null]);
+    expect([known("calendar").textContent?.includes("On this Mac"), within(known("mail")).getByRole("button", { name: "Open mail" }) !== null]).toEqual([true, true]);
+    await act(async () => { fireEvent.click(within(known("calendar")).getByRole("button", { name: "Connect calendar" })); await settle(); });
+    expect(core.calls.find((c) => c.method === "plugin.install")?.params).toEqual({ source: { from: "part", id: "moss/calendar" } });
+    await act(async () => { fireEvent.click(within(known("google")).getByRole("button", { name: "Set up google" })); await settle(); });
+    expect(core.calls.some((c) => c.method === "plugin.get" && (c.params as { id?: string }).id === "moss/google")).toBe(true);
+  });
+
   test("popular plugins stand under the person's own: a letter, what each is for, its maker's address; a few, then all; a search or Connectors narrows them, another kind has none", async () => {
     await mount({}, "found", { "plugin.connector.list": () => connectorsOf(10) as never });
     expect(groupNames()).toEqual(["Needs you", "Your plugins", "Popular plugins"]);
@@ -432,7 +448,7 @@ describe("the Plugins page: what is installed", () => {
     const { core } = await mount({});
     fireEvent.click(screen.getByRole("button", { name: "Open Tarot panel" }));
     await act(() => settle());
-    expect(core.calls.map((c) => c.method).slice(3).sort()).toEqual(["command.list", "notify.mutes", "plugin.auth.list", "plugin.get", "plugin.grant.list", "plugin.logs", "plugin.settings.get"]);
+    expect(core.calls.map((c) => c.method).slice(3).sort()).toEqual(["command.list", "notify.mutes", "plugin.auth.list", "plugin.get", "plugin.grant.list", "plugin.logs", "plugin.settings.get", "tool.permissions"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Tarot panel");
     expect(screen.getByText("You added it in the app.")).toBeTruthy();
     const what = screen.getByRole("region", { name: "What it may do" }).textContent;
@@ -558,6 +574,30 @@ describe("the Plugins page: what is installed", () => {
     expect(head.querySelector("img")?.getAttribute("src")).toBe("/_t/tarot-panel/assets/tarot%20card.png");
   });
 
+  test("a connector's page has its tools in two groups; one tool and a whole group are set there, and what a card kept is taken back", async () => {
+    const sent: unknown[] = [];
+    await mount({ id: "tarot-panel" }, "found", {
+      "tool.permissions": () => connectorAnswer({ pluginId: "tarot-panel", title: "Tarot", server: "tarot", set: true }) as never,
+      "tool.setPermission": (p) => { sent.push(p); return { ok: true } as never; },
+      "tool.takeBackRule": (p) => { sent.push(p); return { ok: true } as never; },
+    });
+    const group = (name: string) => screen.getByRole("region", { name });
+    expect([group("Read only"), group("Can change things")].map((g) => g.querySelectorAll("[data-tool]").length)).toEqual([11, 14]);
+    const pick = async (of: string, choice: string) => { fireEvent.click(within(screen.getByRole("radiogroup", { name: of })).getByRole("radio", { name: choice })); await act(() => settle()); };
+    await pick("What Search may do", "Always block");
+    await pick("Can change things: what every tool of Tarot here may do", "Always block");
+    fireEvent.click(screen.getByRole("button", { name: "Take back Juniper's Always allow for Create a page" }));
+    await act(() => settle());
+    expect(sent[0]).toEqual({ server: "tarot", tool: "search", permission: "deny" });
+    expect((sent[1] as { tools: string[] }).tools).toHaveLength(14);
+    expect(sent[2]).toEqual({ server: "tarot", tool: "create_page", bot: "juniper" });
+  });
+
+  test("a connector that isn't connected yet says when its tools show", async () => {
+    await mount({ id: "tarot-panel" }, "found", { "tool.permissions": () => ({ plugins: [], unconnected: [{ pluginId: "tarot-panel", name: "Tarot" }] }) as never });
+    expect(screen.getByText("Its tools show here once it's connected.")).toBeTruthy();
+  });
+
   test("a local server's plugin says whether it runs and how many models it lists, from the core's answer; any other says nothing (2026-11-24)", () => {
     const d = installedDetail("tarot-panel") as never;
     const pane = (local?: { running: boolean; models: number }) => {
@@ -570,6 +610,18 @@ describe("the Plugins page: what is installed", () => {
     expect(pane({ running: true, models: 1 })).toBe("Running, 1 model");
     expect(pane({ running: false, models: 0 })).toBe("Not running");
     expect(pane()).toBeNull();
+  });
+
+  test("a plugin that signs in to several services names each one's row; one with a single service needs no name", () => {
+    const rows = (auth: object[]) => {
+      const r = render(<Detail plugin={toDetail(installedDetail("tarot-panel") as never, { auth } as never)} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => undefined} onRemove={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />);
+      const said = [...r.container.querySelectorAll("[data-sign-in]")].map((x) => x.textContent);
+      r.unmount();
+      return said;
+    };
+    const at = (index: number, name?: string, state = "signed-out") => ({ index, method: "oauth-pkce", state, ...(name === undefined ? {} : { name }) });
+    expect(rows([at(0, "Gmail"), at(1, "Google Calendar", "signed-in")])).toEqual(["GmailSigned outSign in", "Google CalendarSigned inSign out…"]);
+    expect(rows([at(0)])).toEqual(["Signed outSign in"]);
   });
 
   test("the detail says OK'd on <environment> for an OK carried from another environment, and nothing for one given here", () => {

@@ -60,7 +60,7 @@ export interface DevStageResult {
 /** Stages the pinned fetches, the programs and the helper builds of every plugin under `sources` that has a build file, for `target`. A helper
  *  build runs through `run` (default: its command, no shell) and is signed through `signHelper` when one is given (the app's
  *  path and its manifest's identifier), as a bundle, before it is named as staged. */
-export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string) => void }): Promise<DevStageResult> {
+export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string, entitlements: readonly string[]) => void }): Promise<DevStageResult> {
   const out: DevStageResult = { staged: {}, downloaded: [], inPlace: 0, fromCache: 0, notMade: [] };
   for (const id of bundledPluginIds(o.sources)) {
     const dir = join(o.sources, id);
@@ -136,7 +136,7 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
         }
         if (o.signHelper !== undefined) {
           try {
-            o.signHelper(app, identifier);
+            o.signHelper(app, identifier, unit.helper.entitlements ?? []);
           } catch (err) {
             rmSync(app, { recursive: true, force: true });
             throw err;

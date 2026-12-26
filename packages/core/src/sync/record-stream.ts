@@ -338,6 +338,7 @@ export class RecordStream<V> {
       const page = await link.request<{ entries?: unknown; more?: unknown; next?: unknown }>("sync.pull", {
         stream: this.stream, have: this.#have(), after, limit: this.#limits.pushEntries,
       });
+      if (this.#closed) break;
       const r = await this.#serial(() => this.#take(page.entries, peer));
       if (!r.ok) {
         this.#log(`catching up from ${peer}: refused (${r.reason}${r.detail ? `: ${r.detail}` : ""})`);
@@ -551,6 +552,9 @@ export class RecordStream<V> {
    *  counters, its time, its id or its value is skipped and the rest taken. Runs in the queue. */
   async #take(raw: unknown, from: string): Promise<RecordPushResult> {
     if (this.#left) return { ok: false, reason: "refused" };
+    // Closed: an answer still on its way when the stream stopped is not taken. Its values would be written with nobody keeping whose they
+    // are, and the next stream on this home would find them as changes made here. It asks the others itself.
+    if (this.#closed) return { ok: false, reason: "not_ready", detail: "the stream was closed" };
     if (!(await this.#ready())) return { ok: false, reason: "not_ready", detail: "this environment's records can't be written now" };
     if (!this.#isComputer(from)) return { ok: false, reason: "refused" };
     if (!Array.isArray(raw)) return { ok: false, reason: "refused" };
@@ -572,6 +576,7 @@ export class RecordStream<V> {
     let conflicts = 0;
     const changed: string[] = [];
     for (const c of checked) {
+      if (this.#closed) break; // closed meanwhile: what was taken so far is kept below, the rest is asked for again
       // A local write nobody versioned yet becomes a version first, so it meets this one as a concurrent version.
       try {
         await this.#look([c.id], true);

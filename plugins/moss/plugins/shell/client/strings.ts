@@ -51,6 +51,10 @@ export const S = {
   openInWindow: "Open in its own window",
   showWindow: "Show its window",
   moveBack: "Move back to the main window",
+  /** The small window while an agent works with the screen. */
+  smallTools: "Small window",
+  stopNow: "Stop",
+  makeLarge: "Make the window large again",
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",
@@ -156,6 +160,9 @@ export const S = {
   /** The question before a tab switch that would drop a panel with unsaved work. */
   unsavedLeave: (title: string) => `Leave this tab? ${title} has changes that aren't saved.`,
   leaveAnyway: "Leave anyway",
+  /** A private chat's tab was closed, and the engine couldn't delete it. */
+  privateNotClosed: "The private chat couldn't be deleted now, so it's still open.",
+  closeAgain: "Try again",
   keepOpen: "Keep open",
   closeAnyway: "Close anyway",
   panel: "Panel",
@@ -168,6 +175,7 @@ export const S = {
   allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
+  panelMore: "More",
   tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelNews: "Show the panel, your agent put something in it",
@@ -238,7 +246,7 @@ export const S = {
   nothingHereDetail: "No plugin fills this page. Find one that does, and it opens here.",
   loading: "Loading…",
   // An agent's live tab.
-  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
+  waitsForApp: (app: string, locked?: boolean) => (locked === true ? `Waiting until you unlock ${app}` : `Waiting until you stop using ${app}`),
   agentStatus: {
     starting: "Starting",
     ready: "Ready",

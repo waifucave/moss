@@ -275,6 +275,9 @@ export const AGENTS_METHODS = {
       /** A chat, in place of a session in a folder of the person's (`SessionView.chat`): MOSS's own agent, on `computer`, in a
        *  new folder of its own. Never with a root, a worktree, a project or a definition. */
       chat: z.literal(true).optional(),
+      /** With `chat`, on this environment, from MOSS Code's own window: a private chat (`SessionView.private`). Asked only of an engine that says
+       *  `PRIVATE_CHATS_FEATURE`: an older one would start an ordinary chat. */
+      private: z.literal(true).optional(),
       model: utf16(200).optional(),
       effort: utf16(32).optional(),
       projectName: utf16(120, 1).optional(),

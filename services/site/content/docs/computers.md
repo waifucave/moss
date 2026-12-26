@@ -13,6 +13,8 @@ Once your environments are [paired](/docs/pairing/), a bot works on all of them 
 2. Ask *“Attach to Studio and run git status in my web-app folder.”* The bot uses `attach_environment`. Changing folders in a command alone won’t switch environments.
 3. Ask *“Switch back to Laptop”* when you’re done. The attachment lasts across messages. If Studio goes offline, the bot won’t silently run your commands elsewhere.
 
+This page is about bots. To take a coding session to another environment, see [Moving a session](/docs/sessions/#move-a-session-to-another-environment).
+
 If only Studio has a plugin you need, ask the bot to attach there and find the tool. It can use `run_tool` to run it on Studio under [Studio’s tool settings](/docs/plugins/).
 
 ## One folder tree
@@ -28,11 +30,11 @@ A bot sees `home/<Environment>/` for each of your environments that runs MOSS: `
 - **Computer use follows it between Macs.** When both environments are Macs, a bot attached to Studio that uses computer use acts on Studio's screen, under Studio's approval level, cards and rules. A bot that runs on Windows or Linux uses the apps of the environment it runs on; only its new browser tabs open on the attached one. Where the attached environment can't do it, or is off, the bot gets one line saying so and nothing runs.
 - **A plugin answers from where it is installed.** A plugin installed on the environment the bot runs on keeps answering from that environment, whichever one the bot is attached to, and a copy of it on the attached environment is never offered as well. A bot's tools are loaded once and stay the same when it attaches elsewhere.
 - **Tools available only elsewhere** appear in tool search after the bot attaches there. The bot can use them without installing the plugin here.
-- **A phone is an environment too.** A paired iPhone with MOSS open and connected is listed by `list_environments` as kind `phone`, online; with MOSS closed it is offline and can't be attached. A bot attached to a phone has its browser only: new tabs open on the phone, and its commands, file tools and `transfer_files` each answer one line saying so, until it attaches back to an environment.
+- **A phone is an environment too.** A paired iPhone or Android phone with MOSS open and connected is listed by `list_environments` as kind `phone`, online; with MOSS closed it is offline and can't be attached. There a bot has the files of one folder, [MOSS](/docs/phones/#the-moss-folder-on-your-phone), which its file tools and `transfer_files` reach attached or not, and on an iPhone the built-in browser, whose new tabs open on the phone while the bot is attached to it. A phone has no shell: a command there answers one line saying so.
 
 ### By folder (Beta 1)
 
-New MOSS sessions start attached. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
+New MOSS sessions start attached. You can change that in **Settings**, **Devices**, **How agents reach your other environments**. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
 
 ## Other environments' folders in a bot's commands (Linux)
 

@@ -1,11 +1,12 @@
 // The save rules, pure.
 import { describe, expect, test } from "bun:test";
 import { appById, FIG_COPY, JSON_READ_ONLY } from "../shared/apps";
-import { copyFormat, inPlaceRefusal, looksLike, noteFor, planSave, routeSaveEvent, SVG_NOTE } from "../shared/save";
+import { copyFormat, inPlaceRefusal, keptWords, looksLike, noteFor, planSave, routeSaveEvent, SVG_NOTE } from "../shared/save";
 
 const vector = appById("vectorcraft")!;
 const pdf = appById("pdfcraft")!;
 const design = appById("figcraft")!;
+const photo = appById("photocraft")!;
 
 describe("planSave", () => {
   for (const ext of ["svg", "ai", "eps", "pdf", "vectorcraft"]) {
@@ -85,5 +86,33 @@ describe("Design: a .figcraft in place, a .fig and a .json never", () => {
     expect(looksLike("png", zip)).toBe(false);
     expect(looksLike("jpg", Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe(true);
     expect(looksLike("webp", new TextEncoder().encode("RIFF1234WEBPVP8 "))).toBe(true);
+  });
+});
+
+describe("Photo: a .psd in place, a picture kept as it is", () => {
+  test("the first Save of a picture goes to a .psd beside it, in its own folder; of a .psd, over itself", () => {
+    expect(planSave(photo, { name: "Sea.png", target: { kind: "path", path: "home/S/a.b/Sea.png" } })).toEqual({ action: "beside", path: "home/S/a.b/Sea.psd", format: "psd", suggestedName: "Sea.psd" });
+    expect(planSave(photo, { name: "Sea.JPG", target: { kind: "path", path: "Sea.JPG" } })).toMatchObject({ action: "beside", path: "Sea.psd" });
+    const psd = { kind: "path", path: "home/S/Sea.psd" } as const;
+    expect(planSave(photo, { name: "Sea.psd", target: psd })).toEqual({ action: "write", target: psd, format: "psd" });
+  });
+  test("a picture picked with Open… and a new one ask where, as a .psd", () => {
+    expect(planSave(photo, { name: "Sea.png", target: { kind: "grant", token: "g", name: "Sea.png", writable: false } })).toMatchObject({ action: "save-as", suggestedName: "Sea.psd" });
+    expect(planSave(photo, { name: "" })).toMatchObject({ action: "save-as", suggestedName: "Picture.psd" });
+  });
+  test("what it says of the picture that is kept", () => {
+    expect(keptWords("Sea.png", "Sea.psd")).toBe("Sea.png stays as it is; the work is saved beside it as Sea.psd");
+  });
+  test("a copy may be any of the picture formats, by the name's ending; anything else is refused with the list", () => {
+    for (const e of ["psd", "png", "jpg", "jpeg", "webp", "tif", "bmp", "gif"]) expect(copyFormat(photo, `x/a.${e}`)).toEqual({ format: e });
+    expect("refused" in copyFormat(photo, "x/a.svg")).toBe(true);
+  });
+  test("each format is known by its beginning", () => {
+    const text = (s: string) => new TextEncoder().encode(s);
+    for (const [format, start] of [["psd", "8BPS\0\x01"], ["gif", "GIF89a."], ["bmp", "BM......"], ["tif", "II*\0...."], ["tiff", "MM\0*...."]] as const) {
+      expect(looksLike(format, text(start)), format).toBe(true);
+      expect(looksLike(format, text("<html></html>")), format).toBe(false);
+    }
+    expect(looksLike("jpeg", Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe(true);
   });
 });

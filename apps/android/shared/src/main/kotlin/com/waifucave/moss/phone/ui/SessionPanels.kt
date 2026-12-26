@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -24,7 +25,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject }
+internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
 internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
@@ -38,6 +39,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
     var edit by remember { mutableStateOf<SessionEdit?>(when (action) {
         CodeAction.Pin, CodeAction.Unpin -> SessionEdit.Pinned(action == CodeAction.Pin)
         CodeAction.Archive -> SessionEdit.Archived(true)
+        CodeAction.TopLevel -> SessionEdit.Under(null)
         else -> null
     }) }
     var failed by remember { mutableStateOf(false) }
@@ -57,6 +59,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text("Save") } })
+        action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
         else -> ReadPanel(row.id, sessions, action, close)
     }
 }
@@ -167,10 +170,11 @@ private fun PatchView(change: FileChange) {
             Text(when { change.binary -> "Binary file"; change.tooLarge -> "Too large to compare"; else -> "No line changes" })
         }
         items(change.lines) { line ->
-            val ink = when (line.kind) { "add" -> c.success; "del" -> c.destructive; "header" -> c.secondary; else -> c.text }
+            // As on the iPhone: the words in their own colour, and what came or went on a tint.
+            val ground = when (line.kind) { "add" -> c.success.copy(alpha = 0.13f); "del" -> c.destructive.copy(alpha = 0.13f); else -> Color.Transparent }
             val prefix = when (line.kind) { "add" -> "+"; "del" -> "−"; "header" -> ""; else -> " " }
-            Text(prefix + line.text, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = ink)
+            Text(prefix + line.text, modifier = Modifier.fillMaxWidth().background(ground).padding(vertical = 2.dp),
+                style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = if (line.kind == "header") c.secondary else c.text)
         }
     }
 }

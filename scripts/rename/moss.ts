@@ -54,6 +54,8 @@ export const MOSS_EXEMPT_PATHS: readonly string[] = [
   "releases/",
   "docs/RELEASE-NOTES-*.md",
   "docs/research/",
+  "docs/archive/research/", // the same reports, moved
+  "docs/archive/release-notes/", // the same notes, moved
   "spikes/",
   ".github/workflows/spike-*.yml",
 ];
@@ -181,9 +183,9 @@ export const MOSS_ALLOWLIST: readonly AllowlistEntry[] = [
   },
   {
     id: "spec-old-home",
-    regex: /`~\/\.clover(?:-dev)?`|Existing Clover homes|the old `\.clover`|`Xcode progects\/WaifuCave\/clover`/g,
+    regex: /`~\/\.clover(?:-dev)?`|Existing Clover homes|the old `\.clover`/g,
     files: ["docs/moss-spec.md"],
-    why: "the old install's names where the spec names them as the OLD ones: the home that is copied once to `~/.moss` and then left untouched, the project folder the build still reads second, and the owner's checkout folder",
+    why: "the old install's names where the spec names them as the OLD ones: the home that is copied once to `~/.moss` and then left untouched, and the project folder the build still reads second",
   },
   // ── The old home's own names, which the one-time copy maps (stage 2) ─────────────────────────────
   {

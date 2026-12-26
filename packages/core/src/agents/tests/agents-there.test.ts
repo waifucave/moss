@@ -17,7 +17,9 @@ import type { MethodHandler } from "../../rpc/handler";
 import { toMethodError } from "../../rpc/handler";
 import { S5_CURSOR_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { hostOs } from "../../tree/names";
+import { CardsEverywhere } from "../../approvals/cards-there";
 import { HandOver } from "../hand-over";
+import { BOT_TOLD_AFTER_MS } from "../manager";
 import { MoveHalves } from "../move-halves";
 import { OlderPlace } from "../older-place";
 import { AnyPlace, StartPlaces } from "../places";
@@ -30,7 +32,7 @@ const closers: (() => void)[] = [];
 afterEach(async () => { for (const c of closers.splice(0).reverse()) c(); await closePair(); });
 
 /** Studio runs the bots; Laptop is the other environment. */
-function world(b: Pick<WorldOptions, "script" | "quirks"> & { older?: true } = {}) {
+function world(b: Pick<WorldOptions, "script" | "quirks" | "level"> & { older?: true } = {}) {
   const pause = new Switch();
   const up = () => p.net.endpoint(STUDIO).links().some((l) => l.up);
   const to = (of: () => World, name: string): NonNullable<WorldOptions["forward"]> => async (v, input, o) => {
@@ -50,7 +52,7 @@ function world(b: Pick<WorldOptions, "script" | "quirks"> & { older?: true } = {
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const methods: Record<string, MethodHandler> = {};
     const place: AnyPlace = new AnyPlace({
-      kept: { offered: () => ({ ok: true }), cards: () => ({ ok: true }), changed: () => ({ ok: true }), told: () => ({ ok: true }), file: async () => ({}), made: async () => ({}), remove: async () => ({}),
+      kept: { offered: () => ({ ok: true }), cards: () => ({ ok: true }), changed: () => ({ ok: true }), terminals: () => ({ ok: true }), told: () => ({ ok: true }), file: async () => ({}), made: async () => ({}), remove: async () => ({}),
         act: (raw, from) => actHere({ host, method: (name) => methods[name], self: () => ({ name: w.computer, level: w.level }) }, raw, from), begin: (raw) => over.begin(raw), beginAgent: (raw) => over.beginAgent(raw) },
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome, temp: w.mossHome }), over }),
@@ -186,6 +188,32 @@ test("one whose MOSS is older runs it for the bot's environment, as before", asy
   expect((await waitFor(() => notification(w.p.a), "the task notification")).text).toBe("Done.");
   expect(w.a.host.keptHere(r.sessionId)).toBe(true);
   expect(r.transcript).toBe(`bots/alpha/agents/${r.sessionId}/acp.ndjson`);
+});
+
+for (const older of [false, true]) test(`its card is not answered for a minute: its bot is told once, from where it runs${older ? " (one whose MOSS is older)" : ""}`, async () => {
+  const w = world({ ...(older ? { older } : {}), level: "ask", script: [[{ tool: { kind: "edit", title: "Edit a", paths: [] } }, { say: "Done." }]] as never });
+  const { a, b } = w.p;
+  // Studio shows Laptop's cards as it does everywhere (approvals/cards-there.ts).
+  const shown = new CardsEverywhere({ broker: a.approvals });
+  shown.join({
+    host: w.a.host, device: STUDIO, up: () => ["Laptop"], bot: (id) => id === "alpha", paired: () => true, tell: async () => ({}),
+    call: async (_computer, method) => (method === "card.list" ? { cards: b.approvals.cards() } : {}),
+  });
+  closers.push(a.manager.followCards(shown), () => shown.close());
+  const { sessionId } = await delegate(w.p);
+  const card = await waitFor(() => b.approvals.cards()[0], "the card there");
+  shown.heard("Laptop");
+  await waitFor(() => shown.cards().find((c) => c.id === card.id), "the card here");
+  // Its session is Studio's to open; where the agent only runs for Studio, there is no such session.
+  expect(shown.meta(card).session).toBe(sessionId);
+  expect(b.host.get(sessionId) === undefined).toBe(older);
+  const told = () => a.parentInputs("notice").map((r) => (r.input as { text: string }).text).filter((t) => t.includes("waits for the person's answer"));
+  for (const c of [a.clock, b.clock]) c.advance(BOT_TOLD_AFTER_MS + 1);
+  expect(await waitFor(() => told()[0], "the notice")).toContain(sessionId);
+  for (const c of [a.clock, b.clock]) c.advance(60 * 60_000);
+  expect(told()).toHaveLength(1);
+  const proof = { via: "sealed-frame", frame: b.approvals.frameChannel(card.id)!, input: "click", at: b.clock.now() } as const;
+  expect(await b.approvals.answer(card.id, { optionId: "deny", hash: card.hash, proof }, { role: "app" })).toBe("accepted");
 });
 
 test("a project's member on another environment is that one's session, and its report reaches the main agent", async () => {

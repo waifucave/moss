@@ -1,5 +1,6 @@
 package com.waifucave.moss.android
 
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
@@ -17,9 +18,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.engine.CoreEngineClient
 import com.waifucave.moss.phone.engine.LocalInvitations
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
 import com.waifucave.moss.phonecore.RelayChoice
+import java.io.File
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -121,9 +124,19 @@ class MossEndToEndTest {
         assertTrue("the chat it was written anew from stays as it was", "Second question" in first && "Second question, said better" !in first)
         Log.i(TAG, "a message was written anew in a version of its own")
 
+        // A new session goes on from the first answer: it ends with it. What the agent can do is that environment's to say.
+        assertEquals(BranchesFrom.answer, client.backends("Studio").first { it.id == "moss-code" }.branches)
+        val answer = said(id).first { it.role == MessageRole.agent }
+        val branch = client.act(id, BoxAct.Branch(EarlierShown.seqOfMessage(answer.id), BranchPlace.folder))!!
+        eventually("the new session in the list") { row(branch)?.branchOf == id }
+        assertEquals(listOf("First question", answer.text), said(branch).map { it.text })
+        say("On from there", branch)
+        Log.i(TAG, "a new session went on from an earlier answer")
+
         Runner.text("/laptop")
         eventually("Laptop among the environments") { client.codeDirectory().environments.any { it.name == "Laptop" && it.state == "online" } }
         eventually("Laptop's agents") { runCatching { client.backends("Laptop") }.getOrDefault(emptyList()).any { it.id == "moss-code" } }
+        connectorThere(client)
         val there = client.startSession(StartRequest("moss-code", "Laptop", "", chat = true))
         eventually("a chat begun on Laptop") { row(there)?.computer == "Laptop" }
 
@@ -135,7 +148,51 @@ class MossEndToEndTest {
         val moved = said(version).map { it.text }
         assertTrue("$moved", "First question" in moved && "Second question, said better" in moved)
         say("And on Laptop", version)
+        val onLaptop = client.act(version, BoxAct.Branch(null, BranchPlace.folder))!!
+        eventually("the new session, made on Laptop") { row(onLaptop)?.computer == "Laptop" }
+        // Put away: MOSS Code's test looks at the same engine's list next, and what stands above its session would push it out of sight.
+        for (made in listOf(branch, onLaptop)) client.organizeSession(made, SessionEdit.Archived(true))
+        eventually("both put away") { row(branch)?.archived == true && row(onLaptop)?.archived == true }
         Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
+    }
+
+    /** A connector of Laptop, set up from a phone that is linked to Studio: its steps, a made-up key kept there, never given back, and taken away. */
+    private suspend fun connectorThere(client: com.waifucave.moss.phone.client.EngineClient) {
+        val id = "plugin:moss/render.key"
+        suspend fun key(on: String) = client.settingsList(null).firstOrNull { it.computer == on }?.entries?.firstOrNull { it.id == id }
+        eventually("Render and its field on Laptop") {
+            runCatching { client.host(com.waifucave.moss.phone.model.HostCalls.plugins("Laptop")) }.getOrDefault(emptyList()).any { it.setUp?.connector == "render" && !it.enabled } && key("Laptop") != null
+        }
+        val on = com.waifucave.moss.phone.model.HostCalls.setPlugin("moss/render", true, "Laptop")
+        val refused = runCatching { client.host(on) }.exceptionOrNull()
+        assertTrue("its field comes first: $refused", refused is com.waifucave.moss.phone.model.SettingsRefused && "first" in refused.message.orEmpty())
+        val madeUp = "made-up-" + java.util.UUID.randomUUID()
+        val kept = client.saveSettingKey("Laptop", id, madeUp)
+        assertEquals(true to null, kept.set to kept.value)
+        assertFalse("never given back", madeUp in client.settingsList(null).toString())
+        assertEquals(false, client.saveSettingKey("Laptop", id, null).set)
+        assertTrue("no environment of that name", runCatching { client.host(com.waifucave.moss.phone.model.HostCalls.plugins("Attic")) }.isFailure)
+        Log.i(TAG, "a made-up key was kept on Laptop and removed, by way of Studio")
+    }
+
+    /** The MOSS folder of this very app: empty after a start, shown to the phone's Files app as one place; the engine puts a file in it and reads
+     *  one the person put there. */
+    private fun mossFolder(ctx: android.content.Context) {
+        val root = MossFolder.root(ctx)
+        assertEquals("nothing of the app's own is kept in the folder the person sees", emptyList<String>(), root.list()!!.toList())
+        ctx.contentResolver.query(DocumentsContract.buildRootsUri(MossFolder.authority(ctx)), null, null, null, null)!!.use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals("MOSS", c.getString(c.getColumnIndexOrThrow(DocumentsContract.Root.COLUMN_TITLE)))
+        }
+        Runner.text("/folder/write?path=Trip/plan.txt&text=Day-one")
+        assertEquals("Day-one", File(root, "Trip/plan.txt").readText())
+        File(root, "Shopping.txt").writeText("Milk")
+        assertEquals("Milk", Runner.json("/folder/read?path=Shopping.txt").getString("text"))
+        assertEquals("""{"names":["Shopping.txt","Trip"]}""", Runner.text("/folder/names"))
+        assertEquals(MossFolder.Holds(2, 11), MossFolder.holds(root))
+        root.listFiles()!!.forEach { it.deleteRecursively() }
+        Log.i(TAG, "the MOSS folder: empty after a start; a file came, and one of the person's was read")
     }
 
     @Test
@@ -160,6 +217,8 @@ class MossEndToEndTest {
             assertTrue("paired: ${pairing.step}", pairing.step is PairingModel.Step.Paired)
             eventually("the engine lists this phone as moss") { Runner.text("/phones").contains("\"app\":\"moss\"") }
             eventually("connected") { client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess }
+
+            mossFolder(ctx)
 
             // The two clients use private Keystore aliases and only the enrollment store in common.
             val invitations = LocalInvitations(ctx)
@@ -205,6 +264,19 @@ class MossEndToEndTest {
             assertTrue(hostPages.secrets.orEmpty().any { it.name == "phone-row" })
             assertTrue(hostPages.removeSecret("phone-row"))
             assertTrue(hostPages.secrets.orEmpty().none { it.name == "phone-row" })
+            // A key for a setting goes its own way: the engine knows it, puts it only into a field that is a key, and never gives it back.
+            val here = client.settingsList(null).first { it.isSelf }.computer
+            val madeUp = "made-up-" + java.util.UUID.randomUUID()
+            assertTrue("no such field", runCatching { client.saveSettingKey(here, "plugin:moss/none.token", madeUp) }.exceptionOrNull() is com.waifucave.moss.phone.model.NotSaved)
+            fun token(all: List<com.waifucave.moss.phone.model.SettingsComputerList>) = all.first { it.isSelf }.entries.firstOrNull { it.id == "plugin:moss/github.token" }
+            eventually("GitHub and its field, while it is off") { hostPages.refresh(); hostPages.plugins.any { it.setUp?.connector == "github" && !it.enabled } && token(client.settingsList(null)) != null }
+            assertEquals(false, token(client.settingsList(null))?.set)
+            assertEquals(true, client.saveSettingKey(here, "plugin:moss/github.token", madeUp).set)
+            val kept = client.settingsList(null)
+            assertEquals(true to null, token(kept)?.let { it.set to it.value })
+            assertFalse("never given back", madeUp in kept.toString())
+            assertEquals(false, client.saveSettingKey(here, "plugin:moss/github.token", null).set)
+            Log.i(TAG, "a made-up GitHub token was kept and removed")
             Log.i(TAG, "settings read and changed")
 
             // The bots.

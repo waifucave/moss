@@ -1,6 +1,6 @@
 // WebFetch's way to the person's sign-in: the private point `moss.web.signin`, which only this plugin's tree may fill
-// (MOSS's own `moss/sign-in`). Only this plugin calls it, and only from a download that a site refused without the
-// person's sign-in (`ytdlp.ts`). A session, the palette or another plugin can't reach it: a point's handler is called
+// (MOSS's own `moss/sign-in`). Only this plugin calls it, and only after a site refused a video, its page, its captions
+// or a post without the person's sign-in. A session, the palette or another plugin can't reach it: a point's handler is called
 // by its declarer alone, unlike a command, which anyone may run.
 //
 // The cookies come back as that one site's Netscape jar; this side writes them to a jar in its own temp folder for the
@@ -31,9 +31,9 @@ const hostOf = (url: string): string => {
 function unreachable(url: string, err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
   // A session's calls end with its call: a download that ran on past it can't ask (nor say so in the conversation).
-  if (code === "closed") return `${hostOf(url)} needs the person's sign-in for this video. This download ran on past its call, so their browser wasn't read: call WebFetch again with the same address to use it.`;
+  if (code === "closed") return `${hostOf(url)} refused this video without the person's sign-in. This download ran on past its call, so their browser wasn't read: call WebFetch again with the same address to use it.`;
   const why = code === "not_installed" || code === "plugin_stopped" ? "MOSS's sign-in part isn't running" : "MOSS's sign-in part didn't answer";
-  return `${hostOf(url)} needs the person's sign-in for this video, and ${why}, so their browser's cookies weren't read.`;
+  return `${hostOf(url)} refused this video without the person's sign-in, and ${why}, so their browser's cookies weren't read.`;
 }
 
 /** The host's fetch for a request that carries the person's cookies (a post reader's one retry): the same guard every
@@ -65,7 +65,7 @@ export function guardedCookieFetch(
 }
 
 /** The sign-in seam over the point: `cookies` and `signIn` ask the first entry that fills it, naming what is fetched
- *  (`what`: video, post or page) in the first line the person is told. `cookieFetch`, when the host hands one, rides
+ *  (`what`: video, post, page or captions) in the first line the person is told. `cookieFetch`, when the host hands one, rides
  *  on the seam for a post reader's retry. */
 export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "call">, cookieFetch?: CookieFetch): SignInSeam {
   const entry = async () => (await points.entries(SIGN_IN_POINT))[0];

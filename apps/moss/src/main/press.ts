@@ -278,7 +278,8 @@ export interface PressDeps {
   keyReady: (ms: number) => Promise<KeyState>;
   signer: AnswerSigner;
   device: () => string | undefined;
-  answer: (a: { id: string; hash: string; option: string; proof: unknown; children?: readonly string[] }) => Promise<{ accepted: boolean; reason?: string }>;
+  /** `say`: why it wasn't taken, for the card itself. */
+  answer: (a: { id: string; hash: string; option: string; proof: unknown; children?: readonly string[] }) => Promise<{ accepted: boolean; reason?: string; say?: string }>;
   log: (line: string) => void;
   /** The overlap check (4b): which of our programs' windows lies over this press point in that window, named (never a
    *  title), or undefined. Absent: no window list here (the in-page reading stands alone). */
@@ -287,7 +288,7 @@ export interface PressDeps {
 
 /** A press's outcome: refused, with what to tell the person (`reason`), and `covered` when a window lies over the button (as
  *  MOSS Code's result says it). */
-export type PressResult = { accepted: true } | { accepted: false; reason: string; covered?: true };
+export type PressResult = { accepted: true } | { accepted: false; reason: string; covered?: true; say?: string };
 
 /** A refusal in the plain words MOSS shows beside the card. */
 export function refusalWords(r: { reason: string; covered?: true }): string {
@@ -332,10 +333,11 @@ export async function answerPress(d: PressDeps, a: { token: string; option: stri
   if (option === undefined) return refuse("no option named");
   const out = d.sealed.buildAnswer(a.token, option, a.children, a.senderKey, d.signer, device);
   if ("error" in out) return refuse(out.error);
-  const r = await d.answer({ id: out.card.id, hash: out.card.hash, option, proof: out.proof, ...(out.kids !== undefined ? { children: out.kids } : {}) })
+  const r: { accepted: boolean; reason?: string; say?: string } = await d.answer({ id: out.card.id, hash: out.card.hash, option, proof: out.proof, ...(out.kids !== undefined ? { children: out.kids } : {}) })
     .catch((err: unknown) => ({ accepted: false, reason: err instanceof Error ? err.message.slice(0, 200) : "refused" }));
   if (r.accepted !== true) {
     d.sealed.confirmedAnswer(out.card.id, false);
+    if (r.say !== undefined) return { ...refuse("the password wasn't taken") as { accepted: false; reason: string }, reason: r.say, say: r.say };
     return refuse(`the engine refused the answer (${typeof r.reason === "string" ? r.reason.slice(0, 120) : "no reason"})`, typeof r.reason === "string" ? r.reason.slice(0, 200) : "refused");
   }
   d.sealed.confirmedAnswer(out.card.id, true);
@@ -362,8 +364,9 @@ export function cardHeight(now: number | undefined, reported: number): number | 
  * card is already on screen elsewhere. The growth slack applies within one load. */
 export class CardFrameHeights {
   private heights = new Map<string, number>();
-  report(frame: string, height: number) {
-    const next = cardHeight(this.heights.get(frame), height);
+  /** `both`: a page that measures itself and not its frame (in the message box, behind the bell) goes back too, when its details close. */
+  report(frame: string, height: number, both = false) {
+    const now = this.heights.get(frame), next = !both ? cardHeight(now, height) : now !== undefined && Math.abs(now - Math.round(height)) < 1 ? undefined : Math.max(36, Math.min(CARD_MAX_HEIGHT, Math.round(height)));
     if (next !== undefined) {
       this.heights.set(frame, next);
       if (this.heights.size > 64) this.heights.delete(this.heights.keys().next().value!);

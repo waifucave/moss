@@ -2,10 +2,12 @@
 // an installed app's is (the folder laid out as an app is, with `local-model` in its resources, and the home holding the record an app leaves of
 // itself; nothing tells the engine where to look), and a connection to it as an app has one.
 //
+// `MOSS_E2E_MODEL`: a folder the first proof leaves the downloaded model in, for the second, which has no way to it.
+//
 // `MOSS_E2E_PROVIDER`: the address of a provider the person has set up (scripts/ci/pretend-provider.ts), with a dummy key and a default model.
 // On a runner only: it starts the model. Never on a person's computer.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
@@ -15,6 +17,7 @@ import { FileSecretStore } from "../../packages/core/src/auth/secret-store";
 import { startDaemon } from "../../packages/core/src/daemon";
 import { MemoryNetwork } from "../../packages/core/src/links/memory-wire";
 import { ANTHROPIC_CREDENTIAL_SECRET_NAME } from "../../packages/core/src/runtime-sdk/keychain";
+import { modelsRoot } from "../../packages/core/src/local-model/where";
 import { USAGE_INERT } from "../../packages/core/src/usage/wiring";
 
 if (process.env.GITHUB_ACTIONS !== "true") { console.error("runs on a GitHub runner only"); process.exit(2); }
@@ -34,6 +37,8 @@ process.env.USERPROFILE = userHome;
 mkdirSync(join(home, "apps"));
 const app = process.platform === "darwin" ? dirname(dirname(resources)) : dirname(resources);
 writeFileSync(join(home, "apps", "moss.json"), JSON.stringify({ record: 1, program: "moss", bundlePath: app, release: "0.124.0", carries: { engine: true, host: false }, seenAt: Date.now() }), { mode: 0o600 });
+const kept = process.env.MOSS_E2E_MODEL;
+if (kept !== undefined && existsSync(kept)) cpSync(kept, modelsRoot(home), { recursive: true });
 const secrets = new FileSecretStore(join(root, "secrets.json"));
 export const OWN = "anthropic/claude-opus-5-5";
 if (providerUrl !== undefined) {
@@ -121,6 +126,7 @@ export async function prove(what: () => Promise<void>): Promise<never> {
   } finally {
     socket.end();
     await daemon.stop();
+    if (kept !== undefined && !existsSync(kept) && existsSync(modelsRoot(home))) cpSync(modelsRoot(home), kept, { recursive: true });
     check("nothing of the engine is left running", engineMemory() === undefined, engineMemory());
     // The runner is thrown away. On a Mac a bot's small disk may still be letting go of its folder.
     try { rmSync(root, { recursive: true, force: true }); } catch (err) { console.log(`its folder stays on the runner: ${(err as Error).message}`); }

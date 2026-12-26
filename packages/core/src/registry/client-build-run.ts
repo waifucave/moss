@@ -56,7 +56,9 @@ export interface ClientBuildJob {
 /** The child's one answer. */
 export type ClientBuildResult =
   | { ok: true; file: "index.js"; sha256: string; bytes: number; imports: string[] }
-  | { ok: false; message: string };
+  /** `givenUp` (the caller's word, never the child's): the build came to no verdict of its own (its time was over, it couldn't start, it stopped without an
+   *  answer), so the same tree may well build the next time. */
+  | { ok: false; message: string; givenUp?: true };
 
 /** The built module's name in its folder. */
 export const BUILT_CLIENT_FILE = "index.js";

@@ -6,7 +6,8 @@
 //     the one a bot's Bash and a MOSS Code session's Bash use there: `fence/win-shell-tools.ts`) with its `stdinPort`.
 // Both give the table the same thing: output as it comes, input, a stop, and one end.
 import type { Caller } from "@waifucave/moss-protocol";
-import type { FencedRun, FencedSpawner, StdinPort, StdinWriter } from "../fence/spawn";
+import { isOpenSandbox } from "../fence/open-level";
+import { OPEN_SPAWNER, type FencedRun, type FencedSpawner, type StdinPort, type StdinWriter } from "../fence/spawn";
 import { CORE_BRAND } from "../runtime-sdk/brand";
 import { realpath } from "node:fs/promises";
 import type { CommandEnd, CommandHandle, CommandStarter } from "./table";
@@ -65,14 +66,16 @@ const leftOutLine = (left: NonNullable<StartReport["writeRootsLeftOut"]>, path: 
 /** macOS and Linux: the agent runtime's own sandboxed run. */
 export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
   return (run) => async (ctx) => {
+    // A level that has no sandbox (`fence/open-level.ts`): the runtime's own run always insists on one, so this is the plain one, as the person's own would be.
+    if (isOpenSandbox(d.settings(run.session))) return await fencedLocalStarter({ spawner: OPEN_SPAWNER, caller: (sessionId) => ({ kind: "session", sessionId, sessionKind: "agent" }), env: d.env })(run)(ctx);
     let e: SandboxEntry;
     try {
       e = await (d.entry ?? loadEntry)();
     } catch {
       throw new Error("this environment's sandbox for a command isn't installed (agent runtime 0.0.117 or later)");
     }
-    if (process.platform === "linux" && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     const settings = d.settings(run.session);
+    if (process.platform === "linux" && settings?.enabled !== false && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     if (settings === undefined) throw new Error("this session has no sandbox in this environment (it has ended)");
     const inputs = e.buildHostSandboxRunInputs({
       cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: [...(settings.filesystem?.allowWrite ?? []), ...(d.writable?.(run.session) ?? [])], home: d.home,
@@ -167,18 +170,19 @@ class QueuedInput implements StdinPort {
   }
 }
 
-/** Windows: a command through MOSS's fenced spawner, with the fence's own sandbox and an input port. */
+/** Windows: a command through MOSS's fenced spawner, with the fence's own sandbox and an input port. Where the session has no sandbox at its level it runs as the
+ *  person (`FencedRun.network`), as its Bash and PowerShell do, and needs none set up. */
 export function fencedLocalStarter(d: FencedStarterDeps): LocalStarter {
   return (run) => async (ctx) => {
-    if (!d.spawner.available) throw new Error("a fenced process can't be started in this environment");
+    const sandbox = d.sandbox?.(run.session), open = isOpenSandbox(sandbox);
+    if (!open && !d.spawner.available) throw new Error("a fenced process can't be started in this environment");
     const port = new QueuedInput();
     const enc = new TextEncoder();
-    const sandbox = d.sandbox?.(run.session);
     const result = d.spawner.run({
       command: run.command, cwd: run.cwd, env: d.env(run.session), timeoutMs: NO_TIME_LIMIT_MS, signal: ctx.signal, stdinPort: port,
       ...(run.shell === undefined ? {} : { shell: run.shell }),
       onOutput: (text, stream) => ctx.onOutput(text, stream),
-      ...(sandbox === undefined ? {} : { sandbox }),
+      ...(sandbox === undefined ? {} : { sandbox }), ...(open ? { network: true } : {}),
       who: { caller: d.caller(run.session) },
     });
     const done = result.then(

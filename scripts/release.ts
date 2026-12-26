@@ -113,6 +113,7 @@ import {
   verifyVersionsJsonAgainstPins,
   keychainFfiProbeOk,
 } from "./release-lib";
+import { createDmg, spawnRunner } from "./release/disk-image";
 import { fetchAnt, parseAntPin } from "./fetch-ant";
 import {
   BROWSER_HOST, browserHostExecutable, checkSignedBrowserHost, checkSignedHelper, HELPER, HELPER_EMBED_RELATIVE, helperExecutable, helperRequirement, LSREGISTER,
@@ -1303,9 +1304,9 @@ for (const op of dmgStagePlan(app)) {
 }
 
 const dmgPath = join(OUT, `MOSS-Code-${version}.dmg`);
-rmSync(dmgPath, { force: true });
 console.log("Creating DMG (hdiutil)...");
-sh(`hdiutil create -volname "MOSS Code" -srcfolder "${dmgStage}" -ov -format UDZO "${dmgPath}"`);
+const dmgMade = createDmg(dmgStage, dmgPath, "MOSS Code", spawnRunner);
+if (!dmgMade.ok) fail(`the DMG was not made: ${dmgMade.why}`);
 
 console.log("Signing DMG...");
 sh(`codesign --sign "${SIGN_IDENTITY}" --timestamp "${dmgPath}"`);

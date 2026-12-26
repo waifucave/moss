@@ -281,6 +281,8 @@ export interface Question {
   options: QuestionOption[];
   multiSelect: boolean;
   placeholder?: string;
+  /** The finished plan it asks about (markdown): drawn as a card of its own (messages/PlanCard.tsx). */
+  plan?: string;
 }
 
 /** `AskUserQuestion`: readable, unlike approvals (spec §5.5). */
@@ -332,6 +334,8 @@ export interface TaskNotificationItem extends ItemBase {
  *  works, or another bot. It folded into the running turn after a tool call (spec §6.4). */
 export interface AgentReportItem extends ItemBase {
   kind: "agent-report";
+  /** The `seq` of its event: what the search finds is gone to by it. */
+  seq?: number;
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
    *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */
@@ -406,7 +410,7 @@ export interface TurnState {
   /** `waiting`: held on an approval or a question. */
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
-  retry?: { attempt: number; maxRetries: number; status?: number | null };
+  retry?: { attempt: number; maxRetries: number; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
   startedAt?: SharedTime;
 }
@@ -436,11 +440,18 @@ export interface ActionOutcome {
   note?: string;
 }
 
+/** A command of a reply the person ran, in the terminal it has (`SessionView.terminals`). */
+export interface RanLine { id: string; running: boolean; line: { seq: number; at: number }; code?: number | null; /** Its environment can't be reached now. */ away?: true }
+
 export interface ConversationActions {
   /** May return a promise: if it rejects, the card takes answers again. */
   onAnswerQuestion?: (callId: string, answer: QuestionAnswer) => void | Promise<unknown>;
   /** The person skips a question that does not wait for them (a bot's): the card shows a Skip button only where a host gives this. */
   onSkipQuestion?: (callId: string) => void | Promise<unknown>;
+  /** The person starts a finished plan, or keeps the agent planning, with words when they wrote some. */
+  onAnswerPlan?: (callId: string, start: boolean, words?: string) => Promise<unknown>;
+  /** The level the session goes on with once its plan is started. */
+  onPlanLevel?: (level: string) => Promise<unknown>;
   /** Starts a session the agent proposed, or sets it aside. Without it the card only shows. */
   onAnswerProposal?: (proposal: string, start: boolean) => Promise<unknown>;
   /** Open a link in the user's browser; the view never navigates itself. */
@@ -455,8 +466,12 @@ export interface ConversationActions {
   /** Pins an answer, or takes the pin off; refused with a sentence. */
   onPin?: (seq: number, on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
-  /** Brings a terminal the agent opened to the front. */
-  onOpenTerminal?: (tab: string) => void;
+  /** Brings a terminal that holds a command (the agent's, or one of a reply the person ran) to the front; `type`: with the cursor in it. */
+  onOpenTerminal?: (tab: string, type?: true) => void;
+  /** Runs a command that stands in a reply, at the person's press: the reply's `seq`, where its block begins, and the line. Rejects with the reason. */
+  onRunLine?: (at: { seq: number; at: number }, line: string) => Promise<unknown>;
+  /** What such a terminal says: all of it so far, then again with each piece. */
+  followTerminal?: (tab: string, on: (raw: string) => void) => () => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */

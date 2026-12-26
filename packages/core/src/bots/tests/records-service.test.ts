@@ -137,6 +137,24 @@ describe("a bot as engine data", () => {
     await b.shutdown();
   });
 
+  test("a bot's line in the list follows its newest message: corrected, and taken back", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records" });
+    const all = b.side.methods({ localDevice: "studio" });
+    const call = (name: string, params: unknown) => all[name]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<Record<string, unknown>>;
+    await call("bot.create", { name: "Nova" });
+    const session = b.bots.mainSession("nova"), rows: (string | undefined)[] = [];
+    b.bots.onEvent((e) => { if (e.type === "bot_summary_changed") rows.push(e.summary.last?.text); });
+    await b.host.sendUser(session, { text: "when does it leave?", device: "studio", sentAt: b.clock.now(), clientMessageId: "c-1" });
+    await flush();
+    const said = b.host.say(session, { text: "It leaves at 9:14." });
+    await flush();
+    const { message } = (await said) as { message: { id: string } };
+    await b.host.changeSaid(session, message.id, "It leaves at 9:40.");
+    await b.host.changeSaid(session, message.id, null);
+    expect(rows.slice(-4)).toEqual(["when does it leave?", "It leaves at 9:14.", "It leaves at 9:40.", "when does it leave?"]);
+    await b.shutdown();
+  });
+
   test("bot.create makes a record and its instructions file; its one conversation opens and answers; its line and unread state follow", async () => {
     const home = tempDir();
     const b = await recordsBoot(home);

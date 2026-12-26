@@ -65,6 +65,51 @@ describe("the guide's own reads: the newest request wins", () => {
   });
 });
 
+describe("the model step when the engine gives no answer now", () => {
+  const model = { id: "a/one", title: "One", provider: "a", ready: true };
+  const set = { ...setupOf(["a", "b"]), default: { model: model.id, source: "chosen" as const } };
+  /** The guide at its model step, its models read as `answers` say, one after the other (the last one from then on). */
+  const atModels = async (answers: (() => Promise<Awaited<ReturnType<MossBridge["models"]>>>)[]) => {
+    let asked = 0;
+    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+      setupProviders: async () => [provider("a", true), provider("b", true)],
+      setup: async () => set,
+      models: () => answers[Math.min(asked++, answers.length - 1)]!(),
+    };
+    const r = render(h(SetupGuide, { setup: set, botName: "Juniper", initialStep: "model", onClose: () => {}, onDone: () => {}, reaskMs: () => 60 }));
+    await flush();
+    return { r, asked: () => asked, chosen: () => r.container.querySelector("[data-setup-default]")?.getAttribute("data-setup-default") ?? null };
+  };
+
+  for (const [name, first] of [
+    ["waiting", async () => ({ waiting: true as const })],
+    ["failed", async () => { throw new Error("no answer"); }],
+    ["empty", async () => []],
+  ] as const) {
+    test(`an answer that is ${name} is asked again, and the default model is then shown chosen`, async () => {
+      const at = await atModels([first, async () => [model]]);
+      expect(at.chosen()).toBeNull();
+      if (name !== "empty") expect(at.r.container.textContent).not.toContain("None of your providers has a model");
+      for (let i = 0; i < 40 && at.chosen() === null; i++) await flush();
+      expect(at.chosen()).toBe(model.id);
+      expect((at.r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+      // Once they are there it asks no more.
+      const settled = at.asked();
+      await act(async () => { await new Promise((res) => setTimeout(res, 150)); });
+      expect(at.asked()).toBe(settled);
+      at.r.unmount();
+    });
+  }
+
+  test("a step that is left asks no more", async () => {
+    const at = await atModels([async () => ({ waiting: true })]);
+    at.r.unmount();
+    const left = at.asked();
+    await act(async () => { await new Promise((res) => setTimeout(res, 150)); });
+    expect(at.asked()).toBe(left);
+  });
+});
+
 describe("a guide opened while the engine's plugins are not served yet", () => {
   test("on a fresh home the guide's provider list arrives after the plugins open: the read that came back waiting is asked again", async () => {
     let asked = 0;

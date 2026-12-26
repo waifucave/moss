@@ -14,7 +14,8 @@ import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPlugin
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
 import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
-import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
+import { hashOf } from "../shared/last-saved";
+import { changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
@@ -56,13 +57,15 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
     }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
+    const by = m.replace === true ? undefined : await changedSince(files(), m.to.kind === "path" ? m.to.path : m.to.token, m.was);
+    if (by !== undefined) return void (await reply({ ok: false, refused: { kinds: "", how: "changed", by } } satisfies WriteAnswer));
     if (m.to.kind === "path") {
       const w = await writeInPlace(files(), held, m.to.path, bytes);
-      const answer: WriteAnswer = w.written ? { ok: true, bytes: bytes.length } : { ok: false, refused: w.refused };
+      const answer: WriteAnswer = w.written ? { ok: true, bytes: bytes.length, was: hashOf(bytes) } : { ok: false, refused: w.refused };
       return void (await reply(answer));
     }
     await writeDocument(files(), m.to.token, bytes);
-    await reply({ ok: true, bytes: bytes.length } satisfies WriteAnswer);
+    await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }
 
@@ -131,12 +134,18 @@ const headlessOf = (a: HostPluginApi): Headless =>
     },
   }));
 
+/** Whose call this is, from the core's own record: a session's copies are its own, so a call without one works on nothing. */
+const callerOf = (a: HostPluginApi): Promise<{ sessionId: string }> => {
+  if (a.tools === undefined) throw new Error("Office can't tell whose call this is, so nothing was done");
+  return a.tools.currentCaller();
+};
+
 export const mcp = {
   office: (transport: McpServerTransport, a: HostPluginApi) =>
     serveMcp(transport, {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: async () => (await callerOf(a)).sessionId }, name, args),
     }),
 };

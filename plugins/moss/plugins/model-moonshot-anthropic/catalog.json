@@ -152,6 +152,21 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/context-caching (on the Messages API the hour is asked for by a top-level `cache_control`, which this wire does not send)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
       "strength": "strong"
@@ -275,6 +290,21 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/context-caching (on the Messages API the hour is asked for by a top-level `cache_control`, which this wire does not send)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"

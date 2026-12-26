@@ -18,8 +18,9 @@
  *      `git checkout --detach` inside it only. No other worktree is touched.
  *   5. Each step rebuilt only when its inputs changed (`~/.moss-dev/dev-copy/stamps.json`, keyed on the commit's git ids of each
  *      step's paths, dev-copy-lib.ts's STEP_INPUTS): `bun install` (bun.lock), the engine (scripts/dev-engine.ts: compile, seal,
- *      sign), the link (cargo), MOSS Screen (swift), the bundled plugins with their pinned fetches and helper apps (scripts/dev-plugin-stage.ts),
- *      apps/desktop and apps/moss; then their signed copies of Electron.app (scripts/dev-app.ts), made again only for another
+ *      sign), the link (cargo), MOSS Screen (swift), the local model's engine (the release's pinned file, scripts/dev-local-model.ts; without
+ *      a network the copy goes on without it and says so), the bundled plugins with their pinned fetches and helper apps
+ *      (scripts/dev-plugin-stage.ts), apps/desktop and apps/moss; then their signed copies of Electron.app (scripts/dev-app.ts), made again only for another
  *      Electron or identity.
  *   6. The engine started detached (`daemon run`, its output in `~/.moss-dev/logs/dev-copy-engine.log`), then both apps once its
  *      socket is there, each with the window mark ("MOSS Code Dev · lane/x · abc1234").
@@ -35,10 +36,11 @@ import { isDefaultMossHome } from "../packages/core/src/moss-dir";
 import { devBundledDir } from "../packages/core/src/registry/bundled-stage";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
 import { SCREEN_APP_FILE } from "../packages/core/src/bundled-identities";
+import { localModelWithin } from "../packages/core/src/local-model/where";
 import { bunPinProblem } from "./bun-pin";
 import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyLayout, devCopyMark, devCopyRefusal, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
 import { devDaemonPlan, devLinkSidecarPlan } from "./dev-daemon-lib";
-import { buildDevEngine, buildDevPlugins, DevBuildError, devEngineEnv, devSigningIdentity, run, stageDevPluginBun, stageHolder, stageLinkSidecar, stageScreenApp, type DevBuildContext } from "./dev-engine";
+import { buildDevEngine, buildDevPlugins, DevBuildError, devEngineEnv, devSigningIdentity, run, stageDevLocalEngine, stageDevPluginBun, stageHolder, stageLinkSidecar, stageScreenApp, type DevBuildContext } from "./dev-engine";
 import { electronFor, ensureDevSignedApp, type DevAppProgram } from "./dev-app";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 
@@ -281,6 +283,7 @@ async function main(): Promise<void> {
     const link = devLinkSidecarPlan({ repoRoot: tree, binary, linkBuild: LINK_BUILD, linkOutput: LINK_OUTPUT });
     await step("link", signedBy, existsSync(link.to), () => stageLinkSidecar(ctx, binary, true, true));
     await step("screen", signedBy, existsSync(join(tree, "dist", "dev", SCREEN_APP_FILE)), () => stageScreenApp(ctx, join(tree, "dist", "dev"), true));
+    await step("model engine", signedBy, existsSync(localModelWithin(binary)), () => stageDevLocalEngine(ctx, binary, join(tree, "dist", "dev", "local-model-cache")));
     await timed("plugin bun", () => stageDevPluginBun(ctx, layout.home));
     await step("plugins", signedBy, existsSync(devBundledDir(layout.home)), async () => {
       const fetched = await buildDevPlugins(ctx, layout.home, join(tree, "dist", "dev", "plugin-fetch-cache"));

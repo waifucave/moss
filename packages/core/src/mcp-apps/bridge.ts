@@ -1,15 +1,19 @@
 // The MCP Apps bridge (spec §5.5): what a page's frame may say to the host, and what the host answers. A page is
 // UNTRUSTED CODE a server sent; every message it posts is parsed here, as data, before anything acts on it.
 //
-// What a page may ask (the extension's list, 2026-01-26, cut to what the spec lets it have):
-//   ui/initialize, ui/notifications/initialized, ui/notifications/size-changed, ui/request-display-mode, ping,
+// What a page may ask (the extension's list, 2026-01-26 and what its library 2.2.0 adds, cut to what the spec lets it have):
+//   ui/initialize, ui/notifications/initialized, ui/notifications/size-changed, ping,
 //   notifications/message                  answered here, touching nothing
+//   ui/request-display-mode                the window's to decide (apps/desktop, `ui/app-context.ts`): what reaches here has one mode, inline
 //   ui/open-link                           an http(s) address, for the person's browser, only inside the person's press in the view
 //   ui/message                             words for the conversation, never the user's (the host labels them), only inside the person's press
 //   tools/call                             a tool of ITS OWN server whose `_meta.ui.visibility` has `app`, through the
 //                                          SAME approval a model's call to it gets (`host.approve`): a refusal is the page's answer
 //   resources/read                         a ui:// resource of its own server, bounded
-// Everything else, `ui/update-model-context` included, is refused with "method not found": the page is told, nothing runs.
+//   ui/update-model-context                what the page wants the agent to know, kept (the last one only) and given with the person's next
+//                                          message, marked as the page's words; it starts nothing
+//   ui/set-view-state                      the page's own state, kept as it is and handed back to this page alone; no model and no server sees it
+// Everything else is refused with "method not found": the page is told, nothing runs.
 //
 // What a page can never do, by construction: name a server (the binding is the host's, made when the result was
 // stamped), call a tool the listing doesn't hold or one that leaves out `app`, press a card (it has no channel to one),
@@ -29,21 +33,43 @@ export interface BridgeHost {
   /** The tool this page came with, and the arguments and result of the call it belongs to (the page's first two messages). */
   tool: BridgeTool;
   input: Record<string, unknown>;
-  result: { content: unknown[]; isError?: boolean };
+  result: PageResult;
   /** The server's own tool listing (fresh or cached; never another server's). */
   listTools(): Promise<readonly BridgeTool[]>;
-  callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, ticket?: unknown): Promise<{ content: unknown[]; isError?: boolean }>;
+  callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, ticket?: unknown): Promise<PageResult>;
   readResource(uri: string): Promise<readonly UiResourceContent[]>;
   /** The session's own approval for this tool call (what a model's call gets): allowed, or the words it was refused with. */
   approve(toolName: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ allowed: true; input?: Record<string, unknown>; ticket?: unknown } | { allowed: false; message: string }>;
   /** `ui/message`: put these words in the conversation as outside content, labelled. */
   message(text: string): Promise<void>;
+  /** `ui/update-model-context`: what the agent is told of the page with the person's next message; undefined: nothing any more. Absent: the
+   *  session has no way for it, and the page is told so. */
+  context?(text: string | undefined): void;
+  /** `ui/set-view-state`: the state saved last (null: none), and how it is saved; a refusal says why. Absent: this page's can't be kept. */
+  view?: { state: Record<string, unknown> | null; save(state: Record<string, unknown> | null): Promise<void> };
   /** How many messages this PAGE (its binding: every opening of it, not one bridge) has sent; the bridge counts into it. */
   budget?: { sent: number };
   log?(line: string): void;
 }
 
+/** A tool's result as a page gets it: all of it, with what the model isn't given (`structuredContent`, `_meta`), which many pages are drawn from. */
+export interface PageResult { content: unknown[]; isError?: boolean; structuredContent?: unknown; _meta?: unknown }
+
+/** What a page gets of a call's answer: `content` as the session's hooks left it (none: they changed it, and what the server said beside it goes). */
+export function pageResult(content: readonly unknown[], isError: boolean, whole?: { structuredContent?: unknown; _meta?: unknown }): PageResult {
+  return {
+    content: [...content], ...(isError ? { isError: true } : {}),
+    ...(whole?.structuredContent === undefined ? {} : { structuredContent: whole.structuredContent }), ...(whole?._meta === undefined ? {} : { _meta: whole._meta }),
+  };
+}
+
 export const TEXT_MESSAGE_MAX = 10_000;
+/** The most the agent is told of one page. */
+export const CONTEXT_MAX = 20_000;
+/** The most state one page keeps, in bytes of JSON (the extension asks for at least this much). */
+export const VIEW_STATE_MAX = 65_536;
+/** The calls of one page that wait for their turn; a card is asked for one of them at a time. */
+export const CALLS_WAITING_MAX = 16;
 export const MESSAGES_PER_PAGE_MAX = 20;
 export const TOOL_ARGS_MAX = 200_000;
 export const RESULT_MAX = MCP_APP_MESSAGE_MAX;
@@ -56,6 +82,14 @@ const METHOD = /^[A-Za-z0-9_./-]{1,128}$/;
 type Id = string | number;
 const fail = (id: Id, code: number, message: string): Record<string, unknown> => ({ jsonrpc: "2.0", id, error: { code, message } });
 const ok = (id: Id, result: unknown): Record<string, unknown> => ({ jsonrpc: "2.0", id, result });
+
+/** The words of a message's or a context's content: text alone, one block or a list of them (the extension's text shows one, its library sends a
+ *  list). Undefined for anything else. */
+function textOf(content: unknown): string | undefined {
+  const blocks = Array.isArray(content) ? content : [content];
+  const texts = blocks.map((b) => (isObject(b) && b["type"] === "text" && typeof b["text"] === "string" ? b["text"] : undefined));
+  return texts.length === 0 || texts.length > 64 || texts.includes(undefined) ? undefined : texts.join("\n\n");
+}
 
 /** The size of a value once serialised, in UTF-16 units; `undefined` for a value that isn't JSON at all. */
 function jsonLength(v: unknown): number | undefined {
@@ -70,7 +104,9 @@ export class AppBridge {
   #state: "new" | "initializing" | "ready" = "new";
   #sent = false;
   #own = { sent: 0 };
-  #calling = false;
+  /** The page's calls ask one after the other: it can never stack cards. */
+  #asking: Promise<unknown> = Promise.resolve();
+  #waiting = 0;
   #size: { width: number; height: number } | undefined;
   #open = new AbortController();
 
@@ -101,7 +137,7 @@ export class AppBridge {
       await this.#route(method, params, id, out, answer, pressed);
     } catch (err) {
       const refusal = err instanceof McpAppRefusal ? err : undefined;
-      if (id !== undefined) answer(fail(id, refusal?.code === "bad_message" ? RPC.invalidParams : RPC.refused, refusal?.message ?? "the host couldn't do that"));
+      if (id !== undefined) answer(fail(id, refusal?.code === "bad_message" ? RPC.invalidParams : refusal?.code === "not_now" ? RPC.internal : RPC.refused, refusal?.message ?? "the host couldn't do that"));
       this.host.log?.(`mcp-apps: ${method} failed (${refusal?.code ?? "error"})`);
     }
     if (this.#size !== undefined) out.size = this.#size;
@@ -123,11 +159,16 @@ export class AppBridge {
         answer(ok(rid, {
           protocolVersion: MCP_APPS_SPEC_VERSION,
           hostInfo: this.host.hostInfo,
-          hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {} },
+          hostCapabilities: {
+            openLinks: {}, serverTools: {}, serverResources: {}, message: { text: {} },
+            ...(this.host.context === undefined ? {} : { updateModelContext: { text: {}, structuredContent: {} } }),
+            ...(this.host.view === undefined ? {} : { viewState: { maxBytes: VIEW_STATE_MAX } }),
+          },
           hostContext: {
             toolInfo: { tool: { name: this.host.tool.name, ...(typeof this.host.tool.description === "string" ? { description: this.host.tool.description.slice(0, 2_000) } : {}), inputSchema: isObject(this.host.tool.inputSchema) ? this.host.tool.inputSchema : { type: "object" } } },
             displayMode: "inline", availableDisplayModes: ["inline"], platform: "desktop",
             containerDimensions: { maxHeight: MCP_APP_HEIGHT_MAX },
+            ...(this.host.view === undefined ? {} : { viewState: this.host.view.state }),
           },
         }));
         return;
@@ -149,7 +190,7 @@ export class AppBridge {
         return;
       }
       case "ui/request-display-mode": {
-        // Only the inline view exists here: whatever the page asks for, this is the mode it has.
+        // Asked of the window, which decides it and answers it itself; one that has no larger place, or is older, has this mode.
         answer(ok(needId(), { mode: "inline" }));
         return;
       }
@@ -183,13 +224,36 @@ export class AppBridge {
       case "ui/message": {
         const rid = needId();
         if (!pressed) throw new McpAppRefusal("refused_by_user", "a page may send a message only right after you press in it");
-        const content = params["content"];
-        const text = isObject(content) && content["type"] === "text" && typeof content["text"] === "string" ? content["text"] : undefined;
-        if (params["role"] !== "user" || text === undefined || text.trim() === "" || text.length > TEXT_MESSAGE_MAX) throw new McpAppRefusal("bad_message", "a message is { role: \"user\", content: { type: \"text\", text } } of at most 10,000 characters");
+        const text = textOf(params["content"]);
+        if (params["role"] !== "user" || text === undefined || text.trim() === "" || text.length > TEXT_MESSAGE_MAX) throw new McpAppRefusal("bad_message", "a message is { role: \"user\", content: [{ type: \"text\", text }] } of at most 10,000 characters");
         const budget = this.host.budget ?? this.#own;
         if (budget.sent >= MESSAGES_PER_PAGE_MAX) throw new McpAppRefusal("refused_by_user", "this page has sent as many messages as it may");
         budget.sent++;
         await this.host.message(text);
+        answer(ok(rid, {}));
+        return;
+      }
+      case "ui/update-model-context": {
+        const rid = needId();
+        if (this.host.context === undefined) break;
+        const given = params["content"], data = params["structuredContent"];
+        const text = given === undefined || (Array.isArray(given) && given.length === 0) ? "" : textOf(given);
+        const json = data === undefined ? "" : isObject(data) ? JSON.stringify(data) : undefined;
+        if (text === undefined || json === undefined) throw new McpAppRefusal("bad_message", "a context is text and structured content");
+        const all = [text.trim(), json === "{}" ? "" : json].filter((t) => t !== "").join("\n\n");
+        if (all.length > CONTEXT_MAX) throw new McpAppRefusal("bad_message", `a context has at most ${CONTEXT_MAX} characters`);
+        this.host.context(all === "" ? undefined : all);
+        answer(ok(rid, {}));
+        return;
+      }
+      case "ui/set-view-state": {
+        const rid = needId(), { view } = this.host;
+        if (view === undefined) break;
+        const state = params["state"];
+        if (state !== null && !isObject(state)) throw new McpAppRefusal("bad_message", "a view's state is an object, or null");
+        if (new TextEncoder().encode(JSON.stringify(state)).length > VIEW_STATE_MAX) throw new McpAppRefusal("bad_message", "that is more state than a page may keep");
+        await view.save(state);
+        view.state = state;
         answer(ok(rid, {}));
         return;
       }
@@ -212,9 +276,8 @@ export class AppBridge {
         return;
       }
       default:
-        if (id !== undefined) answer(fail(id, RPC.methodNotFound, `${method} isn't offered to a page here`));
-        return;
     }
+    if (id !== undefined) answer(fail(id, RPC.methodNotFound, `${method} isn't offered to a page here`));
   }
 
   async #toolCall(rid: Id, params: Record<string, unknown>, answer: (m: Record<string, unknown>) => void): Promise<void> {
@@ -223,9 +286,8 @@ export class AppBridge {
     if (typeof name !== "string" || name.length === 0 || name.length > 256 || !isObject(args)) throw new McpAppRefusal("bad_message", "tools/call takes a tool name and an object of arguments");
     const size = jsonLength(args);
     if (size === undefined || size > TOOL_ARGS_MAX) throw new McpAppRefusal("too_large", "the arguments are bigger than a page may send");
-    // ONE call waiting at a time: a page cannot stack cards.
-    if (this.#calling) throw new McpAppRefusal("refused_by_user", "this page already has a call waiting");
-    this.#calling = true;
+    if (this.#waiting >= CALLS_WAITING_MAX) throw new McpAppRefusal("refused_by_user", "this page already has as many calls waiting as it may");
+    this.#waiting++;
     try {
       // Its own server's listing, and only a tool that lists `app` among who may call it.
       const listing = await this.host.listTools();
@@ -233,7 +295,10 @@ export class AppBridge {
       if (tool === undefined) throw new McpAppRefusal("no_such_tool", `this page's server has no tool ${JSON.stringify(name.slice(0, 80))}`);
       if (!toolVisibilityOf(tool).includes("app")) throw new McpAppRefusal("not_app_visible", `${JSON.stringify(name.slice(0, 80))} isn't one a page may call`);
       const signal = this.#open.signal;
-      const verdict = await this.host.approve(name, args, signal);
+      // One after the other: a page that asks for several at once (a form's lists) gets them all, and never two cards.
+      const asked = this.#asking.then(() => { if (signal.aborted) throw new McpAppRefusal("failed", "the page was closed"); return this.host.approve(name, args, signal); });
+      this.#asking = asked.catch(() => undefined);
+      const verdict = await asked;
       if (!verdict.allowed) {
         answer(fail(rid, RPC.refused, verdict.message.slice(0, 2_000)));
         return;
@@ -246,7 +311,7 @@ export class AppBridge {
       if (len === undefined || len > RESULT_MAX) throw new McpAppRefusal("too_large", "the tool's answer is bigger than a page may take");
       answer(ok(rid, result));
     } finally {
-      this.#calling = false;
+      this.#waiting--;
     }
   }
 }

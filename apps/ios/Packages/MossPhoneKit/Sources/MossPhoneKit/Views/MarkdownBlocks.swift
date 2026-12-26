@@ -145,8 +145,7 @@ enum Markdown {
         }
     }
 
-    /// Links only to the web and mail (the rest are plain words), bare web addresses linked too, and, beside a link whose
-    /// words are not where it goes, the real host.
+    /// Links only to the web and mail (the rest are plain words), bare web addresses linked too. A link shows its words alone.
     private static func cleaned(_ b: MarkdownBlock) -> MarkdownBlock {
         var b = b
         if case .code = b.style { return b }
@@ -156,30 +155,7 @@ enum Markdown {
             if b.text[run.range].link != nil { b.text[run.range].underlineStyle = .single }
             if run.imageURL != nil { b.text[run.range].imageURL = nil }
         }
-        // Where each link ends (a character count from the start) and the host it goes to, when its words aren't it.
-        var notes: [(end: Int, host: String)] = []
-        var group: (range: Range<AttributedString.Index>, url: URL)? = nil
-        func close() {
-            guard let g = group else { return }
-            group = nil
-            let label = String(b.text[g.range].characters).trimmingCharacters(in: .whitespaces).lowercased()
-            let goesTo = host(of: g.url)
-            if goesTo.isEmpty || label == g.url.absoluteString.lowercased() || label == goesTo { return }
-            notes.append((b.text.characters.distance(from: b.text.startIndex, to: g.range.upperBound), goesTo))
-        }
-        for run in b.text.runs {
-            guard let url = run.link else { close(); continue }
-            if let g = group, g.url == url, g.range.upperBound == run.range.lowerBound { group = (g.range.lowerBound..<run.range.upperBound, url) }
-            else { close(); group = (run.range, url) }
-        }
-        close()
         b.text = Linked.linkified(b.text)
-        for n in notes.reversed() {
-            var note = AttributedString(" (\(n.host))")
-            note.foregroundColor = .secondary
-            note.font = .footnote
-            b.text.insert(note, at: b.text.characters.index(b.text.startIndex, offsetBy: n.end))
-        }
         return b
     }
 
@@ -217,6 +193,27 @@ enum MarkdownSegment {
 enum ReplyPiece {
     case words([MarkdownBlock])
     case part(BasicPart)
+
+    /// What of it is quoted and copied; none for what is no words (a row of photos).
+    var said: String {
+        switch self {
+        case .words(let blocks): Markdown.plainText(blocks)
+        case .part(.links(let items)), .part(.map(let items)): items.map { [$0.title, $0.url].compactMap { $0 }.joined(separator: " ") }.joined(separator: "\n")
+        case .part(.session(let all)): all.map(\.title).joined(separator: "\n")
+        case .part: ""
+        }
+    }
+    /// The same for the line of a reply to it, and for the bot: a table and a map say what they are first.
+    var inReply: String {
+        switch self {
+        case .words(let blocks):
+            guard let table = BotTableWords(blocks) else { return said }
+            return "Table: " + ([table.head] + table.rows).map { $0.map(BotTableWords.words).joined(separator: ", ") }.joined(separator: "\n")
+        case .part(.links(let items)): return items.compactMap(\.title).joined(separator: "\n")
+        case .part(.map(let items)): return "Map: " + items.compactMap(\.title).joined(separator: ", ")
+        case .part: return said
+        }
+    }
 }
 
 extension Markdown {
@@ -261,7 +258,7 @@ extension Markdown {
     static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
         var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
         var before: Kind?
-        func flush() { if !run.isEmpty { out.append(.words(run)) }; run = []; before = nil }
+        func flush() { if !run.isEmpty { out.append(.words(run.map(keepingLines))) }; run = []; before = nil }
         for each in blocks {
             var b = each
             let top = b.quoteDepth == 0 && b.listDepth == 0
@@ -287,6 +284,19 @@ extension Markdown {
         }
         flush()
         return out
+    }
+
+    /// A line of its own stays one, as someone texting breaks it: the parser reads a single line break in a paragraph as a space (and marks it).
+    static func keepingLines(_ b: MarkdownBlock) -> MarkdownBlock {
+        guard b.row == nil, b.text.runs.contains(where: { $0.inlinePresentationIntent?.contains(.softBreak) == true }) else { return b }
+        var b = b, text = AttributedString()
+        for run in b.text.runs {
+            var part = AttributedString(b.text[run.range])
+            if run.inlinePresentationIntent?.contains(.softBreak) == true { part = AttributedString("\n", attributes: run.attributes); part.inlinePresentationIntent = nil }
+            text.append(part)
+        }
+        b.text = text
+        return b
     }
 
     /// Whether a block is an `openui-lang` fence (exactly that tag).

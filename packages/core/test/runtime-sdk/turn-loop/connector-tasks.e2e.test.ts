@@ -90,11 +90,16 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
 
   const log = () => daemon.mossParts.bots()!.host.history(session);
   let turn = 0;
+  /** Says it and waits for the end of the turn that took this message. Not for the next end in the log: a session is idle before its last turn's end is
+   *  written and told of, and that one would be taken for this message's; the next message would then interrupt it. */
   const say = async (tool: string, input: unknown = {}) => {
-    const ends = () => log().filter((r) => r.type === "turn_ended").length;
-    const before = ends();
-    await app.request("session.send", { id: session, message: { text: `CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: `m${++turn}` } });
-    await until(`turn ${turn}`, () => ends() > before);
+    const clientMessageId = `m${++turn}`;
+    await app.request("session.send", { id: session, message: { text: `CALL ${tool} ${JSON.stringify(input)}`, clientMessageId } });
+    await until(`the end of ${clientMessageId}'s turn`, () => {
+      const said = log().find((r) => r.type === "input" && r.input.from === "user" && r.input.clientMessageId === clientMessageId);
+      const began = said && log().find((r) => r.type === "turn_started" && r.seq > said.seq);
+      return began !== undefined && log().some((r) => r.type === "turn_ended" && r.seq > began.seq);
+    });
   };
   const kept = () => JSON.parse(readFileSync(join(home, "run", "connector-tasks.json"), "utf8")) as { tasks: unknown[] };
 
@@ -125,7 +130,9 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     await until("let go", () => existsSync(join(home, "run", "connector-tasks.json")) && kept().tasks.length === 0);
     expect(JSON.stringify(log())).not.toContain(task);
 
-    // Another one, stopped by the person: the server is asked to stop, and the bot hears it.
+    // Another one, stopped by the person: the server is asked to stop, and the bot hears it. (The end began a turn of its own, which a message would interrupt.)
+    const host = daemon.mossParts.bots()!.host, atRest = () => until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
+    await atRest();
     await say("Glossary", { load: TOOL });
     await say(TOOL);
     const second = await until("the second one", async () => ((await app.request("session.tasks", { id: session })) as { tasks: { id: string; connector?: boolean; state: string }[] }).tasks.find((t) => t.connector && t.state === "running"));
@@ -133,8 +140,7 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     await until("asked to stop", () => server.cancelled.length === 1);
     await until("the bot told", () => log().some((r) => r.type === "input" && JSON.stringify(r.input).includes("The person stopped it.")));
     expect(await app.request("session.stopTask", { id: session, task: "a command of its own" }).catch((err: Error) => err.message)).toBe("session.stopTask: There is nothing to stop.");
-    const host = daemon.mossParts.bots()!.host;
-    await until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
+    await atRest();
   }, 150_000);
 
   // A bot's work over a restart is the row above. A coding session's: nobody writes in it after the start.

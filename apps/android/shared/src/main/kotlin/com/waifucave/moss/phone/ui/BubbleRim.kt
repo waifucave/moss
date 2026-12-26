@@ -18,7 +18,8 @@ import androidx.compose.ui.unit.dp
 /** How much of the text's colour it takes: a step darker than the ground on light, lighter on dark. */
 internal const val RIM_STRENGTH = .16f
 private val RIM_WIDTH = 1.dp
-internal val BUBBLE_SHAPE = RoundedCornerShape(20.dp)
+internal val BUBBLE_RADIUS = 24.dp
+internal val BUBBLE_SHAPE = RoundedCornerShape(BUBBLE_RADIUS)
 
 /** The rim's colour as it stands on the bubble's ground. */
 @Composable
@@ -26,7 +27,7 @@ internal fun rimColour(): Color = MossTheme.colors.run { text.copy(alpha = RIM_S
 
 /** The rim around something with the bubble's corners. */
 @Composable
-internal fun Modifier.bubbleRim(): Modifier = border(RIM_WIDTH, rimColour(), BUBBLE_SHAPE)
+internal fun Modifier.bubbleRim(shape: androidx.compose.ui.graphics.Shape = BUBBLE_SHAPE): Modifier = border(RIM_WIDTH, rimColour(), shape)
 
 /** The rim within a ground that is drawn by hand, because it grows or its top edge moves. */
 internal fun DrawScope.drawRim(ground: Path, colour: Color) = clipPath(ground) { drawPath(ground, colour, style = Stroke(2 * RIM_WIDTH.toPx())) }

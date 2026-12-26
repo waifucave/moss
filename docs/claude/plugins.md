@@ -1,0 +1,44 @@
+# Plugins and their host
+
+*Read this before you touch the registry, the plugin host, a manifest, a capability, a point, or a bundled plugin.*
+
+A plugin is a folder with a `moss.json`. It can hold other plugins in its own `plugins/` folder (its children). It brings any of: tools (MCP servers), models, voices, themes, parts of MOSS Code's window, coding agents, commands, skills, settings. Nothing has to be built or installed by hand: the engine finds the folder, says on a card what it adds, and runs it after the person's OK. MOSS's own window is built in, so MOSS takes only tools, models, voices and on-screen parts from plugins.
+
+How to *write* one is in [the SDK's docs](../../packages/plugin-sdk/docs) and in the skills of [the plugin builder](../../plugins/moss/plugins/plugin-builder). This page is about the machinery.
+
+## Where things are
+
+| Part | Where |
+|---|---|
+| The manifest's shape: types, JSON Schema and checks from one source | `packages/plugin-sdk/src/manifest/schema.ts` |
+| What a plugin may add to, ask for and call | `packages/plugin-sdk/src/catalogs/`: `points.ts`, `spots.ts`, `capabilities.ts`, `api-calls.ts`, `hooks.ts`, `tokens.ts` |
+| Generated from those | `packages/plugin-sdk/generated/`, by `bun run generate` in `packages/plugin-sdk` |
+| The registry: folders, OKs, switches, updates | `packages/core/src/registry/` |
+| The host: processes, workers, the plugin API | `packages/core/src/plugin-host/`; the API's handlers in its `api/` |
+| MOSS's own plugins | `plugins/moss/plugins/<child>` and the other folders under `plugins/` |
+
+## How it runs
+
+1. **Found.** `registry/folders.ts` watches the plugins folder and reads a plugin once its folder has been still for two seconds. Nothing of it runs to be read.
+2. **OK'd.** `registry/ok-cards.ts` raises one card with what the plugin adds and reaches. It never expires, and only the person's "no" refuses it. The OK is for those exact files: `registry/changes.ts` decides whether a later change applies at once (a theme, a text) or asks again (code, a new capability, a new site). The person's other computers count the same OK for identical files (`registry/synced-list.ts`).
+3. **Started.** Code runs outside the engine, on a plain Bun: one process for the bundled `moss` tree, one shared by all other plugins, one of its own for a plugin that asks for it. Each plugin has its own worker. A crash restarts it with growing delays; the third in ten minutes stops it until the person starts it again (`plugin-host/core-host.ts`).
+4. **Served.** Every call a plugin makes goes through one router (`plugin-host/api/router.ts`). A call that isn't in the catalog doesn't exist, and one whose capability the OK didn't give is refused. The network goes through a proxy that lets through only the sites on the OK (`plugin-host/net-proxy.ts`).
+5. **Kept to itself.** On macOS a plugin's process can't read the MOSS home, other plugins, or the Keychain (`registry/plugin-fence.ts`).
+
+A **point** is a place other plugins can add to. The engine owns some; a plugin may declare its own. A point with `oneAtATime` has one active entry, which the person picks in Settings (`registry/active-one.ts`).
+
+**Bundled plugins** come with the app, already OK'd. Each file is checked against the digests compiled into the engine (`registry/bundled-stage.ts`), so a file changed on disk does not run.
+
+**Development folders** (`moss plugin dev <folder>`) reload on every change without a card, exist on this computer only, and switch off after 24 hours.
+
+## What to watch for
+
+- **Nothing in the engine may know a plugin by its id.** If a plugin needs something, add a capability or a point that any plugin could use.
+- **A new capability** needs its line in `capabilities.ts`: what it lets a plugin do, and the words of the OK card. Set `warns` when it is risky. The card is the gate, so the words must say the risk plainly.
+- **A new API call** needs its line in `api-calls.ts`, and in `api-lives.ts` for where the thing it is about lives.
+- After a change in `packages/plugin-sdk/src`, run its `generate` and commit the result: a test compares them.
+- **Every plugin's text a person can see** goes through its `locales/`.
+- A bundled plugin's `description` in `moss.json` is shown to people. Write it for them.
+- A model plugin's `catalog.json` is generated from the SDK's catalog (`packages/core/src/runtime-sdk/model-plugins/generate.ts`). Don't edit it by hand.
+- `moss plugin validate <folder>` says what a folder is and adds, without running it.
+- The older kind of plugin (Claude Code's format) is separate: `moss plugin claude …`, `packages/core/src/plugins/`.

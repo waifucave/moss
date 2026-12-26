@@ -4,18 +4,19 @@
 //
 //   where it is        its viewer is that phone behind the environment the call came through (`viewerOf`: `<phone>@<environment>`), a viewer of its own beside
 //                      that environment's own app and its other phones. A stream opened to it goes to the environment, and says for whom (`for`).
+//   the phone's folder  an environment that isn't linked to the phone opens `files.phone` to the one that is, the same way (`tree/phone-link.ts`).
 //   where the phone is  such a stream is opened to the phone in turn, and what each side says is passed on as it is: the pictures, the acknowledgements that pace
 //                      them, the person's input, the cursor. Nothing is held here beyond what the phone hasn't taken yet, which its own window bounds.
 //
 // Everything else of the transport is as it was: the parts that show a page or a screen are given this in its place.
-import { BROWSER_INPUT_LABEL, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, type LinkView } from "@waifucave/moss-protocol";
+import { BROWSER_INPUT_LABEL, PHONE_FILES_LABEL, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, type LinkView } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import type { MethodContext } from "../rpc/handler";
 import { STREAM_LINK_LABEL } from "../browser/stream";
 
 /** What an environment opens to a viewer, and what a viewer opens to it. */
-const SHOWS: ReadonlySet<string> = new Set([STREAM_LINK_LABEL, SCREEN_STREAM_LABEL]);
+const SHOWS: ReadonlySet<string> = new Set([STREAM_LINK_LABEL, SCREEN_STREAM_LABEL, PHONE_FILES_LABEL]);
 const PRESSES: ReadonlySet<string> = new Set([BROWSER_INPUT_LABEL, SCREEN_CONTROL_LABEL]);
 type Meta = Record<string, unknown> & { for?: unknown; stream?: unknown };
 const metaOf = (meta: unknown): Meta => (meta !== null && typeof meta === "object" ? { ...(meta as Meta) } : {});
@@ -91,6 +92,8 @@ export class ThroughHere {
     const { for: whose, ...meta } = metaOf(raw);
     if (typeof whose === "string") {
       if (PRESSES.has(label)) return fn(stream, meta, `${whose}@${from}`);
+      // The phone's folder: asked for by one of the person's computers only, and only while the phone is linked here (nothing is dialled for it).
+      if (label === PHONE_FILES_LABEL && (this.o.phone(from) || !this.o.transport.links().some((v) => v.up && v.peer === whose))) return stream.abort("that phone isn't linked here");
       if (SHOWS.has(label) && this.o.phone(whose)) return void this.#toPhone(label, stream, meta, from, whose);
       return stream.abort("nothing here takes that stream");
     }
@@ -101,7 +104,7 @@ export class ThroughHere {
 
   async #toPhone(label: string, stream: LinkStream, meta: Meta, environment: string, phone: string): Promise<void> {
     const key = `${phone}|${String(meta.stream)}`;
-    this.#passed.set(key, environment);
+    if (typeof meta.stream === "string") this.#passed.set(key, environment);
     try {
       const link = await this.o.transport.connect(phone);
       join(stream, link.openStream(label, stream.priority, meta), () => this.#passed.delete(key));

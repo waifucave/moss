@@ -416,9 +416,15 @@
   animation: cv-spin calc(2.6s * var(--cv-slow, 1)) linear calc(var(--ring-delay, 0s) * var(--cv-slow, 1)) infinite, cv-ring-in 0.15s linear calc(var(--ring-delay, 0s) * var(--cv-slow, 1)) both;
 }
 
+/* Its dot is a small turning ring, as on the sidebar's row. */
 .cv-node[data-motion="running"] .cv-dot {
-  background: linear-gradient(135deg, var(--c1), var(--c2));
-  animation: cv-beat 1.3s ease-in-out infinite;
+  width: 10px;
+  height: 10px;
+  margin: -1px;
+  border: 1.6px solid color-mix(in srgb, var(--c1) 28%, transparent);
+  border-top-color: var(--c1);
+  background: transparent;
+  animation: cv-turn 0.9s linear infinite;
 }
 
 /* Waiting for background jobs: slow marching dashes round the block. */
@@ -456,6 +462,27 @@
   animation: cv-breathe 2.4s ease-in-out infinite;
 }
 
+/* It needs the person, whatever else it does: a whole, even frame that stands still, a full dot and stronger words. A running block is lit on one side
+   only and its dot is open, so the two are told apart without their colours too. */
+.cv-node[data-needs] .cv-card {
+  border-color: var(--moss-color-attention);
+  box-shadow: 0 0 0 1px var(--moss-color-attention);
+}
+
+.cv-node[data-needs] .cv-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  border: 0;
+  background: var(--moss-color-attention);
+  animation: none;
+}
+
+.cv-node[data-needs] .cv-status__text {
+  color: var(--moss-color-text);
+  font-weight: var(--moss-font-weight-semibold);
+}
+
 @keyframes cv-spin {
   from {
     transform: rotate(var(--a0, 0deg));
@@ -474,13 +501,9 @@
   }
 }
 
-@keyframes cv-beat {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c1) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 5px transparent;
+@keyframes cv-turn {
+  to {
+    transform: rotate(1turn);
   }
 }
 
@@ -1074,8 +1097,8 @@
 /* ---- Reduced motion: each motion a steady state ---- */
 
 @media (prefers-reduced-motion: reduce) {
+  /* (The light stands still on its side: a whole frame is that of a block that needs the person.) */
   .cv-ring::before {
-    background: linear-gradient(135deg, var(--c1), var(--c2));
     animation: none;
   }
 

@@ -26,6 +26,7 @@ import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
 import com.waifucave.moss.phonecore.Notice as CNotice
 import com.waifucave.moss.phonecore.ReplyFile as CReplyFile
+import com.waifucave.moss.phonecore.ReplyNote as CReplyNote
 import com.waifucave.moss.phonecore.SettingBelongs as CSettingBelongs
 import com.waifucave.moss.phonecore.SettingChange as CSettingChange
 import com.waifucave.moss.phonecore.SettingChoice as CSettingChoice
@@ -89,7 +90,9 @@ object Typed {
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
         sideOf = r.sideOf, placed = r.placed, under = r.under, seen = r.seen, chat = r.chat, version = r.version?.let { ChatVersion(it.root, it.from, it.at, it.files) },
-        level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
+        branchOf = r.branchOf, startedBy = r.startedBy,
+        inputQuestion = r.inputQuestion?.let { InputQuestion(it.seq, it.start, it.end) },
+        level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
 
@@ -98,6 +101,25 @@ object Typed {
      * bot's, a coding session's the agent's; `deviceName` names another device a user message came from (`null`: this phone).
      */
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
+        val m = said(i, bot, deviceName) ?: return null
+        val n = i.note ?: return m
+        return m.copy(message = n.message, withMessage = n.withMessage, reaction = n.bot, reactions = n.person.associate { it.piece to it.emoji }, edited = n.edited != null)
+            .answers(n.replyTo?.let { link(it, i.session) })
+    }
+
+    /** The person's words and files, or their bot's or agent's: what a page is read back to. */
+    fun isSaid(i: SessionItem, bot: Boolean): Boolean {
+        val m = message(i, bot) { null } ?: return false
+        return m.role in setOf(MessageRole.user, MessageRole.bot, MessageRole.agent) && !m.takenBack && !(bot && m.forBot) && (m.text.isNotBlank() || m.files.isNotEmpty())
+    }
+
+    /** The answered message by the id it has here: the place in its own id is where it was written. */
+    fun link(r: CReplyNote, session: String): ReplyLink {
+        fun here(id: String) = "$session#${id.drop(1).substringBefore('-')}"
+        return ReplyLink(here(r.message), here(r.thread), r.said?.let { ReplyLink.Said(it.byPerson, it.text, it.files, it.takenBack) }, r.on?.let { HeldBubble(it.piece, it.words) })
+    }
+
+    private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
                 action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
@@ -132,22 +154,28 @@ object Typed {
                 val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
-            is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
+            is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
+            is ItemKind.TurnError -> note(k.text)
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-            is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
+            is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
+            // A coding agent the bot started is up: its session's block.
+            is ItemKind.AgentOpened -> if (bot) ChatMessage.agentOpened(i.id, k.agent, k.backend, k.title, i.at) else null
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
                 val shown = com.waifucave.moss.phone.ui.Sealed::visible
-                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }) }
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }, p.multiSelect, p.plan) }
                 ChatMessage(
                     i.id, MessageRole.question, shown(q.question), i.at,
                     question = AskedQuestion(k.question.callId, q.header, shown(q.question), q.options.map { it.label }, parts = parts),
                 )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
-                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))
+                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true,
+                    // A coding session's answer is told nowhere else: it stands under its question, found by its words as they are shown.
+                    given = if (bot || k.toBot) null else k.answers.map { a ->
+                        QuestionAnswer(com.waifucave.moss.phone.ui.Sealed.visible(a.question), listOfNotNull(a.answer, a.note).joinToString("\n")) }))
             // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place). A
             // bot's conversation has none.
             is ItemKind.Thinking -> if (bot) null else ChatMessage(ThinkingBlock.messageId(i.session, k.blockId), MessageRole.thinking, "", i.at,
@@ -160,6 +188,7 @@ object Typed {
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
         size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
+        shown = f.width?.let { w -> f.height?.let { h -> ChatReplyFile.Shown(w.toInt(), h.toInt()) } },
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
@@ -181,8 +210,9 @@ object Typed {
     /** A user message's seq as the delivery events name it, and whether it arrived queued. `null`: not a user message. */
     fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
 
-    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled); a `turn_started` or `message_delivery` changes the marks. */
-    fun observe(i: SessionItem, t: DeliveryTracker): List<MarkChange> {
+    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled), and a bot's own, which it can take back; a `turn_started` or `message_delivery` changes the marks. */
+    fun observe(i: SessionItem, t: DeliveryTracker, bot: Boolean = false): List<MarkChange> {
+        if (bot && (i.kind is ItemKind.Assistant || i.kind is ItemKind.ReplyFiles)) t.message(i.seq.toLong(), false)
         queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
         return deliveryChanges(i, t)
     }
@@ -231,7 +261,7 @@ object Typed {
     fun question(q: CQuestion?): AskQuestion? {
         if (q == null || q.questions.isEmpty()) return null
         return AskQuestion(q.callId, q.questions.map { p ->
-            AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect)
+            AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect, p.plan)
         }, q.canSkip)
     }
 
@@ -239,7 +269,7 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name, b.canOrchestrate)
+        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } }, b.sideChats)
     }
 
     fun options(o: COptions) = BackendOptions(
@@ -258,7 +288,7 @@ object Typed {
         efforts = o.efforts, effort = o.effort,
         modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
         models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual, it.endsOn) }, model = o.model,
-        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
+        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(), plans = o.plans, levelNotes = o.levelNotes.associate { it.level to it.note },
     )
 
     /** The signed-in models a session (or a new bot) may use. */

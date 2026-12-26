@@ -1,0 +1,167 @@
+diff --git a/crates/i18n/src/lib.rs b/crates/i18n/src/lib.rs
+index f703ddf..9b4b874 100644
+--- a/crates/i18n/src/lib.rs
++++ b/crates/i18n/src/lib.rs
+@@ -23,6 +23,7 @@ mod message;
+ mod number;
+ mod region;
+ mod scripts;
++mod sentence;
+ mod size;
+ mod words;
+ 
+@@ -36,6 +37,7 @@ use negotiation::{bare, candidates, is_region, marked, plural_rules};
+ 
+ pub use bidi::{file_name, isolate, ltr, path, strip_isolates};
+ pub use message::MessageMatch;
++pub use sentence::{sentence_case, shown};
+ use message::{KEPT_VALUE, MAX_MESSAGE_LEN, MESSAGE_DEPTH, Template, insert_template, sort_templates};
+ 
+ mod blob;
+@@ -392,7 +394,7 @@ impl I18n {
+         if lang == Lang::PSEUDO {
+             return self.mark(source);
+         }
+-        self.find(lang, &[("", source)]).unwrap_or(source)
++        self.find(lang, &[("", source)]).unwrap_or_else(|| sentence::shown(source))
+     }
+ 
+     /// `source` with a disambiguating `context` (`menu`, `@msg`); in each locale of the chain the
+@@ -401,7 +403,7 @@ impl I18n {
+         if lang == Lang::PSEUDO {
+             return self.mark(source);
+         }
+-        self.find(lang, &[(context, source), ("", source)]).unwrap_or(source)
++        self.find(lang, &[(context, source), ("", source)]).unwrap_or_else(|| sentence::shown(source))
+     }
+ 
+     /// The translation of (`context`, `source`) along `lang`'s chain, with no fallback to the plain
+@@ -420,7 +422,7 @@ impl I18n {
+         if lang == Lang::PSEUDO {
+             return self.mark(label);
+         }
+-        self.find(lang, &[("@id", id), ("", label)]).unwrap_or(label)
++        self.find(lang, &[("@id", id), ("", label)]).unwrap_or_else(|| sentence::shown(label))
+     }
+ 
+     /// Translates a filled-in English message. An exact `@msg` row wins; otherwise the first matching
+diff --git a/crates/i18n/src/sentence.rs b/crates/i18n/src/sentence.rs
+new file mode 100644
+index 0000000..6eddcfd
+--- /dev/null
++++ b/crates/i18n/src/sentence.rs
+@@ -0,0 +1,83 @@
++//! MOSS: English words as MOSS writes them, with only the first letter large ("Align and distribute"). An app that
++//! shows in MOSS's panel turns it on for the thread that draws; everywhere else the words stay as they are written.
++
++use std::cell::{Cell, RefCell};
++use std::collections::HashMap;
++
++thread_local! {
++    static ON: Cell<bool> = const { Cell::new(false) };
++    /// Every text asked for so far with what shows for it, leaked once so that lookups can hand out `&str`; `None` for
++    /// one that stays as it is.
++    static WRITTEN: RefCell<HashMap<String, Option<&'static str>>> = RefCell::new(HashMap::new());
++}
++
++/// Writes English words with only the first letter large on this thread, or as they are.
++pub fn sentence_case(on: bool) {
++    ON.set(on);
++}
++
++/// How many texts are kept: past it a new one stays as it is.
++const KEPT: usize = 20_000;
++
++/// Names and keys, which keep their large letter anywhere.
++const NAMES: [&str; 27] = [
++    "Alt", "Arabic", "Bayer", "Bezier", "Chinese", "Cmd", "Ctrl", "Cyrillic", "English", "Enter", "Esc", "Floyd", "Gaussian", "Greek", "Hebrew",
++    "Japanese", "Kelvin", "Korean", "Lab", "Lanczos", "Latin", "Linux", "Mac", "Roman", "Shift", "Steinberg", "Tab",
++];
++
++/// `text` as it shows: itself unless it is on and the text has a large letter too many.
++pub fn shown(text: &str) -> &str {
++    if !ON.get() {
++        return text;
++    }
++    WRITTEN.with_borrow_mut(|written| {
++        if let Some(kept) = written.get(text) {
++            return kept.unwrap_or(text);
++        }
++        if written.len() >= KEPT {
++            return text;
++        }
++        let new = sentence(text);
++        let kept: Option<&'static str> = if new == text { None } else { Some(Box::leak(new.into_boxed_str())) };
++        written.insert(text.to_owned(), kept);
++        kept.unwrap_or(text)
++    })
++}
++
++/// `text` with only the first letter of each sentence large. Short forms (PNG), names with a large letter inside
++/// (OpenType), single letters, words with a digit and what stands in braces stay.
++fn sentence(text: &str) -> String {
++    let mut out = String::with_capacity(text.len());
++    let mut first = true;
++    for part in text.split_inclusive([' ', '\n']) {
++        let word = part.trim_end_matches([' ', '\n']);
++        let opens = word.starts_with(['"', '\u{201c}', '\u{2018}']);
++        // What a slash or a hyphen joins is written word by word: "Brightness/contrast", "Auto-select".
++        for (i, piece) in word.split_inclusive(['/', '-']).enumerate() {
++            out.push_str(&if (first || opens) && i == 0 { piece.to_owned() } else { lowered(piece) });
++        }
++        out.push_str(part.get(word.len()..).unwrap_or_default());
++        let sign = !word.is_empty() && !word.chars().any(char::is_alphanumeric) && word != "&" && word != "+";
++        first = (first && word.is_empty()) || sign || part.ends_with('\n') || word.ends_with(['.', '!', '?', ':']);
++    }
++    out
++}
++
++/// `piece` with a small first letter, when it is an ordinary word written with a large one.
++fn lowered(piece: &str) -> String {
++    let start = piece.find(char::is_alphanumeric).unwrap_or(0);
++    let (before, rest) = piece.split_at(start);
++    let word = rest.trim_end_matches(|c: char| !c.is_alphanumeric());
++    let mut letters = word.chars();
++    let ordinary = !before.contains('{')
++        && letters.next().is_some_and(char::is_uppercase)
++        && word.chars().count() > 1
++        && letters.all(|c| c.is_lowercase() || c == '\'' || c == '\u{2019}')
++        && !NAMES.contains(&word);
++    if !ordinary {
++        return piece.to_owned();
++    }
++    let mut chars = rest.chars();
++    let small: String = chars.next().into_iter().flat_map(char::to_lowercase).collect();
++    format!("{before}{small}{}", chars.as_str())
++}
+diff --git a/crates/i18n/src/words.rs b/crates/i18n/src/words.rs
+index 706d016..7d78836 100644
+--- a/crates/i18n/src/words.rs
++++ b/crates/i18n/src/words.rs
+@@ -167,7 +167,7 @@ impl Words {
+             let text = if !word.id.is_empty() {
+                 words.tid(lang, word.id, word.english)
+             } else if !word.context.is_empty() {
+-                words.get(lang, word.context, word.english)?
++                words.get(lang, word.context, word.english).unwrap_or_else(|| crate::sentence::shown(word.english))
+             } else {
+                 words.t(lang, word.english)
+             };
+diff --git a/crates/ui-contract/src/runtime/commands/board.rs b/crates/ui-contract/src/runtime/commands/board.rs
+index d734ddd..d21058d 100644
+--- a/crates/ui-contract/src/runtime/commands/board.rs
++++ b/crates/ui-contract/src/runtime/commands/board.rs
+@@ -868,8 +868,12 @@ impl Board {
+             && matches!(reach, Reach::Chain(chain) if !chain.ids().any(|at| self.is_modal_root(at)));
+         let chord = self.keymap.as_ref().and_then(|cache| cache.keymap.shown_chord(command));
+         let chord_text = chord.and_then(|chord| self.keymap.as_ref()?.shown_text.get(&chord).cloned());
++        let title = shown.and_then(|s| s.title_ref().cloned()).unwrap_or_else(|| Arc::from(def.map_or(command.id.as_str(), |def| def.label.as_str())));
++        // MOSS: a command's name shows as the other words do.
++        let written = craft_i18n::shown(&title);
++        let title = if *written == *title { title } else { Arc::from(written) };
+         let resolved = ResolvedCommand {
+-            label: shown.and_then(|s| s.title_ref().cloned()).unwrap_or_else(|| Arc::from(def.map_or(command.id.as_str(), |def| def.label.as_str()))),
++            label: title,
+             catalog_label: def.map(|def| Arc::from(def.label.as_str())),
+             icon: shown.and_then(|s| s.icon_ref().cloned()).or_else(|| def.and_then(|def| def.icon.clone())),
+             chord,

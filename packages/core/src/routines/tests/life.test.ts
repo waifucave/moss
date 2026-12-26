@@ -1,6 +1,7 @@
 // D-M3 on the bot side: the `Routine` tool writes a file the engine runs in a side thread whose report reaches the
 // bot's conversation as a notification it writes up; the routine methods; webhooks through the ingress; sessions'
 // ends reach lane J.
+import { timeWords } from "../../clock/time-words";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,7 +47,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect(thread).toMatchObject({ bot: "alpha", routine: view!.id, title: "Morning brief" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === thread.id)!.ctx;
     expect(ctx.level).toBe("ask-risky");
-    b.drivers.for(thread.id).end({ text: "Two new issues, nothing urgent." });
+    b.drivers.for(thread.id).end({ text: "REPORT: Two new issues, nothing urgent." });
     await flush();
     const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine");
     expect(posted.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.text : ""))).toEqual(["Two new issues, nothing urgent."]);
@@ -83,6 +84,71 @@ describe("the Routine tool and the engine on the bot side", () => {
     await b.shutdown();
   });
 
+  test("a bot lists, reads, changes, pauses and removes its own routines, with when each runs next and how the last run ended", async () => {
+    const { b, clock, routine } = await side();
+    const call = (input: Record<string, unknown>) => routine().run(input);
+    expect((await call({ do: "list" })).text).toBe("You have no routine on this environment.\n(Any on another environment is a file there: home/Box/.moss/routines/alpha/)");
+    const made = await call({ do: "create", name: "Brief", instructions: "Look at the issues.", schedule: "0 8 * * *" });
+    const id = /r_[a-z0-9]+/.exec(made.text)![0], first = timeWords(Date.parse("2026-11-06T08:00:00Z")), second = timeWords(Date.parse("2026-11-07T08:00:00Z"));
+    expect(made.text).toContain(`It runs next at ${first}.`);
+    expect((await call({ do: "list" })).text).toContain(`- ${id} · "Brief" · on Studio · `);
+    expect((await call({ do: "list" })).text).toContain(` · active · level ask-risky · knows the chat · next ${first}\n`);
+    clock.advance(60_000);
+    await flush();
+    const going = (await call({ do: "read", id })).text;
+    for (const said of [" · running now · ", "Its first run is going on now."]) expect(going).toContain(said);
+    b.drivers.for(b.host.list({ kind: "side-thread" })[0]!.id).end({ text: "REPORT: Two new issues." });
+    await flush();
+    const read = await call({ do: "read", id });
+    expect(read.text).toContain(` · next ${second} · last ${first}, `);
+    expect(read.text).toContain("What each run is told:\nLook at the issues.");
+    expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · completed · session `);
+    // The report's turn is the bot's own; the person asked for this one, so it changes on their word.
+    expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain("so it is theirs to change");
+    b.drivers.for("b_alpha").end({ text: "Two new issues." });
+    await b.host.sendUser("b_alpha", { text: "Look at the mail instead, and call it Morning.", device: "d_1", sentAt: clock.now(), clientMessageId: "m_1" });
+    await flush();
+    expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain(`Changed.\n- ${id} · "Morning"`);
+    expect((await call({ do: "read", id })).text).toContain("Look at the mail.");
+    expect((await call({ do: "pause", id })).text).toContain(" · paused · ");
+    expect((await call({ do: "change", id })).text).toContain(" · active · ");
+    expect(await call({ do: "change", id })).toEqual({ text: "Name what changes: name, schedule, instructions, chat, model or effort.", isError: true });
+    expect((await call({ do: "read", id: "r_none" })).isError).toBe(true);
+    expect((await call({ do: "remove", id })).text).toBe(`Removed the routine ${id} ("Morning") and its list of runs.`);
+    expect((await call({ do: "list" })).text).toStartWith("You have no routine on this environment.");
+    await b.shutdown();
+  });
+
+  test("a bot reaches its own routines alone: another bot's is not found, to read, change, pause or remove, and stays as it was", async () => {
+    const { b, routine } = await side();
+    const file = routineFilePath(b.home, "beta", "theirs"), text = "---\nid: r_7k2m9q4x1c8v\nname: Theirs\ntriggers:\n  - schedule: \"0 9 * * *\"\n---\nLook.\n";
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    await b.side.routines!.rescan();
+    for (const input of [{ do: "read" }, { do: "change", name: "Mine" }, { do: "pause" }, { do: "remove" }]) {
+      expect(await routine().run({ ...input, id: "r_7k2m9q4x1c8v" })).toEqual({ text: "no routine r_7k2m9q4x1c8v of this bot on this environment", isError: true });
+    }
+    expect((await routine().run({ do: "list" })).text).not.toContain("Theirs");
+    expect(readFileSync(file, "utf8")).toBe(text);
+    await b.shutdown();
+  });
+
+  test("a run at a lower level than a routine's doesn't change that routine", async () => {
+    const { b, clock, routine } = await side();
+    const theirs = /r_[a-z0-9]+/.exec((await routine().run({ name: "Theirs", instructions: "Look.", schedule: "0 20 * * *" })).text)![0], higher = "r_7k2m9q4x1c8v";
+    // One the bot made by itself; one the person asked for is theirs to change, whatever the level.
+    writeFileSync(routineFilePath(b.home, "alpha", "higher"), `---\nid: ${higher}\nname: Higher\nown: They wait for it.\ntriggers:\n  - schedule: "0 20 * * *"\n---\nLook.\n`);
+    await b.side.routines!.rescan();
+    await routine().run({ name: "Careful", instructions: "Look.", schedule: "0 8 * * *", level: "ask" });
+    clock.advance(60_000);
+    await flush();
+    const run = b.host.list({ kind: "side-thread" }).find((t) => t.title === "Careful")!, inside = b.side.tools(run.id).find((t) => t.name === "Routine")!;
+    expect(await inside.run({ do: "change", id: higher, instructions: "Do more." })).toEqual({ text: "Not changed: the routine works at ask-risky, above the level you work at now (ask).", isError: true });
+    expect(await inside.run({ do: "change", id: theirs, instructions: "Do more." })).toEqual({ text: "The person set \"Theirs\", so it is theirs to change. Say in your report whether to change it.", isError: true });
+    expect((await inside.run({ do: "read", id: higher })).isError).toBe(false);
+    await b.shutdown();
+  });
+
   test("a run at its environment's own level makes one that goes by the environment's, as the conversation does", async () => {
     const { b, clock, routine } = await side();
     await routine().run({ name: "Plain", instructions: "Look.", schedule: "0 8 * * *" });
@@ -103,7 +169,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     await flush();
     const threads = b.host.list({ kind: "side-thread" });
     const end = (title: string, e: Parameters<FakeSessionDriver["end"]>[0]) => b.drivers.for(threads.find((t) => t.title === title)!.id).end(e);
-    end("Ok", { text: "All good." });
+    end("Ok", { text: "REPORT: All good." });
     end("Error", { reason: "failed", failure: "error" });
     end("Timeout", { reason: "failed", failure: "stalled" });
     end("Refusal", { reason: "refusal", text: "I won't do that." });
@@ -173,7 +239,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     const { session } = (await methods[M.routineRunNow.name]!({ id: routines[0]!.id }, { caller: theUser })) as { session: string };
     expect(b.host.get(session)!.kind).toBe("side-thread");
     await flush();
-    b.drivers.for(session).end({ text: "Tidied." });
+    b.drivers.for(session).end({ text: "REPORT: Tidied." });
     await flush();
     const runs = (await methods[M.routineRuns.name]!({ id: routines[0]!.id }, { caller: theUser })) as { runs: { outcome: string }[] };
     expect(runs.runs.map((r) => r.outcome)).toEqual(["done"]);
@@ -248,7 +314,7 @@ describe("webhook triggers where none can work (no active webhook trigger or ing
     });
     const r = await b.side.tools("b_alpha").find((t) => t.name === "Routine")!.run({ name: "Deploys", instructions: "Check the deploy.", webhook: true, schedule: "every 1h" });
     expect(r.isError).toBe(false);
-    expect(r.text).toMatch(/^Created the routine r_[a-z0-9]+ in home\/Studio\/\.moss\/routines\/alpha\/deploys\.md, run by Studio\. It has no webhook URL yet \(.*the forwarder is offline.*\); it runs on its schedule meanwhile\.$/);
+    expect(r.text).toMatch(/^Created the routine r_[a-z0-9]+ in home\/Studio\/\.moss\/routines\/alpha\/deploys\.md, run by Studio\. It runs next at \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d\. It has no webhook URL yet \(.*the forwarder is offline.*\); it runs on its schedule meanwhile\.$/);
     expect(r.text).not.toContain("Settings");
     expect(existsSync(routineFilePath(b.home, "alpha", "deploys"))).toBe(true);
     await b.shutdown();

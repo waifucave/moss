@@ -9,7 +9,7 @@ import type {
   ApproveResult, Contribution, InstallFrom, PluginRecord, PluginRegistry, RegisteredPoint, RegistryChange, SwitchResult,
 } from "../contracts/plugin-registry";
 import {
-  EMPTY_SNAPSHOT, computeRegistry, grantAsksAgain, notYet, parentOf, registryChanges, type RegistryPlugin, type RegistrySnapshot,
+  EMPTY_SNAPSHOT, computeRegistry, grantAsksAgain, parkedHere, parentOf, registryChanges, type RegistryPlugin, type RegistrySnapshot,
 } from "../contracts/plugin-registry-rules";
 import type { CoreEntries, Manifest, PointDecl } from "../contracts/sdk-types";
 import { botNameOf, contributionLabels, pluginParts } from "@waifucave/moss-plugin-sdk";
@@ -70,6 +70,8 @@ export interface RegistryCoreOptions {
   onOk?: (id: string, treeHash: string) => void;
   /** This computer's platform, for plugins' `platforms` (`thisPlatform()`); absent, none is held to it. */
   platform?: string;
+  /** The dev copy: plugins that wait only for their service to be live are there (`parkedHere`). */
+  tryServices?: boolean;
 }
 
 /** This computer's platform as a manifest's `platforms` names it (`darwin-arm64`, `windows-x64`, `linux-x64`,
@@ -182,7 +184,7 @@ export class RegistryCore implements PluginRegistry {
     if (id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !enabled) throw new ContractError("refused", "MOSS's own plugin holds Settings; it stays on");
     if (state === "refused" || state === "invalid") throw new ContractError("refused", `${id} is ${state}; it can't be switched`);
     // The rules' not-yet state (the mark in MOSS's own tree): its switch stays as it is.
-    if (state === "off" && notYet(held.input, this.#plugins.get(parentOf(id) ?? id)?.input)) {
+    if (state === "off" && parkedHere(held.input, this.#plugins.get(parentOf(id) ?? id)?.input, this.#o)) {
       throw new ContractError("refused", `${id} isn't available in this build yet, so it can't be turned on or off`);
     }
     // A found plugin's switch is its sealed OK card (S2): nothing loads until the user's yes on it.
@@ -608,7 +610,7 @@ export class RegistryCore implements PluginRegistry {
     part("save", () => this.#persist(ids));
     const before = this.#snap;
     part("compute", () => {
-      this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
+      this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.tryServices === true ? { tryServices: true } : {}) });
     });
     part("tell", () => {
       // A put that runs inside a listener (an unnamed one) tells unnamed, and the outer put's naming comes back after it.

@@ -13,15 +13,21 @@
 // * **A browser that can't be used there** (browser-choice.ts) shows its card here in the same way (`access.offer`, closed with
 //   `access.unoffer`); the person's choice goes back (`access.chose`) and is carried out there. `access.word` is what the
 //   conversation hears later, in this environment's own words. Only where both ends name `LINK_FEATURE_BROWSER_CHOICE`.
+// * **A screen that is locked there** (screen-lock.ts): the conversation shows here that it waits, and hears here that it is unlocked (`access.lock`).
+//   Only where both ends name `LINK_FEATURE_SCREEN_LOCK`. The card that asks the person to unlock it shows here too (`access.unlock`, closed with
+//   `access.unlock.gone`); a password typed on it goes there sealed to that environment (`access.unlock.enter`), then the answer
+//   (`access.unlock.answer`). Only where both ends name `LINK_FEATURE_SCREEN_UNLOCK`.
 // * Both ends name `LINK_FEATURE_APP_ACCESS`; with an older one on either end both keep the cards they had. Only the person's own
 //   paired environments are heard, as for every other link method (`mayCall`).
 import { z } from "zod";
-import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
 import type { MossApprovalBroker } from "./broker";
 import { BLOCKED_WHYS, BROWSER_CHOICES, BROWSER_WORDS, CONNECT_WHYS, blockedRequest, calledApp, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
+import { declinedLine, unlockedLine, type ScreenLock } from "./screen-lock";
+import { isUnlockNote, sealPassword, unlockRequest, type UnlockCards, type UnlockNote } from "./unlock-card";
 
 /** How many unsent messages are held for an environment that is away; the oldest goes first. */
 const OWED_MAX = 200;
@@ -39,6 +45,12 @@ const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1)
 const UnofferParams = z.object({ ask: Ask });
 const ChoseParams = z.object({ ask: Ask, session: Session, choice: z.enum(BROWSER_CHOICES).nullable() });
 const WordParams = z.object({ session: Session, what: z.enum(BROWSER_WORDS), id: z.string().min(1).max(512), name: z.string().max(512) });
+const LockParams = z.object({ session: Session, waits: z.boolean(), unlocked: z.boolean().optional(), declined: z.boolean().optional() });
+const UnlockParams = z.object({ ask: Ask, session: Session, field: z.boolean(), key: z.string().regex(/^[A-Za-z0-9_-]{43}$/), note: z.string().max(32).optional() });
+const UnlockEnterParams = z.object({ ask: Ask, session: Session, sealed: z.string().min(1).max(8192), keep: z.boolean() });
+const UnlockEnterResult = z.object({ ok: z.boolean(), note: z.string().max(32).optional() });
+const UnlockAnswerParams = z.object({ ask: Ask, session: Session, yes: z.boolean().nullable() });
+const UnlockAnswerResult = z.object({ open: z.boolean() });
 const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
 const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
 const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
@@ -73,11 +85,22 @@ export interface AccessLinkOptions {
   tell(session: string, text: string): void;
   /** A conversation here waits for the person to stop using an app elsewhere, or no longer. */
   waits?(session: string, app: string | undefined): void;
+  /** The locked screen here, for another environment's conversations, and the cards about one there that show here. */
+  lock?: Pick<ScreenLock, "answered" | "entered" | "sessionEnded" | "botGone">;
+  unlockCards?: UnlockCards;
+  /** One of this environment's conversations, by the name the person knows. */
+  named?(session: string): string;
+  /** A conversation here waits for the person to unlock that environment, or no longer. */
+  waitsForUnlock?(session: string, computer: string | undefined): void;
   log?(line: string): void;
 }
 
 /** A conversation of another environment, as this environment keeps its answers: never one of its own by accident. */
 export const peerSession = (device: string, session: string): string => `peer:${device}:${session}`;
+export function partsOfPeerSession(key: string): { device: string; session: string } | undefined {
+  const [, device, session] = /^peer:([^:]+):(.+)$/.exec(key) ?? [];
+  return device === undefined || session === undefined ? undefined : { device, session };
+}
 
 /** The environment a session's call of a plugin's tool runs on, as the router will send it: an attached session's follows it or stays
  *  at home (attached to a phone, always at home: `followPlace`), the one the call names, else the first that runs the server.
@@ -97,6 +120,8 @@ interface Shown {
   cardId?: string;
   /** A card about a browser that can't be used: its answer goes back another way. */
   offer?: true;
+  /** A card that asks to unlock it. */
+  unlock?: true;
 }
 
 export class AccessLink {
@@ -142,6 +167,17 @@ export class AccessLink {
       }
       o.tell(p.session, browserWord(p.what, `${toldName(p.id, p.name)} on ${o.nameOf(from) ?? "that environment"}`));
     });
+    serve("access.lock", LockParams, (p, from) => {
+      this.#conversation(p.session);
+      const there = o.nameOf(from) ?? "That environment";
+      o.waitsForUnlock?.(p.session, p.waits ? there : undefined);
+      if (!p.waits && p.unlocked === true) o.tell(p.session, unlockedLine(there));
+      if (!p.waits && p.declined === true) o.tell(p.session, declinedLine(there));
+    });
+    serve("access.unlock", UnlockParams, (p, from) => this.#unlock(p, from));
+    serve("access.unlock.gone", UnofferParams, (p, from) => this.#unshow(`${from} ${p.ask}`));
+    serve("access.unlock.enter", UnlockEnterParams, (p, from) => o.lock?.entered(peerSession(from, p.session), p.ask, p.sealed, p.keep) ?? { ok: false });
+    serve("access.unlock.answer", UnlockAnswerParams, (p, from) => ({ open: o.lock?.answered(peerSession(from, p.session), p.ask, p.yes ?? undefined) ?? false }));
     serve("access.answer", AnswerParams, (p, from) => {
       const session = peerSession(from, p.session);
       if (p.choice === null) { o.access.dropped(session, p.ask); return { open: false, tell: false }; }
@@ -152,13 +188,14 @@ export class AccessLink {
       return r;
     });
     serve("access.ended", EndedParams, (p, from) => {
-      if (p.bot !== undefined) { o.access.botGone(p.bot); o.choice?.botGone(p.bot); }
+      if (p.bot !== undefined) { o.access.botGone(p.bot); o.choice?.botGone(p.bot); o.lock?.botGone(p.bot); }
       if (p.session === undefined) return;
       const session = peerSession(from, p.session);
       if (p.turn === true) { o.choice?.turnEnded(session); return { left: o.access.turnEnded(session) }; }
       this.#who.delete(session);
       o.access.sessionEnded(session);
       o.choice?.sessionEnded(session);
+      o.lock?.sessionEnded(session);
     });
     this.#off.push(t.watch((v) => { if (v.up) void this.#flush(v.peer); }));
   }
@@ -197,6 +234,13 @@ export class AccessLink {
           offer: async (q) => { await this.#request(device, "access.offer", { ...q, session }); },
           unoffer: (ask) => void this.#send(device, "access.unoffer", { ask }),
           word: (what, id, name) => void this.#send(device, "access.word", { session, what, id, name }),
+        } : {}),
+        ...((this.#o.features(device) ?? []).includes(LINK_FEATURE_SCREEN_LOCK) ? {
+          lock: (waits, word) => void this.#send(device, "access.lock", { session, waits, ...(word === undefined ? {} : { [word]: true }) }),
+        } : {}),
+        ...((this.#o.features(device) ?? []).includes(LINK_FEATURE_SCREEN_UNLOCK) ? {
+          unlock: async (q) => { await this.#request(device, "access.unlock", { ...q, session }); },
+          unlockGone: (ask) => void this.#send(device, "access.unlock.gone", { ask }),
         } : {}),
       },
     };
@@ -252,9 +296,41 @@ export class AccessLink {
     shown.cardId = cardId;
   }
 
+  /** The card that asks to unlock that environment's screen: a password typed on it goes there sealed, and there the screen is opened. */
+  #unlock(p: z.infer<typeof UnlockParams>, device: string): void {
+    const key = `${device} ${p.ask}`;
+    if (this.#shown.has(key)) return;
+    const who = this.#conversation(p.session);
+    const on = this.#o.nameOf(device), cards = this.#o.unlockCards;
+    if (on === undefined || cards === undefined) throw new ContractError("busy", "no card can be shown here yet");
+    const shown: Shown = { device, ask: p.ask, session: p.session, ...(who.bot === undefined ? {} : { bot: who.bot }), id: "", name: on, unlock: true };
+    this.#shown.set(key, shown);
+    add(this.#asked, p.session, device);
+    if (who.bot !== undefined) add(this.#asked, `bot:${who.bot}`, device);
+    const question = { ask: p.ask, field: p.field, key: p.key, ...(isUnlockNote(p.note) ? { note: p.note } : {}) };
+    const cardId = cards.show(unlockRequest(question, { session: p.session, ...who, named: this.#o.named?.(p.session) ?? who.agent ?? "it" }, on, on), {
+      computer: on, question,
+      enter: async (password, keep) => {
+        const sealed = "sealed" in password ? password.sealed : sealPassword(p.key, p.ask, password.typed);
+        const r = UnlockEnterResult.parse(await this.#request(device, "access.unlock.enter", { ask: p.ask, session: p.session, sealed, keep }));
+        return { ok: r.ok, ...(isUnlockNote(r.note) ? { note: r.note as UnlockNote } : {}) };
+      },
+    }, (yes) => {
+      if (this.#shown.get(key) !== shown) return;
+      this.#shown.delete(key);
+      // Until the turn that uses it is over, that environment stays open.
+      if (yes === true) add(this.#once, p.session, device);
+      this.#send(device, "access.unlock.answer", { ask: p.ask, session: p.session, yes: yes ?? null }, (r) => {
+        if (yes === true && !UnlockAnswerResult.parse(r).open) this.#o.tell(p.session, `The person wanted to unlock ${on}, but nothing there waits for it any more, so nothing was typed. If you still need its screen, try again and they are asked again.`);
+      });
+    });
+    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    shown.cardId = cardId;
+  }
+
   #unshow(key: string): void {
     const shown = this.#shown.get(key);
-    if (shown?.offer !== true) return;
+    if (shown?.offer !== true && shown?.unlock !== true) return;
     this.#shown.delete(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
   }
@@ -275,7 +351,7 @@ export class AccessLink {
   #close(p: z.infer<typeof CloseParams>, device: string): void {
     const key = `${device} ${p.ask}`;
     const shown = this.#shown.get(key);
-    if (shown === undefined || shown.offer === true) return;
+    if (shown === undefined || shown.offer === true || shown.unlock === true) return;
     this.#shown.delete(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
     if (p.tell && p.how !== "cancel") this.#o.tell(shown.session, lateAnswerText(this.#named(shown), p.how !== "refuse", p.how, shown.bot !== undefined));

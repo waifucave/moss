@@ -7,6 +7,54 @@
       "plan"
     ]
   },
+  "savedSessions": {
+    "home": ".claude",
+    "folders": [
+      "projects"
+    ],
+    "place": "by-folder",
+    "file": "^{id}\\.jsonl$",
+    "beside": [
+      "{id}/subagents",
+      "{id}/tool-results"
+    ],
+    "signedIn": {
+      "program": "claude",
+      "args": [
+        "auth",
+        "status"
+      ],
+      "identity": {
+        "versionArgs": [
+          "--version"
+        ],
+        "versionPattern": "^\\d+\\.\\d+\\.\\d+ \\(Claude Code\\)"
+      }
+    }
+  },
+  "levelModes": {
+    "modes": {
+      "read-only": [
+        "plan"
+      ],
+      "ask": [
+        "default"
+      ],
+      "ask-risky": [
+        "auto",
+        "default"
+      ],
+      "accept-edits": [
+        "acceptEdits",
+        "default"
+      ],
+      "automatic": [
+        "bypassPermissions",
+        "auto",
+        "default"
+      ]
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,
@@ -97,7 +145,10 @@
         "reject_once"
       ],
       "neverAsks": [],
-      "mcpNames": null
+      "mcpNames": {
+        "server": "_meta.claudeCode.mcpServer.name",
+        "tool": "_meta.claudeCode.toolName"
+      }
     },
     "config": {
       "modelOption": "model",

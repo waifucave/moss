@@ -100,7 +100,7 @@ describe("the guide's provider step says when the default model's provider is si
 });
 
 describe("the guide's provider step counts a local server the engine counts (it answers), with no key (2026-11-24)", () => {
-  const OLLAMA: { id: string; name: string; providers: string[]; auth: never[]; local?: { running: boolean; models: number } } = { id: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [] };
+  const OLLAMA: { id: string; name: string; providers: string[]; auth: never[]; local: { running: boolean; models: number } } = { id: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [], local: { running: true, models: 2 } };
   const draw = async (setup: Record<string, unknown>) => {
     const host = document.createElement("div");
     host.id = "moss-page";
@@ -142,7 +142,8 @@ describe("the guide's provider rows say how to get in", () => {
       { id: "a", name: "Alpha", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] },
       { id: "b", name: "Beta", auth: [{ index: 0, method: "api-key", state: "signed-out" }] },
       { id: "c", name: "Gamma", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }, { index: 1, method: "api-key", state: "signed-out" }] },
-      { id: "d", name: "Delta", auth: [] },
+      { id: "d", name: "Delta", auth: [], local: { running: true, models: 1 } },
+      { id: "e", name: "Epsilon", auth: [] },
     ];
     const host = document.createElement("div");
     host.id = "moss-page";
@@ -154,6 +155,50 @@ describe("the guide's provider rows say how to get in", () => {
     await new Promise(r => setTimeout(r, 20));
     const how = (id: string) => host.querySelector(`[data-moss-how="${id}"]`)?.textContent;
     expect([how("a"), how("b"), how("c"), how("d")]).toEqual(["Sign in", "API key", "Sign in · API key", "No key needed"]);
+    // No way in and no server here: not listed.
+    expect(host.querySelector('[data-moss-open="e"]')).toBeNull();
     host.remove();
+  });
+});
+
+describe("a provider reached with the person's MOSS account (MOSS Cloud)", () => {
+  const draw = async (auth: Record<string, unknown>) => {
+    const host = document.createElement("div");
+    host.id = "moss-page";
+    document.body.append(host);
+    const calls: unknown[] = [];
+    const call = async (name: string, params?: unknown): Promise<unknown> => {
+      if (name === "welcome.providers") return { providers: [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", providers: ["moss-cloud"], auth: [{ index: 0, method: "core", help: "Where your messages go.", ...auth }] }] };
+      if (name === "welcome.setup") return { ready: false, missing: ["provider"], providers: [], dismissed: false };
+      calls.push([name, params]);
+      return { state: "refreshing", opened: true };
+    };
+    await showWelcome(host, ((key: string, vars?: Record<string, unknown>) => (vars === undefined ? key : `${key} ${JSON.stringify(vars)}`)) as never, call as never, () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>("[data-moss-account-use]")];
+    return { host, calls, buttons };
+  };
+
+  test("says where the messages go, then one press signs in and goes; signed in to the account already, one press turns it on", async () => {
+    const out = await draw({ state: "signed-out" });
+    expect(out.host.textContent).toContain("Where your messages go.");
+    expect(out.buttons.map((b) => b.dataset.mossAccountUse)).toEqual(["discord", "google"]);
+    out.buttons[1]!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(out.calls).toEqual([["welcome.signIn", { id: "moss/model-moss-cloud", index: 0, account: "google" }]]);
+    expect((out.host.querySelector("[data-moss-welcome=next]") as HTMLButtonElement).disabled).toBe(true);
+    out.host.remove();
+    const there = await draw({ state: "signed-out", account: "ada@example.test", reason: "MOSS Cloud isn't open to this account yet." });
+    expect(there.buttons.map((b) => b.textContent)).toEqual(['welcome.use-provider {"provider":"MOSS Cloud"}']);
+    expect(there.host.textContent).toContain("isn't open to this account yet.");
+    there.host.remove();
+  });
+
+  test("counts as added once it is on, not while it waits for the sign-in", async () => {
+    for (const [state, on] of [["refreshing", false], ["signed-in", true]] as const) {
+      const r = await draw({ state, account: "ada@example.test" });
+      expect([state, !(r.host.querySelector("[data-moss-welcome=next]") as HTMLButtonElement).disabled]).toEqual([state, on]);
+      r.host.remove();
+    }
   });
 });

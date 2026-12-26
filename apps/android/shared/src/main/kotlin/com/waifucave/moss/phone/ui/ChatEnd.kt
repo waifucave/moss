@@ -52,8 +52,8 @@ private fun ThinkingDots(small: Boolean = false, /** The person's own, over a co
 
 @Composable
 internal fun TurnBubble(label: String, afterUser: Boolean = false) {
-    Box(Modifier.padding(top = if (afterUser) 12.dp else 0.dp).background(MossTheme.colors.botBubble, RoundedCornerShape(20.dp))
-        .padding(horizontal = 15.dp, vertical = 11.dp).testTag("thinking-bubble").semantics {
+    Box(Modifier.padding(top = if (afterUser) 12.dp else 0.dp).background(MossTheme.colors.botBubble, BUBBLE_SHAPE)
+        .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).testTag("thinking-bubble").semantics {
             contentDescription = label
             liveRegion = LiveRegionMode.Polite
         }) { ThinkingDots() }

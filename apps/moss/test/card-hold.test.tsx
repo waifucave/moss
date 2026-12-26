@@ -1,4 +1,4 @@
-// A question or a card someone is at in MOSS's conversation stays where it is while the bot writes on under it. happy-dom lays nothing out: here every
+// A question someone is at in MOSS's conversation stays where it is while the bot writes on under it. happy-dom lays nothing out: here every
 // message and every card is as tall as the next, one under the other.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
@@ -24,7 +24,7 @@ const asks = (state: "pending" | "answered" = "pending"): Message => ({
   id: "s:q1", from: "question", text: "", at: 1_000_000 + 9 * 600_000,
   question: { session: "s", callId: "q1", state, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] },
 } as unknown as Message);
-const QUESTION = '[data-kind="question"]', PARTS = `[data-bubble], ${QUESTION}, [data-card]`;
+const QUESTION = "[data-question]", PARTS = `[data-bubble], ${QUESTION}`;
 
 async function open(messages: Message[], cards: MossView["cards"] = []) {
   const v: MossView = { connection: { kind: "connected" }, pieces: { bots: "ready" }, bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }], cards };
@@ -66,7 +66,7 @@ const before = [text(1, "user"), text(2), text(3), asks()];
 test("the choice under the pointer stays where it is while the bot writes on; left, the end is followed again", async () => {
   const s = await open(before);
   expect(s.place(QUESTION)).toBe(300);
-  fireEvent.pointerOver(s.el.querySelector(`${QUESTION} [data-question-skip]`)!);
+  fireEvent.pointerOver(s.el.querySelector(`${QUESTION} .ask__option`)!);
   await s.come(text(10));
   expect([s.place(QUESTION), s.end()]).toEqual([300, false]);
   fireEvent.pointerLeave(s.el);
@@ -99,23 +99,24 @@ test("a question answered holds nothing; scrolled by the reader, it stays where 
   t.done();
 });
 
-test("a permission card is held the same way, also when another one comes in under it", async () => {
-  const card = (id: string) => ({ id, bot: "juniper", title: "A card", at: 1, place: "conversation" });
+// The design of 2026-12-24: a permission card stands in the message box under the conversation, so nothing the bot writes moves it.
+test("a permission card stands in the message box whatever the bot writes, and stays the one that asks when another one comes", async () => {
+  const card = (id: string) => ({ id, bot: "juniper", kind: "tool", place: "conversation" });
   const s = await open([text(1, "user"), text(2), text(3)], [card("c1")] as unknown as MossView["cards"]);
-  const first = '[data-card="c1"]';
-  expect(s.place(first)).toBe(300);
-  fireEvent.pointerOver(s.el.querySelector(first)!);
+  const asks = () => [...s.r.container.querySelectorAll(".composer__box [data-card]")].map((c) => c.getAttribute("data-card"));
+  const first = s.r.container.querySelector(".composer__box [data-card]");
+  expect([asks(), s.el.querySelectorAll("[data-card]").length]).toEqual([["c1"], 0]);
   await s.cards([card("c1"), card("c2")] as unknown as MossView["cards"]);
-  expect([s.el.querySelectorAll("[data-card]").length, s.place(first)]).toEqual([2, 300]);
   await s.come(text(10));
-  expect(s.place(first)).toBe(300);
-  fireEvent.pointerLeave(s.el);
-  await s.beat(LEFT_MS + 50);
-  expect([s.place(first), s.end()]).toEqual([100, true]);
+  expect([asks(), s.r.container.querySelector(".composer__box [data-card]") === first, s.end()]).toEqual([["c1"], true, true]);
+  await s.cards([card("c2")] as unknown as MossView["cards"]);
+  expect(asks()).toEqual(["c2"]);
+  await s.cards([]);
+  expect([asks(), s.r.container.querySelector(".composer__box textarea") !== null]).toEqual([[], true]);
   s.done();
 });
 
-test("a card reached while it still slides to its place stops where it is drawn, and stays there", async () => {
+test("a question reached while it still slides to its place stops where it is drawn, and stays there", async () => {
   class Slide { getKeyframes() { return [{ translate: "0px 64px" }, { translate: "0px 0px" }]; } getComputedTiming() { return { endTime: 400 }; } }
   g["KeyframeEffect"] = Slide;
   const s = await open(before);

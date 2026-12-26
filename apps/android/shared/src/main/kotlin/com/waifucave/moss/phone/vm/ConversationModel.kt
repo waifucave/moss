@@ -26,6 +26,9 @@ private const val NOT_WAITING = "That message isn't waiting any more."
 
 /** Said when a press of a reply's interface did not go. */
 const val PRESS_FAILED = "Your choice wasn't sent."
+/** The most one message carries of pictures, and of one file where the environment doesn't say (the engine's own bounds). */
+private const val PICTURES_MOST = 20
+private const val FILE_MOST = 50L * 1024 * 1024
 
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
@@ -50,7 +53,10 @@ class ConversationModel(
     /** What the conversation shows: a message that waits stands over the box, not in it. */
     val messages: List<ChatMessage> by derivedStateOf {
         val above = box?.waiting.orEmpty().map { "$sessionID#${it.seq}" }.toSet()
-        if (above.isEmpty()) kept else kept.filter { it.id !in above }
+        // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block, and of a message that was
+        // taken back its outline.
+        val bot = source is Source.OfBot
+        kept.filter { it.id !in above && !(bot && it.forBot) && (bot || !it.takenBack) }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
@@ -99,6 +105,58 @@ class ConversationModel(
     private val draftSessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
+    }
+    /** The message the next one answers (its [ChatMessage.id]), in a bot's conversation. */
+    var answering by mutableStateOf<String?>(null)
+    /** And the bubble of it that was held. */
+    var answeringOn by mutableStateOf<HeldBubble?>(null)
+        private set
+    /** The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers. */
+    fun keepsReplies(id: String): Boolean = source is Source.OfBot && kept.lastOrNull { it.id == id }?.message != null
+    private val read by derivedStateOf { com.waifucave.moss.phone.ui.readQuestions(messages) }
+    /** The thread of replies that is open, by its first message, and what of it isn't loaded here. [answering]: the message that is answered in it; none: its last. */
+    var openThread by mutableStateOf<String?>(null)
+        private set
+    private var elsewhere by mutableStateOf<List<ChatMessage>>(emptyList())
+    /** It was asked to close: its messages go back to their places first ([threadGone]). */
+    var threadCloses by mutableStateOf(false)
+        private set
+    /** Opens the thread a message is in; [answer]: to write a reply to that message, or to the one bubble [on] of it. */
+    suspend fun openThread(id: String, answer: Boolean = false, on: HeldBubble? = null) {
+        threadCloses = false
+        val root = read.root(id)
+        openThread = root; elsewhere = emptyList()
+        answering = if (answer) id else null; answeringOn = on.takeIf { answer }
+        wholeThread(id)?.let { if (openThread == root) elsewhere = it }
+    }
+    fun closeThread() { if (openThread != null) threadCloses = true; answering = null; answeringOn = null }
+    fun threadGone() { openThread = null; elsewhere = emptyList(); threadCloses = false; answering = null; answeringOn = null }
+    /** The newest message is the bot's and stands beside the open thread: the chat goes on. */
+    val saidBeside: Boolean get() {
+        val root = openThread ?: return false
+        val last = messages.lastOrNull()?.takeIf { it.role != MessageRole.user } ?: return false
+        return read.root(last.id) != root
+    }
+    /** The open thread's messages, in order, and what was picked in its questions. */
+    class OpenThread(val messages: List<ChatMessage>, val given: Map<String, List<QuestionAnswer>>)
+    val thread: OpenThread by derivedStateOf {
+        val root = openThread ?: return@derivedStateOf OpenThread(emptyList(), emptyMap())
+        val here = read.messages.filter { read.root(it.id) == root }
+        val known = here.map { it.id }.toSet()
+        val more = elsewhere.filter { it.id !in known }
+        OpenThread(if (more.isEmpty()) here else (more + here).sortedBy { it.at }, read.given)
+    }
+    /** Which bubbles of the thread's messages are answered in it, by the messages' ids: the one that is being answered alone, else each one a reply names. */
+    val answered: Map<String, Set<String>> by derivedStateOf {
+        val messages = thread.messages; val to = answering; val on = answeringOn
+        val all = if (to != null && on != null) listOf(to to on.piece) else messages.filter { !it.takenBack }.mapNotNull { m -> m.replyTo?.let { a -> m.repliedOn?.let { a to it.piece } } }
+        val out = HashMap<String, Set<String>>()
+        for ((message, piece) in all) {
+            // The files sent with it stand beside it, as a row of their own.
+            val named = messages.firstOrNull { it.id == message }?.message
+            for (m in messages) if (m.id == message || named != null && m.message == named) out[m.id] = out[m.id].orEmpty() + piece
+        }
+        out
     }
     var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
         private set
@@ -172,13 +230,47 @@ class ConversationModel(
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
-        is Source.OfBot -> "Message ${source.bot.name}"
+        is Source.OfBot -> if (openThread != null) "Reply" else "Message ${source.bot.name}"
         is Source.OfSession -> if (source.session.chat) "Reply" else "Message"
     }
 
-    private suspend fun page(before: Long?): com.waifucave.moss.phone.client.MessagePage = when (source) {
-        is Source.OfBot -> client.conversation(source.bot.id, before, 60)
-        is Source.OfSession -> client.history(source.session.id, before, 60)
+    private suspend fun page(before: Long?, from: Long? = null, back: Long? = null): com.waifucave.moss.phone.client.MessagePage = when (source) {
+        is Source.OfBot -> if (from == null && back == null) client.conversation(source.bot.id, before, 60) else client.conversation(source.bot.id, before, 60, from, back)
+        is Source.OfSession -> if (from == null && back == null) client.history(source.session.id, before, 60) else client.history(source.session.id, before, 60, from, back)
+    }
+
+    /** Where what is shown begins in the log, and up to where nothing of it is missing; `null` where the client doesn't say. */
+    private var low: Long? = null
+    private var whole: Long? = null
+    /** Something may be missing after [whole]: it stands still until a page was read. */
+    private var behind = false
+    /** The log was set back at this place, or before it: what is shown from there on is read again. */
+    private var setBack: Long? = null
+
+    /**
+     * The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here as
+     * well. What lies before it stays, but only where the page reaches it ([back]): never two pieces with something missing between them (where too much was
+     * missed the page stands alone, and "Show earlier messages" goes on from it), and nothing
+     * of a log that is no longer that long. [coming]: the bubbles of an answer being written stay after it.
+     */
+    private fun join(p: com.waifucave.moss.phone.client.MessagePage, back: Long?, coming: Boolean) {
+        val from = p.low
+        val to = p.high
+        val first = p.messages.firstOrNull()?.id
+        val before: List<ChatMessage> = when {
+            p.session != sessionID || !p.hasMore -> emptyList()
+            from != null && to != null -> if (back != null && from <= back + 1 && to >= back) {
+                // (A reasoning row names no place: it stays with the ones around it.)
+                val read = p.messages.mapTo(HashSet()) { it.id }
+                kept.takeWhile { m -> !m.coming && seqOf(m.id).let { it == null || it < from } }.filter { it.id !in read }
+            } else emptyList()
+            else -> kept.take(kept.indexOfFirst { it.id == first }.coerceAtLeast(0))
+        }
+        sessionID = p.session
+        kept = ChatMessage.named(foldQuestions(before + if (coming) withComing(p.messages) else p.messages))
+        if (before.isEmpty()) { hasEarlier = p.hasMore; low = from }
+        whole = to
+        behind = false
     }
 
     var firstRead by mutableStateOf(false)
@@ -186,50 +278,69 @@ class ConversationModel(
     val initialLoadFailed get() = kept.isEmpty() && errorText == UNREACHABLE_TEXT
 
     /** Reads the newest page. What is heard while it is on its way waits its turn, so the page never takes its place. */
-    suspend fun load() = turn.withLock { read() }
+    suspend fun load() { turn.withLock { read() }; fill() }
+
+    /**
+     * A coding session that has worked long shows its newest calls and reasoning first; the messages before them come in above, as far as 300 calls
+     * back. (A bot's page holds a message, or the conversation has none.)
+     */
+    private suspend fun fill() {
+        repeat(2) { if (source is Source.OfSession && hasEarlier && kept.none { it.role == MessageRole.user || it.role == MessageRole.agent }) loadEarlier() }
+    }
 
     private suspend fun read() {
         try {
-            val p = page(null)
-            sessionID = p.session
-            kept = ChatMessage.named(foldQuestions(p.messages))
-            hasEarlier = p.hasMore
+            val back = whole
+            join(page(null, back = back), back, coming = false)
             firstRead = true
             errorText = null
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
+            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else { behind = true; readAgain = true }
         }
     }
 
     /**
-     * Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is shown
+     * Reads the newest page again and joins it to what is shown ([join]). Until it arrives (or when it fails) what is shown
      * stays: the conversation is never blank. Events heard meanwhile are applied after it, in order.
      */
     suspend fun reread() {
+        val back = setBack?.let { minOf(whole ?: it, it - 1) } ?: whole
         try {
-            val p = page(null)
-            sessionID = p.session
-            kept = ChatMessage.named(foldQuestions(withComing(p.messages)))
-            hasEarlier = p.hasMore
+            join(page(null, back = back), back, coming = true)
+            setBack = null
+            fill()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            // Kept as it is; the next sign reads it again.
+            // Kept as it is: something is missing in it until it is read again, at the latest when the link is back.
+            behind = true
+            readAgain = true
         }
     }
 
     /** `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. */
     suspend fun loadEarlier(arriving: () -> Unit = {}) {
-        val first = kept.firstOrNull() ?: return
-        if (!hasEarlier) return
+        if (!hasEarlier || readingEarlier) return
+        readingEarlier = true
         try {
-            val p = page(first.at)
-            arriving()
-            kept = ChatMessage.named(foldQuestions(p.messages + kept))
-            hasEarlier = p.hasMore
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
+            while (hasEarlier) {
+                val from = low
+                // (With nothing shown the place alone says where to go on.)
+                val p = page(kept.firstOrNull()?.at ?: Long.MAX_VALUE, from)
+                // Read again meanwhile, it begins elsewhere now.
+                if (low != from) continue
+                arriving()
+                val known = kept.mapTo(HashSet()) { it.id }
+                val earlier = p.messages.filter { it.id !in known }
+                kept = ChatMessage.named(foldQuestions(earlier + kept))
+                hasEarlier = p.hasMore
+                p.low?.let { low = it }
+                if (earlier.any { !(source is Source.OfBot && it.forBot) } || low == from) break
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT } finally { readingEarlier = false }
     }
+    private var readingEarlier = false
 
     private var fileHistory by mutableStateOf<List<ChatMessage>>(emptyList())
     val fileMessages: List<ChatMessage>
@@ -331,7 +442,7 @@ class ConversationModel(
                 ahead = if (event.first) event.text else ahead + event.text
                 if (!watched || !begins) { flush(); apply(event); return@withLock }
                 BubblePace.parts(event.text, ::bubbles).forEachIndexed { i, part ->
-                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0), part.length, now)
+                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0, event.answers), part.length, now)
                 }
             }
             event is EngineEvent.Message && event.subject == sessionID && source is Source.OfBot -> {
@@ -343,12 +454,12 @@ class ConversationModel(
                 else {
                     val rest = m.text.drop(begun.length).trimStart()
                     val parts = BubblePace.parts(rest, ::bubbles)
-                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0), part.length, now) }
+                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0, m.replyTo?.let { ReplyLink(it, m.thread ?: it, m.replied) }), part.length, now) }
                     pace.come(event, if (rest.isEmpty()) 0 else parts.last().length, now)
                 }
             }
             !pace.isEmpty && (event is EngineEvent.StatusLine && event.subject == sessionID || event is EngineEvent.TurnStep && event.subject == sessionID ||
-                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
+                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.Corrected && event.subject == sessionID || event is EngineEvent.Reacted && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
             else -> { if (event is EngineEvent.EventsMissed) flush(); apply(event); return@withLock }
         }
         nudge.trySend(Unit)
@@ -363,16 +474,19 @@ class ConversationModel(
                 if (m.role == MessageRole.user) waits(m)
                 val held = kept.firstOrNull { it.id == m.id }
                 val newer = m.thinking
+                val place = EarlierShown.seqOfMessage(m.id)?.takeIf { !EarlierShown.isShown(it) }
                 when {
                     // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
                     m.role == MessageRole.thinking && newer != null && held != null ->
                         kept = kept.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
                     // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
                     // aside for the computer running it). The page is read again; what is shown stays until then.
-                    held != null -> if (held.at != m.at || held.device != m.device) reread()
-                    // A record the computer shows as set aside, which this conversation never read: its page is read again.
-                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
+                    held != null -> if (held.at != m.at || held.device != m.device) { setBack = listOfNotNull(setBack, place).minOrNull(); reread() }
+                    // A record the computer shows as set aside, which this conversation never read: its page is read again, back over all that is
+                    // shown, for the place in the log it was set aside from isn't said.
+                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> { setBack = low ?: setBack; reread() }
                     else -> {
+                        whole?.let { if (place != null && place > it && !behind) whole = place }
                         hear(m)
                         if (isRunning) m.action?.let {
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
@@ -395,10 +509,13 @@ class ConversationModel(
                 refreshBox(asking = true)
             }
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
-                kept = if (event.mark == Delivery.TakenBack) kept.filter { it.id != event.id } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+                // Taken back in a bot's conversation, its place stays, and the files sent with it go.
+                kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
                 refreshBox()
             }
+            is EngineEvent.Corrected -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.corrected(event.text) else it }
+            is EngineEvent.Reacted -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.reacted(event.mine, event.piece, event.emoji) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
@@ -416,7 +533,7 @@ class ConversationModel(
                 heard = true
                 think { step(event.text, it) }
             }
-            is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first)
+            is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first, event.answers)
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             // The computer's own answer for this session: the Mac and the phone show the same level and model.
@@ -485,19 +602,19 @@ class ConversationModel(
     }
 
     /** The next whole bubbles of the answer being written: one message that grows, until the answer takes its place. */
-    private fun bubble(text: String, first: Boolean) {
+    private fun bubble(text: String, first: Boolean, answers: ReplyLink?) {
         // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
         if (first && comingEnded) kept = kept.filterNot { it.coming }
         comingEnded = false
         val coming = kept.lastOrNull { it.coming }
         kept = when {
             coming != null -> {
-                val grown = coming.copy(text = if (first) text else coming.text + text)
+                val grown = if (first) coming.copy(text = text).answers(answers) else coming.copy(text = coming.text + text)
                 val now = if (first) grown else came(grown, coming)
                 kept.map { if (it === coming) now else it }
             }
             first -> {
-                val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true)
+                val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true).answers(answers)
                 // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
                 kept + if (heard) came(m, null) else m
             }
@@ -518,9 +635,28 @@ class ConversationModel(
         gone = true
         turnLine = null
         runningActions = emptySet()
-        question = null
+        asks(null)
         failedSend = null
         errorText = notice
+    }
+
+    /** The person reacts to one piece of a message ([ChatMessage.reactions]), or takes that back (`null`). [words]: what the piece says, for the bot. It stands at
+     *  once, and goes again when the environment didn't take it. */
+    suspend fun react(emoji: String?, id: String, piece: String, words: String) {
+        val m = kept.firstOrNull { it.id == id } ?: return
+        val was = m.reactions[piece]
+        if (m.message == null || was == emoji) return
+        fun stands(e: String?) { kept = kept.map { if (it.id == id) it.reacted(true, piece, e) else it } }
+        stands(emoji)
+        try { client.react(sessionID, m.message, piece, emoji, words) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (kept.firstOrNull { it.id == id }?.let { it.reactions[piece] == emoji } == true) stands(was)
+            errorText = if (e is MessageBoxNotOffered) "Update MOSS on your environment to react to a message." else "Your reaction wasn't sent."
+        }
+    }
+    /** The whole thread of replies a message is in, oldest first, also what isn't loaded here; `null`: it can't be read now. */
+    suspend fun wholeThread(id: String): List<ChatMessage>? {
+        val message = kept.firstOrNull { it.id == id }?.message ?: return null
+        return try { client.thread(sessionID, message).messages } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     /**
@@ -539,15 +675,30 @@ class ConversationModel(
             waits = waits || (does.own && isRunning)
         }
         showAll()
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        val asked = question
+        if (source is Source.OfBot && asked != null && staged.isEmpty() && stagedFiles.isEmpty() && quote == null && answering == null && openThread == null) {
+            val taken = draft
+            if (!answerQuestion(asked.callId, runOf(asked).withWords(body))) return false
+            sentRevision++
+            draft = if (draft == taken) "" else draft.removePrefix(taken)
+            return true
+        }
         val sent = draft
         val sentQuote = quote
+        val inThread = thread.messages
+        val on = answeringOn
+        val to = answering ?: inThread.lastOrNull { it.message != null && !it.takenBack }?.id
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             sending++
             val images = staged.map { it.path }
             val files = stagedFiles.map { it.path }
-            if (waits) client.sendWaiting(sessionID, text, id, images, files) else client.send(sessionID, text, id, images, files)
+            val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
+            if (waits) client.sendWaiting(sessionID, text, id, images, files)
+            else if (answered != null) client.send(sessionID, text, id, images, files, answered, on) else client.send(sessionID, text, id, images, files)
+            if (answering == to) { answering = null; answeringOn = null }
             sentRevision++
             if (draft.trim() == body) draft = ""
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
@@ -578,9 +729,7 @@ class ConversationModel(
      */
     suspend fun linkedConversation(id: String): ConversationModel? {
         if (source !is Source.OfBot) return null
-        val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
-        return ConversationModel(Source.OfSession(row), client, hostID = hostID, draftStore = draftStore).also { it.link = link }
+        return sessionConversation(id, client, hostID, draftStore)?.also { it.link = link }
     }
 
     suspend fun sendPress(text: String): Boolean {
@@ -675,7 +824,33 @@ class ConversationModel(
     var opens by mutableStateOf<BoxPanel?>(null)
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
+
+    // Going on from an answer in a new session
+
+    /** The session's agent, as its own environment knows it: what it can do beside the session is that one's to say. Null until it is read. */
+    var agent by mutableStateOf<AgentBackend?>(null)
+        private set
+    /** Another session can be shown from where this conversation stands (the session's own screen; not where a bot's conversation shows it). */
+    var opensSessions by mutableStateOf(false)
+    /** The person asked for it: from the answer at [seq], or from the last one. */
+    class Branching(val seq: Long?)
+    var branching by mutableStateOf<Branching?>(null)
+
+    private suspend fun readAgent() {
+        val s = (source as? Source.OfSession)?.session ?: return
+        if (agent != null || box == null || sideChat || s.backend == null) return
+        suspend fun known(at: String?) = try { client.backends(at) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        // Where that environment can't be asked, this one's own word: the same agent, and the new session's start says the rest.
+        agent = (known(s.computer) ?: known(null))?.firstOrNull { it.id == s.backend }
+    }
+    /** What this session's agent offers; null: nothing. */
+    val branches: BranchesFrom? get() = if (!opensSessions || sideChat || gone || box == null || (source as? Source.OfSession)?.session?.kind != "coding") null else agent?.branches
+    /** A side chat can be begun beside this session, and shown from here. */
+    val asksBeside: Boolean get() = opensSessions && !sideChat && !gone && box?.sideChats == true && (source as? Source.OfSession)?.session?.kind == "coding"
+    fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
+    fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
+
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -696,6 +871,7 @@ class ConversationModel(
         box = try { client.messageBox(sessionID) } catch (e: CancellationException) { throw e } catch (_: MessageBoxNotOffered) { null } catch (_: Exception) { return }
         val can = canHint
         if (hint !in can || (BoxHint.Compact in can && BoxHint.Compact !in could)) nextHint()
+        readAgent()
     }
 
     private val canHint get() = BoxHint.can(box, commands, isRunning, isChat)
@@ -734,11 +910,13 @@ class ConversationModel(
     private suspend fun run(command: SlashCommand, rest: String): Boolean {
         val typed = draft
         fun done() { if (draft == typed) draft = ""; errorText = null; nextHint() }
+        command.off?.let { errorText = it; return false }
         try {
             when (val does = command.does) {
                 SlashCommand.Does.Model -> opens = BoxPanel.Model
                 SlashCommand.Does.Permissions -> opens = BoxPanel.Permissions
                 SlashCommand.Does.Changes -> opens = BoxPanel.Changes
+                SlashCommand.Does.Branch -> branching = Branching(null)
                 is SlashCommand.Does.Plugin -> client.runCommand(sessionID, does.id)
                 SlashCommand.Does.Compact -> {
                     if (isRunning) { errorText = "It can be compacted when this turn ends."; return false }
@@ -753,11 +931,9 @@ class ConversationModel(
                     client.organizeSession(sessionID, SessionEdit.Title(rest))
                 }
                 SlashCommand.Does.SideChat -> {
-                    val chat = client.act(sessionID, BoxAct.SideChat) ?: throw MessageBoxNotOffered()
+                    val begun = SideAskModel.begin(client, sessionID, rest)
                     done()
-                    // The chat is there: words that didn't go wait in its own box.
-                    val unsent = if (rest.isEmpty()) null else try { client.send(chat, rest, makeID()); null } catch (e: CancellationException) { throw e } catch (_: Exception) { rest }
-                    opens = BoxPanel.SideChat(chat, unsent)
+                    opens = BoxPanel.SideChat(begun.chat, begun.unsent)
                     return true
                 }
                 is SlashCommand.Does.Agent -> return false
@@ -802,7 +978,7 @@ class ConversationModel(
 
     suspend fun loadComposer() {
         offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) { question = null }
         readBox(asking = true)
     }
     suspend fun setMode(mode: ComposerMode) {
@@ -841,11 +1017,19 @@ class ConversationModel(
         if (chosen.needsConfirmation && !confirmed) return
         try {
             val result = client.setSessionLevel(sessionID, chosen.id, chosen.needsConfirmation && confirmed)
-            level = chosen.id
+            // Planning, it goes on with the level it has now; the computer's row says so too.
+            level = if (chosen == PermissionLevel.Plan) listOfNotNull(chosen.id, level?.takeIf { it.isNotEmpty() && PermissionLevel.of(it) != PermissionLevel.Plan }).joinToString(":") else chosen.id
             if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
         } catch (e: CancellationException) { throw e }
         catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
         catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
+    }
+    /** The level a session that plans goes on with once its plan is started: said beside the plan, and changed there. */
+    suspend fun setPlanThen(chosen: PermissionLevel, confirmed: Boolean = false) {
+        if (chosen.needsConfirmation && !confirmed) return
+        val to = PermissionLevel.Plan.id + ":" + chosen.id
+        try { client.setSessionLevel(sessionID, to, chosen.needsConfirmation); level = to }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
@@ -865,6 +1049,62 @@ class ConversationModel(
         catch (e: FileTooLarge) { errorText = "That file is too big. The limit is ${byteCount(e.limit)}." }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That file couldn't be added." }
     }
+
+    /** What something shared put into this box. */
+    class TakenIn {
+        var words = ""
+        val pictures = mutableListOf<StagedImage>()
+        val files = mutableListOf<StagedFile>()
+    }
+
+    /**
+     * Something another app shared goes into the box behind what stands there already, unsent: its words, then each file as a picked one
+     * would (a picture as a picture where the conversation takes them). What doesn't go in is said, and the rest goes in all the same.
+     */
+    suspend fun takeIn(what: Handed, from: HandedReader, put: TakenIn) {
+        val words = what.words(first = draft.isBlank())
+        if (words.isNotEmpty()) {
+            put.words = words
+            draft = if (draft.isBlank()) words else "$draft\n$words"
+        }
+        if (what.files.isEmpty()) return
+        val takes = offers ?: ComposerOffers()
+        val limit = takes.fileLimit ?: FILE_MOST
+        var said: String? = null
+        for (uri in what.files) {
+            errorText = null
+            val about = from.about(uri)
+            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri, limit) else null
+            if (picture != null) {
+                val had = staged.size
+                stage(picture.full, picture.small)
+                put.pictures += staged.drop(had)
+            } else if (!takes.files) errorText = "Files can't be added here."
+            else {
+                val full = takes.fileCount?.let { stagedFiles.size >= it } == true
+                val data = if (full || about.size > limit) null else from.bytes(uri, limit)
+                val had = stagedFiles.size
+                stageFile(about.name, data?.size?.toLong() ?: about.size) { data }
+                put.files += stagedFiles.drop(had)
+            }
+            said = said ?: errorText
+        }
+        errorText = said
+    }
+
+    /** It goes to another conversation instead: what it put here leaves, and what the person wrote or added themselves stays. */
+    fun takeOut(put: TakenIn) {
+        if (put.words.isNotEmpty()) draft = if (draft == put.words) "" else draft.removeSuffix("\n" + put.words)
+        staged = staged.filter { it !in put.pictures }
+        stagedFiles = stagedFiles.filter { it !in put.files }
+        errorText = null
+    }
+
+    fun holds(put: TakenIn): Boolean {
+        val text = draft; val pictures = staged; val files = stagedFiles
+        return (put.words.isNotEmpty() && put.words in text) || pictures.any { it in put.pictures } || files.any { it in put.files }
+    }
+
     fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file } }
     fun unstage(image: StagedImage) { staged = staged.filter { it != image } }
     /**
@@ -873,8 +1113,30 @@ class ConversationModel(
      */
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
-        return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
+        return try { client.answerQuestion(sessionID, q, answers); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+    }
+
+    /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
+    fun runOf(of: AskQuestion): QuestionRun = begun(of) { QuestionRun(of) }
+    /** The same of an agent's question or its finished plan. */
+    fun codeRunOf(of: AskQuestion): CodeQuestionRun = begun(of) { CodeQuestionRun(of) }
+    /** The answer the card on show holds: it stands on it until the card has gone. */
+    private var onCard: WaitingAnswer? = null
+    /** With the drafts, so it stands when the person comes back to this conversation; else for as long as this one is held. */
+    private val begunAnswers = draftStore ?: HostDraftStore()
+    private inline fun <reified T : WaitingAnswer> begun(of: AskQuestion, begin: () -> T): T =
+        listOf(onCard, begunAnswers.answer(hostID, draftSessionID)).firstNotNullOfOrNull { a -> (a as? T)?.takeIf { it.question.callId == of.callId } }?.also { onCard = it }
+            ?: begin().also { onCard = it; if (question?.callId == of.callId) begunAnswers.setAnswer(it, hostID, draftSessionID) }
+    /** The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes. */
+    private fun asks(q: AskQuestion?) {
+        question = q
+        if (begunAnswers.answer(hostID, draftSessionID)?.let { it.question.callId != q?.callId } == true) begunAnswers.setAnswer(null, hostID, draftSessionID)
+    }
+    suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
+        if (run.sending) return
+        run.sending = true
+        try { answerQuestion(run.question.callId, answers) } finally { run.sending = false }
     }
 
     /** The open question, if it is the one drawn; otherwise says the question changed and gives nothing. */
@@ -891,7 +1153,7 @@ class ConversationModel(
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false
-        return try { client.skipQuestion(sessionID, q); question = null; errorText = null; true }
+        return try { client.skipQuestion(sessionID, q); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 
@@ -904,7 +1166,7 @@ class ConversationModel(
 
     /** Reads the open question again. A read that fails keeps what is shown. */
     suspend fun refreshQuestion() {
-        try { question = client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
     }
 
     /** Sends the message that failed again. */
@@ -915,4 +1177,11 @@ class ConversationModel(
         try { client.stop(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
         finally { isInterrupting = false }
     }
+}
+
+/** A coding session of this environment, to show beside what points to it. */
+suspend fun sessionConversation(id: String, client: EngineClient, hostID: String, draftStore: HostDraftStore?): ConversationModel? {
+    val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+    val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
+    return ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore)
 }

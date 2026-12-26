@@ -1,0 +1,10 @@
+{
+  "type": "message_reaction",
+  "seq": 24,
+  "sessionId": "s_alpha",
+  "ts": 1781270012000,
+  "message": "m18-k3f9z",
+  "of": 18,
+  "by": "person",
+  "emoji": "👍"
+}

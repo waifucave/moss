@@ -129,10 +129,10 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
 
     [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id, program }, ctx) => {
       const caller = requireUser(ctx, "open a folder");
-      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's folder is opened from the app on this computer");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "A session's folder can only be opened from the app on its own environment.");
       const root = viewOf(id).root;
       const at = root === undefined ? undefined : deps.localFolder(root);
-      if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this computer.");
+      if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this environment.");
       let folder = false;
       try { folder = (await stat(at.path)).isDirectory(); } catch { /* gone */ }
       if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
@@ -146,7 +146,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     // file of that folder itself, never a path.
     [M.sessionOutputOpen.name]: handler(M.sessionOutputOpen, async ({ id, output, action }, ctx) => {
       const caller = requireUser(ctx, "open a file");
-      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's file is opened from the app on this computer");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "A session's file can only be opened from the app on its own environment.");
       const v = viewOf(id);
       if (deps.keptAway?.is(v) === true) {
         const got = await deps.keptAway.open(id, output, action);

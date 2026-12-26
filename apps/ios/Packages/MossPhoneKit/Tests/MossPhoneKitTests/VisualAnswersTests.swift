@@ -117,18 +117,14 @@ final class VisualAnswersTests: XCTestCase {
         }
     }
 
-    func testAMailLinkOpensAndShowsItsAddress() {
-        let to = VisualLinks.destination(plan([open("mailto:ann@example.com?subject=Booking")]), shown: "Write to us")
-        XCTAssertEqual(to?.url.absoluteString, "mailto:ann@example.com?subject=Booking")
-        XCTAssertEqual(to?.host, "ann@example.com")
-        XCTAssertNil(VisualLinks.destination(plan([open("mailto:ann@example.com")]), shown: "ann@example.com")?.host, "the words already say it")
+    func testAMailLinkOpens() {
+        XCTAssertEqual(VisualLinks.destination(plan([open("mailto:ann@example.com?subject=Booking")]))?.absoluteString, "mailto:ann@example.com?subject=Booking")
         XCTAssertEqual(VisualLinks.target(of: URL(string: "http://example.com:8080/x")!), "example.com:8080")
-        print("VISUAL mail link: opens \(to?.url.absoluteString ?? "nil"), shows \(to?.host ?? "nil")")
     }
 
     @MainActor func testAJavascriptARelativeAndAHostlessLinkAreRefused() {
         for bad in ["javascript:alert(1)", "/coast", "https:"] {
-            XCTAssertNil(VisualLinks.destination(plan([open(bad)]), shown: "Go"), bad)
+            XCTAssertNil(VisualLinks.destination(plan([open(bad)])), bad)
         }
         let gate = VisualPressGate()
         var opened: [String] = []
@@ -150,19 +146,12 @@ final class VisualAnswersTests: XCTestCase {
         XCTAssertEqual(Markdown.host(of: URL(string: "https://user@Example.com:8443/x")!), "example.com:8443")
     }
 
-    /// The desktop's host rows: Docs shows its host, example.org already says it, a bad link shows none, a row shows its own.
-    func testAControlShowsTheHostItGoesTo() {
-        XCTAssertEqual(VisualLinks.destination(plan([open("https://docs.example.com/start")]), shown: "Docs")?.host, "docs.example.com")
-        XCTAssertEqual(VisualLinks.destination(plan([open("https://docs.example.com/start")]), shown: "Docs")?.url.absoluteString, "https://docs.example.com/start")
-        let said = VisualLinks.destination(plan([open("https://example.org/")]), shown: "example.org")
-        XCTAssertNotNil(said)
-        XCTAssertNil(said?.host)
-        XCTAssertNil(VisualLinks.destination(plan([open("javascript:alert(1)")]), shown: "Bad"))
-        XCTAssertEqual(VisualLinks.destination(plan([open("https://guide.example.net/a")]), shown: "Guide")?.host, "guide.example.net")
-        // The first link that may open is the one shown: a bad first is skipped for the next good one.
-        XCTAssertEqual(VisualLinks.destination(plan([open("javascript:1"), open("https://d.example.com/"), open("https://e.example.com/")]), shown: "Skip bad")?.url.absoluteString, "https://d.example.com/")
-        let unicode = VisualLinks.destination(plan([open("https://bücher.example/")]), shown: "Books")
-        print("VISUAL unicode host: \(unicode?.host ?? "nil") (desktop: xn--bcher-kva.example)")
+    /// (Until the design of 24 December 2026 a control also showed the host it goes to; a link shows its words alone now.)
+    /// A control opens the first of its links that may open: a bad first is skipped for the next good one.
+    func testAControlOpensTheFirstLinkThatMayOpen() {
+        XCTAssertEqual(VisualLinks.destination(plan([open("https://docs.example.com/start")]))?.absoluteString, "https://docs.example.com/start")
+        XCTAssertNil(VisualLinks.destination(plan([open("javascript:alert(1)")])))
+        XCTAssertEqual(VisualLinks.destination(plan([open("javascript:1"), open("https://d.example.com/"), open("https://e.example.com/")]))?.absoluteString, "https://d.example.com/")
     }
 
     func testWhichPressesSend() {

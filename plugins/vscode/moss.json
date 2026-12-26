@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "vscode",
   "name": "MOSS Editor",
-  "description": "MOSS Editor, a build of Code - OSS (VS Code's open-source editor), in a panel beside a code session, on the session's folder. It runs a small server of its own on this computer, shipped with MOSS, started when you open the panel and stopped when you have not had one open for 15 minutes.",
+  "description": "MOSS Editor, built from the open-source editor behind VS Code, in a panel beside a coding session, on the session's folder. It runs on this environment and stops when you haven't had it open for 15 minutes.",
   "icon": "assets/icon.svg",
   "version": "0.1.0",
   "license": "MIT",

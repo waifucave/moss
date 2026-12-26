@@ -1,11 +1,12 @@
 // The Photo library's host half: the library's own backup kept in the plugin's data folder (written in pieces, read back in pieces, the
 // old file kept until a new one is whole), the once-only sentence's mark, and the tools a bot uses on the library. The library itself
 // lives in the editor in the panel frame; every tool is relayed to that frame over its channel and answered plainly.
+import { fitted, fittedLines } from "../../office/shared/fit";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_FILE, BACKUP_META, exportExists, HELD_FILE, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, type BackupInfo } from "../shared/library";
+import { BACKUP_FILE, BACKUP_META, exportExists, HELD_FILE, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, WAITING_FILE, type BackupInfo } from "../shared/library";
 import type { PanelState, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import type { Frame, Frames } from "./frames";
@@ -120,6 +121,57 @@ export class BackupStore {
     }
   }
 
+  /** The exported files that wait for a place, by panel, as the file holds them; and the panels that are here, each with the channel it speaks on. */
+  #waiting?: Promise<Map<string, string[]>>;
+  #kept: Promise<unknown> = Promise.resolve();
+  readonly #here = new Map<string, unknown>();
+
+  /** The panel `id` speaks on `channel`: what waits in it isn't lost while that is open. Whether that is new. */
+  here(id: string, channel: unknown): boolean {
+    if (this.#here.get(id) === channel) return false;
+    this.#here.set(id, channel);
+    return true;
+  }
+  left(id: string, channel: unknown): void { if (this.#here.get(id) === channel) this.#here.delete(id); }
+
+  async waiting(id: string, names: readonly string[]): Promise<void> {
+    const all = await this.#allWaiting();
+    if (names.length === 0 && !all.has(id)) return;
+    if (names.length === 0) all.delete(id); else all.set(id, [...names]);
+    await this.#keepWaiting(all);
+  }
+
+  /** The names that waited in panels that are gone (`told`: read by the person, so forgotten here). */
+  async lost(told = false): Promise<string[]> {
+    const all = await this.#allWaiting(), gone = [...all].filter(([id]) => !this.#here.has(id));
+    if (told && gone.length > 0) {
+      for (const [id] of gone) all.delete(id);
+      await this.#keepWaiting(all);
+    }
+    return gone.flatMap(([, names]) => names);
+  }
+
+  #allWaiting(): Promise<Map<string, string[]>> {
+    return (this.#waiting ??= (async () => {
+      const raw = this.dir === undefined ? "{}" : await readFile(join(this.dir, WAITING_FILE), "utf8").catch(() => "{}");
+      let kept: unknown;
+      try { kept = JSON.parse(raw); } catch { kept = {}; }
+      return new Map(Object.entries(kept ?? {}).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((n) => typeof n === "string")));
+    })());
+  }
+
+  #keepWaiting(all: Map<string, string[]>): Promise<void> {
+    const dir = this.#need(), file = join(dir, WAITING_FILE);
+    const run = this.#kept.catch(() => undefined).then(async () => {
+      if (all.size === 0) return rm(file, { force: true });
+      await mkdir(dir, { recursive: true });
+      await writeFile(`${file}.part`, JSON.stringify(Object.fromEntries(all)));
+      await rename(`${file}.part`, file);
+    });
+    this.#kept = run;
+    return run;
+  }
+
   async noticeSeen(): Promise<boolean> {
     if (this.dir === undefined) return false;
     return (await stat(join(this.dir, NOTICE_FILE)).catch(() => null)) !== null;
@@ -157,6 +209,11 @@ export async function serveLibrary(store: BackupStore, m: { op?: unknown } & Rec
         return { msg: { ok: true } };
       }
       return { msg: { seen: await store.noticeSeen() } };
+    case "made-waiting":
+      await store.waiting(String(m.id), Array.isArray(m.names) ? m.names.map(String) : []);
+      return { msg: { ok: true } };
+    case "made-lost":
+      return { msg: { names: await store.lost(m.told === true) } };
     default:
       return undefined;
   }
@@ -250,8 +307,14 @@ export async function libraryList(d: LibraryDeps, args: Record<string, unknown>)
   const r = await ask(d, frame, { op: "lib-list", limit: 20_000 });
   const all = (r.msg?.photos ?? []) as { id: number; fileName: string; width?: number; height?: number; edited?: boolean }[];
   const found = q === "" ? all : all.filter((p) => p.fileName.toLowerCase().includes(q));
-  const lines = found.slice(0, limit).map((p) => `${p.id} ${p.fileName} ${dims(p)}${p.edited === true ? " edited" : ""}`.trim());
-  return `${found.length} of ${r.msg?.total ?? all.length} photos${q !== "" ? ` matching "${q}"` : ""}${found.length > limit ? ` (first ${limit})` : ""}:\n${lines.join("\n")}`;
+  let from = 0;
+  if (typeof args.after === "number") {
+    from = found.findIndex((p) => p.id === args.after) + 1;
+    if (from === 0) refuse(`photo ${args.after} isn't in this list${q !== "" ? ` (it has only the photos matching "${q}")` : ""}: pass the id of the last photo you have from it`);
+  }
+  const page = found.slice(from, from + limit), left = found.length - from - page.length;
+  const lines = page.map((p) => `${p.id} ${p.fileName} ${dims(p)}${p.edited === true ? " edited" : ""}`.trim());
+  return `${found.length} of ${r.msg?.total ?? all.length} photos${q !== "" ? ` matching "${q}"` : ""}${from > 0 || left > 0 ? ` (${page.length === 0 ? "none" : `${from + 1} to ${from + page.length}`})` : ""}:\n${lines.join("\n")}${left > 0 ? `\n${left} more: pass after: ${page.at(-1)!.id}` : ""}`;
 }
 
 /** The first number under `name`, wherever it sits in an answer. */
@@ -281,18 +344,34 @@ const NOT_HERE: Record<string, string> = {
   "file.restoreLibrary": "use LibraryRestore (it asks the person first)",
 };
 
+interface ListedCommand { id?: unknown; label?: unknown; params?: unknown; enabled?: unknown; disabled_reason?: unknown }
+
+/** The editor's commands, a line each: id, title, params, and why one can't run now. Those with a tool of their own are left out. */
+export async function libraryCommands(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {
+  const frame = await readyLibrary(d);
+  let list: ListedCommand[];
+  try {
+    const got = (await ask(d, frame, { op: "lib-call", command: "engine.commands", params: {} })).msg?.result;
+    list = Array.isArray(got) ? got : [];
+  } catch (e) {
+    if (!/unknown command/i.test(message(e))) throw e;
+    return refuse("this build of the editor can't list its commands; develop.controls with LibraryExecute names every setting");
+  }
+  const lines = list.filter((c) => typeof c.id === "string" && NOT_HERE[c.id] === undefined).map((c) => {
+    const off = c.enabled === false ? `(not now${typeof c.disabled_reason === "string" && c.disabled_reason !== "" ? `: ${c.disabled_reason}` : ""})` : "";
+    return [c.id, c.label, c.params, off].filter((x) => typeof x === "string" && x !== "").join("  ");
+  });
+  const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
+  const found = q === "" ? lines : lines.filter((l) => l.toLowerCase().includes(q));
+  return `${found.length} of ${lines.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${fittedLines(found.join("\n"), "Find one with search.")}`;
+}
+
 export async function libraryExecute(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {
   const command = typeof args.command === "string" && args.command !== "" ? args.command : refuse("LibraryExecute needs a command");
   if (NOT_HERE[command] !== undefined) refuse(`${command} isn't run here: ${NOT_HERE[command]}`);
   const frame = await readyLibrary(d);
   const r = await ask(d, frame, { op: "lib-call", command, params: args.params ?? {} }, undefined, 120_000);
-  let t: string;
-  try {
-    t = JSON.stringify(r.msg?.result ?? null);
-  } catch {
-    t = String(r.msg?.result);
-  }
-  return t.length > 1500 ? `${t.slice(0, 1500)}… (cut at 1500 characters)` : t;
+  return fitted(r.msg?.result ?? null);
 }
 
 export async function libraryExport(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {

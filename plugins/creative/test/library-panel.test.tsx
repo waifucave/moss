@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { LibraryOpen, LibraryPanel } from "../client/index";
 import { BackupStore } from "../host/library";
 import { servePanel } from "../host/index";
@@ -101,6 +101,40 @@ describe("the Photo library panel", () => {
     await open();
     expect(document.querySelector("[data-library-notice]")).toBeNull();
     expect(await store.noticeSeen()).toBe(true);
+  });
+
+  test("files the editor made are asked about in the panel, and are unsaved work until the person answers", async () => {
+    const light = new FakeLight({ created: false });
+    const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, new BackupStore(tmpDir()));
+    bundledManifest();
+    const holds = () => bridgeCalls("holdAwake").map((c) => c.args);
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); await settle(); });
+    expect(holds()).toEqual([]);
+    await act(async () => { for (let i = 1; i <= 12; i++) light.handOut(`Trip ${i}.jpg`, new Uint8Array([i])); await new Promise((r) => setTimeout(r, 600)); await settle(); });
+    const card = document.querySelector("[data-library-made]")!;
+    expect([...card.children].map((x) => x.textContent)).toEqual(["12 photos are ready.", "Save them…", "Don't save"]);
+    // Held as work that asks before the panel is closed or MOSS quits.
+    expect(holds()).toEqual([[true]]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Don't save" })); await settle(); });
+    expect(document.querySelector("[data-library-made]")).toBeNull();
+    expect(holds()).toEqual([[true], [false]]);
+  });
+
+  test("exported files that went with MOSS are said in the panel until the person presses OK", async () => {
+    const store = new BackupStore(tmpDir());
+    await store.waiting("a panel of the last run", ["Trip 1.jpg"]);
+    const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, store);
+    bundledManifest();
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={new FakeLight({ created: false })} /></TestLayer>);
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); await settle(); });
+    const card = document.querySelector("[data-library-lost]")!;
+    expect([...card.children].map((x) => x.textContent)).toEqual(["Trip 1.jpg wasn't saved last time. Export it again if you want it.", "OK"]);
+    // Nothing is held: there is nothing left to save.
+    expect(bridgeCalls("holdAwake")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "OK" })); await new Promise((r) => setTimeout(r, 50)); await settle(); });
+    expect(document.querySelector("[data-library-lost]")).toBeNull();
+    expect(await store.lost()).toEqual([]);
   });
 
   test("a failed backup is said in the panel", async () => {

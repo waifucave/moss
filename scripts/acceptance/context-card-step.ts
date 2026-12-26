@@ -68,9 +68,17 @@ export async function contextCardStep(ctx: ExampleCtx): Promise<string> {
     second = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/context-card-2`, model }, 60_000)).session;
     // (A session has a number to show once it had a turn.)
     await ctx.turn(second, `Say hello. ${PLAIN} e`, 150_000);
+    // The card stands over the box's right half, and in a narrow window (Windows' runner) over its middle too: it is shut first, as a person does who writes there.
+    await press("the meter, to shut the card", ".cl-composer__meter");
+    await until("the card shut", 5_000, async () => ((await drawn()) === undefined ? true : undefined));
     const field = await until("the message box", 20_000, () => find(".cl-agent-tab[data-place=main] textarea[data-moss-types-on]"));
     await cdp.click(field.doc, field.x, field.y);
     await cdp.send("Input.insertText", { text: "left here" }, field.doc);
+    const wrote = String(await cdp.evaluate(field.doc, "(() => { const f = document.querySelector('.cl-agent-tab[data-place=main] textarea[data-moss-types-on]'); return JSON.stringify({ of: f.getAttribute('data-moss-types-on'), has: document.activeElement === f, draft: f.value }); })()"));
+    if (wrote !== JSON.stringify({ of: `message:${first}`, has: true, draft: "left here" })) fail(`what was typed into the first session's box isn't there: ${wrote}`);
+    // The window goes on with the card open, so that it would show if it stayed.
+    await press("the meter, to open the card again", ".cl-composer__meter");
+    await until("the card open again", 20_000, () => drawn());
     // Every state the box is drawn in, as the page has it after each change, with when.
     await cdp.evaluate(field.doc, `(() => {
       const w = window.__box = { pressed: 0, seen: [], last: '', note() {

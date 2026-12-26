@@ -104,16 +104,22 @@ final class LongConversationUITests: XCTestCase {
 
     /// "Show earlier messages": they come in above, and the messages on the screen stay where they are.
     func testEarlierMessagesComeInAboveWhatIsRead() {
-        let app = numbered(["-paged", "YES"])
-        let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"]
+        // It opens at its top, where the button is: swiping there through 60 messages took most of the test. The second time it is swiped to.
+        let app = numbered(["-paged", "YES", "-scrollTop"])
+        let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"], top = app.descendants(matching: .any)["bot-top"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 3)
+        // The page is at its top once the button stands clear of the bar with the bot's name (14 points of the bar's own lie under its frame). A swipe
+        // that ends sooner leaves it behind the name, where it counts as pressable and the name takes the press. (By its middle: its words are 16 points
+        // high, the area that takes the press is higher.)
+        func clear() -> Bool { button.exists && button.frame.midY - 8 > top.frame.maxY + 14 }
         for round in 1...2 {
-            for _ in 0..<20 where !(button.exists && button.isHittable) { page.swipeDown(velocity: .fast) }
-            XCTAssertTrue(button.isHittable, "round \(round): the button is at the top")
+            for _ in 0..<20 where !clear() { page.swipeDown(velocity: .fast) }
+            XCTAssertTrue(clear(), "round \(round): the button is at the top: \(button.frame) under \(top.frame)")
             Thread.sleep(forTimeInterval: 1.5)
             let before = inSight(app)
-            button.tap()
+            // A small line, and the finger needn't hit it exactly: the second time it comes down 9 points under its words.
+            if round == 1 { button.tap() } else { button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 17)).tap() }
             Thread.sleep(forTimeInterval: 3)
             let after = inSight(app)
             print("IW round \(round): \(before.keys.sorted()) before, \(after.keys.sorted()) after")
@@ -138,7 +144,9 @@ final class LongConversationUITests: XCTestCase {
             app.launch()
             Thread.sleep(forTimeInterval: 25)
             let report = app.staticTexts["read-back"]
-            XCTAssertTrue(report.waitForExistence(timeout: 60))
+            // Its words, not its place: on a busy Mac the report was written two seconds after it was read.
+            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'went '"), object: report)
+            XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: 60), .completed, "it says how it scrolled")
             print("IW \(speed) points a second. \(report.label)")
             XCTAssertTrue(report.label.contains("went "), "it scrolled")
             XCTAssertTrue(report.label.contains("empty in sight 0 times"), report.label)

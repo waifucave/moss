@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "usage-antigravity",
   "name": "Antigravity usage",
-  "description": "Your Antigravity plan windows for the Usage tab, from its own program: `agy -p /usage`. It runs that one program as you and reads nothing of Antigravity's sign-in.",
+  "description": "Shows your Antigravity plan limits under Usage. It asks Antigravity's own program, and reads nothing of its sign-in.",
   "engines": { "moss": "^1.0.0" },
   "host": {
     "entry": "host/index.ts",

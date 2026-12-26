@@ -78,10 +78,11 @@ export function callBindingOf(b: CallRequestBinding, sha256: (text: string) => s
 export const ALWAYS_CARD_KINDS: readonly CardKind[] = ["change", "confirm", "plugin-ok", "elicitation", "person-browser"];
 
 /** The kinds whose card is denied after 10 minutes unanswered when the user's own message didn't start the turn
- *  (rule 6): every kind but a plugin's OK, which waits for the user. A run of the person's own coding routine
+ *  (rule 6): every kind but a plugin's OK and a coding agent's request, which wait for the user. A run of the person's own coding routine
  *  (`routineRun`, `codingRoutineRun`) waits as a turn they started does. */
 export function cardExpires(kind: CardKind, origin: TurnOrigin, routineRun = false): boolean {
-  if (kind === "plugin-ok") return false;
+  // A coding agent's request too: the agent waits as its bot would, which is told that it does (agents/manager.ts, `#waitsForPerson`).
+  if (kind === "plugin-ok" || kind === "agent-permission") return false;
   return kind === "confirm" || !(isUserTurn(origin) || routineRun);
 }
 
@@ -145,6 +146,13 @@ export interface ApprovalRequest {
   /** A command that runs in the person's own shell, outside every sandbox, in a terminal tab beside a coding session (its agent's `Terminal`):
    *  never contained, no saved rule answers it, and the safety reviewer is told so. The level decides as for any other command. `cwd`: where. */
   outsideSandbox?: { cwd: string };
+  /** Where a command starts, for the reviewer: the folder an earlier `cd` left the shell in. Unknown when absent. */
+  cwd?: string;
+  /** The act reaches a place that keeps keys or sign-ins, MOSS's own files, or files that run by themselves later: where a level judges risk
+   *  with no sandbox (`fence/open-level.ts`) the reviewer reads it, a read too, whatever `contained` says. */
+  careful?: boolean;
+  /** Set by the broker for its reviewer: the act would run with no sandbox, as the person's own. */
+  open?: boolean;
   /** Real paths the action touches, for rule 3. */
   paths?: readonly string[];
   /** The key an "always" answer saves (`Bash(git push:*)`, `mcp__blender__Render`); the requester computes it. */
@@ -188,8 +196,8 @@ export interface ApprovalRequest {
 }
 
 /** `held`: a file change in one of the person's PATH folders or tool homes, in a turn the user didn't start (nobody to
- *  answer its card). */
-export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held";
+ *  answer its card). `unasked`: it needs the person's yes, in a turn the bot began by itself, which shows no card (`bots/unasked.ts`). */
+export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held" | "unasked";
 
 /** Rule 9's first refusal: a binding whose computer, or `source`, isn't among the computers the request touches, or a
  *  `source` on any call but `tree.transfer` (which binds nothing there, `bindsComputer`). */
@@ -226,6 +234,8 @@ export interface ApprovalDecision {
   level?: Level;
   cardId?: string;
   optionId?: string;
+  /** Answered on another of the person's devices, such as a phone. */
+  elsewhere?: true;
   /** The user picked an "always" option: MOSS saved its own rule. */
   remembered?: boolean;
   /** An approved bound card's binding, as the card sealed it (rule 9). */
@@ -306,6 +316,9 @@ export interface SavedRule {
   bot?: string;
 }
 
+/** On the card of an act the safety reviewer should have read, and gave no verdict on (`unavailable`): a person sees why something harmless asks. */
+export const REVIEWER_SILENT = "The reviewer didn't answer.";
+
 /** The safety reviewer behind "ask for risky actions" (§9.1), injected: lane C's real one picks its model by
  *  the inherited `reviewer.model` rules and answers `unavailable` when no model can run. */
 export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable">;
@@ -318,7 +331,7 @@ export interface ApprovalBroker {
   /** Decides by rules 1–5, or shows a card and waits. Never rejects; an aborted signal decides `cancelled`. `onCard`
    *  hears this request's own card id when it shows one, before its `requested` event (INT, #353's nit: a requester
    *  never matches a card by its kind, which two requests at once share). */
-  request(req: ApprovalRequest, opts?: { signal?: AbortSignal; onCard?: (cardId: string) => void }): Promise<ApprovalDecision>;
+  request(req: ApprovalRequest, opts?: { signal?: AbortSignal; onCard?: (cardId: string) => void; /** The card outlives the turn it was raised in: nothing waits on it. */ held?: boolean }): Promise<ApprovalDecision>;
   /** Pending cards in full, for the app's main process and the native iOS app only (§5.5). */
   cards(): Card[];
   /** One card in full, pending or resolved, for the same two: the conversation keeps a resolved card in place, with
@@ -481,7 +494,7 @@ export type SignedAnswerVerdict = "ok" | "bad-hash" | "unbound" | "mismatch" | "
  *  binding exactly this call; undefined when it shows no card for that call, which then takes no signed answer. For
  *  `tree.transfer` the binding comes from the params (`transferBinding`), never from `computer`, so the source and
  *  the destination rebuild the same card (R15). */
-export type CallCardRenderer = (call: { computer: string; method: string; params: unknown }) => CardContent | undefined;
+export type CallCardRenderer = (call: { computer: string; method: string; params: unknown; /** The level here has no sandbox (`tree/peer-open.ts`): the card says what a yes does then. */ open?: boolean }) => CardContent | undefined;
 
 /** The calls another computer's signed answer may lift (R1, R15; J-M2's review), each with a sample call. A receiver's
  *  `CallCardRenderer` (lane C's sealed card tables, C-M3) must render each, binding exactly that call, or the feature
@@ -498,6 +511,11 @@ export const CALL_CARD_METHODS: readonly { method: string; params: unknown }[] =
   { method: "computer.setLevel", params: { level: "automatic" } },
   { method: "tool.run", params: { tool: "mcp__github__create_issue", input: {} } },
   { method: "tree.grant", params: { folders: ["home/Studio/project", "home/Studio/docs"], command: "make build" } },
+  // A session's read of a place that keeps keys, where the level has no sandbox but judges risk (`tree/peer-open.ts`).
+  { method: "tree.read", params: { path: "home/Studio/.ssh/config" } },
+  { method: "tree.list", params: { path: "home/Studio/.ssh" } },
+  { method: "tree.glob", params: { pattern: "*", cwd: "home/Studio/.ssh" } },
+  { method: "tree.grep", params: { pattern: "Host", cwd: "home/Studio/.ssh" } },
 ];
 
 /** Whether a card's binding names this computer for this call: the one that runs it; for `tree.transfer` (R15) either

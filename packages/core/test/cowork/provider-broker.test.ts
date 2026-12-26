@@ -49,6 +49,16 @@ test("credential-bearing normalized output/errors refuse or sanitize, and admitt
   const leakedLease = new CoworkProviderBroker({ secrets, assertCurrent: () => {} }).open(leaking); const leakedId = randomUUID(); await leakedLease.handle(frame(leakedId, "begin", 0, { turn: payload })); expect((await leakedLease.handle(frame(leakedId, "next", 1))).code).toBe("provider_unavailable"); leakedLease.close();
 });
 
+test("the fields that say which prompt cache a request belongs to, and how long it is to live, reach the adapter", async () => {
+  const cache = { cacheKey: "s:agent-1", cacheGroup: "s", cacheSession: "s", cacheTtl: "1h", messageCacheTtl: { rolling: "1h" }, promptCacheOption: "1h" } as const;
+  let seen: Record<string, unknown> = {};
+  const admission = fixture(async function* (request) { seen = request as unknown as Record<string, unknown>; yield { type: "done", stopReason: "end_turn" }; });
+  const lease = new CoworkProviderBroker({ secrets, assertCurrent: () => {} }).open(admission); const id = randomUUID();
+  expect((await lease.handle(frame(id, "begin", 0, { turn: { ...payload, ...cache } }))).kind).toBe("accepted");
+  await lease.handle(frame(id, "next", 1)); lease.close();
+  expect(seen).toMatchObject(cache);
+});
+
 test("cancel/close retain exact pending adapter and finalizer before replacement admission", async () => {
   let resolveRead!: (value: IteratorResult<ProviderEvent>) => void, resolveDrain!: (value: IteratorResult<ProviderEvent>) => void, returned = false;
   const admission = fixture(() => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise(resolve => { resolveRead = resolve; }), return: () => { returned = true; return new Promise(resolve => { resolveDrain = resolve; }); } }) }));

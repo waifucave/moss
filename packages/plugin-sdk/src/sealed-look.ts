@@ -121,6 +121,9 @@ const colouredHtml = (cut: readonly { text: string; is?: Piece }[]): string =>
   cut.map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
 /** The caps of the key that allows a card, drawn as marks: Command or Ctrl, then Return. */
 const RETURN = `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2"/></svg>`;
+/** Where one line ends and the next begins, in words shown on one line. Drawn, never written: on Windows the letter for it comes from a font of its own,
+ *  and the first time a computer needs that font the window stands still for seconds. */
+const LINE_END = `<span class="line-end" role="img" aria-label="new line" style="display:inline-block;margin:0 .5em;vertical-align:-.05em;color:var(--seal-muted)">${RETURN}</span>`;
 
 export interface SealedButton { option: string; kind: "approve" | "deny"; label: string; look?: SealedLook; /** A glyph's mark. */ glyph?: string; quiet?: boolean; review?: boolean; /** What a menu's row does, under its label. */ says?: string; mac?: boolean }
 
@@ -143,6 +146,9 @@ export function commandLineHtml(line: string): string {
   return colouredHtml(pieces(shown, "sh") ?? [{ text: shown }]);
 }
 
+/** A command of several lines on one line, the end of each drawn between them. */
+export const commandInOneLineHtml = (command: string): string => commandLinesHtml(command.split("\n")).join(LINE_END);
+
 /** The lines of one command, each as `commandLineHtml` draws one, read together: words in quotes over several lines keep their colour in every one. */
 export function commandLinesHtml(lines: readonly string[]): string[] {
   const shown = lines.map((l) => sealedEscape(l));
@@ -162,16 +168,16 @@ export const PAGE_CSS = `
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
   --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   /* The conversation's own code colours (the base theme's plugin.moss.code tokens). */
-  --seal-code-keyword: #7D3F98; --seal-code-string: #2F6B3A; --seal-code-number: #0B6B6B; --seal-code-call: #6F5A00; --seal-code-type: #8A5220;
+  --seal-code-keyword: #7D3F98; --seal-code-string: #376A14; --seal-code-number: #0B6B6B; --seal-code-call: #1D5F9E; --seal-code-type: #8A5220;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 /* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
+  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 }
 :root[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="light"] { color-scheme: light }
-:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
+:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 html, body { margin: 0; background: transparent; }
 :root { accent-color: var(--seal-text); }
 /* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
@@ -196,7 +202,7 @@ body {
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
 /* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
-.codeblock { padding: 5px 12px; background: var(--moss-card-code-background, transparent); border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
+.codeblock { padding: 7px 12px 5px; background: var(--moss-card-code-background, transparent); border: 1px solid light-dark(color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent), color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 5.5%, transparent)) }
 .plainblock { font-family: inherit }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
@@ -230,8 +236,8 @@ body {
   white-space: nowrap;
 }
 /* A button 28 high, as the window's own are, and the first half of a split one: its other half, the arrow, is the view's and stands against it. */
-.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 7px; font-weight: 400; white-space: nowrap }
-.seal-button.split { border-radius: 7px 0 0 7px }
+.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 8px; font-weight: 400; white-space: nowrap }
+.seal-button.split { border-radius: 8px 0 0 8px }
 .seal-button .caps { display: flex; gap: 2px }
 .seal-button kbd { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; font: inherit; font-size: 11px; line-height: 1 }
 /* A row of the menu: what it is, and under it one line of what it does. */
@@ -258,7 +264,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
 /* The same measures as every other question's row of answers (ui/answers/answers.css). */
-.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 7px; font-weight: 400; white-space: normal }
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 8px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }
@@ -339,6 +345,9 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   fit();
 });`;
 
+/** The same sign for a style sheet, which can't hold markup. */
+const LINE_END_MASK = `url("data:image/svg+xml,${encodeURIComponent(RETURN.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace("currentColor", "#000"))}")`;
+
 /** For a frame a part gives less room than its words need (`lines`): the page says so itself, inside the frame, where nothing lies over it. One line
  *  (a question, or the start of a command with its line ends as marks) runs out at its end; more lines of a reason run out at their last one. The
  *  page goes on telling its whole height, so more room brings every word back. */
@@ -349,7 +358,7 @@ export const CUT_LOOK = `<style>
 [data-cut="one"] :is(.codeblock, .diff, .plainblock, .rowsblock) { white-space: nowrap; overflow: hidden }
 [data-cut="one"] :is(.line, .row, .line .text, .line .prompt, .row .v) { display: inline; white-space: pre; background: none }
 [data-cut="one"] .line:first-child .prompt::after { content: " " }
-[data-cut="one"] :is(.line + .line, .row + .row)::before { content: " \\21B5 "; color: var(--seal-muted) }
+[data-cut="one"] :is(.line + .line, .row + .row)::before { content: ""; display: inline-block; width: 1.9em; height: 10px; vertical-align: -.05em; background: var(--seal-muted); mask: ${LINE_END_MASK} center / 10px 10px no-repeat }
 [data-cut="one"][data-over] :is(.ask, .codeblock, .diff, .plainblock, .rowsblock) { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent) }
 .seal-reason[data-cut] :is(.text, .code) { box-sizing: border-box; height: 100vh; overflow: hidden; white-space: normal; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent) }
 </style>

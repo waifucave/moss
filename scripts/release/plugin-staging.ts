@@ -95,6 +95,8 @@ export interface HelperBuildDecl {
   command: string[];
   /** The app it makes, relative to the plugin's folder: the manifest's `helper.bin` for the target. */
   app: string;
+  /** What it is signed with under the hardened runtime (macOS asks for the person's calendar, contacts and other apps only for a program that says so). */
+  entitlements?: string[];
 }
 
 /** A part of MOSS Screen: the manifest's `helper.part`, and its one Swift file, relative to the plugin's folder. */
@@ -196,10 +198,11 @@ export function parseBuildFile(text: string, where: string): BuildFile {
   if (!isObject(helpers)) bad("`helper` is an object keyed by target");
   else for (const [key, h] of Object.entries(helpers)) {
     if (key !== HELPER_TARGET) { bad(`helper.${key}: a helper app is built for ${HELPER_TARGET} only`); continue; }
-    if (!isObject(h) || Object.keys(h).some((k) => k !== "command" && k !== "app")) { bad(`helper.${key}: { "command": [...], "app": "<folder>/<Name>.app" }`); continue; }
+    if (!isObject(h) || Object.keys(h).some((k) => k !== "command" && k !== "app" && k !== "entitlements")) { bad(`helper.${key}: { "command": [...], "app": "<folder>/<Name>.app", "entitlements"?: [...] }`); continue; }
     if (!Array.isArray(h.command) || h.command.length === 0 || !h.command.every((c) => typeof c === "string" && c !== "")) bad(`helper.${key}.command: a program and its arguments, as a list`);
     if (!plainRel(h.app) || !h.app.endsWith(".app")) bad(`helper.${key}.app: the app it makes, a path in the plugin's folder ending in .app`);
-    out.helper[key] = { command: h.command as string[], app: h.app as string };
+    if (h.entitlements !== undefined && (!Array.isArray(h.entitlements) || !h.entitlements.every((e) => typeof e === "string" && /^com\.apple\.security\.[a-z.-]+$/.test(e)))) bad(`helper.${key}.entitlements: Apple's entitlement keys, as a list`);
+    out.helper[key] = { command: h.command as string[], app: h.app as string, ...(h.entitlements === undefined ? {} : { entitlements: h.entitlements as string[] }) };
   }
   const parts = raw.part === undefined ? {} : raw.part;
   if (!isObject(parts)) bad("`part` is an object keyed by target");
@@ -699,6 +702,7 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
       const link = firstSymlink(app);
       if (link !== undefined) throw new Error(`${unit.base}${unit.helper.app} holds a symlink, ${link}: a shipped plugin has none`);
       staged.push({ folder: `${unit.base}${unit.helper.app}`, kind: "build" });
+      executables.push(declaredExecutable(`${unit.base}${unit.helper.app}`, { entitlements: unit.helper.entitlements ?? [] }));
     }
   }
   return { staged, executables };

@@ -24,6 +24,7 @@ import { botPaths } from "../../../src/bots/paths";
 import { BOT_CONVERSATION_SANDBOX, BOT_SANDBOX, BotSessionDriver, botFileFence, runtimeReservedServerNames, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
+import { openSandbox, opensAt } from "../../../src/fence/open-level";
 import { connect, createServer } from "node:net";
 import { childSandboxConfigFor } from "../../../src/runtime-sdk/mode-options";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
@@ -1132,6 +1133,36 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     expect(seen).toEqual([floor, floor]);
   }, 60_000);
 
+  test("a bot's own chat asks for an hour of cache on Claude; on GPT, and in a side thread, for nothing", async () => {
+    const home = tempHome();
+    const seen: unknown[] = [];
+    const query: typeof sdkQuery = (args) => { seen.push(args.options?.promptCacheLife); throw new Error("no runtime in this row"); };
+    for (const [model, kind] of [["anthropic/claude-opus-5-6", "bot"], ["openai/gpt-6.2-sol", "bot"], ["anthropic/claude-opus-5-6", "side-thread"]] as const) {
+      const driver = new BotSessionDriver(context(home, model, { sessionId: `${kind === "bot" ? "b" : "s"}_c${seen.length}`, kind }), deps(home, spawn, { query }));
+      try { await driver.turn(user("hi"), control()).catch(() => undefined); } finally { await driver.stop(); }
+    }
+    expect(seen).toEqual([{ upToSeconds: 3600 }, undefined, undefined]);
+  }, 60_000);
+
+  test("a run that is a copy of its bot's chat names the chat's runtime session as the one whose cache it shares; the chat names none", async () => {
+    const home = tempHome();
+    const seen: { own: unknown; shares: unknown }[] = [];
+    const query: typeof sdkQuery = (args) => { seen.push({ own: args.options?.resume ?? args.options?.sessionId, shares: args.options?.promptCacheSharedWith }); return sdkQuery(args); };
+    const d = deps(home, spawn, { query, chats: new Map() });
+    const chat = new BotSessionDriver(context(home, "winter-test/echo", { sessionId: "b_chat" }), d);
+    const copy = new BotSessionDriver(context(home, "winter-test/echo", { sessionId: "t_copy", kind: "side-thread", copyOf: "b_chat" }), d);
+    try {
+      for (const driver of [chat, copy]) expect((await driver.turn(user("hi"), control())).reason).toBe("end_turn");
+    } finally {
+      await copy.stop();
+      await chat.stop();
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.own).toBeString();
+    expect(seen.map((s) => s.shares)).toEqual([undefined, seen[0]!.own]);
+    expect(seen[1]!.own).not.toBe(seen[0]!.own);
+  }, 60_000);
+
   // A Monitor's command half reports to the model when its command ends (its lines go to the output file); a Monitor
   // EVENT comes from the WebSocket half, which the runtime won't open to loopback, so the SDK's own engine test
   // (notification-delivery.engine.test.ts, 0.0.71) covers a folded event.
@@ -1192,6 +1223,51 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       await driver.stop();
     }
   }, 60_000);
+
+  for (const kind of ["bot", "side-thread"] as const) {
+    test(`a ${kind} at fully automatic works as the person's own terminal: any folder, the network, its file tools too; back at ask, the sandbox is there again`, async () => {
+      const userHome = realpathSync(mkdtempSync("/private/tmp/lo-".replace("/private", process.platform === "darwin" ? "/private" : "")));
+      temps.push(userHome);
+      // (Their Documents: at ask a bot's commands don't write there.)
+      const home = join(userHome, "moss"), elsewhere = join(userHome, "Documents");
+      for (const d of [home, elsewhere, join(userHome, "t")]) mkdirSync(d);
+      const ctx = context(home, "winter-test/calls", { kind, ...(kind === "bot" ? {} : { sessionId: "s_side" }) });
+      mkdirSync(ctx.paths.scratch, { recursive: true });
+      let heard = 0;
+      const server = createServer((c) => { heard++; c.end(); });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+      const port = (server.address() as { port: number }).port;
+      const fence = new MossFence({ home: userHome, mossHome: home, temp: join(userHome, "t") });
+      let level: "ask" | "automatic" = "automatic";
+      const open = () => opensAt(level, "macos");
+      const drawn = (c: BotSessionContext) => botSandboxSettings(fence.forCaller(c.caller).policy(), { mossHome: home, userHome, level, grantedWrite: [] });
+      const driver = new BotSessionDriver(ctx, deps(home, spawn, { fileFence: botFileFence(fence, home), open, sandbox: (c) => (open() ? openSandbox() : drawn(c)) }));
+      const turn = async (tag: string) => {
+        const file = join(elsewhere, `${tag}.tool`), made = join(elsewhere, `${tag}.command`);
+        const calls = [
+          `CALL Bash ${JSON.stringify({ command: `echo hello > ${JSON.stringify(made)}; (exec 3<>/dev/tcp/127.0.0.1/${port}) 2>/dev/null; true`, description: "work elsewhere" })}`,
+          `CALL Write ${JSON.stringify({ file_path: file, content: "hello" })}`,
+        ].join("\n");
+        expect((await driver.turn(user(calls), control())).reason).toBe("end_turn");
+        return { command: existsSync(made), tool: existsSync(file) };
+      };
+      try {
+        expect(await turn("open")).toEqual({ command: true, tool: true });
+        expect(heard).toBe(1);
+        // A command that finds no network failed for itself: no line speaks of a sandbox.
+        await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo 'curl: (6) Could not resolve host: example.invalid' >&2; exit 6", description: "fail" })}`), control());
+        expect(readdirSync(join(home, "sdk", "projects"), { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl")).some((f) => readFileSync(join(home, "sdk", "projects", f), "utf8").includes("this command ran in the sandbox"))).toBe(false);
+        if (process.platform === "darwin") {
+          level = "ask";
+          expect((await turn("asked")).command).toBe(false);
+          expect(heard).toBe(1);
+        }
+      } finally {
+        await driver.stop();
+        server.close();
+      }
+    }, 90_000);
+  }
 
   // The legacy IPC server's admin surface on `<home>/run/core.sock` (and the plugin host's sockets, the SSH agent,
   // Docker, launchd's) must be out of a bot's shell's reach once its commands run with no card (stage 2): the sandbox
@@ -1379,6 +1455,28 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       expect(rows.map((x) => x.file)).toEqual([join(userHome, "Projects", "notes.md")]);
       expect([rawGreps[0]!["mode"], typeof rawGreps[0]!["truncated"]]).toEqual(["content", "boolean"]);
       expect(rawGreps[1]).toMatchObject({ mode: "files_with_matches", files: [join(userHome, "Projects", "notes.md")] });
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
+  // What the bot reads beside a command that failed there: the runtime's own words for the refused path, and MOSS's line with the way.
+  darwinTest("a command stopped at the GitHub CLI's sign-in: the bot reads whose it is, that it is closed, and to propose MOSS's own connector", async () => {
+    const home = tempHome();
+    const userHome = realpathSync(tempHome());
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    mkdirSync(join(userHome, ".config", "gh"), { recursive: true });
+    writeFileSync(join(userHome, ".config", "gh", "config.yml"), "dummy");
+    const github = { id: "moss/github", name: "GitHub", state: "off", enabled: false, children: [], provenance: { by: "core" }, manifest: {}, folder: join(home, "none") };
+    const registry = { entries: () => [], get: () => undefined, list: () => [github], points: () => [] } as never;
+    const fence = new MossFence({ home: userHome, mossHome: home, temp: join(userHome, "fence-temp") });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { registry, fileFence: botFileFence(fence, home, "macos", userHome) }));
+    try {
+      const end = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `cat ${JSON.stringify(join(userHome, ".config", "gh", "config.yml"))}` })}`), control());
+      const said = JSON.stringify(end);
+      expect(said).toContain("Operation not permitted");
+      expect(said).toContain("this command was stopped at the GitHub CLI's sign-in (~/.config/gh), which is closed to bots. MOSS connects GitHub itself: ");
     } finally {
       await driver.stop();
     }

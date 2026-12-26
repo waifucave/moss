@@ -15,13 +15,13 @@ Everything stays end-to-end encrypted, so a relay never sees what your devices s
 
 ## Choosing a relay
 
-Choose in Settings, under **Relay** (press **You** at the bottom of the list of bots), or from the setup guide's last step, **Connect your other devices**:
+Choose in **Settings**, **Devices**, **Relay**, in either app:
 
 | Choice | What it means |
 | :- | :- |
-| **n0's public relays** | The default. Relays run by n0, the makers of the networking library MOSS's links are built on. |
-| **A server of your own** | Your own relay server, by its `https://` address. |
-| **No relay** | Devices that can't reach each other directly won't connect at all. A small share of pairs are like that. |
+| **Public (n0)** | The default. Relays run by n0, the makers of the networking library MOSS's links are built on. |
+| **Your own** | Your own relay server, by its `https://` address. |
+| **None** | Devices that can't reach each other directly won't connect at all. A small share of pairs are like that. |
 
 The links use the new choice at once.
 

@@ -36,7 +36,6 @@ export const CATALOG_TOKENS = [
   "font.size.title",
   "font.weight.medium",
   "font.weight.regular",
-  "font.weight.semibold",
   "line.width",
   "radius.large",
   "radius.medium",
@@ -55,6 +54,7 @@ export const CATALOG_TOKENS = [
 export const PART_TOKENS: readonly string[] = [
   "plugin.moss.line.code",
   "plugin.moss.scrim",
+  "plugin.moss.size.meta",
 ];
 
 export const TOKENS: readonly string[] = [...CATALOG_TOKENS, ...PART_TOKENS];

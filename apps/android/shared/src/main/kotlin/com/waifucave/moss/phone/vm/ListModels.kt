@@ -188,7 +188,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     }
 
     /** Search each bot's newest page before reading the next round of older pages. */
-    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean {
+    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean =
+        everythingSaid { bot, page -> for (m in page) if (m.text.contains(text, true)) found(bot, m) }
+
+    /** Everything that was said to and by every bot, a page at a time and the newest page of each first; false: some of it couldn't be read. */
+    suspend fun everythingSaid(page: (Bot, List<ChatMessage>) -> Unit): Boolean {
         var complete = true
         var pages = rows.map { it.bot to (null as Long?) }
         while (pages.isNotEmpty()) {
@@ -197,9 +201,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
                 kotlinx.coroutines.yield()
                 try {
                     val (messages, cursor) = client.searchPage(bot.id, before)
-                    for (m in messages.asReversed()) {
-                        if (m.role != MessageRole.note && m.role != MessageRole.thinking && m.text.contains(text, true)) found(bot, m)
-                    }
+                    page(bot, messages.asReversed().filter { it.role != MessageRole.note && it.role != MessageRole.thinking && !it.forBot })
                     if (cursor != null && (before == null || cursor < before)) next.add(bot to cursor)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { complete = false }
             }
@@ -235,7 +237,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
                 val b = bots.firstOrNull { it.mainSession == event.subject }
                 val m = event.message
                 // A note, or a record that only closes a question, is not the conversation's last word.
-                if (b != null && m.role != MessageRole.note && m.question?.closing != true) {
+                if (b != null && !m.takenBack && m.role != MessageRole.note && m.question?.closing != true) {
                     summaries[b.id] = BotSummary(b.id, BotSummary.Last(m.text, if (m.role == MessageRole.user) BotSummary.From.user else BotSummary.From.bot, m.at), unread = m.role != MessageRole.user)
                 }
             }
@@ -298,10 +300,18 @@ class SessionsListModel(private val client: EngineClient) {
     val loadFailed: Boolean get() = errorText != null
     private val listener = Listener()
 
-    /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out. */
+    /** What the lists show: the person's sessions, and one a bot started when one of theirs stands under it. */
+    val inLists: List<SessionRow>
+        get() {
+            val open = rows.filter { it.archived != true }
+            val over = open.filter { it.isListed && !it.pinned }.mapNotNullTo(mutableSetOf()) { it.standsUnder }
+            return open.filter { it.isListed || it.isBots && it.id in over }
+        }
+
+    /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out ([inLists]). */
     val groups: List<SessionGroup>
         get() {
-            val visible = rows.filter { it.archived != true && it.isListed }
+            val visible = inLists
             return visible.groupBy { it.project }
                 .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })
@@ -328,6 +338,10 @@ class SessionsListModel(private val client: EngineClient) {
     fun moving(row: SessionRow) = MoveModel(row, client)
     /** The folders a session works in beside its own. */
     fun folders(row: SessionRow) = FoldersModel(row, client)
+    /** The first question of a new side chat of this session. */
+    fun asking(session: String, about: String?) = SideAskModel(session, about, client)
+    /** A new session that goes on from an answer of this one. */
+    fun branching(row: SessionRow, seq: Long?, from: BranchesFrom) = BranchModel(row.id, seq, Branches.places(row, from), client)
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)

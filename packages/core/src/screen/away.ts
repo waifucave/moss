@@ -1,7 +1,9 @@
 // What a person can't do from elsewhere when no one is at this computer, said before they rely on it: with the display list, in the words the
 // viewer shows under "When no one is there". Only what this computer's own settings make true now; each reader answers `undefined` when it can't
 // tell, and nothing is said of it. Reads only, never a prompt, nothing changed.
+import { basename } from "node:path";
 import type { ScreenOs } from "@waifucave/moss-protocol";
+import { answerOf } from "../platform/program-answer";
 
 export interface AwayFacts {
   os: ScreenOs;
@@ -46,13 +48,14 @@ export function windowsSleepMinutes(text: string): number | undefined {
 export type RunTool = (argv: string[]) => Promise<{ code: number | null; text: string }>;
 
 const TOOL_MS = 1_500;
-const run: RunTool = async (argv) => {
+/** A system's own tool, for what it prints; one that takes longer is ended, and says nothing. */
+export const runTool = async (argv: string[], ms = TOOL_MS): ReturnType<RunTool> => {
   try {
     const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true });
-    const timer = setTimeout(() => p.kill(), TOOL_MS);
+    const timer = setTimeout(() => p.kill(), ms);
     try {
-      const text = await new Response(p.stdout).text();
-      return { code: await p.exited, text };
+      const { code, stdout: text } = await answerOf(p, basename(argv[0]!));
+      return { code, text };
     } finally {
       clearTimeout(timer);
     }
@@ -62,7 +65,7 @@ const run: RunTool = async (argv) => {
 };
 
 /** This computer's facts, each from the system's own tool. */
-export async function readAwayFacts(os: ScreenOs, tool: RunTool = run, env: Readonly<Record<string, string | undefined>> = process.env): Promise<AwayFacts> {
+export async function readAwayFacts(os: ScreenOs, tool: RunTool = runTool, env: Readonly<Record<string, string | undefined>> = process.env): Promise<AwayFacts> {
   if (os === "macos") {
     const [login, power, batt] = await Promise.all([
       tool(["/usr/bin/defaults", "read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser"]),

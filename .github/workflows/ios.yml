@@ -39,15 +39,19 @@ on:
         description: "Run only the tall-card test this many times (stops at the first failure), and skip the audits, to catch an intermittent failure with its step prints"
         type: string
         default: ""
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
 
-# A run by hand says which it is: a push to the lane's branch ends an older quick run, never a full one (.github/workflows/push-ends-older.yml).
-run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.quick && 'iOS apps · quick' || 'iOS apps · full') || '' }}
+# A run by hand says which it is: `scripts/ci/lane start` ends an older quick run, never a full one; a newer run of this workflow ends either.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.head_ref || github.ref }}
+  group: ios-${{ github.head_ref || github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -165,6 +169,8 @@ jobs:
           fi
       - name: The parts' own rows (every test in exactly one part)
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_parts.py'
+      - name: The rows of the script that writes down what keeps the Mac busy
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_mac_busy.py'
       - *xcode
       - *resolve
       - name: Runner load
@@ -254,7 +260,10 @@ jobs:
       # After the build is here, not beside it: a new simulator's first start takes the whole machine for minutes (a load of 600), and the 25 MB took 165 s then.
       - &boot
         name: Start the simulator
-        run: xcrun simctl bootstatus "$SIM" -b | tail -3
+        # With no keyboard attached, as a phone has none: the simulator would say the runner's is (PhoneKeys.swift).
+        run: |
+          xcrun simctl bootstatus "$SIM" -b | tail -3
+          xcrun simctl spawn "$SIM" defaults write -g MossAttachedKeyboard none
       - name: This part's tests
         env:
           APP: ${{ matrix.app }}
@@ -278,6 +287,9 @@ jobs:
           # (600 s, run 51184840753) where it otherwise gives up after about 30 s.
           ONLY=()
           while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
+          python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
       # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
       - name: End what the stopped tests left running
@@ -286,8 +298,22 @@ jobs:
         run: |
           tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
           ps -Ao pcpu,etime,comm -r | head -8 || true
+          # Whether the simulator went down by itself, and what it says of it (run 51858563367).
+          xcrun simctl list devices | grep "$SIM" || true
+          grep -F "$SIM" "$HOME/Library/Logs/CoreSimulator/CoreSimulator.log" | tail -n 40 | cut -c1-300 || true
           pkill -9 -x xcodebuild || true
           xcrun simctl shutdown "$SIM" || true
+      - name: What kept the Mac busy
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
+      # Not in every part: iOS picks the moment, or none before the part ends. A test that stands still in those two minutes is not at fault.
+      - name: When iOS drew its wallpapers
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          DRAWN="$(xcrun simctl spawn "$SIM" log show --last 60m --style compact --predicate 'process == "PosterBoard" AND category == "Prewarm" AND (eventMessage CONTAINS "Starting prewarm" OR eventMessage CONTAINS "SnapshotGallery; execution time")' | grep -F "PosterBoard[" | cut -c1-260 || true)"
+          echo "WALLPAPERS DRAWN: ${DRAWN:-nothing about it in the log}"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
@@ -376,6 +402,9 @@ jobs:
               return 1
             fi
           }
+          python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1
@@ -384,6 +413,12 @@ jobs:
             run_scheme MOSSCode "$RUNNER_TEMP/ui-quick-code.log" "$RUNNER_TEMP/quick-code.xcresult" "${code_args[@]}" || rc=1
           fi
           exit "$rc"
+      - name: What kept the Mac busy
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        run: |
+          for app in moss code; do
+            [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
+          done
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
@@ -433,7 +468,9 @@ jobs:
   # The run's one verdict: every job this run asked for passed.
   ios:
     needs: [build, package, release, ui, quick-ui, tall-card]
-    if: always()
+    # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
+    # "cancelled", never "skipped".)
+    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -493,7 +530,7 @@ jobs:
     name: pictures · after (Xcode 27, iOS 27)
     if: github.event_name == 'workflow_dispatch' && inputs.pictures
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen

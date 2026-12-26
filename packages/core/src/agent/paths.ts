@@ -1,6 +1,6 @@
 import { realpathSync, lstatSync, readlinkSync } from "node:fs";
 import { isAbsolute, resolve, sep, dirname, basename, join } from "node:path";
-import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
+import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-linked";
 import { InLiveFolder, inLiveFolder } from "../fence/live-folder";
 
 /**

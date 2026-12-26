@@ -48,7 +48,7 @@ struct CodeBubble: View {
             .accessibilityLabel(code)
         }
         .clipShape(BubbleRim.shape)
-        .modifier(ReplyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true))
+        .replyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("code-bubble")
     }

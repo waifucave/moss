@@ -9,10 +9,14 @@ struct CodeSessionHeader: View {
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
-    private struct Side: Identifiable { let id = UUID(); let chat: String? }
+    private struct Side: Identifiable { let id = UUID(); let chat: String?; var about: String? }
     @State private var side: Side?
     @State private var moving = false
     @State private var foldering = false
+    @State private var nesting = false
+    @State private var opened = false
+    @State private var chosen: (() -> Void)?
+    @State private var menuTop: CGFloat = 0
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -23,8 +27,49 @@ struct CodeSessionHeader: View {
         }
     }
 
+    /// Down to the message box at most; with the keyboard up, or a question in the box's place, down to the end of the screen.
+    private var menuHeight: CGFloat {
+        let room = messageBox() - menuTop
+        return room > 320 ? room - 16 : .infinity
+    }
+
+    private func menu(_ name: String) -> [SessionMenu.Group] {
+        typealias Entry = SessionMenu.Entry
+        let row = session.row
+        var own = [
+            Entry(title: row.pinned == true ? "Unpin" : "Pin", icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
+            Entry(title: "Rename", icon: .pencil) {
+                title = row.title ?? ""
+                renaming = true
+            },
+        ]
+        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
+        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
+        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
+        own.append(Entry(title: "Copy session ID", icon: .copy) { UIPasteboard.general.string = row.id })
+        if row.isProjectLead { own.append(Entry(title: "Finish project", icon: .checkCircle, off: finishing) { finish = true }) }
+        own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
+        var panels: [Entry] = []
+        // A chat has files of its own, and no changes to a project.
+        if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
+        panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
+        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
+        panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
+        return [
+            .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
+            .init(id: 1, title: name, entries: own),
+            .init(id: 2, entries: panels),
+        ]
+    }
+
+    /// Where the message box begins, on the screen; 0 where there is none.
+    var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    var branchOff: (() -> Void)?
+    var asksBeside = false
 
     var body: some View {
         let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
@@ -54,56 +99,51 @@ struct CodeSessionHeader: View {
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Browser").accessibilityIdentifier("browser-button")
             }
-            Menu {
-                Section {
-                    Button(row.chat ? "New chat" : "New thread", moss: .edit, action: session.create)
-                }
-                Section(name) {
-                    Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
-                        change(.pinned(row.pinned != true))
-                    }
-                    Button("Rename", moss: .pencil) {
-                        title = row.title ?? ""
-                        renaming = true
-                    }
-                    if session.client != nil, MoveModel.can(row) { Button("Move", moss: .monitor) { moving = true } }
-                    Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
-                    if row.isProjectLead {
-                        Button("Finish project", moss: .checkCircle) { finish = true }
-                            .disabled(finishing)
-                    }
-                    Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
-                }
-                Section {
-                    // A chat has files of its own, and no changes to a project.
-                    if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
-                    Button("Files", moss: .folder) { panel = .files }
-                    if session.client != nil, FoldersModel.can(row) { Button("Folders", moss: .folder) { foldering = true } }
-                    Button("Options", moss: .gear) { panel = .options }
-                    if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
-                        Button("Side chats", moss: .chat) { side = Side(chat: nil) }
-                    }
-                }
-            } label: {
-                MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
+            Button { opened = true } label: {
+                MossGlyph(.more, size: 22, weight: CodeMark.more.weight).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
-            .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+            .buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { menuTop = $0 }
+            .popover(isPresented: $opened, arrowEdge: .top) {
+                SessionMenu(groups: menu(name), height: menuHeight) { entry in
+                    chosen = entry.act
+                    opened = false
+                }
+                .presentationCompactAdaptation(.popover)
+                // Its words stand over a conversation: a bright bubble doesn't shine through them.
+                .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
+                // What an entry opens is presented here too, so it waits until the menu has gone.
+                .onDisappear {
+                    let act = chosen
+                    chosen = nil
+                    act?()
+                }
+            }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $nesting) {
+            NestSheet(places: SessionNest.places(for: row, in: sessions.rows), under: SessionNest.upper(of: row, in: sessions.rows)?.id) { change(.under($0)) }
+        }
         .sheet(isPresented: $moving) {
             if let client = session.client { MoveSheet(row: row, client: client) { session.opens(.version($0, at: nil, unsent: nil)) } }
         }
         .sheet(item: $side) { item in
-            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }
+            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat,
+                               ask: asksBeside ? session.client.map { SideAsk(session: row.id, about: item.about, client: $0) } : nil).environment(sessions) }
         }
         // Once the list that names it is there, too.
         .onChange(of: sessions.openingSideChat.flatMap { sessions.beside.session(of: $0) == row.id ? $0 : nil }, initial: true) { _, chat in
             guard let chat else { return }
             sessions.openingSideChat = nil
             side = Side(chat: chat)
+        }
+        .onChange(of: sessions.askingBeside?.session == row.id, initial: true) { _, asks in
+            guard asks, let asking = sessions.askingBeside else { return }
+            sessions.askingBeside = nil
+            side = Side(chat: nil, about: asking.about)
         }
         .onChange(of: sessions.openingChanges == row.id, initial: true) { _, opens in
             guard opens else { return }
@@ -136,7 +176,7 @@ struct CodeSessionHeader: View {
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
         .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
-        .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
+        .padding(.horizontal, 20).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")
     }
 }
@@ -158,23 +198,32 @@ struct SessionTitleGround: View {
 
 struct CodeAnswerActions: View {
     let message: ChatMessage
+    let model: ConversationModel
 
     var body: some View {
-        // 16 pt symbols on the same baseline as the 12 pt time. Keep the
-        // targets 44 pt high even though the visible symbols are much smaller:
-        // the shape makes the whole square take the touch, not the thin drawing.
+        // The two drawings stand 27 points apart, and each still takes the touch on a 44-point square of its own: Copy's reaches out to
+        // the page's edge, Share's over the time. With a third they stand evenly, Share's in the middle of its own.
+        let third = model.canBranch(message)
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                MossGlyph(.copy, size: 21).frame(width: 44, height: 44).contentShape(.rect)
+                MossGlyph(.copy, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.trailing, 3)
+                    .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).frame(width: 44, height: 44).contentShape(.rect)
+                MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, third ? 0 : 3)
+                    .frame(width: 44, height: 44, alignment: third ? .center : .leading).contentShape(.rect)
             }.accessibilityLabel("Share answer")
+            if third {
+                Button { model.branch(from: message) } label: {
+                    MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
+                        .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
+                }.accessibilityLabel(Branches.title).accessibilityIdentifier("branch-answer")
+            }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())
-                .font(.caption).padding(.leading, 6)
+                .font(.caption).padding(.leading, -9).allowsHitTesting(false)
         }
-        .font(.callout).foregroundStyle(Theme.subtle).buttonStyle(.plain)
-        .padding(.leading, -12)
+        .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
+        .padding(.leading, -23).padding(.top, -4)
     }
 }

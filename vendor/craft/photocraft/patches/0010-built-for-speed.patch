@@ -1,0 +1,68 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 97757c6..0daba42 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -298,9 +298,22 @@ strip = "debuginfo"
+ [profile.wasm-release.package."*"]
+ opt-level = "s"
+ 
++# MOSS brings the page along on the disk, so a file's size limit at a web host isn't its limit: what reads, puts together and
++# packs a picture is built for speed, here and in the entries below that say 3.
++[profile.wasm-release.package.photocraft-io]
++opt-level = 3
++[profile.wasm-release.package.zlib-rs]
++opt-level = 3
++[profile.wasm-release.package.flate2]
++opt-level = 3
++[profile.wasm-release.package.fdeflate]
++opt-level = 3
++[profile.wasm-release.package."png@0.18.1"]
++opt-level = 3
++
+ # Decoding and rasterizing keep their speed.
+ [profile.wasm-release.package.craft-image-codecs]
+-opt-level = "s"
++opt-level = 3
+ [profile.wasm-release.package.photocraft-raw]
+ opt-level = "s"
+ [profile.wasm-release.package.craft-heif]
+@@ -314,9 +327,9 @@ opt-level = "s"
+ [profile.wasm-release.package.photocraft-doc]
+ opt-level = "z"
+ [profile.wasm-release.package.craft-psd]
+-opt-level = "z"
++opt-level = 3
+ [profile.wasm-release.package.photocraft-format]
+-opt-level = "z"
++opt-level = 3
+ [profile.wasm-release.package.craft-affinity]
+ opt-level = "z"
+ [profile.wasm-release.package.serde_json]
+@@ -347,11 +360,11 @@ opt-level = 3
+ [profile.wasm-release.package.photocraft-color]
+ opt-level = 3
+ [profile.wasm-release.package.craft-cms]
+-opt-level = "z"
++opt-level = 3
+ [profile.wasm-release.package.photocraft-compose]
+-opt-level = "z"
++opt-level = 3
+ [profile.wasm-release.package.photocraft-algo]
+-opt-level = "z"
++opt-level = 3
+ [profile.wasm-release.package.photocraft-paint]
+ opt-level = 3
+ 
+diff --git a/apps/photocraft-web/index.html b/apps/photocraft-web/index.html
+index 660b324..46740ec 100644
+--- a/apps/photocraft-web/index.html
++++ b/apps/photocraft-web/index.html
+@@ -4,7 +4,7 @@
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+   <title>Photo</title>
+-  <link data-trunk rel="rust" data-bin="photocraft-web" data-cargo-profile="wasm-release" data-cargo-features="heif" data-wasm-opt="z" data-wasm-opt-params="--converge" data-weak-refs />
++  <link data-trunk rel="rust" data-bin="photocraft-web" data-cargo-profile="wasm-release" data-cargo-features="heif" data-wasm-opt="3" data-weak-refs />
+   <style>
+     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626; }
+     #photocraft_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

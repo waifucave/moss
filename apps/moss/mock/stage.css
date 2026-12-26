@@ -1,0 +1,23 @@
+/* The mockup's own page: quiet, so only the window is looked at. */
+:root { color-scheme: light; font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; color: #222222; }
+html, body, #stage { height: 100%; margin: 0; }
+body { background: #CFCFCF; }
+#stage { display: flex; flex-direction: column; }
+header { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; background: #E4E4E4; border-bottom: 1px solid #BDBDBD; }
+fieldset { display: flex; align-items: center; gap: 1px; margin: 0; padding: 2px; border: 0; border-radius: 9px; background: #D2D2D2; }
+legend { float: left; padding: 0 6px 0 8px; color: #5C5C5C; font-size: 12px; }
+label { padding: 3px 9px; border-radius: 7px; }
+label:has(:checked) { background: #FFFFFF; }
+label:has(:focus-visible) { outline: 2px solid #5C5C5C; }
+label input { position: absolute; opacity: 0; pointer-events: none; }
+.room { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; }
+.devices { display: flex; align-items: center; transform-origin: 0 0; }
+iframe { position: absolute; width: 100%; height: 100%; border: 0; }
+
+.mac { position: relative; flex: none; border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 0 1px rgb(0 0 0 / 22%), 0 22px 60px rgb(0 0 0 / 30%); }
+/* Its round corners are painted over the page, not clipped: a round clip takes the fade from the page's soft edges. */
+.mac::after { content: ""; position: absolute; inset: 0; border-radius: 16px; clip-path: inset(0); box-shadow: 0 0 0 1px #A2A2A2, 0 0 0 8px #CACACA; pointer-events: none; }
+.lights { position: absolute; top: 15px; left: 15px; display: flex; gap: 9px; pointer-events: none; }
+.lights i { width: 14px; height: 14px; border-radius: 50%; background: #FF5F57; }
+.lights i:nth-child(2) { background: #FEBC2E; }
+.lights i:nth-child(3) { background: #28C840; }

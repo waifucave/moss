@@ -17,7 +17,7 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 ## Adding a plugin
 
-**In MOSS**, press **Plugins** at the bottom of the list of bots. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a file…**. Then look for its card.
+**In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
 
 {{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 
@@ -42,7 +42,7 @@ Installed plugins live in `~/.moss/plugins/`, one folder each. To write one of y
 
 ## Each tool, two settings
 
-Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugins page, and in MOSS Code's Settings under **What each tool may do**, where they cover coding agents too.
+Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugins page, and in **Settings**, **Tools** in both apps. They cover coding agents too.
 
 | Setting | Choices |
 | :- | :- |
@@ -58,9 +58,9 @@ By default, the bot or agent calls each tool directly. Choose **Script tool** to
 On macOS, Windows and Linux, choose **Tool type** in the place that matches the work.
 
 - **One bot** — In MOSS, open that bot’s settings and choose **Model**.
-- **Coding sessions** — In MOSS Code, open **Settings** → **Devices**.
+- **Coding sessions** — In MOSS Code, open **Settings** → **Tool type**.
 
-The choice takes effect on the next turn. You can change one bot without changing the others or your coding sessions.
+On Windows the script tool isn't available yet, so tools are called directly there with either choice. The choice takes effect on the next turn. You can change one bot without changing the others or your coding sessions.
 
 ## A plugin on another of your environments
 
@@ -70,7 +70,7 @@ A bot's tools come from the plugins installed on the environment it runs on, and
 
 In MOSS Code, press a plugin on the **Plugins** page to see what it may do, the tools it gives your bots, its settings, its sign-ins and its log, with these buttons:
 
-- **Turn off** and **Turn on**. MOSS's own window has no switch for a whole plugin: turn it off in MOSS Code, or from a terminal by its id. `moss plugin disable moss/web`, for example, turns off web search and fetch.
+- **Turn off** and **Turn on**. In both apps, **Settings**, **Plugins** has the same switch beside each plugin. From a terminal it goes by the plugin's id: `moss plugin disable moss/web`, for example, turns off web search and fetch.
 - **Restart**, while it runs.
 - **Remove…**, or **Remove and delete its data…**. Both ask you on a card first.
 

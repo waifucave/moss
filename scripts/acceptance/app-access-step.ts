@@ -5,6 +5,7 @@
 // is an app like any other: its old name (`cua.browsers.get("extension")`) says so, and Google Chrome, which every runner has, is
 // asked for and never allowed, so nothing opens on any screen. What an answer allows is shown with an ordinary app on a runner of
 // Linux or Windows: Mousepad or Notepad, opened by OpenSky, asked for by its name, read once allowed, shown in Settings with its icon.
+import { desktopLogin } from "./desktop-login";
 import { spawnSync } from "node:child_process";
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
@@ -32,7 +33,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
       (isOffer ? offered : asked).push(card);
       return isOffer ? offer : option;
     } });
-    if (r.result.isError) fail(`js itself failed: ${r.result.text.slice(0, 300)}`);
+    if (r.result.isError) fail(`js itself failed, with ${asked.length} question(s) whether an app may be used and ${offered.length} offer(s) of MOSS's browser answered: ${r.result.text.slice(0, 300)}`);
     return { asked, offered, text: r.result.text.replace(/\s+/g, " ").trim() };
   };
   const rows = async () => {
@@ -94,15 +95,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   const before = running();
   const nothingOpened = (what: string) => { const now = running(); if (now !== before) fail(`${what}: Google Chrome was opened (its processes: ${now || "none"}; before: ${before || "none"})`); };
   const lines: string[] = [];
-  if (process.env.CI === "true" && process.platform === "linux") {
-    // What a desktop's login does, and this display had none: the person's service manager learns where the desktop is. Without it
-    // no app can be used here, a browser among them. It is told before OpenSky first looks.
-    // It is asked at its own socket: this run's session bus is a private one, which has no service manager on it.
-    const { DBUS_SESSION_BUS_ADDRESS: bus, ...env } = process.env;
-    const names = Object.entries({ DISPLAY: env.DISPLAY, XAUTHORITY: env.XAUTHORITY, DBUS_SESSION_BUS_ADDRESS: bus }).flatMap(([k, v]) => (v ? [`${k}=${v}`] : []));
-    const told = spawnSync("systemctl", ["--user", "set-environment", ...names], { encoding: "utf8", timeout: 10_000, env: { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid!()}` } });
-    if (told.status !== 0) fail(`the runner's service manager didn't take the display: ${told.stderr || told.error}`);
-  }
+  desktopLogin();
 
   const old = await answer('const own = await cua.browsers.get("extension"); await own.tabs.new("about:blank"); nodeRepl.write("OPENED");', "refuse");
   if (old.asked.length + old.offered.length > 0) fail(`the browser's old name raised ${old.asked.length + old.offered.length} card(s); js said: ${old.text.slice(0, 300)}`);

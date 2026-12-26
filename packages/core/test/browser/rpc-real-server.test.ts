@@ -14,6 +14,7 @@ import { resolveEndpoint } from "../../src/platform/transport";
 import { grantsInForce } from "../../src/contracts/plugin-registry";
 import type { PeerFacts } from "../../src/platform/caller-probe";
 import { BrowserService } from "../../src/browser";
+import { browserAppHandlers } from "../../src/browser/app-port";
 import { browserRpcHandlers, hearsTabsOf } from "../../src/browser/rpc-handlers";
 import { FakeApp } from "./fakes";
 import { onDarwin } from "../helpers/darwin-only";
@@ -52,6 +53,12 @@ class Client {
     const id = this.nextId++;
     this.writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
     return new Promise((r) => this.pending.set(id, r));
+  }
+  /** Several calls in one write, as a program that asks them at once sends them. */
+  together(calls: { method: string; params: unknown }[]): Promise<any>[] {
+    const ids = calls.map(() => this.nextId++);
+    this.socket.write(Buffer.concat(calls.map((c, i) => Buffer.from(encodeLine({ jsonrpc: "2.0", id: ids[i]!, ...c })))));
+    return ids.map((id) => new Promise((r) => this.pending.set(id, r)));
   }
   hello(role: string, token: string, extra: Record<string, unknown> = {}): Promise<any> {
     return this.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role, token, clientName: `test-${role}`, ...extra });
@@ -94,7 +101,7 @@ describe.skipIf(!onDarwin)("the MOSS Browser panel's calls over the real socket"
       tokens, processes: new (await import("../../src/auth/moss-caller")).SessionProcesses(), serverVersion: "test", deviceId: "d".repeat(32), pair, appToken, appPeer: "none",
       pluginCapabilities: (id: string) => grantsInForce(records[id]),
       hostPidOf: () => undefined, linkPid: () => 4242, probe: () => outside,
-      handlers: browserRpcHandlers(() => service, holds),
+      handlers: { ...browserRpcHandlers(() => service, holds), ...browserAppHandlers(() => service) },
     });
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossConnections: moss });
     stop = () => { moss.dispose(); pair.dispose(); server.stop(); store.close(); };
@@ -127,6 +134,22 @@ describe.skipIf(!onDarwin)("the MOSS Browser panel's calls over the real socket"
     }
     expect((await b.appClient.request("browser.tabs", {})).result.tabs.length).toBe(1);
     panel.close();
+  });
+
+  test("what the app reports last is what a tab is: a page that finished loading while a call before its reports was still out", async () => {
+    const b = await boot();
+    const tab = await b.service.open({ kind: "user" }, { owner: { kind: "user" }, url: "https://example.com/" });
+    // A picture that takes a while, asked in the same breath as the report that the page loads; that it has loaded comes on its own.
+    const command = b.app.command.bind(b.app);
+    let drawn = (): void => {};
+    b.app.command = async (id, c) => { if (c.kind === "screenshot") await new Promise<void>((r) => { drawn = r; }); return command(id, c); };
+    const says = (loading: boolean) => ({ method: "browser.report", params: { events: [{ kind: "changed", tab: { ...tab, loading } }] } });
+    const picture = b.appClient.together([{ method: "browser.screenshot", params: { id: tab.id } }, says(true)]);
+    await wait(100);
+    await b.appClient.together([says(false)])[0];
+    drawn();
+    await Promise.all(picture);
+    expect(b.service.tabs({ kind: "user" })[0]?.loading).toBe(false);
   });
 
   test("a component holding browser gives a held tab back (browser.giveBack); one without it is refused, and the call never takes a tab, and a tab that isn't there says so", async () => {

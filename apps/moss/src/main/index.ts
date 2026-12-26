@@ -7,14 +7,14 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -23,11 +23,13 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
+import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
-import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
+import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -39,9 +41,13 @@ import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
-import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
+import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
+import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
+import { botIconRows } from "./icon-rows";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { answerWindowSettings } from "./window-settings";
@@ -57,6 +63,7 @@ import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import { SETTINGS_CALLS, settingsParams } from "./settings-calls";
 import { parsePressRef } from "./press-bound";
 import { FRESH_LIMIT_MS, SEALED_BARS, ownCardPage } from "./sealed-pages";
+import { answerColours } from "./card-colours";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
@@ -160,6 +167,9 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
 // Told to its page and to every open window: bars are opaque while there are no graphics to blur with.
 const drawnPlain = watchDrawing(app, (plain) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("moss:opaque", plain); });
+/** MOSS's one end, whoever asks for it: a Quit, the system, an update; it waits for the answers going out to its own pages (leaving.ts). */
+const pageAnswers = new Answers();
+const ways = new Leaving({ app, answers: pageAnswers, windows: () => BrowserWindow.getAllWindows(), log: (line) => log(line) });
 if (headless) {
   // Nothing on the screen and no sound: no Dock icon, no window shown, every page muted.
   app.commandLine.appendSwitch("mute-audio");
@@ -294,7 +304,7 @@ const installs = new InstallGate(mossInstallGateDeps({
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
     if (relaunch) app.relaunch();
-    app.exit(relaunch ? 0 : 1);
+    ways.exit(relaunch ? 0 : 1);
   },
   after: (ms, fn) => { setTimeout(fn, ms); },
   every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
@@ -356,7 +366,7 @@ const connection = new EngineConnection({
   onStep: (step, ms) => startClock.took(`connection ${step}`, ms),
   onEngineQuit: (reason) => {
     log(`the engine asked MOSS to leave (${reason})`);
-    app.exit(0);
+    ways.exit();
   },
 });
 connection.onNotification((method, params) => {
@@ -401,14 +411,53 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
-function showSettings(section?: "menu-bar"): void {
-  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
-  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
-  if (!open) pendingShow = page;
-  if (!headless) void openWindow();
-  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
+function showSettings(section?: string, item?: string): void {
+  showInWindow({ page: "settings", ...(section !== undefined ? { section } : {}), ...(item !== undefined ? { item } : {}) });
 }
+function showInWindow(what: ShowWhat): void {
+  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
+  if (!open) pendingShow = what;
+  if (!headless) void openWindow();
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", what); }
+}
+/** What waits for a window that isn't there yet, or whose page hasn't asked (`moss:show-pending`). */
+let handedWaits: { bot: string; items: readonly Taken[]; why?: string } | undefined;
+let pageAsked = false;
+/** Brings what main has for the message to a bot into its message box, unsent: the window opens that bot first. */
+function handTo(bot: string, items: readonly Taken[], why?: string): void {
+  if (mainWindow === undefined || mainWindow.isDestroyed() || !pageAsked) { handedWaits = { bot, items, ...(why !== undefined ? { why } : {}) }; return; }
+  mainWindow.webContents.send("moss:handed", bot, items, why);
+}
+/** Files opened with MOSS or dropped on its icon, until it is known which bot was chosen last. */
+let openedWaiting: string[] = [];
+let lastBot: string | undefined;
+let mayOpen = false;
+const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); placeOpened(); });
+function placeOpened(): void {
+  if (openedWaiting.length === 0 || headless || !mayOpen) return;
+  // The page says which bot it shows (`moss:showing`); that brings us back here.
+  void openWindow();
+  if (lastBot === undefined || !engine.hasBot(lastBot)) return;
+  const { files, folders } = sorted(openedWaiting.splice(0));
+  if (files.length === 0 && folders.length === 0) return;
+  handTo(lastBot, files.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
+    folders.length > 0 ? "A folder can't go into a message. Its files can." : undefined);
+}
+/** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New bot", flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => showInWindow(askedPlace(ask)),
+  log,
+});
+/** A bot that isn't there (any more) leaves the window at the one it shows. */
+const askedPlace = (ask: IconAsk): ShowWhat => ("create" in ask ? { page: "new-bot" } : { bot: ask.open });
 // Only the app handles the pairing code or the sign-in link. Neither is a tool result.
+connection.handle("app.window.aside", (params) => {
+  const { points } = APP_METHODS.appWindowAside.params.parse(params), small = smallWindow, win = mainWindow;
+  return answerAside({ points, platform: process.platform, windows: small === undefined || win === undefined ? [] : [{ small, sourceId: () => win.getMediaSourceId() }], scaled: (at) => screen.screenToDipPoint(at) });
+});
 connection.handle("app.setupStep", async (params) => {
   const p = params as { bot: string; provider?: string; index?: number };
   if (!engine.hasBot(p.bot) || headless) return { ok: false };
@@ -440,6 +489,12 @@ connection.handle("app.show", async (params) => {
     pendingShow = { bot };
     if (!headless) void openWindow();
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { bot });
+    return { ok: true };
+  }
+  const place = what as { kind?: unknown; section?: unknown; item?: unknown } | undefined;
+  if (place?.kind === "settings") {
+    const words = (v: unknown): string | undefined => (typeof v === "string" && v.length <= 256 ? v : undefined);
+    showSettings(words(place.section), words(place.item));
     return { ok: true };
   }
   // A page in the person's own browser (a connector's sign-in, after their yes): https only, and no window with it.
@@ -531,6 +586,7 @@ const SEALED_CSP = [
 ].join("; ");
 
 async function hardenSession(ses: Session): Promise<void> {
+  pageAnswers.watch(ses);
   // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the window's sealed card pages carry them as the window does.
   SEALED_BARS.on = thinBarsOn(process.platform);
   ses.setSpellCheckerEnabled(false);
@@ -567,22 +623,24 @@ async function hardenSession(ses: Session): Promise<void> {
       return new Response("forbidden", { status: 403, headers: COMMON_HEADERS });
     }
     const card = serving.card;
-    const botName = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot)?.name : undefined;
+    const bot = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot) : undefined, botName = bot?.name, stands = cardStands.get(token);
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
-    const access = accessCardOf(card);
-    if (access !== undefined) await engine.appIcons.ready(card);
+    const access = shortAccessCardOf(card);
+    if (access !== undefined) await Promise.all([engine.appIcons.ready(card), sealed.unlocks.ready(card)]);
+    const unlock = sealed.unlocks.fieldOf(card.id);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
-      ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
-      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
+      ...(card.children !== undefined ? { children: sealed.childrenOf(card)! } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
+      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       // A connector's OK names no plugin: it has no files to review.
       ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
+      ...(stands !== undefined ? { stands } : {}), answers: answerColours(bot),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
   });
@@ -591,6 +649,12 @@ async function hardenSession(ses: Session): Promise<void> {
 let windowSession: Session | undefined;
 /** What is behind the window's page (window-plan.ts): the page reads it (sync, at its start) and is told when it changes. */
 let windowMaterial: Material = "none";
+
+/** The window goes small in a corner while the bot it shows works with this computer's screen, and comes back as it was (small-window.ts). */
+let smallWindow: SmallWindow | undefined;
+function followScreenUse(): void {
+  smallWindow?.follow(useShown(engine.screenUses, "bot" in showing ? { bot: showing.bot } : {}));
+}
 
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
@@ -617,7 +681,7 @@ async function openWindow(): Promise<BrowserWindow> {
     // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
     ...(onXvfb.on ? { x: 0, y: 160 } : {}),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 13 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -627,6 +691,15 @@ async function openWindow(): Promise<BrowserWindow> {
     },
   });
   mainWindow = win;
+  pageAsked = false;
+  const small = smallWindow = new SmallWindow(win, {
+    platform: process.platform, area: (b) => screen.getDisplayMatching(b).workArea,
+    tell: (on) => { log(`window: ${on ? "small while a bot works with the screen" : "at its own size again"}`); engine.setSmall(on); },
+    leftFullScreen: (then) => { win.once("leave-full-screen", then); }, shown: () => headless || win.isVisible(),
+  });
+  win.once("closed", () => { small.closed(); if (smallWindow === small) { smallWindow = undefined; engine.setSmall(false); } });
+  // One that comes out of the Dock, or is shown again, while the bot still works.
+  for (const ev of ["restore", "show"] as const) win.on(ev as "show", followScreenUse);
   wireWindow(win, false);
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
@@ -666,7 +739,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   });
   win.webContents.on("before-input-event", (event, input) => {
     if (panel && input.type === "keyDown" && input.key === "Escape") { event.preventDefault(); menuPanel?.close(); return; }
-    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
+    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => { if (!panel && fileInFront) win.webContents.send("moss:close-file"); else win.close(); }, settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
@@ -826,6 +899,24 @@ function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | und
 
 /** What the person picked or dropped for the composer, by id, until sent, removed or its composer goes (attachments.ts). */
 const attachments = new PickedAttachments();
+/** A small picture of a picked one, for its place in the message box: the system's own thumbnail, else (Linux) the picture made smaller. */
+const PICKED_SIDE = 480;
+async function smallPicture(path: string): Promise<string | undefined> {
+  const image = process.platform === "linux" ? nativeImage.createFromPath(path) : await nativeImage.createThumbnailFromPath(path, { width: PICKED_SIDE, height: PICKED_SIDE });
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
+}
+const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
+/** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
+let fileInFront = false;
+const dragsOut = new DragsOut<Electron.NativeImage>({
+  place: async (bot, file) => (await engine.placeOf(bot, file, true)).path,
+  icon: (path) => app.getFileIcon(path, { size: "normal" }),
+  copies: process.platform === "darwin",
+  temp: () => app.getPath("temp"),
+});
+app.on?.("will-quit", () => dragsOut.end());
 
 /** A table of at most four texts keyed by texts (an answer to a question, keyed by the question's own words), or null. */
 function textMap(v: unknown): Record<string, string> | null {
@@ -955,6 +1046,7 @@ function wireBridge(): void {
       pushPresence();
     }
     if (a.dismiss === true) menuPanel.dismiss();
+    if (typeof a.stopWork === "string" && personPressed(w)) void engine.stopWork(a.stopWork);
     if (a.open && personPressed(w)) {
       menuPanel.close();
       if (a.open === "settings") showSettings("menu-bar");
@@ -975,12 +1067,24 @@ function wireBridge(): void {
     const w = BrowserWindow.fromWebContents(event.sender);
     event.returnValue = w === null ? false : windowPause.isPaused(w.id);
   });
-  handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
+  handle("moss:show-pending", () => {
+    const w = pendingShow;
+    pendingShow = undefined;
+    pageAsked = true;
+    const h = handedWaits;
+    handedWaits = undefined;
+    // After this answer, so that the bot it opens is the one that stays.
+    if (h !== undefined) setImmediate(() => handTo(h.bot, h.items, h.why));
+    return w;
+  });
   on("moss:showing", (_w, a) => {
     if (typeof a.bot === "string" && engine.hasBot(a.bot)) menuPanel?.select(a.bot);
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
+    if (typeof a.bot === "string" && engine.hasBot(a.bot)) { lastBot = a.bot; placeOpened(); }
     pushPresence();
+    followScreenUse();
   });
+  on("moss:enlarge", (w) => { if (w === mainWindow) smallWindow?.enlarge(); });
   handle("moss:conversation", (_w, a) => {
     const bot = str(a.bot, 64);
     if (bot === undefined) throw new Error("bad bot");
@@ -996,13 +1100,68 @@ function wireBridge(): void {
     if (bot === undefined || (text === "" && images.length === 0 && files.length === 0)) return { ok: false, why: "Nothing to send." };
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
-    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
+    // The file in front goes along as an attached one does.
+    const about = fileNameOf(a.about);
+    if (about !== undefined) {
+      const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
+      if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
+      ids.push(along.id); fileIds.push(along.id);
+      const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
+      if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
+    }
+    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200), MessageReplyOn.safeParse(a.on).data);
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
       if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
     }
     return r;
   });
+  handle("moss:react", async (w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200), piece = a.piece === undefined ? "0" : str(a.piece, 4), emoji = a.emoji === null ? null : str(a.emoji, 32);
+    if (bot === undefined || message === undefined || piece === undefined || emoji === undefined) return { ok: false, why: "Nothing to react to." };
+    const pressed = pressOf(w, "react");
+    if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
+    return engine.react(bot, message, emoji, piece, typeof a.words === "string" ? a.words : undefined);
+  });
+  handle("moss:reply-thread", (_w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200);
+    return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
+  });
+  // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
+  handle("moss:hand-file", async (_w, a) => {
+    const bot = str(a.bot, 64), f = fileNameOf(a.file);
+    if (bot === undefined || f === undefined) return;
+    const at = await engine.placeOf(f.bot, f.file), item = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
+    handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
+  });
+  handle("moss:open-shown", (w, a) => {
+    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, folder = a.file as { bot?: unknown; path?: unknown } | undefined;
+    // (A bot's own folder is shown, too.)
+    const f = fileNameOf(a.file) ?? (action === "reveal" && folder?.path === "" && typeof folder.bot === "string" ? { bot: folder.bot.slice(0, 200), file: { path: "" } } : undefined);
+    if (f === undefined || action === undefined || headless || !personPressed(w)) return { ok: false };
+    return engine.openShown(f.bot, f.file, action);
+  });
+  handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
+  handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
+  handle("moss:file-look", async (_w, a) => {
+    const f = fileNameOf(a.file);
+    if (f === undefined || !canShow(f.name)) return {};
+    const { path } = await engine.placeOf(f.bot, f.file);
+    if (path === undefined) return {};
+    // (Linux draws no document: there a picture alone.)
+    return lookAt(path, async (p) => {
+      const image = process.platform === "linux" ? nativeImage.createFromPath(p) : await nativeImage.createThumbnailFromPath(p, { width: 1520, height: 2200 });
+      return image.isEmpty() ? undefined : image.toDataURL();
+    }).catch(() => ({}));
+  });
+  handle("moss:drag-out", (w, a) => {
+    if (headless) return false;
+    if (a.start !== true) return dragsOut.ready(a.file);
+    const out = dragsOut.start(a.file);
+    if (out !== undefined) w.webContents.startDrag(out);
+    return out !== undefined;
+  });
+  on("moss:file-in-front", (w, a) => { if (w === mainWindow) fileInFront = a.front === true; });
   handle("moss:pick-attachments", async (w) => {
     if (headless) return [];
     const panel = menuPanel?.window === w ? menuPanel : undefined;
@@ -1011,12 +1170,12 @@ function wireBridge(): void {
       if (panel) panel.picking = false;
     });
     if (r.canceled) return [];
-    return r.filePaths.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(r.filePaths.slice(0, STORE_FILES_MAX));
   });
   // Files dropped on the composer: the preload read each one's path (`webUtils.getPathForFile`); main takes them as the dialog's.
   handle("moss:drop-attachments", (_w, a) => {
     const paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === "string").slice(0, STORE_FILES_MAX) : [];
-    return paths.flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(paths);
   });
   // A chip's x, or a composer going away: main lets go of what it kept for these ids.
   on("moss:release-attachments", (_w, a) => {
@@ -1064,6 +1223,12 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A routine is changed only right after your own key press or click." };
     return engine.editRoutine(bot, id, patch);
   });
+  handle("moss:remove-routine", (w, a) => {
+    const bot = str(a.bot, 64), id = str(a.id, 128);
+    if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
+    if (!personPressed(w)) return { ok: false, why: "A routine is removed only right after your own click." };
+    return engine.removeRoutine(bot, id);
+  });
   handle("moss:bot-home", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = a.path === "" ? "" : str(a.path, 1024);
@@ -1071,6 +1236,7 @@ function wireBridge(): void {
     return engine.botHome(bot, path);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
+  handle("moss:bot-looks", (_w, a) => engine.botLooks(str(a.bot, 64) ?? ""));
   handle("moss:memory-file", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = str(a.path, 1024);
@@ -1112,6 +1278,10 @@ function wireBridge(): void {
     if (!placed) return undefined;
     const mf = w.webContents.mainFrame;
     const made = sealed.mint(cardId, OWN_ELEMENT, { parent: { processId: mf.processId, routingId: mf.routingId } }, w.id);
+    if (made !== undefined && (a.place === "box" || a.place === "bell")) {
+      cardStands.set(made.token, a.place);
+      if (cardStands.size > 128) cardStands.delete(cardStands.keys().next().value!);
+    }
     return made === undefined ? undefined : `${SEALED_SCHEME}://card/${encodeURIComponent(cardId)}/${OWN_ELEMENT}?token=${encodeURIComponent(made.token)}`;
   });
   on("moss:talk", (w, a) => {
@@ -1290,6 +1460,7 @@ function wireBridge(): void {
     if (typeof p.instructions === "string") patch.instructions = p.instructions.slice(0, 200_000);
     for (const k of ["model", "effort"] as const) if (p[k] === null || typeof p[k] === "string") patch[k] = p[k] === null ? null : String(p[k]).slice(0, 200);
     if (p.visualAnswers === null || typeof p.visualAnswers === "boolean") patch.visualAnswers = p.visualAnswers;
+    if (p.ownWork === null || typeof p.ownWork === "boolean") patch.ownWork = p.ownWork;
     if (p.face === null) patch.face = null;
     else if (p.face !== undefined) {
       // The record's own schema (four traits, the kit's names or a #rrggbb colour): anything else isn't sent.
@@ -1378,11 +1549,18 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
     return engine.stop(bot);
   });
+  handle("moss:stop-screen-work", (w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot === undefined) return { ok: false, why: "No bot." };
+    if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
+    return engine.stopScreenWork(bot);
+  });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
   handle("moss:coding-sessions", (_w, a) => {
     if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
     return engine.codingSessions(a.ids);
   });
+  handle("moss:bot-agents", (_w, a) => (a.bot === undefined || (typeof a.bot === "string" && a.bot.length <= 200) ? engine.botAgents(a.bot) : undefined));
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);
@@ -1432,7 +1610,10 @@ function wireBridge(): void {
   });
 
   engine.onView((v) => {
+    followScreenUse();
     menuPanel?.update(v);
+    const rows = headless ? undefined : botIconRows(v);
+    if (rows !== undefined) iconMenu.show(rows);
     menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
     if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
@@ -1441,19 +1622,20 @@ function wireBridge(): void {
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
   engine.onConversationReset((bot) => { mainWindow?.webContents.send("moss:conversation-reset", bot); menuPanel?.window?.webContents.send("moss:conversation-reset", bot); });
   // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
-  // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
+  // its click brings MOSS forward at that bot, where the router then places the card in the conversation to be pressed.
+  const notices = new KeptNotices<Notification>();
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
     // The person's needsYou switch off: no notification (said in the log as the other reasons are).
-    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on); });
+    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on, card.bot); });
   });
-  const needsYou = (id: string, who: string, on: boolean): void => {
+  const needsYou = (id: string, who: string, on: boolean, bot?: string): void => {
     const card = { id };
     if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
-      const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
-      n.on("click", () => { bringWindowForward(() => mainWindow, openWindow); });
+      const n = notices.keep(new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true }));
+      n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
   };
@@ -1472,7 +1654,7 @@ function wireBridge(): void {
     },
     bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
     showNotification: (payload, onClick) => {
-      const n = new Notification(payload);
+      const n = notices.keep(new Notification(payload));
       n.on("click", onClick);
       n.show();
     },
@@ -1503,6 +1685,8 @@ function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown):
 }
 
 const cardHeights = new CardFrameHeights();
+/** Which pages stand in the message box or behind the bell, by their token: a card can stand in both at once, each a page with its own height. */
+const cardStands = new Map<string, "box" | "bell">();
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
  *  just pressed in MOSS's window (another app's window never counts), named by which, or undefined. With no window list
@@ -1589,7 +1773,7 @@ function wireSealed(): void {
     const f = frameKey(event.senderFrame);
     if (w !== null && f !== undefined) record.frameSaw(w.id, f);
   });
-  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown }) => {
+  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown; unlock?: unknown }) => {
     // The binding is the answer's own (the sender's parent frame), checked in the store; here the sender and its token.
     const f = event.senderFrame;
     const w = senderWindow(event);
@@ -1598,7 +1782,7 @@ function wireSealed(): void {
     if (t === undefined || new URL(f.url).searchParams.get("token") !== t) throw new Error("bad sealed answer");
     const key = f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`;
     const children = Array.isArray(a?.children) && a.children.every((c) => typeof c === "string") ? a.children as string[] : undefined;
-    const press = parsePressRef(a?.press);
+    const press = parsePressRef(a?.press), given = unlockGivenOf(a?.unlock);
     const cardId = sealed.cardOf(t);
     return answerPress({
       sealed, record, log,
@@ -1611,12 +1795,17 @@ function wireSealed(): void {
       answer: async (x) => {
         const client = connection.client;
         if (client === undefined) return { accepted: false, reason: "MOSS isn't connected to its engine" };
+        // The password goes first, by its own door: only a right one lets the answer go.
+        if (given !== undefined) {
+          const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: x.id, ...given }, 40_000).catch(() => ({ ok: false, say: "The password couldn't be sent. Try again." }));
+          if (!taken.ok) return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+        }
         return client.request<{ accepted: boolean; reason?: string }>("card.answer", x, 15_000);
       },
     }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}), ...(press !== undefined ? { press } : {}) }).then((r) => {
       // Why a press was refused, in plain words, beside the card in MOSS's own window (the sealed page shows only that it
       // was refused; its own line is lane RT's): what the engine said, or what covers the button and what to do.
-      if (!r.accepted && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
+      if (!r.accepted && r.say === undefined && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
       return r;
     });
   });
@@ -1653,8 +1842,13 @@ function wireSealed(): void {
     if (!s || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
     const cardId = sealed.cardOf(s.token);
     if (!cardId) return;
-    const next = cardHeights.report(s.token, a.height);
-    if (next !== undefined) event.sender.send("moss:card-height", cardId, next);
+    const stands = cardStands.get(s.token), next = cardHeights.report(s.token, a.height, stands !== undefined);
+    if (next !== undefined) event.sender.send("moss:card-height", cardId, next, stands);
+  });
+  // The person ticked or unticked a box: kept while the card waits, so a page drawn again has it as they left it.
+  ipcMain.on("moss:sealed-ticks", (event, a: { token?: unknown; children?: unknown }) => {
+    const s = sealedSender(event, a?.token);
+    if (s !== undefined && Array.isArray(a.children) && a.children.every((c) => typeof c === "string")) sealed.keepTicks(s.token, a.children as string[]);
   });
   // Paint is a presentation signal only. It never credits a press or changes answer readiness.
   ipcMain.on("moss:sealed-painted", (event, a: { token?: unknown }) => {
@@ -1686,11 +1880,14 @@ if (!app.requestSingleInstanceLock()) {
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
     if (parseLaunchArgs(argv).quit) app.quit();
-    else if (!headless) void openWindow();
+    else if (!headless) { const ask = parseLaunchArgs(argv).ask; if (ask !== undefined) showInWindow(askedPlace(ask)); else void openWindow(); if (app.isPackaged) openedPaths.add(pathsIn(argv)); }
   });
+  // Dropped on the Dock's icon or opened with MOSS: the Mac says it here, also before the app is ready.
+  app.on("open-file", (event, path) => { event.preventDefault(); if (!headless) openedPaths.add([path]); });
+  if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
-    if (windowsClosedQuits(process.platform, headless)) app.quit();
+    if (!ways.ending && windowsClosedQuits(process.platform, headless)) app.quit();
   });
   app.on("activate", () => { if (!headless) void openWindow(); });
   app.on("web-contents-created", (_e, contents) => {
@@ -1709,7 +1906,8 @@ if (!app.requestSingleInstanceLock()) {
   gpuGuard.beforeSystemEnd(leaveNow);
   app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
-    if (systemEnds) { leaveNow(); return; }
+    // MOSS ends itself: Electron's own quit waits for every window to close, and one that opens meanwhile (MOSS was still starting) would keep it, and the logout.
+    if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1731,7 +1929,7 @@ if (!app.requestSingleInstanceLock()) {
     // The Mac says it before it asks every app to quit; Linux at a shutdown.
     powerMonitor.on("shutdown", () => { systemEnds = true; });
     // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
-    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => ways.exit() }); });
     if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
       // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
       const file = process.env.MOSS_TEST_SYSTEM_ENDS;
@@ -1778,6 +1976,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     wireSealed();
     // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
+    if (args.ask !== undefined) pendingShow = askedPlace(args.ask);
+    // The Mac forgets the Dock's menu with each quit; Windows keeps its tasks until the bots are read.
+    if (!headless && process.platform === "darwin") iconMenu.show([]);
+    mayOpen = true;
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);

@@ -16,13 +16,12 @@ import { APPROVALS_METHODS, MOSS_ERR, ERR, type Card, type CardAnswerProof, type
 import { isTheUsersOwn } from "../auth/moss-caller";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker } from "../contracts/approval-broker";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
-import { cardMetaOf } from "../contracts/approval-broker";
-import { cardAudience } from "./core-events";
+import { cardAudience, metaOf, type SaysMeta } from "./core-events";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 
-type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answerableBy"> & {
+type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answerableBy"> & SaysMeta & {
   /** `why`: another environment, which judges its own card, didn't take the answer (cards-there.ts). */
   answer(...of: Parameters<ApprovalBroker["answer"]>): Promise<AnswerResult | { why: string }>;
 };
@@ -76,7 +75,10 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       // A card a device may not answer (a revoke that names it, or one only a computer answers) is not listed to it.
       const b = up();
       const asking = linkDevice(conn);
-      return { cards: b.cards().filter((c) => b.answerableBy(c.id, asking)) };
+      // The person's terminal reads what waits in the conversation it has open, and nothing else.
+      // (A test-marked build's harness speaks over a terminal's connection and sees them all, as the gate lets it: moss-caller.ts.)
+      const here = (c: Card) => conn.role !== "cli" || typeof __MOSS_TEST_BUILD__ === "string" || (c.session !== undefined && conn.follows.has(c.session));
+      return { cards: b.cards().filter((c) => here(c) && b.answerableBy(c.id, asking)) };
     },
     [APPROVALS_METHODS.cardGet.name]: async (conn, params) => {
       usersOwn(conn, APPROVALS_METHODS.cardGet.name);
@@ -99,7 +101,8 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
     [APPROVALS_METHODS.cardPending.name]: async (conn) => {
       const mine = conn.caller.kind === "plugin" ? conn.caller.pluginId : undefined;
       if (mine === undefined) return { cards: [] };
-      return { cards: up().cards().filter((c) => cardAudience(c)(mine, capabilitiesOf(mine) ?? [])).map(cardMetaOf) };
+      const b = up();
+      return { cards: b.cards().filter((c) => cardAudience(c)(mine, capabilitiesOf(mine) ?? [])).map((c) => metaOf(b, c)) };
     },
     [APPROVALS_METHODS.cardFrame.name]: async (_conn, params) => {
       const { id } = params as { id: string };

@@ -254,6 +254,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-fable-5.1",
       "modelFamily": "claude",
       "strength": "strong"
@@ -368,6 +394,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `anthropic/claude-fable-5.2` (read 2026-11-24): pricing.input_cache_read 0.0000002 — a cached-input price is listed for this route",
         "confidence": "inferred",
         "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-fable-5.2",
       "modelFamily": "claude",
@@ -494,6 +546,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-haiku-5.5",
       "modelFamily": "claude",
       "strength": "weak"
@@ -610,6 +688,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-opus-5",
       "modelFamily": "claude",
       "strength": "strong"
@@ -725,6 +829,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-opus-5.5",
       "modelFamily": "claude",
       "strength": "strong"
@@ -839,6 +969,32 @@
         "sourceRef": "https://openrouter.ai/docs/features/prompt-caching (read 2026-10-24) — Anthropic Claude: caching is opt-in through `cache_control` breakpoints on content blocks (\"There is a limit of four explicit breakpoints\"; `\"ttl\": \"1h\"` extends the 5-minute default); this route's OpenRouter entry lists input_cache_read / input_cache_write prices.",
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-5.6",
       "modelFamily": "claude",
@@ -956,6 +1112,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-sonnet-5",
       "modelFamily": "claude",
       "strength": "medium"
@@ -1071,6 +1253,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-sonnet-5.5",
       "modelFamily": "claude",
       "strength": "medium"
@@ -1185,6 +1393,32 @@
         "sourceRef": "https://openrouter.ai/docs/features/prompt-caching (read 2026-10-24) — Anthropic Claude: caching is opt-in through `cache_control` breakpoints on content blocks (\"There is a limit of four explicit breakpoints\"; `\"ttl\": \"1h\"` extends the 5-minute default); this route's OpenRouter entry lists input_cache_read / input_cache_write prices.",
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-5.6",
       "modelFamily": "claude",
@@ -8739,6 +8973,32 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -8864,6 +9124,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-5.6-sol` (read 2026-12-23): OpenRouter's own current price, prompt 0.000005 / completion 0.00003 / input_cache_read 0.0000005 / input_cache_write 0.00000625 USD per token; overrides [{\"min_prompt_tokens\": 272000, \"prompt\": \"0.00001\", \"completion\": \"0.000045\", \"input_cache_read\": \"0.000001\", \"input_cache_write\": \"0.0000125\"}] recorded as `longContextTiers`; OpenRouter's headline price is its cheapest route's, and a request may be routed to a dearer one.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
@@ -8991,6 +9277,32 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -9107,6 +9419,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6-astra` (read 2026-12-23): OpenRouter's own current price, prompt 0.00001 / completion 0.00005 / input_cache_read 0.000001 / input_cache_write 0.0000125 USD per token; overrides [{\"min_prompt_tokens\": 272000, \"prompt\": \"0.00002\", \"completion\": \"0.000075\", \"input_cache_read\": \"0.000002\", \"input_cache_write\": \"0.000025\"}] recorded as `longContextTiers`; OpenRouter's headline price is its cheapest route's, and a request may be routed to a dearer one.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
@@ -9226,6 +9564,32 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -9343,6 +9707,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6-sol` (read 2026-12-23): OpenRouter's own current price, prompt 0.000002 / completion 0.00001 / input_cache_read 0.0000002 / input_cache_write 0.0000025 USD per token; overrides [{\"min_prompt_tokens\": 272000, \"prompt\": \"0.000004\", \"completion\": \"0.000015\", \"input_cache_read\": \"0.0000004\", \"input_cache_write\": \"0.000005\"}] recorded as `longContextTiers`; OpenRouter's headline price is its cheapest route's, and a request may be routed to a dearer one.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
@@ -9467,6 +9857,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6.1-sol` (read 2026-10-24): OpenRouter's own current price, prompt 0.000002 / completion 0.00001 / input_cache_read 0.0000001 / input_cache_write 0.0000025 USD per token; overrides [{\"min_prompt_tokens\": 272000, \"prompt\": \"0.000004\", \"completion\": \"0.000015\", \"input_cache_read\": \"0.0000002\", \"input_cache_write\": \"0.000005\"}] recorded as `longContextTiers` with minPromptTokens 272000.",
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
@@ -9593,6 +10009,32 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -9716,6 +10158,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6.2-astra` (read 2026-11-24): pricing.input_cache_read 0.0000004 — a cached-input price is listed for this route",
         "confidence": "inferred",
         "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
@@ -9841,6 +10309,32 @@
         "confidence": "inferred",
         "observedAt": "2026-11-24T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6.2-astra-pro",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -9964,6 +10458,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6.2-sol` (read 2026-12-23): OpenRouter's own current price, prompt 0.000002 / completion 0.00001 / input_cache_read 0.0000001 / input_cache_write 0.0000025 USD per token; overrides [{\"min_prompt_tokens\": 272000, \"prompt\": \"0.000004\", \"completion\": \"0.000015\", \"input_cache_read\": \"0.0000002\", \"input_cache_write\": \"0.000005\"}] recorded as `longContextTiers`; OpenRouter's headline price is its cheapest route's, and a request may be routed to a dearer one.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
@@ -10089,6 +10609,32 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6.2-sol-pro",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -10213,6 +10759,32 @@
         "sourceRef": "https://openrouter.ai/api/v1/models — OpenRouter's own public model entry `openai/gpt-6.3-astra` (read 2026-12-23): pricing.input_cache_read 0.0000004 — a cached-input price is listed for this route",
         "confidence": "inferred",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/best-practices/prompt-caching ; https://developers.openai.com/api/docs/guides/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",

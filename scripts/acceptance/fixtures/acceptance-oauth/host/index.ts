@@ -4,7 +4,7 @@
 // the reply. It never sees the key.
 import endpoint from "./endpoint.json" with { type: "json" };
 type Ctx = { signal: AbortSignal; api: { net: { fetch(url: string, init?: RequestInit, opts?: { auth?: string }): Promise<Response> } } };
-type Args = { req: { model: string } };
+type Args = { req: { model: string; tools?: { name: string }[] } };
 
 export const adapter = {
   describe: () => ({ interfaceVersion: 1, id: "plugin.acceptance-oauth.adapter", version: "0.0.1", family: "custom", protocol: "openai-chat", countTokens: false }),
@@ -22,9 +22,17 @@ export const adapter = {
       return;
     }
     yield { type: "message_start", model: args.req.model };
-    yield { type: "text_delta", text: await r.text() };
+    const text = await r.text();
+    // A bot messages its person with a tool, and its turn ends with that.
+    const sends = args.req.tools?.some((t) => t.name === "MessagePerson") === true;
+    if (sends) {
+      const id = `call_${crypto.randomUUID()}`;
+      yield { type: "tool_call_start", id, name: "MessagePerson" };
+      yield { type: "tool_call_delta", id, argumentsJsonDelta: JSON.stringify({ text, ends_turn: true }) };
+      yield { type: "tool_call_end", id };
+    } else yield { type: "text_delta", text };
     yield { type: "usage", inputTokens: 3, outputTokens: 4 };
-    yield { type: "done", stopReason: "end_turn" };
+    yield { type: "done", stopReason: sends ? "tool_use" : "end_turn" };
   },
   listModels: async () => ({ models: [] }),
   validateCredential: async () => ({ ok: true }),

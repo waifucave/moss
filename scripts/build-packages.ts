@@ -277,6 +277,8 @@ export interface PackageEntry {
   owner: string;
   group: string;
   path: string;
+  /** A deb's entry that is a hard link to another file of the package. */
+  link?: true;
 }
 
 /**
@@ -285,12 +287,13 @@ export interface PackageEntry {
  */
 export function parseListing(format: "deb" | "rpm", listing: string): PackageEntry[] {
   const line = format === "deb"
-    ? /^(\S{10})\s+([^/\s]+)\/(\S+)\s+\d+\s+\S+\s+\S+\s+\.?(\/.*?)(?: -> .*)?$/
+    ? /^(\S{10})\s+([^/\s]+)\/(\S+)\s+\d+\s+\S+\s+\S+\s+\.?(\/.*?)(?: -> .*| link to .*)?$/
     : /^(\S{10})\s+\d+\s+(\S+)\s+(\S+)\s+\d+\s+\S+\s+\d+\s+\S+\s+(\/.*?)(?: -> .*)?$/;
   const entries: PackageEntry[] = [];
   for (const raw of listing.split("\n")) {
     const m = line.exec(raw.trim());
-    if (m) entries.push({ mode: m[1]!, owner: m[2]!, group: m[3]!, path: m[4]!.replace(/\/$/, "") || "/" });
+    // A deb names a hard link `h…` (the host's files that are MOSS's own): a plain file with the same rights.
+    if (m) entries.push({ mode: m[1]!.replace(/^h/, "-"), owner: m[2]!, group: m[3]!, path: m[4]!.replace(/\/$/, "") || "/", ...(m[1]!.startsWith("h") ? { link: true } : {}) });
   }
   return entries;
 }
@@ -322,6 +325,11 @@ export function checkPackage(format: "deb" | "rpm", listing: string, scripts: st
     if (!e.mode.startsWith("l") && e.mode[8] === "w") problems.push(`${format}: ${e.path} is world-writable (${e.mode})`);
     if (/[sS]/.test(e.mode[3]! + e.mode[6]!)) problems.push(`${format}: ${e.path} is set-user-ID or set-group-ID (${e.mode})`);
   }
+  // MOSS and the host it carries are one program: the deb holds it once (apps/moss/scripts/host-helper.mjs, `linkHostFiles`). An rpm's listing
+  // doesn't say.
+  const same = ["/opt/moss/moss-app", "/opt/moss/resources/host/moss-host"].map((path) => byPath.get(path));
+  if (format === "deb" && app === "moss" && same.every((e) => e !== undefined) && !same.some((e) => e!.link === true))
+    problems.push("deb: MOSS and the host it carries are the same program, and it is packed twice");
   const mark = `/opt/${LINUX_PACKAGES[app].product}/resources/daemon/moss-core`;
   if (!scripts.includes(mark)) problems.push(`${format}: its after-install script is not packaging/linux/after-install.sh (no ${mark})`);
   if (!scripts.includes("apparmor_parser")) problems.push(`${format}: its scripts never load the AppArmor profile`);

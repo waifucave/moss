@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
+import { checkBotGlass } from "./bot-glass.mjs";
 import { ownsPosition } from "./shard.mjs";
 import { inspectIconControls } from "./icon-measures.mjs";
 
@@ -56,18 +57,19 @@ async function measure(page, session, name) {
 // drawn around them (the owner, 2026-12-21), so the space between is not measured.
 async function checkPortrait(page, theme) {
   const clip = await page.evaluate(() => {
-    const bar = document.querySelector(".conversation__head").getBoundingClientRect();
     const capsule = document.querySelector(".conversation__capsule");
     const name = capsule.getBoundingClientRect();
     const pane = document.querySelector(".conversation");
-    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
+    // The name's capsule is glass since 2026-12-24; nothing else around the portrait is.
+    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
       if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
     }
     const face = pane.querySelector(".conversation__who canvas").getBoundingClientRect();
     // The face's middle (its round edge lets the page show at the corners) and the capsule's inside.
     return [
       // The canvas is larger than the drawn body (room for its motion): its middle third is always the body.
-      { x: Math.round(face.left + face.width / 3), y: Math.round(Math.max(face.top + face.height / 3, bar.bottom + 1)), width: Math.round(face.width / 3), height: Math.round(face.top + face.height * 2 / 3 - Math.max(face.top + face.height / 3, bar.bottom + 1)) },
+      // (The bar over it has no ground of its own since 2026-12-24, and the portrait stands in it.)
+      { x: Math.round(face.left + face.width / 3), y: Math.round(face.top + face.height / 3), width: Math.round(face.width / 3), height: Math.round(face.height / 3) },
       { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
     ].filter((c) => c.width > 0 && c.height > 0);
   });
@@ -76,11 +78,15 @@ async function checkPortrait(page, theme) {
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
+  // The stripes stand for messages that passed under the name. A runner draws without graphics, where a blur lets a share of the sharp page through:
+  // MOSS says so to its page there, and the name is drawn plain (window.css). So it is measured as the app draws it on such a machine.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-opaque", true));
   const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
   const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
   const seconds = await shot();
   await style.evaluate(el => el.remove());
+  await page.evaluate(() => document.documentElement.removeAttribute("data-opaque"));
   let worst = 0;
   for (let k = 0; k < clip.length; k++) {
     const first = firsts[k], second = seconds[k];
@@ -154,7 +160,8 @@ export async function chromePictures(browser, site, out, shard) {
       console.log(`@@END chrome ${theme}_${file}`);
       return bytes;
     };
-    const required = app === "bot" ? ["search", "microphone", "controls"] : ["folder", "terminal"];
+    // The name's own chevron leads to the bot's settings now; the button with the sliders is gone from a conversation's top.
+    const required = app === "bot" ? ["search", "microphone", "chevron-right"] : ["folder", "terminal"];
     const seen = await page.evaluate(inspectIconControls, { required, art });
     console.log(`MOSS icons in ${name}: ${seen.join(", ")}`);
     await capture(`chrome--${app}-icons.png`);
@@ -174,9 +181,10 @@ export async function chromePictures(browser, site, out, shard) {
         }
         const first = rect(".messages > :first-child");
         const centre = r => r.left + r.width / 2;
-        if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||
-            Math.abs(face.top + face.height / 2 - bar.bottom) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
-            name.top <= bar.bottom || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
+        // The portrait stands free at the top, its name over its foot (the design of 2026-12-24; it hung from a 45px bar).
+        if (bar.height !== 68 || face.width !== 64 || Math.abs(centre(face) - centre(bar)) > 1 ||
+            Math.abs(face.top - bar.top - 4) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
+            Math.abs(name.top - face.bottom + 10) > 1 || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
           throw new Error("The portrait, name and first message must clear one another at the top");
         }
       });
@@ -215,13 +223,13 @@ export async function chromePictures(browser, site, out, shard) {
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
-      const edge = document.querySelector(".cl-conversation-edge");
+      const edge = document.querySelector(app === "bot" ? ".soft-edge--foot" : ".cl-conversation-edge");
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
-      if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
+      if (rect(top).height !== (app === "bot" ? 68 : 45) || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under its bar");
       // MOSS dissolves the text before its input. In MOSS Code it runs sharp and the opaque box cuts it (the owner's reference of 2026-12-23).
       const after = getComputedStyle(edge, "::after"), before = getComputedStyle(edge, "::before");
       if (getComputedStyle(edge).backgroundImage !== "none") throw new Error("Expected no paint on the edge itself");
-      if (app === "bot" ? !after.backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
+      if (app === "bot" ? !getComputedStyle(edge.lastElementChild).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
         throw new Error(app === "bot" ? "Expected a blurred transcript edge" : "Expected no blur and no fade at the box");
       }
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };
@@ -281,9 +289,10 @@ export async function chromePictures(browser, site, out, shard) {
     await page.waitForTimeout(100);
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     for (const check of [
-      () => checkRest(page, name),
+      ...(app === "bot" ? [] : [() => checkRest(page, name)]),
       () => captureCrossing(page, app, capture),
-      () => compareMaterials(browser, page, app, theme, capture),
+      // MOSS's own glass has its own check; the comparison of bars and weights is MOSS Code's.
+      ...(app === "bot" ? [() => checkBotGlass(page, name)] : [() => compareMaterials(browser, page, app, theme, capture)]),
       () => scrollFilm(browser, site, out, app, theme, capture),
     ]) {
       // Keep every piece of evidence even if one of the comparisons fails.

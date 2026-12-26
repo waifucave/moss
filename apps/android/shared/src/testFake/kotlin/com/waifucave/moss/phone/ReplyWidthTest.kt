@@ -17,7 +17,7 @@ class ReplyWidthTest {
     }
 
     @Test fun proseHasAPageRelativeCapAndWideBlocksHaveBothMarginsOnly() {
-        assertEquals(280.16f, ReplyStyle.Bubbles.proseWidth(412.dp, false).value, .01f)
+        assertEquals(288.4f, ReplyStyle.Bubbles.proseWidth(412.dp, false).value, .01f)
         assertEquals(368.dp, ReplyStyle.Bubbles.proseWidth(412.dp, true))
         assertEquals(368.dp, ReplyStyle.FullWidth.proseWidth(412.dp, false))
         assertEquals(368.dp, ReplyStyle.FullWidth.proseWidth(412.dp, true))

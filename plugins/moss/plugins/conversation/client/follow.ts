@@ -3,6 +3,8 @@
 
 /** How close to the bottom still counts as at the bottom, in CSS pixels. */
 export const FOLLOW_THRESHOLD_PX = 48;
+/** The button back to the end shows from this far up. */
+export const JUMP_FROM_PX = 100;
 
 export interface ScrollMetrics {
   scrollTop: number;
@@ -18,8 +20,8 @@ export function isAtBottom(m: ScrollMetrics, threshold = FOLLOW_THRESHOLD_PX): b
   return distanceFromBottom(m) <= threshold;
 }
 
-/** After content changed: scroll to the bottom when following, otherwise say there is more below. */
+/** After content changed: scroll to the bottom when following, otherwise say there is more below, from a little way up. */
 export function afterContentChange(following: boolean, m: ScrollMetrics): { scrollToBottom: boolean; showJump: boolean } {
   if (following) return { scrollToBottom: true, showJump: false };
-  return { scrollToBottom: false, showJump: !isAtBottom(m) };
+  return { scrollToBottom: false, showJump: distanceFromBottom(m) >= JUMP_FROM_PX };
 }

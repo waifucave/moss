@@ -347,7 +347,7 @@ describe("MOSS connections (C-M1)", () => {
     const host = await Client.connect(b.socketPath);
     expect((await host.hello("app", b.appToken, { surface: "host" })).result?.surface).toBe("host");
     const before = b.calls.filter((c) => c.method === "routine.get").length;
-    for (const method of ["routine.get", "routine.edit"]) {
+    for (const method of ["routine.get", "routine.edit", "routine.remove"]) {
       const r = await host.request(method, method === "routine.get" ? { bot: "alpha", id: "r_abcdefgh" } : { bot: "alpha", id: "r_abcdefgh", patch: { paused: true } });
       expect(r.error).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
       expect(String(r.error?.message)).toContain("the host draws only on the screen");
@@ -485,6 +485,24 @@ describe("MOSS connections (C-M1)", () => {
     await settled(() => a.fromDaemon.some((m) => m.method === "app.quit"));
     expect(a.fromDaemon.filter((m) => m.method === "app.quit").map((m) => m.params)).toEqual([{ reason: "update" }]);
     for (const c of [a, older, newer]) c.close();
+  });
+
+  test("a place the engine leads to opens in the newest window that says it opens places, not in an older copy still leaving or a connection with no window", async () => {
+    const b = await boot();
+    const shown: string[] = [];
+    const windowOf = async (name: string, extra: Record<string, unknown>) => {
+      const c = await Client.connect(b.socketPath);
+      c.answers["app.show"] = (p) => { shown.push(`${name} ${p.what.section}`); return { ok: true }; };
+      expect((await c.hello("app", b.appToken, { surface: "moss", ...extra })).error).toBeUndefined();
+      return c;
+    };
+    const plain = await windowOf("no window", { features: ["app.quit"] });
+    const older = await windowOf("older", { features: ["app.quit", "app.show"], release: "1.111.1" });
+    const newer = await windowOf("newer", { features: ["app.quit", "app.show"], release: "1.111.2" });
+    const later = await windowOf("no window, later", { features: ["app.quit"] });
+    await b.moss.openPlace("moss", { kind: "settings", section: "plugins", item: "plugin:moss/google." });
+    expect(shown).toEqual(["newer plugins"]);
+    for (const c of [plain, older, newer, later]) c.close();
   });
 
   // The peer-image check over a real socket (macOS): the server's default checks the connection's audit token against

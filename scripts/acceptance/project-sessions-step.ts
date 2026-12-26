@@ -4,6 +4,8 @@
 // hears both in a line; and taken out again from Alpha, it goes on by itself.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { ERR } from "../../packages/protocol/src/index";
+import { RpcError } from "./client";
 import type { MoveSessionDeps, MoveWho } from "./move-session-step";
 
 export const PROJECT_SESSIONS_STEP = "projects: a session on Beta goes into a project on Alpha and keeps its folder, level, model and conversation; the person's words to every session of the project are answered on both; the main agent hears both; taken out from Alpha it is on its own again";
@@ -21,6 +23,10 @@ export async function projectSessionsStep(d: MoveSessionDeps): Promise<string> {
   const view = async (who: MoveWho, id: string) => (await d.request<{ session: View }>(who, "session.get", { id }).catch(() => undefined))?.session;
   const start = async (who: MoveWho, folder: string, prompt: string) => {
     mkdirSync(join(d.home(who), folder), { recursive: true });
+    // The row before started its engine again: it says that its agents aren't up yet until they are.
+    await d.until(`the agents of ${who} to run`, 120_000, async () => {
+      try { await d.request(who, "agent.backends", {}); return true; } catch (err) { if (err instanceof RpcError && err.code === ERR.RETRY) return undefined; throw err; }
+    });
     const id = (await d.request<{ session: string }>(who, "agent.start", { backend: "moss-code", computer: who, root: `home/${who}/${folder}`, prompt }, 120_000)).session;
     await d.until(`the provider asked with "${prompt}"`, 120_000, () => d.sent().find((r) => r.said.includes(prompt)));
     await rested(who, id);

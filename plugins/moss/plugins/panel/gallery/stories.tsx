@@ -1,7 +1,7 @@
 // Every panel state the gallery shows.
 import { SessionView } from "../client/SessionView";
 import { TasksPanel } from "../client/TasksPanel";
-import { BOT_COLUMN, SESSION, TASK_INSIDE, TASKS } from "./fixtures";
+import { BOT_COLUMN, SESSION, MANY_TASK, TASK_INSIDE, TASKS } from "./fixtures";
 import { libraryStories } from "./library-stories";
 import type { Story } from "./story";
 
@@ -26,6 +26,13 @@ export const panelStories: Story[] = [
     notes: "What runs with its count and one press that stops it all, and what finished. The first row is unfolded: its transcript, the steps that failed, what runs in it, and the finished ones behind their count.",
     width: 520,
     render: () => <TasksPanel tasks={TASKS} finished={9} read={async () => TASK_INSIDE} initiallyOpen="t1" onStop={() => undefined} onStopAll={() => undefined} onClear={() => undefined} onTranscript={() => undefined} />,
+  },
+  {
+    id: "panel/tasks-many",
+    title: "Many agents among the background tasks",
+    notes: "One row for the whole task, unfolded: a line per agent, each with its own stop, those that are back behind their count. The row's stop ends them all.",
+    width: 520,
+    render: () => <TasksPanel tasks={[MANY_TASK, TASKS[3]!]} read={async () => TASK_INSIDE} initiallyOpen="m1" onStop={() => undefined} onStopAll={() => undefined} />,
   },
   {
     id: "panel/tasks-none",

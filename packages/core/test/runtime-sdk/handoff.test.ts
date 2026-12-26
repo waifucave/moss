@@ -578,7 +578,7 @@ describe("modelLabelFor", () => {
 describe("renderNoCredentialHint", () => {
   const NEVER_NAMES_SDK_OR_RUNTIME = /\bSDK\b|runtime|Claude Agent|MOSS Agent/i;
 
-  test("every alternative is listed, with moss login --anthropic-key, moss login --anthropic-console and the Providers settings", () => {
+  test("every way in is listed, an Anthropic API key once, and the Providers settings", () => {
     const alternatives: SelectionAlternative[] = [
       { providerId: "anthropic", authKind: "api-key", label: "Anthropic API key" },
       { providerId: "anthropic", authKind: "console-profile", label: "Anthropic Console login" },
@@ -587,27 +587,28 @@ describe("renderNoCredentialHint", () => {
       { providerId: "vertex", authKind: "cloud-credential-chain", label: "Google Vertex AI" },
     ];
     const hint = renderNoCredentialHint(alternatives);
-    expect(hint).toContain("moss login --anthropic-key");
-    expect(hint).toContain("moss login --anthropic-console");
+    expect(hint.split("moss login anthropic").length - 1).toBe(1);
+    expect(hint).not.toContain("Console");
     expect(hint).toContain("Providers settings");
-    for (const label of ["Anthropic API key", "Anthropic Console login", "OpenRouter", "Amazon Bedrock", "Google Vertex AI"]) expect(hint).toContain(label);
+    for (const label of ["Anthropic API key", "OpenRouter", "Amazon Bedrock", "Google Vertex AI"]) expect(hint).toContain(label);
   });
 
   // WS-23 live-gate report: a `console/*` refusal listed the router's `console` row as "console: add a
-  // credential from the app's Providers settings" — there is no key to add. The Console row renders as
-  // the Console sign-in door, once, even beside the `anthropic`/`console-profile` alternative.
-  test("a `console` row renders as the Console sign-in door — never 'add a credential' — and only once", () => {
+  // credential from the app's Providers settings" — there is no key to add. MOSS has no Console sign-in
+  // (2026-12-24): the row names an Anthropic API key, once, even beside the `console-profile` alternative.
+  test("a `console` row names an Anthropic API key — never 'add a credential' or a Console sign-in — and only once", () => {
     const alternatives: SelectionAlternative[] = [
       { providerId: "console", authKind: "unknown", label: "console" },
       { providerId: "anthropic", authKind: "console-profile", label: "Anthropic Console login" },
       { providerId: "openrouter", authKind: "api-key", label: "OpenRouter" },
     ];
     const hint = renderNoCredentialHint(alternatives);
-    expect(hint).toContain("Anthropic Console login: run `moss login --anthropic-console`");
-    expect(hint.split("moss login --anthropic-console").length - 1).toBe(1);
+    expect(hint).toContain("Anthropic API key: add it in Settings, or run `moss login anthropic`");
+    expect(hint.split("moss login anthropic").length - 1).toBe(1);
+    expect(hint).not.toContain("--anthropic-console");
     expect(hint).not.toContain("console: add a credential");
     expect(hint).toContain("OpenRouter: add a credential from the app's Providers settings");
-    expect(renderNoCredentialHint([{ providerId: "console", authKind: "console-profile", label: "console" }])).toBe("add one of these to use this model — Anthropic Console login: run `moss login --anthropic-console`");
+    expect(renderNoCredentialHint([{ providerId: "console", authKind: "console-profile", label: "console" }])).toBe("add one of these to use this model — Anthropic API key: add it in Settings, or run `moss login anthropic`");
   });
 
   // WS-23: the claude.ai subscription door is never rendered — the only runtime that could have used
@@ -667,8 +668,8 @@ describe("planAndApplySwitch: the no-credential refusal carries the hint", () =>
       // refusal text that tells the user what to actually do, and the sweep below pins that it
       // never names an SDK or a runtime.
       expect(detail).not.toContain("no door can serve claude-opus-5");
-      expect(detail).toContain("moss login --anthropic-key");
-      expect(detail).toContain("moss login --anthropic-console");
+      expect(detail).toContain("Anthropic API key: add it in Settings, or run `moss login anthropic`");
+      expect(detail).not.toContain("--anthropic-console");
       expect(detail).not.toMatch(/\bSDK\b|runtime|Claude Agent|MOSS Agent/i);
     });
   });

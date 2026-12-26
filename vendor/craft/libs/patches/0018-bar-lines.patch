@@ -1,0 +1,231 @@
+diff --git a/crates/draw/src/ui/paint_bar.rs b/crates/draw/src/ui/paint_bar.rs
+index 773c8ad..530f72e 100644
+--- a/crates/draw/src/ui/paint_bar.rs
++++ b/crates/draw/src/ui/paint_bar.rs
+@@ -6,6 +6,7 @@ use std::sync::Arc;
+ 
+ use craft_behavior::{DocKey, EditEvent, EditEvents, IconId, Mixed, Value};
+ use craft_theme::Srgba;
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::{IconButton, ToggleButton};
+ use craft_ui::choice::{Checkbox, Swatch, SwatchFill, SwatchImage};
+ use craft_ui::contract::{
+@@ -401,7 +402,9 @@ impl<'a, M: Value> PaintBar<'a, M> {
+             load: false,
+             clean: false,
+         };
+-        let shown = Row::new().gap(Gap::Item).show(ui, |ui, cx| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = Env::of(ui).get::<BarLines>() != BarLines::One;
++        let shown = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, cx| {
+             if tool == PaintTool::MixerBrush {
+                 pass.mixer_load(ui, &words);
+                 pass.check(ui, &words.load_after_stroke, true, None, pass.values.mixer.load_after_stroke, |v, x| v.mixer.load_after_stroke = x);
+diff --git a/crates/ui-widgets/src/bars/bar.rs b/crates/ui-widgets/src/bars/bar.rs
+index 6af9f9d..321ec46 100644
+--- a/crates/ui-widgets/src/bars/bar.rs
++++ b/crates/ui-widgets/src/bars/bar.rs
+@@ -28,6 +28,22 @@ pub enum BarLook {
+     OverPicture,
+ }
+ 
++/// MOSS: whether the members of the bar around them may go on in a new line. A group of members that is one row of its
++/// own (`PaintBar`) then wraps by its pieces, and a bar that stands on several lines shows no rules between its groups:
++/// a line begins with a group.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
++#[env(style)]
++#[non_exhaustive]
++pub enum BarLines {
++    /// One line: a bar too long for its room scrolls.
++    #[default]
++    One,
++    /// A new line where the room ends.
++    May,
++    /// More than one line.
++    Several,
++}
++
+ /// A group of a bar shown with [`Bar::show_middle_drops`].
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+ #[non_exhaustive]
+@@ -173,6 +189,8 @@ pub struct Bar<'a> {
+     cancelled: bool,
+     /// The bar's own surface was clicked this pass (`BodyCx::surface_clicked`).
+     surface_clicked: bool,
++    /// Whether the members may go on in a new line (`Bar::wrap`), and whether they do (`Bar::several_lines`).
++    lines: BarLines,
+     trailing: Option<TrailingFn<'a>>,
+     /// The group at the reading start, outside the scroll.
+     leading: Option<TrailingFn<'a>>,
+@@ -229,6 +247,7 @@ impl<'a> Bar<'a> {
+             committed: false,
+             cancelled: false,
+             surface_clicked: false,
++            lines: BarLines::One,
+             trailing: None,
+             leading: None,
+         }
+@@ -263,6 +282,17 @@ impl<'a> Bar<'a> {
+     pub fn wrap(mut self) -> Self {
+         self.props.layout = self.props.layout.clone().wrap(true);
+         self.props.scroll = None;
++        self.lines = BarLines::May;
++        self
++    }
++
++    /// MOSS: says that a wrapping bar stands on more than one line, which its host knows from the pass before: no rules
++    /// show between its groups.
++    #[must_use]
++    pub fn several_lines(mut self, several: bool) -> Self {
++        if several {
++            self.lines = BarLines::Several;
++        }
+         self
+     }
+ 
+@@ -465,6 +495,7 @@ impl Component for Bar<'_> {
+ 
+     fn content_env(&self, _: &Cx<'_, Self>, values: &mut crate::runtime::env::AppValues) {
+         values.set(InBar(true));
++        values.set(self.lines);
+         if self.look == BarLook::OverPicture {
+             values.set(crate::buttons::ControlPlace::OverPicture);
+             // A track over a picture fills in the accent, as a player's progress does, so it reads on the scrim.
+diff --git a/crates/ui-widgets/src/bars/mod.rs b/crates/ui-widgets/src/bars/mod.rs
+index e288310..ed9f93e 100644
+--- a/crates/ui-widgets/src/bars/mod.rs
++++ b/crates/ui-widgets/src/bars/mod.rs
+@@ -13,7 +13,7 @@ pub(crate) mod stories;
+ mod words;
+ 
+ pub use align::{AlignAction, AlignBar, AlignBarOutput};
+-pub use bar::{Bar, BarBackgroundPress, BarCommands, BarEdge, BarGroup, BarKind, BarLook, BarOutput, BarStyle};
++pub use bar::{Bar, BarBackgroundPress, BarCommands, BarEdge, BarGroup, BarKind, BarLines, BarLook, BarOutput, BarStyle};
+ pub use breadcrumb::{BreadcrumbBar, BreadcrumbBarStyle, BreadcrumbLook, BreadcrumbOutput, path_crumbs};
+ pub use constraint_fields::{ConstraintFields, ConstraintFieldsOutput};
+ pub use craft_behavior::fit::FitKeep;
+diff --git a/crates/ui-widgets/src/display/divider.rs b/crates/ui-widgets/src/display/divider.rs
+index 35dfddf..af8a570 100644
+--- a/crates/ui-widgets/src/display/divider.rs
++++ b/crates/ui-widgets/src/display/divider.rs
+@@ -1,9 +1,11 @@
+ //! `Divider`: a separator line as wide as a divider rule, horizontal or vertical.
+-use crate::contract::{Common, Component, Cx, InBar, InMenu, MeasureCx, PaintUi, Role};
++use crate::bars::BarLines;
++use crate::contract::{Common, Component, Cx, InBar, InMenu, MeasureCx, PaintUi, Role, Show};
+ use crate::primitives::RuleKind;
++use crate::runtime::env::Env;
+ use crate::style::{ComponentStyle, RuleWidth, StyleCx};
+ use craft_behavior::{Metrics, Sense};
+-use egui::{Response, Vec2};
++use egui::{Response, Ui, Vec2};
+ 
+ #[cfg(feature = "suite")]
+ pub(crate) mod stories;
+@@ -70,6 +72,14 @@ impl Divider {
+     pub fn vertical() -> Self {
+         Divider { common: Common::new(), axis: Axis::Vertical }
+     }
++
++    /// Shows the line. MOSS: none between the groups of a bar that stands on several lines ([`BarLines::Several`]).
++    pub fn show(self, ui: &mut Ui) -> Response {
++        if self.axis == Axis::Vertical && Env::of(ui).get::<BarLines>() == BarLines::Several {
++            return ui.response();
++        }
++        Show::show(self, ui)
++    }
+ }
+ 
+ impl Component for Divider {
+diff --git a/crates/draw/src/ui/crop/bar.rs b/crates/draw/src/ui/crop/bar.rs
+index 3c71403..e9ad426 100644
+--- a/crates/draw/src/ui/crop/bar.rs
++++ b/crates/draw/src/ui/crop/bar.rs
+@@ -7,6 +7,7 @@ use super::preset_list::CropPresetList;
+ use super::session::CropDocument;
+ use super::size_cells::{self, SizeLimits};
+ use craft_behavior::{EditEvent, EditEvents, IconId, NumberCodec};
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::{Button, IconButton, ToggleButton};
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{
+@@ -177,7 +178,9 @@ impl<'a> CropBar<'a> {
+         let (mut help_pressed, mut reset_pressed) = (false, false);
+         let mut out_of_range = None;
+         // The options are the bar's members, spaced as the bar spaces them.
+-        let shown = Row::new().gap(Gap::Item).show(ui, |ui, cx| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let shown = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, cx| {
+             let list = CropPresetList::new(settings, document)
+                 .user_presets(user_presets)
+                 .selection_entry(selection_entry)
+diff --git a/crates/draw/src/ui/crop/perspective_bar.rs b/crates/draw/src/ui/crop/perspective_bar.rs
+index e8588e0..ce8dd3c 100644
+--- a/crates/draw/src/ui/crop/perspective_bar.rs
++++ b/crates/draw/src/ui/crop/perspective_bar.rs
+@@ -3,6 +3,7 @@
+ use super::bar_words::CropBarWords;
+ use super::size_cells::{self, SizeLimits};
+ use super::{CropDocument, CropSizeFields};
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::Button;
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{Bind, Gap, NoValue, Outcome, Props as _, Show as _, ShowContainer as _, clicked};
+@@ -64,7 +65,9 @@ impl<'a> PerspectiveCropBar<'a> {
+         let has_document = document.size.width > 0.0 && document.size.height > 0.0;
+         let mut changed = false;
+         let mut out_of_range = None;
+-        let shown = Row::new().gap(Gap::Item).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let shown = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, _| {
+             let cells = size_cells::show(ui, size, SizeLimits::PERSPECTIVE, document, &units, &words);
+             changed |= cells.changed;
+             // The body can run more than once in a pass: a later run does not drop an alert an earlier one raised.
+diff --git a/crates/text/src/ui/type_bar.rs b/crates/text/src/ui/type_bar.rs
+index 35b2d11..79e2021 100644
+--- a/crates/text/src/ui/type_bar.rs
++++ b/crates/text/src/ui/type_bar.rs
+@@ -3,6 +3,7 @@
+ 
+ use craft_behavior::{EditEvent, IconId, Preview};
+ use craft_theme::Srgba;
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::{IconButton, ToggleButton};
+ use craft_ui::choice::Swatch;
+ use craft_ui::contract::{
+@@ -192,7 +193,9 @@ impl<'a> TypeBar<'a> {
+         let mut requests = HostRequests::new();
+         let (mut warp, mut panels) = (false, false);
+ 
+-        let row = Row::new().gap(Gap::Item).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let row = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, _| {
+             let shown_vertical = orientation.map(|o| o == TextOrientation::Vertical);
+             let cursor = IconSpec::svg(IconId::new("text_cursor"));
+             let toggle = ToggleButton::new(bar_words.orientation.clone(), Bind::given(mixed(shown_vertical)))
+diff --git a/crates/draw/src/ui/shape/bar.rs b/crates/draw/src/ui/shape/bar.rs
+index c5f7760..efd17b2 100644
+--- a/crates/draw/src/ui/shape/bar.rs
++++ b/crates/draw/src/ui/shape/bar.rs
+@@ -6,6 +6,7 @@ use crate::ui::shape_drag::ShapeKind;
+ use craft_behavior::EditEvent;
+ use craft_color_ui::ui::{PaintChip, PaintChipOutput, ScreenPickGesture};
+ use craft_theme::Srgba;
++use craft_ui::bars::BarLines;
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{Bind, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel};
+ use craft_ui::display::Divider;
+@@ -115,7 +116,9 @@ impl<'a> ShapeBar<'a> {
+         let (words, units) = (env.words::<ShapeWords>(), env.units());
+         let mut pass = Cells::new(&words, &units, pixels_per_inch, appearance, fallbacks, sampled, chips);
+         let mut stroke_open = stroke_open;
+-        Row::new().enabled(!appearance.locked).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        Row::new().wrap(wraps).enabled(!appearance.locked).show(ui, |ui, _| {
+             // The body may run more than once in a pass; each run starts clean.
+             pass.begin();
+             if paint {

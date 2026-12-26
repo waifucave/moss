@@ -73,6 +73,13 @@ describe("a queued message", () => {
 describe("where the person's waiting messages stand over the box", () => {
   const words = (events: CoreEvent[]) => project(events, { waitingAbove: true }).items.map((i) => (i as { text?: string }).text);
   const said = ev("assistant_message", 3, { text: "Still at it." });
+
+  test("the person's last message is counted from the moment it is sent, over the box or not; nobody else's is", () => {
+    expect(project([said]).sent).toBe(0);
+    const sent = [ev("user_message", 1, { text: "one" }), said, queued(MESSAGES[0]!, 4)];
+    expect(project(sent, { waitingAbove: true }).sent).toBe(4);
+    expect(project([...sent, ...MESSAGES.slice(1).map((m, n) => ev(m.type, 5 + n, m.extra))], { waitingAbove: true }).sent).toBe(4);
+  });
   const waits = queued(MESSAGES[0]!, 2);
 
   test("the conversation has one only once a turn takes it, and then where that was", () => {
@@ -89,6 +96,16 @@ describe("where the person's waiting messages stand over the box", () => {
 test("a message the person took back leaves the conversation", () => {
   const events = [queued(MESSAGES[0]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: "you took it back", takenBack: true })];
   expect(project(events).items).toEqual([]);
+});
+
+test("a bot's message is corrected in its place, and one it took back leaves with its files", () => {
+  const events = [
+    ev("assistant_message", 2, { text: "It leaves at 9:14." }), ev("reply_files", 3, { files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok", written: "/x/plan.pdf" }] }),
+    ev("assistant_message", 4, { text: "From platform 3." }), ev("message_changed", 5, { message: "m2-aaaaa", of: 2, text: "It leaves at 9:40." }),
+  ];
+  const words = (more: CoreEvent[]) => project([...events, ...more]).items.map((x) => (x.kind === "bot" ? x.text : x.kind === "files" ? x.files[0]!.name : x.kind));
+  expect(words([])).toEqual(["It leaves at 9:40.", "plan.pdf", "From platform 3."]);
+  expect(words([ev("message_delivery", 6, { messages: [2, 3], message: "m2-aaaaa", state: "not_delivered", takenBack: true })])).toEqual(["From platform 3."]);
 });
 
 describe("not delivered", () => {

@@ -36,6 +36,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `botCode` | no | Folders of the plugin's own, e.g. `["runtime"]`, holding a runtime that runs code the bot writes (a REPL). In them alone, the script check of a plugin built for shipping lets through `import()` of a computed name, `createRequire()` and a Worker started from a path; every other check holds. Each must be committed files or a pinned fetch's output. The OK card says "Runs code the bot writes". |
 | `capabilities` | no | Strings from plugin-catalog ("Capabilities"); each is a line on the OK card. |
 | `settings` | no | The plugin's settings, by key; see below. |
+| `guide` | no | What the person does before it works, at most 16 steps: each a `text` and, where there is one, the `url` of the page it is done on. Its page shows them as a numbered list. |
 | `auth` | no | Sign-ins for the plugin's own service; see below. |
 | `addons` | no | `{ "description": "…" }`: the plugin runs add-ons of its own, in a format it chooses (a video editor's effects). The OK card says so. |
 | `downloads` | no | Archives MOSS fetches for it when it first asks, pinned by URL, SHA-256 and size, served to its own pages; see below. Top level only. |
@@ -167,7 +168,7 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   (sign-ins, may be `[]`), and either `endpoint: { protocol: "openai-chat" | "openai-responses" |
   "anthropic-messages", baseUrl }` (no code) or `adapter` (a host export).
 - **`mcpServers`** (by name: letters, digits, `_`, `-`): `type` `host` (the host half's `mcp.<name>` export) or
-  `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`). `tools`: per tool `preload` or `on-demand`, `"*"` the
+  `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`; `oauth` names an app for the sign-in and is for MOSS's own plugins only). `tools`: per tool `preload` or `on-demand`, `"*"` the
   default (on-demand when unsaid). `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
   their list says (plugin-cards); `browserTools`: tools that take a browser's verbs (`input.verb`) and drive the
   calling bot's own tab through `api.browser` (the plugin holds `browser`), judged by the verb (plugin-cards); `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds

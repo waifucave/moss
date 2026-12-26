@@ -73,6 +73,8 @@ const KEPT: string[] = [
   "pair: the daemon doesn't serve usage.list yet; the app runs without it and asks again",
   "pair: setting up the connection failed; given up after 4 tries",
   "updater: the daemon was still answering after 15000 ms; installing anyway",
+  "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
+  "leaving: 3 answer(s) to the app's pages were still going out; 1 still are after 800 ms",
   "release: the engine wasn't put under the home; this app starts its own copy",
   "release: the engine starts from the home's copy (release 0.125.0, the login item re-registered from it)",
   "release: the update downloaded but did not start installing; checking again later",
@@ -90,12 +92,16 @@ const KEPT: string[] = [
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: installing 0.125.0 at the user's Quit",
+  "updater: 0.125.0 waits for the person: this computer is in use",
+  "updater: the person pressed to install 0.125.0",
+  "updater: the person kept the app open; the update waits",
   "updater: the daemon can't be asked whether it is idle; the update waits",
   "updater: the daemon refused the update's exit; 0.125.0 waits for the next idle moment",
   "updater: no GitHub publish settings in app-update.yml; this build doesn't update itself",
   // The test twin's feed seam (a test-marked build's only): its marker, the try's loopback feed, a version, a fixed reason.
   "updater: moss-test-feed-seam: the try's feed http://127.0.0.1:43123/, checked with the try's key",
   "updater: moss-test-feed-seam: 1.2.4 downloaded and checked",
+  "updater: moss-test-feed-seam: nothing is installed; the app ends here",
   "updater: moss-test-feed-seam: not taken (the feed address isn't http://127.0.0.1:<port>/)",
   "updater: moss-test-feed-seam: not taken (the key isn't an Ed25519 public key in base64)",
   "window: the test's size 800x600",
@@ -113,6 +119,8 @@ const KEPT: string[] = [
   "window: a tab's drop opens its session in a window of its own",
   "window: a tab's drop moves its session back to the main window",
   "window: a tab's drop changes nothing",
+  "window: small while an agent works with the screen",
+  "window: at its own size again",
   "window: the kept session windows wait (the session list could not be read)",
   "window: 2 kept session window(s) not opened again (their sessions are gone)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
@@ -187,6 +195,8 @@ const KEPT: string[] = [
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
   "layers: m2 holds unsaved work or an open dialog: acc-mic is placed once it lets go",
   "layers: m74 loaded again, but hasn't drawn all it shows after 5 s: it takes the window all the same",
+  "notify: a click goes to MOSS",
+  "notify: a click goes to MOSS Code, what it was about is gone",
   "test: quit seam asks for a Quit (cancel)",
   "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
@@ -194,6 +204,7 @@ const KEPT: string[] = [
   "unsaved: the engine does not take the report; not sent on this connection",
   "unsaved: the report did not reach the engine; trying again",
   "unsaved: the engine could not be told nothing is held",
+  "unsaved: the engine could not be told that the private chats are closed",
   "layers: m3 (moss/shell) already holds 8 parts, the most it may: a sidebar instance of it gets no part placed and shows its fallback",
   "layers: refused moss/shell: its layer is shell, not sidebar",
   "layers: moss/pill may not place the browser view (it needs the browser capability)",
@@ -219,6 +230,7 @@ const KEPT: string[] = [
   "open: settings network for moss/shell",
   "quit (tray): MOSS Code only (the engine and the host keep working)",
   "quit (signal): the system ends the app (the engine is not told to quit)",
+  "quit (os): the system ends the app (the engine is not told to quit)",
   "quit (menu): handover",
   "browser: the engine starts a tab's stream s1 (video,h264)",
   "float: nothing to show (page)",
@@ -294,6 +306,7 @@ const REDUCED: [string, string][] = [
   [`sealed: answer refused at handler (${SECRET})`, "sealed: answer refused at handler"],
   [`sealed: answer refused (${SECRET})`, "sealed: answer refused (reason not kept)"],
   [`sealed: core refused answer (${SECRET})`, "sealed: the core refused an answer"],
+  ["sealed: the password wasn't taken", "sealed: the password wasn't taken"],
   [`sealed: answer accepted for ${CARD}`, "sealed: an answer was accepted"],
   [`sealed: the key for ${CARD}`, "sealed: the person pressed the key that allows a card"],
   [`sealed: the key for ${CARD} did nothing (its button isn't showing)`, "sealed: the key that allows a card did nothing"],
@@ -333,6 +346,8 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} ${BOT} wants ${SECRET}`, "card: a card (text not kept)"],
   [`router: ${CARD} placed window (moss ${SECRET}) from island`, "router: a card was placed (window)"],
   [`notify: closed (${CARD})`, "notify: closed"],
+  [`notify: a click opened nothing: ${SECRET}`, "notify: a click opened nothing"],
+  [`test: notification ${CARD} pressed`, "test: a notification pressed"],
   [`notify: a headless run shows no notification (${CARD})`, "notify: a headless run shows no notification"],
   [`browser: the tab events refused (${SECRET}); the host's state only`, "browser: the tab events refused; the host's state only"],
   [`browser: shutdown failed: ${SECRET}`, "browser: shutdown failed"],
@@ -345,6 +360,7 @@ const REDUCED: [string, string][] = [
   [`surface: ${BOT}-plugin's settings couldn't be read (${SECRET}); its surfaces that need one stay closed`, "surface: a plugin's settings couldn't be read; its surfaces that need one stay closed"],
   [`surface: a request visible=true,${SECRET} visible=true`, "surface: a request"],
   [`tray: moss/pill#main's command didn't run (${SECRET})`, "tray: a command didn't run"],
+  [`tray: a stop wasn't done (${SECRET})`, "tray: a stop wasn't done"],
   [`tray: none here (${SECRET})`, "tray: none here"],
   [`touches: four-finger tap off (${SECRET})`, "touches: four-finger tap off"],
   [`touches: no add-on (${SECRET}); no four-finger tap`, "touches: no add-on; no four-finger tap"],
@@ -356,6 +372,9 @@ const REDUCED: [string, string][] = [
   [`keys: reading the commands' keys failed: ${SECRET}`, "keys: reading the commands' keys failed"],
   [`keys: moss/shell:new failed: ${SECRET}`, "keys: a command failed"],
   [`keys: a new session didn't open: ${SECRET}`, "keys: a new session didn't open"],
+  [`icon menu: not set (${SECRET})`, "icon menu: not set"],
+  [`icon menu: it didn't open: ${SECRET}`, "icon menu: it didn't open"],
+  [`opened: ${SECRET}`, "opened: what was dropped on the icon or opened with the app didn't reach a message box"],
   [`keys: the engine wasn't told about the key: ${SECRET}`, "keys: the engine wasn't told about the key"],
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
@@ -488,13 +507,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 213, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 10, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 12, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -505,7 +524,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

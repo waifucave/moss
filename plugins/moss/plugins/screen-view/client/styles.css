@@ -152,10 +152,12 @@
   pointer-events: none;
 }
 
+/* The buttons keep their place whatever the numbers beside them say, second by second: where both don't fit on one line the buttons are the upper one, and
+   both stand at the top of theirs. A press that falls across a move of its button presses nothing. */
 .cl-screen__bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
   gap: var(--moss-space-s);
   padding: var(--moss-space-s) var(--moss-space-m);
   color: var(--moss-color-text-muted);
@@ -167,10 +169,11 @@
   flex: 1 1 12em;
   flex-direction: column;
   min-width: 0;
+  padding-block-start: calc(var(--moss-space-xs) + 1px);
   font-variant-numeric: tabular-nums;
 }
 
-/* The words and the buttons stay on one line together, beside the numbers or under them. */
+/* The words and the buttons stay on one line together, beside the numbers or over them. */
 .cl-screen__controls {
   display: flex;
   flex: none;

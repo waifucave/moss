@@ -3,17 +3,21 @@ import SwiftUI
 /// What a card that asks whether an app, or the person's mouse and keyboard, may be used says (`Card.access`): the engine's one question
 /// and its short lines, and what stands for the app where the environment has no icon of it.
 public struct AccessAbout: Hashable, Sendable {
-    public enum Mark: Hashable, Sendable { case app, pointer, browser }
+    public enum Mark: Hashable, Sendable { case app, pointer, browser, lock }
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
+    /// What the engine wants read before the answer (`Card.say.acts`): in view under the sentence.
+    public var open: [String] = []
+    /// What the bot wants to do with it, in one sentence; nil from an engine that doesn't say.
+    public var does: String?
     public var mark: Mark
     /// The app's first letter, on its tile.
     public var letter: String
 
     static let mouseRow = "opensky:foreground"
     static let ownBrowserRow = "opensky:browser-extension"
-    static func mark(row: String?, kind: String? = nil) -> Mark { kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .browser : .app }
+    static func mark(row: String?, kind: String? = nil) -> Mark { row == UnlockCards.row ? .lock : kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .browser : .app }
     static func letter(of name: String) -> String {
         name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased(with: Locale(identifier: "en")) } ?? "?"
     }
@@ -23,12 +27,21 @@ public extension Card {
     /// Nil for any other card, and for a broken one: those keep the ordinary drawing.
     var about: AccessAbout? {
         guard let access, access == "app" || access == "foreground", broken == nil, fields["title"] != nil else { return nil }
+        func words(_ name: String) -> String? { if case .text(let t)? = fields[name], !t.isEmpty { t } else { nil } }
+        let acts = say?.line == nil ? [] : say?.acts ?? []
         var lines: [String] = []
-        if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
+        if let t = words("reason"), !acts.contains("reason") { lines.append(t) }
+        if let say, say.line != nil {
+            let told = say.said.union(["title", "what", "computer", "source", "reason"]).union(acts)
+            for name in fields.keys.sorted() where !told.contains(name) { if let t = words(name) { lines.append(say.labels[name].map { "\($0): \(t)" } ?? t) } }
+        }
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
+        if say?.line != nil, let more = say?.words, !more.isEmpty { lines.append(more) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
-        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
-        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
+        let name = ["Connect ", "Set up "].first { title.hasPrefix($0) }.map { String(title.dropFirst($0.count)) } ?? title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
+        var does: String?
+        if let line = say?.line { does = line } else if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
+        return AccessAbout(question: say?.title ?? title, lines: lines, open: acts.compactMap(words), does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
@@ -73,6 +86,7 @@ struct AppMark: View {
                         case .app: Text(letter).font(.system(size: size * 0.46, weight: .semibold))
                         case .pointer: MossGlyph(.pointer, size: size * 0.56)
                         case .browser: MossGlyph(.window, size: size * 0.56)
+                        case .lock: MossGlyph(.lock, size: size * 0.56)
                         }
                     }
             }
@@ -89,6 +103,13 @@ public extension EnvironmentValues {
     @Entry var cardOpened: () -> Void = {}
 }
 
+/// The field on a card that asks to unlock a screen: whose password, what was wrong with the last one, and where Unlock goes with it.
+struct UnlockEntry {
+    let computer: String
+    let said: String?
+    let enter: (CardOption, _ password: String, _ keep: Bool) -> Void
+}
+
 /// The small card: the icon, one question, "Always allow", and the other answers behind "More options".
 struct AccessCard: View {
     let card: Card
@@ -102,6 +123,14 @@ struct AccessCard: View {
     let onAnswer: (CardOption) -> Void
     let onSettle: () -> Void
     var accent: String?
+    /// Its question stands on it; false: over it, on the line it was opened from.
+    var titled = true
+    /// The password's field, on a card that asks to unlock a screen and has one.
+    var unlock: UnlockEntry?
+    @State private var input = PrivateInput()
+    @State private var keep = true
+    @State private var empty = false
+    @Environment(\.scenePhase) private var phase
     @State private var pressed: Bool?
     /// It just moved as its other answers opened: the second tap of two never lands on an answer.
     @State private var moved = false
@@ -116,18 +145,19 @@ struct AccessCard: View {
     private var rest: [CardOption] { shown.count == card.options.count ? [] : card.options.filter(\.more) }
 
     private var several: Bool { shown.count > 1 && !rest.isEmpty }
-    /// The first answer is the filled one; another in view is plain.
-    private func leads(_ option: CardOption) -> Bool { option.kind == .approve && option.id == shown.first?.id }
+
+    /// Without other answers there can still be more to know.
+    private var opens: Bool { !rest.isEmpty || (about.does != nil && !about.lines.isEmpty) }
 
     @ViewBuilder private var toggle: some View {
-        if !rest.isEmpty {
+        if opens {
             Button {
                 let open = !more
                 withAnimation(.snappy(duration: 0.2)) { pressed = open }
                 if open { cardOpened() }
                 moved = true
             } label: {
-                HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
+                HStack(spacing: 4) { Text(rest.isEmpty ? "Details" : "More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
                     .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -140,11 +170,14 @@ struct AccessCard: View {
             HStack(spacing: 12) {
                 AppMark(icon: icon, mark: about.mark, letter: about.letter)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
-                    ForEach(about.lines, id: \.self) { line in
-                        Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    if titled {
+                        Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                     }
+                    if let does = about.does {
+                        Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true)
+                        small(about.open)
+                    } else { small(about.lines) }
                 }
             }
             if let note {
@@ -154,23 +187,25 @@ struct AccessCard: View {
                 }
             } else {
                 CardAway(card: card)
+                if let unlock { entry(unlock) }
                 if sayWhy, let waitReason {
                     Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 if several {
                     // Two answers in view and more behind: a row is too narrow for them.
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(shown) { answer($0, filled: leads($0), wide: true) }
+                        ForEach(shown) { answer($0, wide: true) }
                         toggle
                     }
                 } else {
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                         toggle
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                        ForEach(shown) { answer($0, filled: leads($0)) }
+                        ForEach(shown) { answer($0) }
                     }
                 }
-                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
+                if more, about.does != nil { small(about.lines) }
+                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, wide: true) } } }
             }
         }
         .task(id: moved) {
@@ -184,15 +219,51 @@ struct AccessCard: View {
         }
     }
 
-    private func answer(_ option: CardOption, filled: Bool, wide: Bool = false) -> some View {
-        let quiet = option.kind == .deny
-        return Button { onAnswer(option) } label: {
-            Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
-                .foregroundStyle(filled ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+    /// What to know about the app, and how far "Always allow" reaches: with the other answers, where the card says what the bot wants.
+    private func small(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(lines, id: \.self) { line in
+                Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .modifier(CardButtonLook(filled: filled, rests: card.away != nil))
-        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
-        .disabled(busy || moved || card.away != nil || !ready(option))
+    }
+
+    @ViewBuilder private func entry(_ unlock: UnlockEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Password for \(Sealed.visible(unlock.computer))").font(.footnote).foregroundStyle(Theme.subtle)
+            PrivateEntryField(input: input, label: "Password for \(unlock.computer)")
+                .privacySensitive()
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Toggle(isOn: $keep) { Text("Keep it on \(Sealed.visible(unlock.computer)) for next time").font(.subheadline) }
+                .tint(Theme.switchTint)
+                .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
+            if let why = empty ? "Enter \(unlock.computer)'s password first." : unlock.said {
+                Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
+            }
+        }
+        .disabled(busy)
+        .onChange(of: phase) { _, state in if state != .active { input.clear() } }
+        .onDisappear { input.clear() }
+    }
+
+    private func press(_ option: CardOption) {
+        guard let unlock, option.kind == .approve else { input.clear(); onAnswer(option); return }
+        guard let password = input.take() else { empty = true; return }
+        empty = false
+        unlock.enter(option, password, keep)
+    }
+
+    /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey.
+    private func answer(_ option: CardOption, wide: Bool = false) -> some View {
+        let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
+        return Button { press(option) } label: {
+            Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
+                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
+        }
+        .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
+        .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
+        .disabled(rests)
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }
 }

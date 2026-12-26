@@ -36,7 +36,11 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
     /** The model its runs go on and its effort; null: its bot's own. */
-    val model: String? = null, val effort: String? = null) {
+    val model: String? = null, val effort: String? = null,
+    /** Its bot made it by itself: why, in the bot's words. */
+    val own: String? = null,
+    /** Its runs of the last 30 days, and how many brought something. */
+    val runs: Int? = null, val brought: Int? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
@@ -83,8 +87,37 @@ data class AskedQuestion(
     val closing: Boolean = false,
     /** Every question of the call, in order. */
     val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+    /** What the person gave for a coding session's question that is over, drawn in its own row (none given: an empty list). None for a
+     *  bot's, whose answer is the person's own message. */
+    val given: List<QuestionAnswer>? = null,
 ) {
-    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+    /** [multi]: several choices may be taken. */
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList(), val multi: Boolean = false, val plan: String? = null) {
+        /** What was given, as it reads: several choices come as one text, joined with ", " and the person's own words last, and stand here in the
+         *  order they were offered. A choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer. */
+        fun given(answer: String): String {
+            if (plan != null) return when (answer) { AskQuestion.START -> "Started"; AskQuestion.KEEP_PLANNING -> "Kept planning"; else -> answer }
+            fun shown(label: String) = label.replace(Regex("\\s*\\(recommended\\)\\s*$", RegexOption.IGNORE_CASE), "")
+            if (!multi) return if (answer in options) shown(answer) else answer
+            val left = options.filter { it.isNotEmpty() }.sortedByDescending { it.length }.toMutableList()
+            val picked = mutableSetOf<String>()
+            var own: String? = null
+            var rest = answer
+            while (rest.isNotEmpty()) {
+                val label = left.firstOrNull { rest == it || rest.startsWith("$it, ") }
+                if (label == null) { own = rest; break }
+                picked += label; left -= label
+                rest = rest.drop(label.length + 2)
+            }
+            return (options.filter { it in picked }.map(::shown) + listOfNotNull(own)).joinToString(", ")
+        }
+        /** The options an answer names; none when it is the person's own words. */
+        fun picks(answer: String?): List<String> = when {
+            answer == null -> emptyList()
+            answer in options -> listOf(answer)
+            else -> answer.split(", ").let { all -> if (all.all { it in options }) all else emptyList() }
+        }
+    }
 }
 
 /** What the person gave for one question: the answer as they chose or wrote it, with their note under it. */
@@ -147,7 +180,11 @@ data class ChatReplyFile(
     val preview: String? = null,
     /** Its id in the library, when the library keeps it ([KeptFile]). */
     val file: String? = null,
-)
+    /** How large a picture the person sent is shown: its place has that shape before its small picture is here. */
+    val shown: Shown? = null,
+) {
+    data class Shown(val width: Int, val height: Int)
+}
 
 /** Whether a file of a conversation can be opened now (`library.files`). */
 data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
@@ -158,6 +195,15 @@ data class KeptFile(val id: String, val state: State, /** Where it lies; an olde
 /** The person's words without the places of what they attached (`[File #1]`): the cards under them show those. */
 val ChatMessage.wordsAlone: String get() =
     if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
+
+/** One bubble of a message, held to answer it: which [piece] ([ChatMessage.reactions]), and what it says, its own name first where it isn't words. */
+data class HeldBubble(val piece: String, val words: String? = null)
+
+/** Which message one answers, by the ids they have in the conversation; [on]: the bubble of it that was held, none: the message as a whole. */
+data class ReplyLink(val id: String, val thread: String, val said: Said? = null, val on: HeldBubble? = null) {
+    /** How the answered message begins, as it stands now. */
+    data class Said(val mine: Boolean, val text: String, val files: List<String> = emptyList(), val takenBack: Boolean = false)
+}
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
@@ -206,16 +252,46 @@ data class ChatMessage(
     val became: String? = null,
     /** The person sent it from this phone, just now. */
     val sent: Boolean = false,
+    /** Only the bot is told this (how an agent of its fares): its chat leaves it out, it says itself what the person should know. */
+    val forBot: Boolean = false,
+    /** The session of a coding agent the bot started: the message is that session's block. */
+    val opened: String? = null,
+    // In a bot's conversation (an older MOSS says none of it):
+    /** The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's. */
+    val message: String? = null,
+    /** These files were sent with a message, in one: they go when it is taken back. */
+    val withMessage: Boolean = false,
+    /** The message it answers and the first one of that thread of replies (their [id]s), and how the answered one begins, for when it isn't loaded. */
+    val replyTo: String? = null,
+    val thread: String? = null,
+    val replied: ReplyLink.Said? = null,
+    /** The bubble of it that was held. */
+    val repliedOn: HeldBubble? = null,
+    /** The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `replyPieces`; "f1": the file with that `n`). */
+    val reaction: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    /** The bot corrected it; its sender took it back: then nothing of it is here but its place. */
+    val edited: Boolean = false,
+    val takenBack: Boolean = false,
 ) {
     val rowId: String get() = row ?: id
 
+    fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said, repliedOn = to?.on)
+    fun reacted(mine: Boolean, piece: String, emoji: String?): ChatMessage =
+        if (!mine) copy(reaction = emoji) else copy(reactions = if (emoji == null) reactions - piece else reactions + (piece to emoji))
+    fun tookBack(): ChatMessage = ChatMessage(id, role, "", at, device, message = message, replyTo = replyTo, thread = thread, replied = replied, row = row, takenBack = true)
+
+    /** As a bot corrected it: its words, or the line over files it sent without any. */
+    fun corrected(words: String): ChatMessage = if (text.isEmpty() && files.isNotEmpty()) copy(replyCaption = words, edited = true) else copy(text = words, edited = true)
+
     companion object {
+        /** What another bot or a session wrote to it: only the bot is told. */
         fun report(id: String, title: String, text: String, at: Long) =
-            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true, forBot = true)
 
         fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
             val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
-            return report(id, title, text.ifBlank { "No result was returned." }, at)
+            return report(id, title, text.ifBlank { "No result was returned." }, at).copy(forBot = false)
         }
 
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -227,13 +303,24 @@ data class ChatMessage(
         /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
         fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long, agent: String? = null): ChatMessage {
             val title = agentTitle(backend, end)
-            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend)
-            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend, forBot = true)
+            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend, forBot = true)
         }
 
         /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
         fun agentMessage(id: String, backend: String?, text: String, at: Long, agent: String? = null): ChatMessage? =
-            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend)
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend, forBot = true)
+
+        /** An agent that wasn't started (`agent_start_refused`). */
+        fun agentNotStarted(id: String, backend: String, reason: String, at: Long) =
+            ChatMessage(id, MessageRole.note, DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(backend).name, reason), at, backend = backend, forBot = true)
+
+        /** A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat. */
+        fun agentOpened(id: String, session: String, backend: String?, title: String?, at: Long): ChatMessage {
+            fun quoted(s: String) = "\"" + s.map { if (it.isISOControl()) ' ' else it }.joinToString("").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            val name = title?.take(120)?.ifBlank { null } ?: com.waifucave.moss.phone.ui.AgentLook.of(backend).name
+            return ChatMessage(id, MessageRole.agent, "```moss-bot\n{\"type\":\"session\",\"id\":${quoted(session)},\"title\":${quoted(name)}}\n```", at, opened = session)
+        }
 
         /** An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message takes that backend's name; with none it stays "Agent". */
         fun named(messages: List<ChatMessage>): List<ChatMessage> {
@@ -282,7 +369,7 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
         val q = m.question
         if (q != null && q.closing) {
             val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
-            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state)); continue }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given)); continue }
         }
         out.add(m)
     }
@@ -295,6 +382,9 @@ enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped
 
 /** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
 data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
+
+/** Half-open UTF-16 range in the assistant message numbered [seq]. */
+data class InputQuestion(val seq: Long, val start: Long, val end: Long)
 
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
@@ -346,6 +436,11 @@ data class SessionRow(
     val chat: Boolean = false,
     /** Another version of a chat, from a message the person wrote anew. */
     val version: ChatVersion? = null,
+    /** The session it goes on from: it stands under that one until the person puts it elsewhere. */
+    val branchOf: String? = null,
+    /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
+    val startedBy: String? = null,
+    val inputQuestion: InputQuestion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -353,9 +448,13 @@ data class SessionRow(
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     /** The session it stands under: where the person put it, else the one it came from. */
-    val standsUnder: String? get() = if (placed) under else parent
+    val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
+    val isBots: Boolean get() = bot != null && kind == "agent"
+    /** The person can put it under another one: a session in no project, and no chat. */
+    val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The working folder's last component, independent of membership in a named project. A chat has none. */
     val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
@@ -395,6 +494,13 @@ data class CardSay(
     val always: String? = null,
     /** The fields those sentences already say in full: kept behind "Show everything". */
     val said: Set<String> = emptySet(),
+    /** The same in two lines: a short question ("Run a command?"), and who wants what in one sentence. An older engine sends neither. */
+    val title: String? = null,
+    val line: String? = null,
+    /** The fields that always stand open under them: what runs, is written or is sent. */
+    val acts: List<String>? = null,
+    /** That the sentence is the asker's own words about its call. */
+    val words: String? = null,
 )
 
 /**
@@ -445,6 +551,8 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** The session of the coding agent that asks: a press on the card opens it. */
+    val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
     val what: String? get() = text("what")
     private fun text(name: String): String? = (fields[name] as? SealedValue.Text)?.text
@@ -532,11 +640,15 @@ sealed class EngineEvent {
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
-    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it. */
-    data class ReplyBubble(val subject: String, val text: String, val first: Boolean) : EngineEvent()
+    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
+    data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
+    /** A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any. */
+    data class Corrected(val subject: String, val id: String, val text: String) : EngineEvent()
+    /** A reaction to a message already shown (`message_reaction`), the person's own to one piece of it or the bot's; `emoji` `null`: taken back. */
+    data class Reacted(val subject: String, val id: String, val mine: Boolean, val piece: String, val emoji: String?) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
@@ -573,7 +685,9 @@ enum class CardAnswerError { expired, answeredElsewhere }
 class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
-data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false)
+data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false,
+    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null,
+    /** It can hold a side chat beside a session. */ val sideChats: Boolean = false)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(
@@ -721,6 +835,10 @@ data class ComposerOffers(
     /** How many files one message may carry. */
     val fileCount: Int? = null,
     val modes: List<ComposerMode> = emptyList(),
+    /** The session's agent has a plan mode: [PermissionLevel.Plan] can be chosen. */
+    val plans: Boolean = false,
+    /** The levels that mean something else for its agent, by id: the line shown in place of the level's own. */
+    val levelNotes: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
@@ -748,12 +866,18 @@ data class AskQuestion(
         this(callId, listOf(Part(header, text, options, multiSelect)))
 
     /** One question of the call: its header, its text, its options. */
-    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false)
+    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false,
+        /** The finished plan it asks about (markdown): drawn with its two answers (`PlanComposer`). */ val plan: String? = null)
 
     /** `detail` is the option's description and `preview` its preview (a snippet drawn beside it): the computer's text, plain. */
     data class Option(val label: String, val detail: String? = null, val preview: String? = null)
     val id: String get() = callId
 
+    companion object {
+        /** The two answers to a finished plan; words of the person's own mean the second. */
+        const val START = "Start"
+        const val KEEP_PLANNING = "Keep planning"
+    }
 }
 
 /**

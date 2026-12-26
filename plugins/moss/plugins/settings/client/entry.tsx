@@ -14,7 +14,7 @@ import { filesOf, watchCopying, type LibrarySpace } from "./copying";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { type ListedEnvironment, pluginRow, settingsDoor } from "./door";
+import { type ListedEnvironment, pluginRow, settingsDoor, toolChange, type ToolsAnswer, toolsView } from "./door";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
@@ -25,14 +25,11 @@ import { S } from "./strings";
 import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
-/** `tool.permissions`' answer. */
 /** A bot's id as a name when nothing better is known: `alpha` -> `Alpha`, `crew/luna` -> `Luna`. */
 export function botNameOf(id: string): string {
   const last = id.split("/").pop() ?? id;
   return last.length === 0 ? id : last[0]!.toUpperCase() + last.slice(1);
 }
-
-interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
@@ -216,13 +213,13 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
   // A kept card rule names its bot by its id (bots are MOSS's to show; this window reads none of their data).
   const bots: { id: string; name: string }[] = [];
-  // Tools: read when the section is open, and again after each change (a card's rule taken back, a value set).
-  const [toolsRaw, setToolsRaw] = useState<ToolsRaw | undefined>(undefined);
+  // Tools: read when the section or a plugin's page may show them, and again after each change (a card's rule taken back, a value set).
+  const [toolsRaw, setToolsAnswer] = useState<ToolsAnswer | undefined>(undefined);
   const [toolsRev, setToolsRev] = useState(0);
   useEffect(() => {
-    if (section !== "tools" || core === undefined) return;
+    if ((section !== "tools" && section !== "plugins") || core === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<ToolsRaw>)("tool.permissions", {}).then((r) => live && setToolsRaw(r), () => live && setFailure(S.choiceFailed(S.section.tools)));
+    void (core.call as (m: string, p: unknown) => Promise<ToolsAnswer>)("tool.permissions", {}).then((r) => live && setToolsAnswer(r), () => live && setFailure(S.choiceFailed(S.section.tools)));
     return () => { live = false; };
   }, [section, core, toolsRev]);
   // One at a time (spec §5.4): the points' pickers on the Plugins page, read when it opens, after a pick, and after a
@@ -244,17 +241,24 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     if (section !== "keys" || core === undefined || loaded === undefined) return;
     let live = true;
-    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; secret?: string }[] }>;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; reason?: string; secret?: string }[] }>;
     void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
       const connected = a.state === "signed-in";
       // A plugin with several sign-ins (Conversation's live-source keys) names each row by its secret,
       // or every row would read alike and none could be found by its source's name.
       const pluginName = plain(p.name);
       const name = (r.auth?.length ?? 0) > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
-      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn), ...(a.method === "core" && !connected ? { byAccount: { signedIn: a.account !== undefined, waiting: a.state === "refreshing", ...(a.reason !== undefined ? { why: a.reason } : {}) } } : {}) };
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);
+  // One that waits for the person's account goes on once the browser came back: read again meanwhile.
+  const waitsForAccount = section === "keys" && keys?.some((k) => k.byAccount?.waiting === true) === true;
+  useEffect(() => {
+    if (!waitsForAccount) return;
+    const t = setInterval(() => setKeysRev((n) => n + 1), props.accountTimers?.pollMs ?? 2_000);
+    return () => clearInterval(t);
+  }, [waitsForAccount]);
   // Whether this host lets Settings reach the sign-ins: the tab is listed from the first paint (the list never moves under a
   // press), and its buttons come once one read has answered, so a host whose core keeps `plugin.auth.*` to the app's own
   // window shows no button that could only fail.
@@ -291,7 +295,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairingRef = useRef<{ id: string; finishSetup?: () => void } | undefined>(undefined);
   const [removedHere, setRemovedHere] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
   // The ones this environment alone had removed come with the engine's own answer to this page (`devices.manage`), not with every part's list.
-  const readRemoved = (): void => void (core?.call as undefined | ((m: string, p: unknown) => Promise<{ removedHere?: typeof removedHere }>))?.("device.list", {}).then((r) => setRemovedHere(r.removedHere ?? []), () => undefined);
+  const [unconfirmed, setUnconfirmed] = useState<typeof removedHere>([]);
+  const readRemoved = (): void => void (core?.call as undefined | ((m: string, p: unknown) => Promise<{ removedHere?: typeof removedHere; unconfirmed?: typeof removedHere }>))?.("device.list", {}).then((r) => { setRemovedHere(r.removedHere ?? []); setUnconfirmed(r.unconfirmed ?? []); }, () => undefined);
   const refreshDevices = (): void => {
     void api.devices?.list().then((d) => setDevices(d), () => undefined);
     readRemoved();
@@ -409,6 +414,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       environments: environments ?? [],
       changed: () => new Promise<void>((done) => { listRead.current.push(done); setAttachRev((n) => n + 1); }),
       openKey: (id, key) => call("ui.secret", { id, key }),
+      openLink: (url) => void openLink(url),
     });
   }, [core, environments]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
@@ -506,7 +512,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     ],
     ...(botsRun ? { botsRun } : {}),
     devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...filesOf(space, d.name), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
-      ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true }))],
+      ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true })),
+      ...unconfirmed.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), unconfirmed: true }))],
   };
 
   const onChange = (path: string, value: unknown) => {
@@ -708,8 +715,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       {...(core ? { screenCall: (method: string, params: Record<string, unknown> = {}) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
-      {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}
-      {...(core ? { onSetAvailability: (server: string, tool: string | undefined, availability: ToolAvailability) => toolsCall("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }), onSetTool: (server: string, tool: string | undefined, permission: ToolPermission) => toolsCall("tool.setPermission", { server, ...(tool !== undefined ? { tool } : {}), permission }), onTakeBackRule: (server: string, tool: string, bot: string) => toolsCall("tool.takeBackRule", { server, tool, bot }) } : {})}
+      {...(toolsRaw !== undefined ? { tools: toolsView(toolsRaw, (bot) => bots.find((b) => b.id === bot)?.name ?? botNameOf(bot)) } : {})}
+      {...(core ? { onSetAvailability: (server: string, tool: string | undefined, availability: ToolAvailability) => toolsCall("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }), onSetTool: (server: string, tool: string | readonly string[] | undefined, permission: ToolPermission) => toolsCall("tool.setPermission", toolChange(server, tool, permission)), onTakeBackRule: (server: string, tool: string, bot: string | undefined) => toolsCall("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }) } : {})}
       {...(oneRaw !== undefined ? { oneAtATime: oneRaw.points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en })) } : {})}
       {...(core ? { onPickActive: (point: string, entry: { pluginId: string; entryId: string }) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("point.active.set", { point, entry }).then(() => setOneRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.plugins))) } : {})}
     />

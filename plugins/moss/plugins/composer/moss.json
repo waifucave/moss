@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Composer",
-  "description": "The composer: where the user writes to a bot, attaches files, holds to talk and picks the model.",
+  "description": "The message box: write to a bot or an agent, attach files, hold to talk and pick the model.",
   "engines": {
     "moss": "^1.0.0"
   },

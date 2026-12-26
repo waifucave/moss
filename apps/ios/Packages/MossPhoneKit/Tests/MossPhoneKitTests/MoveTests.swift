@@ -74,8 +74,9 @@ import XCTest
         func read(_ json: String) throws -> MoveStand? { try JSONDecoder().decode(MoveStand?.self, from: Data(json.utf8)) }
         XCTAssertNil(try read("null"))
         XCTAssertEqual(try read(#"{"state":"packing","computer":"Laptop","asking":true}"#)?.asking, true)
-        let ready = try XCTUnwrap(try read(#"{"state":"ready","computer":"Laptop","agent":"silent","place":"home/Laptop/projects/shop","worktree":true,"size":12000,"free":2000000000,"things":[{"id":"home/Studio/a.txt","name":"a.txt","kind":"file","size":3,"by":"guess","ticked":false}]}"#))
+        let ready = try XCTUnwrap(try read(#"{"state":"ready","computer":"Laptop","agent":"silent","place":"home/Laptop/projects/shop","worktree":true,"size":12000,"free":2000000000,"left":["Pictures stay."],"things":[{"id":"home/Studio/a.txt","name":"a.txt","kind":"file","size":3,"by":"guess","ticked":false}]}"#))
         XCTAssertEqual(ready.things?.first?.says, "Only named in the conversation")
+        XCTAssertEqual(ready.left, ["Pictures stay."])
         XCTAssertEqual(MoveStand.placeWords(ready.place ?? ""), "projects/shop")
         XCTAssertEqual(try read(#"{"state":"moving","computer":"Laptop","step":"copying","percent":40}"#)?.percent, 40)
         XCTAssertEqual([0, 12_000, 340_000_000, 1_240_000, 2_000_000_000].map(MoveStand.words), ["0 B", "12 KB", "340 MB", "1.2 MB", "2 GB"])

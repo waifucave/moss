@@ -183,7 +183,7 @@ class CardColoursTest {
         assertEquals(listOf("two"), para.styled { it.fontStyle == FontStyle.Italic })
         assertEquals(listOf("code"), para.styled { it.fontFamily == FontFamily.Monospace })
         assertEquals(listOf("https://example.com/x"), para.links())
-        assertTrue("the real host is shown beside a link whose words are not it", para.text.contains("a link (example.com)"))
+        assertTrue("a link shows its words alone", para.text.endsWith("and a link."))
         assertEquals(listOf("note"), text("A note").styled { it.fontWeight == FontWeight.Bold })
         assertEquals(listOf("care"), text("with care").styled { it.fontStyle == FontStyle.Italic })
         assertEquals(listOf("One"), text("One").styled { it.fontWeight == FontWeight.Bold })
@@ -205,7 +205,7 @@ class CardColoursTest {
         draw("""root = Card([List([ListItem("See [the docs](https://example.com/d)", "now", @ToAssistant("see"))])])""")
         val row = text("See the docs")
         assertEquals(emptyList<String>(), row.links())
-        assertTrue(row.text.contains("(example.com)"))
+        assertEquals("See the docs", row.text)
     }
 
     @Test fun aLinkInAPlainListRowIsALink() {

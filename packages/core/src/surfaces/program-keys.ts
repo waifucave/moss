@@ -92,8 +92,8 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     this.#state = read !== undefined && read.v === 1 && typeof read.keys === "object" && Array.isArray(read.revoked) ? read : { v: 1, keys: {}, revoked: [] };
   }
 
-  #save(): void {
-    if (this.#file !== undefined) writeJsonFile(this.#file, this.#state);
+  #save(): Promise<void> {
+    return this.#file === undefined ? Promise.resolve() : writeJsonFile(this.#file, this.#state);
   }
 
   #gone(device: string): boolean {
@@ -111,14 +111,25 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     }
   }
 
-  #set(input: ProgramKeyInput, handOvers?: Stored["handOvers"]): void {
+  /** Taken, and told, once the drive holds it; one it refuses leaves the key as it was. */
+  async #set(input: ProgramKeyInput, handOvers?: Stored["handOvers"]): Promise<void> {
     const record: Stored = {
       program: input.program, publicKey: input.publicKey, held: input.held, ...(input.alg !== undefined ? { alg: input.alg } : {}), registration: input.signature,
       ...(handOvers !== undefined && handOvers.length > 0 ? { handOvers } : {}),
     };
     const keys = (this.#state.keys[input.device] ??= {});
+    const before = keys[input.program];
     keys[input.program] = record;
-    this.#save();
+    try {
+      await this.#save();
+    } catch (err) {
+      if (keys[input.program] === record) {
+        if (before === undefined) delete keys[input.program]; else keys[input.program] = before;
+        void this.#save();
+      }
+      throw err;
+    }
+    if (this.#gone(input.device)) return;
     this.#listeners.emit({ device: input.device, key: strip(record) });
   }
 
@@ -135,7 +146,7 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     await this.#provesItself(input);
     if (input.program === "code" && this.#legacy?.(input.device) !== undefined) throw new ContractError("refused", "MOSS Code's key is this device's single answer key: device.answerKey.set replaces it");
     this.#resets.delete(`${input.device}\n${input.program}`);
-    this.#set(input);
+    await this.#set(input);
   }
 
   async register(input: ProgramKeyInput): Promise<ProgramKeyResult> {
@@ -147,14 +158,14 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
       const until = this.#resets.get(slot);
       if (until !== undefined && this.#now() <= until && !(input.program === "code" && this.#legacy?.(input.device) !== undefined)) {
         this.#resets.delete(slot);
-        this.#set(input);
+        await this.#set(input);
         return { applied: true, reset: true };
       }
       return { applied: false, card: true };
     }
     // The same key again, or the device's single key named again as `code`'s: nothing to keep twice.
     if (held !== undefined && input.program === "code" && this.#legacy?.(input.device) !== undefined) return { applied: true };
-    if (held === undefined || held.held !== input.held || (held.alg ?? "ed25519") !== (input.alg ?? "ed25519")) this.#set(input, this.#state.keys[input.device]?.[input.program]?.handOvers);
+    if (held === undefined || held.held !== input.held || (held.alg ?? "ed25519") !== (input.alg ?? "ed25519")) await this.#set(input, this.#state.keys[input.device]?.[input.program]?.handOvers);
     return { applied: true };
   }
 
@@ -183,7 +194,7 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     if (input.program === "code" && this.#legacy?.(input.device) !== undefined) throw new ContractError("refused", "MOSS Code's key is this device's single answer key: device.answerKey.set replaces it");
     // The chain so far and this step (lane XC, xc-6): the paired computers take the new key by it, with no card.
     const before = this.#state.keys[input.device]?.[input.program]?.handOvers ?? [];
-    this.#set(input, [...before, { from: handOver.from, to: input.publicKey, at: handOver.at, signature: handOver.signature }].slice(-16));
+    await this.#set(input, [...before, { from: handOver.from, to: input.publicKey, at: handOver.at, signature: handOver.signature }].slice(-16));
   }
 
   /** Whether MOSS Code's key on `device` is the device's single answer key (which `device.answerKey.set` replaces). */
@@ -229,7 +240,7 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
   revoked(device: string): void {
     if (!this.#state.revoked.includes(device)) this.#state.revoked.push(device);
     delete this.#state.keys[device];
-    this.#save();
+    void this.#save();
   }
 
   watch(fn: (change: { device: string; key: ProgramKey }) => void): Unsubscribe {

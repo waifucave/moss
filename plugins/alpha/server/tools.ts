@@ -44,7 +44,7 @@ export const STAGE_TOOLS: readonly ToolDef[] = [
     { type: "object", properties: { scene: str("The scene's id.", 32) }, required: ["scene"], additionalProperties: false }),
   tool("set_mood", "Set the mood", `Set the stage's mood, which its light and colour follow. ${OBSERVE_NOTE}`,
     { type: "object", properties: { mood: { type: "string", enum: [...MOODS] } }, required: ["mood"], additionalProperties: false }),
-  tool("pin_note", "Pin a note", `Pin a short note to her stage (a checklist item, a timer's label, a quote), at most 6 at a time. The note gets a short handle (stage_status lists it) to unpin it by; the person sees the note, not the handle. ${OBSERVE_NOTE}`,
+  tool("pin_note", "Pin a note", `Pin a short note to her stage (a checklist item, a timer's label, a quote), at most 6 at a time. The answer gives the note's handle, to unpin it by; the person sees the note, not the handle. ${OBSERVE_NOTE}`,
     { type: "object", properties: { text: str("The note, up to 200 characters.", 200) }, required: ["text"], additionalProperties: false }),
   tool("unpin_note", "Unpin a note", `Take a pinned note off her stage, by its handle (stage_status lists them), or every note with "all". ${OBSERVE_NOTE}`,
     { type: "object", properties: { handle: str("The note's handle (n1, n2, …), or \"all\".", 32) }, required: ["handle"], additionalProperties: false }),
@@ -101,5 +101,7 @@ export async function runStageTool(name: string, args: unknown, store: StageStor
       return text(`MOSS has no tool ${name.slice(0, 64)}.`, true);
   }
   const r = await store.change(change);
-  return r.ok ? { content: [{ type: "text", text: r.said }], ...(r.shown === undefined ? {} : { structuredContent: r.shown }) } : text(r.said, true);
+  // The model unpins by the handle, so it is told it; what the person sees of the call is `shown`.
+  const said = r.ok && r.shown?.kind === "pin" && r.shown.handle !== undefined ? `Pinned as ${r.shown.handle}: ${r.shown.value}` : r.said;
+  return r.ok ? { content: [{ type: "text", text: said }], ...(r.shown === undefined ? {} : { structuredContent: r.shown }) } : text(r.said, true);
 }

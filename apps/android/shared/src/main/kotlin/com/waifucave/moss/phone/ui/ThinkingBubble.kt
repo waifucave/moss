@@ -108,10 +108,10 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         liveRegion = LiveRegionMode.Polite
     }) {
         Box(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
-            .drawBehind { drawRoundRect(c.botBubble, size = drawn().let { if (it.height > 0) it else this.size }, cornerRadius = CornerRadius(20.dp.toPx())) }
+            .drawBehind { drawRoundRect(c.botBubble, size = drawn().let { if (it.height > 0) it else this.size }, cornerRadius = CornerRadius(BUBBLE_RADIUS.toPx())) }
             .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).clearAndSetSemantics {}) {
-            Text(step, Modifier.lit(words, if (c.dark) Color.White else Color.White.copy(alpha = .62f)).fadeEnd(words.layout?.hasVisualOverflow == true).written(words, c.secondary),
-                style = MossType.body, color = c.secondary, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, onTextLayout = { words.layout = it })
+            Text(step, Modifier.lit(words, if (c.dark) Color.White else Color.White.copy(alpha = .62f)).fadeEnd(words.layout?.hasVisualOverflow == true).written(words, c.quiet),
+                style = MossType.chat, color = c.quiet, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, onTextLayout = { words.layout = it })
         }
     }
 }

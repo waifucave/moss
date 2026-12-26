@@ -33,8 +33,14 @@ public struct HostPlugin: Identifiable, Hashable, Sendable {
     public var source: String
     /// It brings a provider's models and nothing else: there are many, and they have a page of their own.
     public var provider: Bool
+    /// What the person does once, by hand, before it works.
+    public var setUp: PluginSetUp?
+    /// One of the person's own apps: macOS asks on the environment before it works.
+    public var macAsks: Bool
 
-    public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false) {
+    public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false,
+                setUp: PluginSetUp? = nil, macAsks: Bool = false) {
+        self.setUp = setUp; self.macAsks = macAsks
         self.id = id; self.name = name; self.state = state; self.enabled = enabled; self.reason = reason; self.source = source; self.provider = provider
     }
 
@@ -68,7 +74,7 @@ public enum ToolAvailability: String, CaseIterable, Hashable, Sendable {
     public var title: String { self == .off ? "Off" : self == .onDemand ? "On demand" : "Always on" }
 }
 
-/// What a card's "Always allow" kept for one bot's use of one tool.
+/// What a card's "Always allow" kept for one bot's use of one tool. An empty `bot` is the person's own coding sessions.
 public struct HostToolRule: Hashable, Sendable {
     public var bot: String
     public var environments: [String]
@@ -85,20 +91,42 @@ public struct HostTool: Identifiable, Hashable, Sendable {
     /// What the plugin itself declares, marked as the default.
     public var declared: ToolAvailability?
     public var isNew: Bool
+    /// Its server marks it as changing nothing. Nil from an engine that doesn't say it, which takes no several tools at once either.
+    public var readOnly: Bool?
     public var rules: [HostToolRule]
-    public init(name: String, title: String, permission: ToolPermission = .ask, availability: ToolAvailability? = nil, declared: ToolAvailability? = nil, isNew: Bool = false, rules: [HostToolRule] = []) {
-        self.name = name; self.title = title; self.permission = permission; self.availability = availability; self.declared = declared; self.isNew = isNew; self.rules = rules
+    public init(name: String, title: String, permission: ToolPermission = .ask, availability: ToolAvailability? = nil, declared: ToolAvailability? = nil, isNew: Bool = false, readOnly: Bool? = nil, rules: [HostToolRule] = []) {
+        self.readOnly = readOnly; self.name = name; self.title = title; self.permission = permission; self.availability = availability; self.declared = declared; self.isNew = isNew; self.rules = rules
     }
 }
 
-/// One plugin's tools (`tool.permissions`).
+/// The tools of one kind: those that only read, or those that can change things.
+public struct HostToolPart: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// Nil where the engine doesn't say which is which: one list with no heading.
+    public var title: String?
+    public var tools: [HostTool]
+    public var permission: ToolPermission? { Set(tools.map(\.permission)).count == 1 ? tools.first?.permission : nil }
+}
+
+/// One plugin's tools (`tool.permissions`), or a connector that lists none until it is connected (`waits`).
 public struct HostToolGroup: Identifiable, Hashable, Sendable {
-    public var id: String { server }
+    public var id: String { waits ? plugin + "/" + name : server }
     public var plugin: String
     public var name: String
     public var server: String
     public var tools: [HostTool]
-    public init(plugin: String, name: String, server: String, tools: [HostTool]) { self.plugin = plugin; self.name = name; self.server = server; self.tools = tools }
+    public var waits: Bool
+    /// Its server says of none of its tools whether it only reads.
+    public var unmarked: Bool
+    public init(plugin: String, name: String, server: String, tools: [HostTool], waits: Bool = false, unmarked: Bool = false) { self.unmarked = unmarked; self.plugin = plugin; self.name = name; self.server = server; self.tools = tools; self.waits = waits }
+    /// Why every tool stands in one group, under a connector that marks none.
+    public var unmarkedLine: String? { unmarked ? "\(name) doesn't say which of its tools only read, so all of them start at Ask." : nil }
+    /// The engine's own two groups, the empty one left out.
+    public var parts: [HostToolPart] {
+        guard tools.allSatisfy({ $0.readOnly != nil }) else { return [HostToolPart(id: "all", title: nil, tools: tools)] }
+        return [HostToolPart(id: "read-only", title: "Read only", tools: tools.filter { $0.readOnly == true }),
+                HostToolPart(id: "can-change", title: "Can change things", tools: tools.filter { $0.readOnly != true })].filter { !$0.tools.isEmpty }
+    }
     /// The value every tool shares, or nil when they are set apart.
     public var permission: ToolPermission? { Set(tools.map(\.permission)).count == 1 ? tools.first?.permission : nil }
     public var availability: ToolAvailability? { Set(tools.map(\.availability)).count == 1 ? tools.first?.availability ?? nil : nil }
@@ -121,8 +149,10 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     public var isCaller: Bool
     /// When it was paired.
     public var added: Int64?
-    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil) {
-        self.added = added
+    /// Named in the environment's list, but never confirmed by its MOSS: not let in.
+    public var isUnconfirmed: Bool
+    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil, isUnconfirmed: Bool = false) {
+        self.added = added; self.isUnconfirmed = isUnconfirmed
         self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen; self.isCaller = isCaller
     }
 
@@ -134,6 +164,7 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     /// In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove
     /// itself. An environment from before the group makes another one the main one from that one's page.
     public func offers(in devices: [HostDevice]) -> [Offer] {
+        if isUnconfirmed { return [.remove] }
         guard devices.contains(where: \.isCaller) else {
             return (kind == .environment && !isMain ? [.makeMain] : []) + (isSelf ? [] : [.remove])
         }
@@ -152,21 +183,55 @@ public struct SavedSecret: Identifiable, Hashable, Sendable {
     public static func named(_ name: String) -> Bool { name.range(of: "^[A-Za-z0-9._-]{1,96}$", options: .regularExpression) != nil }
 }
 
-/// A provider that takes a key and has none yet (`plugin.auth.list`).
+/// A provider that takes a key and has none yet (`plugin.auth.list`), or one that is turned on on a computer.
 public struct KeylessProvider: Identifiable, Hashable, Sendable {
     public var id: String { "\(plugin)#\(index)" }
     public var plugin: String
     public var index: Int
     public var name: String
-    public init(plugin: String, index: Int, name: String) { self.plugin = plugin; self.index = index; self.name = name }
+    public var onComputer: Bool
+    public init(plugin: String, index: Int, name: String, onComputer: Bool = false) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer }
 }
 
-/// One of a plugin's sign-ins that takes a key.
+/// The connector whose page a yes opens, and the other environment it is on; nil for the one this phone is with.
+public struct SetUpPlace: Hashable, Sendable, Identifiable {
+    public var plugin: String
+    public var there: String?
+    public var id: Self { self }
+    public init(plugin: String, there: String? = nil) { self.plugin = plugin; self.there = there }
+}
+
+/// How a connector is set up by hand (`plugin.list`'s `setUp`): its steps, the id its card names it by, and whether a sign-in follows, which ends on
+/// the environment and so is made there.
+public struct PluginSetUp: Hashable, Sendable {
+    public struct Step: Hashable, Sendable {
+        public var text: String
+        /// The maker's page, for the phone's browser.
+        public var page: URL?
+        public init(text: String, page: URL? = nil) { self.text = text; self.page = page }
+    }
+    public var steps: [Step]
+    public var connector: String
+    public var signIn: Bool
+    public init(steps: [Step], connector: String, signIn: Bool = false) { self.steps = steps; self.connector = connector; self.signIn = signIn }
+}
+
+/// One of the sign-ins that follow, as the environment has it now.
+public struct ServiceSignIn: Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var name: String?
+    public var signedIn: Bool
+    public var words: String
+    public init(id: Int, name: String?, signedIn: Bool, words: String) { self.id = id; self.name = name; self.signedIn = signedIn; self.words = words }
+}
+
+/// One of a plugin's sign-ins that takes a key, or that only a computer can do (`core`: with the person's MOSS account).
 public struct KeySignIn: Hashable, Sendable {
     public var index: Int
     public var secret: String?
     public var stored: Bool
-    public init(index: Int, secret: String? = nil, stored: Bool = false) { self.index = index; self.secret = secret; self.stored = stored }
+    public var onComputer: Bool
+    public init(index: Int, secret: String? = nil, stored: Bool = false, onComputer: Bool = false) { self.index = index; self.secret = secret; self.stored = stored; self.onComputer = onComputer }
 }
 
 /// A read rule, as the place it names (`~/Private`).
@@ -194,6 +259,8 @@ public struct HostSettingsNotOffered: Error, Equatable, Sendable {
 }
 /// A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said.
 public struct NotSaved: Error, Equatable, Sendable { public init() {} }
+/// The environment's MOSS is too old to take a key for a setting. Nothing was sent.
+public struct KeyNeedsUpdate: Error, Equatable, Sendable { public init() {} }
 
 // MARK: The calls
 
@@ -223,20 +290,23 @@ private struct Lossy<T: Decodable>: Decodable {
 /// The answers as the engine sends them.
 private enum Wire {
     struct Icon: Decodable { let png: String? }
-    struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
-    struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
-    struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
+    struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]?; let setUp: SetUp?; let macAsks: Bool? }
+    struct SetUp: Decodable { let steps: Lossy<Step>; let connector: String; let signIn: Bool? }
+    struct Step: Decodable { let text: Words; let url: String? }
+    struct PluginList: Decodable { let plugins: Lossy<PluginRow>; let computer: String? }
+    struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String?; let name: String?; let account: String?; let reason: String? }
     struct SignInList: Decodable { let auth: Lossy<SignInRow> }
-    struct RuleRow: Decodable { let bot: String; let computers: [String] }
-    struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let cardRules: Lossy<RuleRow> }
-    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let tools: Lossy<ToolRow> }
-    struct GroupList: Decodable { let plugins: Lossy<GroupRow> }
+    struct RuleRow: Decodable { let bot: String?; let computers: [String] }
+    struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let readOnly: Bool?; let cardRules: Lossy<RuleRow> }
+    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let unmarked: Bool?; let tools: Lossy<ToolRow> }
+    struct WaitingRow: Decodable { let pluginId: String; let name: String }
+    struct GroupList: Decodable { let plugins: Lossy<GroupRow>; let unconnected: Lossy<WaitingRow>? }
     struct MutedList: Decodable { let muted: [String] }
     struct RuleList: Decodable { let rules: [String] }
     struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
     struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let addedAt: Double?; let isCaller: Bool? }
-    struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
+    struct DeviceList: Decodable { let devices: Lossy<DeviceRow>; let unconfirmed: Lossy<DeviceRow>? }
     struct Instructions: Decodable { let text: String }
 }
 
@@ -255,10 +325,14 @@ public extension HostRequest where Answer == Void {
     static func setTool(server: String, tool: String?, permission: ToolPermission) -> Self {
         change("tool.setPermission", ["server": server, "permission": permission.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
     }
+    /// Several at once, one of the two groups say.
+    static func setTools(server: String, tools: [String], permission: ToolPermission) -> Self {
+        change("tool.setPermission", ["server": server, "permission": permission.rawValue, "tools": tools])
+    }
     static func setTool(server: String, tool: String?, availability: ToolAvailability) -> Self {
         change("tool.setAvailability", ["server": server, "availability": availability.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
     }
-    static func takeBack(server: String, tool: String, bot: String) -> Self { change("tool.takeBackRule", ["server": server, "tool": tool, "bot": bot]) }
+    static func takeBack(server: String, tool: String, bot: String) -> Self { change("tool.takeBackRule", ["server": server, "tool": tool].merging(bot.isEmpty ? [:] : ["bot": bot]) { a, _ in a }) }
 }
 
 public extension HostRequest where Answer == HostOutcome {
@@ -270,7 +344,8 @@ public extension HostRequest where Answer == HostOutcome {
             return .applied
         }
     }
-    static func setPlugin(_ id: String, enabled: Bool) -> Self { change("plugin.setEnabled", ["id": id, "enabled": enabled]) }
+    /// `there`: another environment of the person's, by name; nil for the one this phone is with.
+    static func setPlugin(_ id: String, enabled: Bool, there: String? = nil) -> Self { change("plugin.setEnabled", ["id": id, "enabled": enabled].merging(there.map { ["computer": $0] } ?? [:]) { a, _ in a }) }
     /// A plain field that asks on a card first. A key never goes this way.
     static func setField(plugin: String, key: String, value: SettingValue) -> Self {
         let v: Any
@@ -312,12 +387,33 @@ public extension HostRequest where Answer == Data? {
 }
 
 public extension HostRequest where Answer == [HostPlugin] {
-    static var plugins: Self {
-        make("plugin.list") { data, visible in
-            return try JSONDecoder().decode(Wire.PluginList.self, from: data).plugins.rows.compactMap { r in
+    static var plugins: Self { plugins(there: nil) }
+    /// One environment's plugins. An older MOSS answers with its own whoever was asked for: that is no answer here.
+    static func plugins(there: String?) -> Self {
+        make("plugin.list", there.map { ["computer": $0] } ?? [:]) { data, visible in
+            let read = try JSONDecoder().decode(Wire.PluginList.self, from: data)
+            if let there, read.computer != there { throw HostSettingsNotOffered() }
+            return read.plugins.rows.compactMap { r in
                 guard let state = HostPlugin.State(rawValue: r.state), visible(r.id) == r.id else { return nil }
                 let name = visible(r.name.text)
-                return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"])
+                return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"],
+                                  setUp: r.setUp.map { up in
+                                      PluginSetUp(steps: up.steps.rows.map { .init(text: visible($0.text.text), page: $0.url.flatMap(page)) }, connector: up.connector, signIn: up.signIn == true)
+                                  }, macAsks: r.macAsks == true)
+            }
+        }
+    }
+}
+
+/// A step's page opens in the browser: a web address, nothing else.
+private func page(_ url: String) -> URL? { URL(string: url).flatMap { $0.scheme == "https" && $0.host != nil ? $0 : nil } }
+
+public extension HostRequest where Answer == [ServiceSignIn] {
+    static func serviceSignIns(_ plugin: String, there: String? = nil) -> Self {
+        make("plugin.auth.list", ["id": plugin].merging(there.map { ["computer": $0] } ?? [:]) { a, _ in a }) { data, visible in
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method != "api-key" && $0.method != "core" }.map { r in
+                let words = r.state == "signed-in" ? r.account.map(visible) ?? "Signed in" : r.state == "expired" ? "The sign-in ended" : r.reason.map(visible) ?? "Signed out"
+                return ServiceSignIn(id: r.index, name: r.name.map(visible), signedIn: r.state == "signed-in", words: words)
             }
         }
     }
@@ -326,8 +422,8 @@ public extension HostRequest where Answer == [HostPlugin] {
 public extension HostRequest where Answer == [KeySignIn] {
     static func signIns(_ plugin: String) -> Self {
         make("plugin.auth.list", ["id": plugin]) { data, visible in
-            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method == "api-key" && (0...31).contains($0.index) }
-                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in") }
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { ($0.method == "api-key" || $0.method == "core") && (0...31).contains($0.index) }
+                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in", onComputer: $0.method == "core") }
         }
     }
 }
@@ -335,16 +431,18 @@ public extension HostRequest where Answer == [KeySignIn] {
 public extension HostRequest where Answer == [HostToolGroup] {
     static var tools: Self {
         make("tool.permissions") { data, visible in
-            return try JSONDecoder().decode(Wire.GroupList.self, from: data).plugins.rows.compactMap { g in
+            let answer = try JSONDecoder().decode(Wire.GroupList.self, from: data)
+            let waiting = (answer.unconnected?.rows ?? []).map { HostToolGroup(plugin: $0.pluginId, name: visible($0.name), server: "", tools: [], waits: true) }
+            return answer.plugins.rows.compactMap { g -> HostToolGroup? in
                 guard visible(g.server) == g.server else { return nil }
                 let tools = g.tools.rows.compactMap { t -> HostTool? in
                     guard let permission = ToolPermission(rawValue: t.permission), visible(t.name) == t.name else { return nil }
                     return HostTool(name: t.name, title: visible(t.title ?? t.name), permission: permission, availability: t.availability.flatMap(ToolAvailability.init(rawValue:)),
-                                    declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true,
-                                    rules: t.cardRules.rows.filter { visible($0.bot) == $0.bot }.map { HostToolRule(bot: $0.bot, environments: $0.computers.map(visible)) })
+                                    declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true, readOnly: t.readOnly,
+                                    rules: t.cardRules.rows.filter { visible($0.bot ?? "") == $0.bot ?? "" }.map { HostToolRule(bot: $0.bot ?? "", environments: $0.computers.map(visible)) })
                 }
-                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools)
-            }
+                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools, unmarked: g.unmarked == true)
+            } + waiting
         }
     }
 }
@@ -382,10 +480,11 @@ public extension HostRequest where Answer == [SavedSecret] {
 public extension HostRequest where Answer == [HostDevice] {
     static var devices: Self {
         make("device.list") { data, visible in
-            return try JSONDecoder().decode(Wire.DeviceList.self, from: data).devices.rows.map { r in
+            let list = try JSONDecoder().decode(Wire.DeviceList.self, from: data)
+            return (list.devices.rows.map { ($0, false) } + (list.unconfirmed?.rows ?? []).map { ($0, true) }).map { r, unconfirmed in
                 HostDevice(id: r.id, name: visible(r.name), kind: r.kind == "phone" ? .phone : r.kind == "browser" ? .browser : .environment,
                            apps: (r.apps ?? r.app.map { [$0] } ?? []).compactMap { $0 == "moss" ? .moss : $0 == "code" ? .code : nil },
-                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) })
+                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) }, isUnconfirmed: unconfirmed)
             }
         }
     }

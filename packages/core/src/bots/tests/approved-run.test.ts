@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxPolicy } from "../../contracts/fence";
+import { openEnv } from "../../fence/open-env";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../fence/spawn";
 import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunFence, approvedRunner, linuxPatternReads, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
 import { removeTemps, tempDir } from "./fixtures";
@@ -35,6 +36,11 @@ function setup(answer: (run: FencedRun) => FencedRunResult | Promise<FencedRunRe
 
 const exited = (stdout: string, code = 0): FencedRunResult => ({ kind: "exited", code, stdout, stderr: "", shell: "sh" as never });
 
+test("a command with no sandbox finds the person's signed-in tools and gets nothing else the engine was started with", () => {
+  expect(openEnv({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C", MOSS_HOME: "/m", SOME_API_KEY: "dummy", LANG: "" }))
+    .toEqual({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C" });
+});
+
 describe("an allowed command's run", () => {
   test("runs as the bot's own session, in the recorded folder, with an environment built whole and the limit given", async () => {
     const w = setup(() => exited("hello\n"));
@@ -51,6 +57,29 @@ describe("an allowed command's run", () => {
     // macOS and Linux: no Windows-only settings are passed.
     expect(r.shell).toBeUndefined();
     expect(r.sandbox).toBeUndefined();
+  });
+
+  test.skipIf(process.platform === "win32")("for a bot with no sandbox at its level it runs as the bot's own command would: its environment, any folder; the fenced process isn't asked", async () => {
+    const home = tempDir(), user = tempDir(), elsewhere = tempDir(), s = spawnerOf(() => exited("fenced"));
+    const runner = approvedRunner({
+      spawner: () => s.spawner, open: (j) => j.sessionId === "b_alpha", mossHome: home, userHome: user, os: process.platform === "darwin" ? "macos" : "linux",
+      caller: (j) => ({ kind: "session", sessionId: j.sessionId, sessionKind: "bot", bot: j.bot! }) as never,
+    });
+    const job = (sessionId: string): ApprovedRunJob => ({ sessionId, bot: "alpha", taskId: `apr_${sessionId}`, callId: "call_1", tool: "Bash", command: `echo made > '${elsewhere}/made'; echo "$HOME|$PATH"; exit 3`, cwd: tempDir(), timeoutMs: 60_000, signal: new AbortController().signal });
+    expect(await runner.run(job("b_alpha"))).toEqual({ kind: "exited", code: 3, output: `${user}|${process.env.PATH}\n` });
+    expect([readFileSync(join(elsewhere, "made"), "utf8"), s.runs.length]).toEqual(["made\n", 0]);
+    expect(await runner.run(job("b_other"))).toMatchObject({ output: "fenced" });
+  });
+
+  test.skipIf(process.platform === "win32")("a plugin it moves into the plugins folder is its bot's, as after the bot's own Bash", async () => {
+    const home = tempDir(), user = tempDir(), folder = join(home, "plugins"), drops: string[][] = [];
+    mkdirSync(join(folder, "there-before"), { recursive: true });
+    const runner = approvedRunner({
+      spawner: () => { throw new Error("not asked"); }, open: () => true, mossHome: home, userHome: user, os: process.platform === "darwin" ? "macos" : "linux",
+      caller: (j) => ({ kind: "session", sessionId: j.sessionId, sessionKind: "bot", bot: j.bot! }) as never, pluginDrops: { folder, dropped: (name, bot) => drops.push([name, bot]) },
+    });
+    await runner.run({ sessionId: "b_alpha", bot: "alpha", taskId: "apr_drop", callId: "call_1", tool: "Bash", command: `mkdir '${folder}/greeter' '${folder}/.half'`, cwd: user, timeoutMs: 5_000, signal: new AbortController().signal });
+    expect(drops).toEqual([["greeter", "alpha"]]);
   });
 
   test("on Windows the PowerShell tool runs in PowerShell with the bot's own sandbox settings", async () => {

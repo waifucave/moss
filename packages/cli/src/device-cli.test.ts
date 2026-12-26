@@ -156,7 +156,7 @@ describe("moss device main (lane XC 5c: the person's way back after a main envir
     phone.conn.request = (async (method: string, params?: unknown) => method === "device.list"
       ? { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d3", name: "iPhone", runsCore: false }, { id: "d4", name: "Twin", runsCore: true }, { id: "d5", name: "Twin", runsCore: true }] }
       : list(method, params)) as typeof phone.conn.request;
-    expect((await runDevice(["main", "set", "iPhone"], phone.conn, io(["y"]))).output).toContain("doesn't run the engine");
+    expect((await runDevice(["main", "set", "iPhone"], phone.conn, io(["y"]))).output).toContain("can't run bots");
     expect((await runDevice(["main", "set", "Twin"], phone.conn, io(["y"]))).output).toContain("2 devices are named Twin");
     expect((await runDevice(["main", "set", "Nope"], phone.conn, io(["y"]))).code).toBe(1);
     expect(phone.calls.map((c) => c.method)).not.toContain("main.set");
@@ -208,6 +208,16 @@ describe("moss device list and revoke", () => {
     expect((await runDevice(["add-back", "Old laptop"], d.conn, io(["y"]))).output).toBe("added Old laptop back");
     expect(d.calls.filter((c) => c.method === "device.addBack").map((c) => c.params)).toEqual([{ id: "d7" }]);
     expect((await runDevice(["add-back", "Nope"], d.conn, io(["y"]))).code).toBe(1);
+  });
+
+  test("a device the engine never confirmed is said in the list, and revoke takes it out", async () => {
+    const d = fakeDaemon();
+    d.conn.request = (async (method: string, params?: unknown) => method === "device.list"
+      ? { devices: [{ id: "d1", name: "Server", isThis: true }], unconfirmed: [{ id: "d8", name: "Laptop", kind: "desktop" }] }
+      : (d.calls.push({ method, params }), { applied: true })) as typeof d.conn.request;
+    expect((await runDevice(["list"], d.conn, io([]))).output).toBe("Server (this environment)\nLaptop  desktop  not confirmed, so it isn't let in: pair it again, or `moss device revoke`");
+    expect((await runDevice(["revoke", "Laptop"], d.conn, io(["y"]))).output).toBe("removed Laptop");
+    expect(d.calls).toEqual([{ method: "device.revoke", params: { id: "d8" } }]);
   });
 
   test("an error from the engine is shown plain (control and bidi characters folded)", async () => {

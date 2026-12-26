@@ -11,6 +11,9 @@
 //     the new size, which moves it without a reload;
 //   * no tab wanted, or a frame with no size (a hidden panel), hides what is shown;
 //   * calls go out one after another, so a `hide` is never overtaken by an earlier `show`;
+//   * `onHeld` says which tab the browser has ANSWERED it put in this view, and none from the moment it is sent back: a
+//     tab's own change ("shown") can reach the panel before that answer, and the app takes the device preview's calls
+//     only once it has seen the answer;
 //   * `claim` shows the wanted tab again, when the person uses this panel after another took the live view (R8).
 import { useEffect, useRef } from "react";
 import type { BrowserApi, TabView, Viewport } from "./types";
@@ -29,6 +32,8 @@ export interface LiveViewHandlers {
   onError: (error: unknown) => void;
   /** The tab as the browser says it now, after a `show` or a `hide`. */
   onTab: (tab: TabView) => void;
+  /** The tab this view holds: named once a `show` was answered, null as soon as the tab is sent back. */
+  onHeld?: (id: string | null) => void;
 }
 
 export class LiveView {
@@ -36,6 +41,8 @@ export class LiveView {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  /** Counts the times the shown tab was sent back: the answer to a `show` from before the last one holds nothing. */
+  private sentBack = 0;
 
   constructor(
     private readonly api: Pick<BrowserApi, "show" | "hide">,
@@ -110,16 +117,28 @@ export class LiveView {
     const old = this.shown;
     this.shown = null;
     if (old === null) return;
+    this.sentBack += 1;
+    this.handlers.onHeld?.(null);
     this.enqueue(() => this.api.hide(old.id), () => undefined);
   }
 
   private show(target: LiveTarget): void {
-    this.enqueue(() => this.api.show(target.id, this.view, { width: target.size.width, height: target.size.height }), this.handlers.onError);
+    const sentBack = this.sentBack;
+    this.enqueue(
+      () => this.api.show(target.id, this.view, { width: target.size.width, height: target.size.height }),
+      this.handlers.onError,
+      (tab) => {
+        if (tab.place === "shown" && sentBack === this.sentBack) this.handlers.onHeld?.(tab.id);
+      },
+    );
   }
 
-  private enqueue(call: () => Promise<TabView>, onError: (error: unknown) => void): void {
+  private enqueue(call: () => Promise<TabView>, onError: (error: unknown) => void, answered?: (tab: TabView) => void): void {
     this.chain = this.chain.then(call).then(
-      (tab) => this.handlers.onTab(tab),
+      (tab) => {
+        answered?.(tab);
+        this.handlers.onTab(tab);
+      },
       (error) => onError(error),
     );
   }
@@ -148,7 +167,7 @@ export function useLiveView(
     const controller = new LiveView(
       api,
       view,
-      { onError: (e) => handlersRef.current.onError(e), onTab: (t) => handlersRef.current.onTab(t) },
+      { onError: (e) => handlersRef.current.onError(e), onTab: (t) => handlersRef.current.onTab(t), onHeld: (id) => handlersRef.current.onHeld?.(id) },
       debounceMs,
     );
     live.current = controller;

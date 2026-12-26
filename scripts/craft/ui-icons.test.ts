@@ -8,7 +8,7 @@ import { outline } from "../icon-contours";
 test("the shared Craft control names select MOSS contours, including similar commands", () => {
   const entry = (name: string) => `[[icon]]\nname = "${name}"\n`;
   const commands = commonControls(Object.keys(shared).map(entry).join(""));
-  expect(commands.size).toBe(383);
+  expect(commands.size).toBe(384);
   for (const prefix of ["stroke_join_", "stroke_cap_", "stroke_align_", "crop_overlay_", "keyframe_"]) {
     const icons = [...commands].filter(([key]) => key.startsWith(prefix)).map(([, name]) => name);
     expect(icons.length).toBeGreaterThanOrEqual(3);

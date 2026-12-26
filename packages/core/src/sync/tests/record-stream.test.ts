@@ -504,6 +504,46 @@ describe("only the user's environments take part", () => {
     expect(await l.push("Laptop", [first])).toEqual({ ok: true, took: 0, conflicts: 0 });
   });
 
+  test("a stream that was closed takes nothing: what it had asked for before comes to the one started after it, as its writer's version, not as one of this environment's own", async () => {
+    const w = await world(["A", "B"]);
+    await w.link("A", "B");
+    const a = w.at("A"), b = w.at("B");
+    await b.set("k:a", DUMMY[0]!);
+    await waitFor(() => a.stream.meta("k:a")?.by === b.d.id && a.source.items.get("k:a") === DUMMY[0]);
+    /** `at`'s requests go through `on` first. */
+    const through = (d: ClusterDevice, on: (method: string) => Promise<void>) => {
+      const connect = d.transport.connect.bind(d.transport);
+      d.transport.connect = async (peer) => {
+        const link = await connect(peer);
+        return new Proxy(link, {
+          get: (t, k) => k !== "request" ? Reflect.get(t, k, t) : async (method: string, params: unknown) => { await on(method); return t.request(method, params); },
+        });
+      };
+    };
+    // Each look of A's at what B holds waits until it is let go: the first is the closed stream's, the next the new one's.
+    const held: (() => void)[] = [];
+    through(a.d, async (method) => { if (method === "sync.heads") await new Promise<void>((go) => held.push(go)); });
+    // What B sends of itself finds A stopped.
+    through(b.d, async (method) => { if (method === "sync.push") throw new Error("A is off"); });
+    const before = a.source.applied.length;
+    const late = a.stream.catchUpFrom(b.d.id);
+    await waitFor(() => held.length === 1);
+    a.stream.close();
+    await b.set("k:a", DUMMY[1]!);
+    w.tick();
+    await a.restart();
+    await waitFor(() => held.length === 2);
+    held[0]!();
+    expect(await late).toBe(0);
+    expect(a.source.applied.length).toBe(before);
+    expect(a.source.items.get("k:a")).toBe(DUMMY[0]!);
+    held[1]!();
+    await waitFor(() => a.source.items.get("k:a") === DUMMY[1]);
+    await a.stream.scan();
+    expect(a.stream.meta("k:a")).toEqual(b.stream.meta("k:a")!);
+    expect(a.stream.meta("k:a")?.by).toBe(b.d.id);
+  });
+
   test("forget clears a record quietly: a peer's copy isn't taken back, and a later write here goes past it", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }]);
     const theirs = l.signed("Laptop", "k:a", DUMMY[0]!);

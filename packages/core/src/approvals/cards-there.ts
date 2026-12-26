@@ -11,9 +11,10 @@
 //   decided here.
 // * **Away**: the card stays and says that its environment can't be reached (`away`), and so does an answer. Once a link is back the list is read
 //   again.
-import { Card, CardId, CardOutcome, DeviceId } from "@waifucave/moss-protocol";
+import { Card, CardId, CardOutcome, DeviceId, type CardMeta } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker, ApprovalEvent, CardAnswer, CardRecord } from "../contracts/approval-broker";
+import { cardMetaOf } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { awayWords } from "../links/away";
 import { OlderPlace } from "../agents/older-place";
@@ -87,7 +88,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   /** A card of this environment's that the others show: a bot's, or one of a coding session that is kept here. */
   #mine(card: Card): boolean {
     const v = card.session === undefined ? undefined : this.#links!.host.get(card.session);
-    return card.bot !== undefined || (v !== undefined && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id));
+    return card.bot !== undefined || (v !== undefined && v.private !== true && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id));
   }
 
   async #tell(computer: string): Promise<void> {
@@ -194,6 +195,13 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   }
 
   #emit(e: ApprovalEvent): void { for (const fn of [...this.#listeners]) fn(e); }
+
+  /** What a plugin hears of a card (`cardMetaOf`). Its session is named only where this environment has that session: an agent run here for another
+   *  one's bot is that one's to open. */
+  meta(card: Card): CardMeta {
+    const meta = cardMetaOf(card), { session, ...rest } = meta;
+    return session === undefined || this.#links === undefined || this.#links.host.get(session) !== undefined ? meta : rest;
+  }
 
   cards(): Card[] { return [...this.o.broker.cards(), ...[...this.#shown.values()].map((s) => this.#seen(s))]; }
   get(id: string): CardRecord | undefined {

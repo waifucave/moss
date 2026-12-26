@@ -3,8 +3,7 @@ import OpenUI
 
 // Where a control's `@OpenUrl` goes: a port of the desktop's links.ts (`safeLink`, `targetOf`, `wordsShowTarget`) and
 // components.tsx's `destination`, one rule on every surface: http and https with a host, and mailto. One press opens
-// at most the first link of its plan that may open; the control shows where it goes after its words (a web link's
-// host, a mail link's address) unless they already say it. Markdown's links follow the same rule (`Markdown.isOpenable`).
+// at most the first link of its plan that may open; the control shows its words alone. Markdown's links follow the same rule (`Markdown.isOpenable`).
 //
 // Swift's `URL(string:)` does not parse as the desktop's `new URL()` does, so the rule is written out here, as on Android
 // (VisualLinks.kt): the scheme in lower case, a web address is `//` and a host, the host as a browser writes it (percent
@@ -280,13 +279,8 @@ enum VisualLinks {
         }
     }
 
-    /// Where a press of this control would go: the first `@OpenUrl` step that may open, and where it goes to show
-    /// after `shown` (nil when the words already say it).
-    static func destination(_ plan: OpenUIActionPlan?, shown: String) -> (url: URL, host: String?)? {
-        guard let url = openSteps(plan).lazy.compactMap({ safe($0) }).first else { return nil }
-        let host = target(of: url)
-        return (url, host != nil && !wordsShowTarget(shown, url) ? host : nil)
-    }
+    /// Where a press of this control would go: the first `@OpenUrl` step that may open.
+    static func destination(_ plan: OpenUIActionPlan?) -> URL? { openSteps(plan).lazy.compactMap({ safe($0) }).first }
 
     /// Whether a press may send the person's message: no action (the label is sent), `@ToAssistant`, or a library
     /// action (the desktop's `sends`).

@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Claude Code",
-  "description": "Claude Code, through `claude-agent-acp`, as an agent bots can delegate to.",
+  "description": "Claude Code for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

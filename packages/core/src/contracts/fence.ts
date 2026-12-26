@@ -1136,11 +1136,11 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
 ];
 
 /** `SECRET_READ_PLACES` for `os`, as absolute paths under `home` (the OS's own separators). */
-export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass }[] {
+export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass; /** As the list writes it. */ name: string }[] {
   return SECRET_READ_PLACES.filter((p) => p.os === undefined || p.os.includes(os))
-    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, when: p.when }))
+    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, name: p.path, when: p.when }))
     .filter((p) => p.when === undefined || (secretConditions.get(p.when)?.(p.path) ?? true))
-    .map(({ path, cls }) => ({ path, cls }));
+    .map(({ path, cls, name }) => ({ path, cls, name }));
 }
 
 /** What a fenced call is told, naming the caller's kind: a plugin is told the fence keeps plugins out, a bot (its

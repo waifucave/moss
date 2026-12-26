@@ -28,7 +28,7 @@ extension CodingProjectTests {
         let draft = NewSessionModel(client: client, computer: "Studio", creatingProject: true)
         await draft.open()
         XCTAssertFalse(draft.canStart)
-        XCTAssertTrue(draft.leadHint.contains("by instruction"))
+        XCTAssertTrue(draft.leadHint.contains("asked to hand out the work"))
         draft.typedFolder = "website"
         draft.projectName = "  Shopping cart  "
         XCTAssertTrue(draft.canStart)
@@ -50,6 +50,6 @@ extension CodingProjectTests {
         XCTAssertNil(sessions.sessions.first { $0.id == "c1" }?.codingProject)
         XCTAssertTrue(sessions.sessions.contains { $0.id == id && $0.isProjectLead })
         draft.backend = "moss-code"
-        XCTAssertTrue(draft.leadHint.contains("limits built-in tools"))
+        XCTAssertTrue(draft.leadHint.contains("hands out the work"))
     }
 }

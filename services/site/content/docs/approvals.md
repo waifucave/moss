@@ -15,7 +15,7 @@ A card says who wants to do what, on which environment, and what exactly you're 
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
-**A card finds you.** It shows in the bot's conversation when you're looking at it, in a strip at the top of the window when you're looking at another bot, and on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
+**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and behind the bell at the top right when you're looking at another bot. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
 
 **A card doesn't wait for ever.** If you write to the bot while a card is waiting, the step that asked is stopped and its card is withdrawn. A card from work you didn't start yourself, such as a routine, is refused after 10 minutes with no answer.
 
@@ -64,7 +64,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 - Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
-**At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
+**At every level, fully automatic included,** a bot that wants to raise a level, set a tool to always run, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. The first bot, and others you allow, can change ordinary settings when you ask ([Change settings in conversation](/docs/settings/)).
 
 ## Using your apps
 
@@ -78,6 +78,10 @@ An app that can run commands, such as a terminal, says so on its card. MOSS's ow
 When a bot works on another of your environments, the question comes up where its conversation is and names the environment. The answer is kept on the environment that has the app.
 
 **Settings** → **OpenSky** lists the apps you answered for, each with **Always allow**, **Ask** and **Refuse**. A change there counts at once.
+
+**A locked Mac.** When a bot or an agent needs an app on a Mac that is locked, you get a card: "Unlock Delta?", **Unlock** or **Not now**, every time. The first time it asks for that Mac's password. Leave the switch on and the password stays on that Mac alone, so the next card needs only **Unlock**; turn it off and it is used once. MOSS checks the password first, types it only at that Mac's own lock screen, and locks the Mac again when the bot is done, unless you have started using it. No bot, agent or plugin sees it. **Settings** → **OpenSky** has **Delete** for it. This is new and hasn't been shown end to end yet.
+
+**Seeing apps while your Mac is locked.** macOS lets an app be looked at behind the lock, and its menus be used, but nothing in its windows be clicked or typed in. So bots and agents can still look at the apps you allowed while your Mac is locked; for the rest you get the card above. **Settings** → **OpenSky** → **See apps while this Mac is locked** turns it off. This is new too, and hasn't been shown with a bot yet.
 
 ## The sandbox around commands
 
@@ -108,5 +112,7 @@ The first time Claude Code or Codex needs the adapter MOSS downloads for it from
 ## Coding agents in MOSS Code
 
 Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
+
+A session goes by its environment's level until you give it one of its own: choose **Permission mode** in its menu, or type `/permissions` in its message box. It counts for that session alone.
 
 An agent that has no sandbox on an environment starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

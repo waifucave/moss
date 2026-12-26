@@ -4,6 +4,7 @@ import type { MenuItemConstructorOptions } from "electron";
 import { translate, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { CORE_STRINGS_EN } from "./ui/core-strings";
 import type { PairState } from "./pair/pair";
+import { workLine, type AtWorkRow } from "../../../../packages/app-release/src/menu-work";
 
 export interface TrayActions {
   open(): void;
@@ -17,6 +18,8 @@ export interface TrayActions {
   toggleFourFingerTap?(): void;
   /** Turns the app's one mute over all plugin sound on or off. */
   toggleSoundMute?(): void;
+  /** Stops one that uses this computer now. */
+  stopWork?(session: string): void;
 }
 
 export interface TrayLine {
@@ -36,6 +39,8 @@ export interface TrayState {
   soundMuted?: boolean;
   /** The titles of the surfaces the tap hides and shows; none, and the menu has no tap item. */
   tapTitles?: readonly string[];
+  /** Who uses this computer now: one line each on top, with its Stop. */
+  atWork?: readonly AtWorkRow[];
   /** One line about the pair, when the daemon isn't connected ("Reconnecting…"). */
   status?: string;
   /** The core's strings in the app's language (English until the runtime has them). */
@@ -44,10 +49,21 @@ export interface TrayState {
 
 const ENGLISH: StringTable = { lang: "en", strings: CORE_STRINGS_EN };
 
+/** Both menus' lines about who uses this computer. */
+export function workItems(rows: readonly AtWorkRow[] | undefined, stop: ((session: string) => void) | undefined, t: (key: string, vars?: Record<string, string>) => string): MenuItemConstructorOptions[] {
+  if (rows === undefined || rows.length === 0) return [];
+  const line = (r: AtWorkRow) => workLine(r, (key, vars) => t(`work.${key}`, vars));
+  return [
+    ...rows.map((r): MenuItemConstructorOptions => (r.unreached === true || stop === undefined ? { label: line(r), enabled: false } : { label: line(r), submenu: [{ label: t("work.stop"), click: () => stop(r.session) }] })),
+    { type: "separator" },
+  ];
+}
+
 export function trayMenu(state: TrayState, actions: TrayActions, strings: StringTable = state.strings ?? ENGLISH): MenuItemConstructorOptions[] {
   const t = (key: string, vars?: Record<string, string>) => translate(strings, `moss.core.${key}`, vars);
   return [
     ...(state.status !== undefined ? [{ label: state.status, enabled: false }, { type: "separator" as const }] : []),
+    ...workItems(state.atWork, actions.stopWork?.bind(actions), t),
     { label: t("tray.open"), click: () => actions.open() },
     ...(actions.line !== undefined ? (state.lines ?? []).map((l) => ({ label: l.hidden === undefined ? l.title : t(l.hidden ? "tray.show-item" : "tray.hide-item", { title: l.title }), click: () => actions.line?.(l.ref) })) : []),
     ...(state.fourFingerTap !== undefined && (state.tapTitles?.length ?? 0) > 0 && actions.toggleFourFingerTap !== undefined ? [{ label: t("tray.four-finger-tap", { titles: state.tapTitles!.join(", ") }), type: "checkbox" as const, checked: state.fourFingerTap, click: () => actions.toggleFourFingerTap?.() }] : []),
@@ -71,7 +87,7 @@ export function pairStatusLine(s: PairState, stuck: boolean): string | undefined
     case "reconnecting": return "Reconnecting to MOSS…";
     case "unavailable": return stuck ? "MOSS Code isn't running" : "Starting MOSS…";
     case "starting-daemon": return "Starting MOSS…";
-    case "unverified": return "Can't verify the MOSS daemon";
+    case "unverified": return "MOSS Code can't connect safely. Quit it and open it again.";
     default: return undefined;
   }
 }

@@ -135,8 +135,7 @@ for (const level of [DEFAULT_LEVEL, "automatic"] as const) {
         expect(readFileSync(join(dst.home, "proj", name))).toEqual(data);
         expect(t.decisions() - decisions).toBe(inbound ? 1 : 0);
         expect(t.cards() - before).toBe(level === "automatic" ? 0 : 1);
-        expect(t.textOf(r)).toContain(`${data.length} bytes`);
-        expect(t.textOf(r)).toMatch(/seconds .*MB\/s/);
+        expect(t.textOf(r)).toBe(`Copied (${data.length} bytes):\n${input.to}`);
         if (level === "automatic") continue;
         t.phone.deny = true;
         const no = await t.call("transfer_files", { ...input, to: input.to + ".denied" });

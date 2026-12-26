@@ -1,7 +1,7 @@
 // WS-21 L3.3 (spec §3.1, §3.8): feature detection of the run-home router, and the ONE disposal rule both
 // legs apply when an incarnation ends.
 import { describe, expect, test } from "bun:test";
-import { disposeFailedRunHome, linkedRunHomeBuilder, routerSupportsRunHome, runHomeHandleOf, runHomeReportSummary, settleRunHome } from "../../src/runtime-sdk/run-home-support";
+import { disposeFailedRunHome, linkedRouterSupportsRunHome, linkedRunHomeBuilder, routerSupportsRunHome, runHomeHandleOf, runHomeReportSummary, settleRunHome } from "../../src/runtime-sdk/run-home-support";
 import type { RunHome } from "../../src/runtime-sdk/host";
 
 const stub = (onDispose: () => void, failDispose = false): RunHome => ({
@@ -16,6 +16,8 @@ describe("feature detection", () => {
   test("the linked router's builder agrees with the module's own export", async () => {
     const linked = routerSupportsRunHome(await import("../../src/runtime-sdk/host"));
     expect(linkedRunHomeBuilder() !== undefined).toBe(linked);
+    // The answer the path helpers take from a file of its own, so that no thread of the engine loads the host for it.
+    expect(linkedRouterSupportsRunHome()).toBe(linked);
   });
 
   test("runHomeHandleOf needs BOTH run-home members of a router handle", () => {

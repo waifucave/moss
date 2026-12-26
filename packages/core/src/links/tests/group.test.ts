@@ -24,6 +24,7 @@ import { eligibleVoters } from "../group";
 import { groupKeyRef, HandshakeClient, removeStatement } from "../handshake";
 import { startFakeHandshake, type FakeHandshake, type FakeHandshakeOptions } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
+import { slowDrive } from "../testing";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 
 const clock = new SystemClock();
@@ -327,6 +328,28 @@ describe("voters and the quorum (lane I's proposal)", () => {
     }
     expect(seen).toEqual(["a device this environment doesn't know", "a device this environment doesn't know", "a device this environment doesn't know", "a device this environment doesn't know", "Spare", "MacBook \u{1F468}\u200D\u{1F469}"]);
   }, 40_000);
+
+  test("with a slow drive, a device removed while its pairing is still being written down: the others vote on it as on any other", async () => {
+    const hs = service({ voteAfterMs: 0 });
+    const net = new MemoryNetwork();
+    const [a, b, c, d] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server"), await daemon(net, hs, "Mini")];
+    await pair(a, b);
+    await pair(a, c);
+    const g = groupOf(a)!;
+    await waitFor(() => hs.groups.get(g)?.members.size === 3 && a.links.registry.group()!.members[c.links.key.id] !== undefined);
+    stops.push(slowDrive(300));
+    const view = await a.links.pairing.begin();
+    const joined = await d.links.pairing.join(view.qr!);
+    await waitFor(() => a.links.pairing.get(view.pairingId)?.status === "words");
+    // (Either side may hear that it was removed meanwhile.)
+    void Promise.allSettled([a, d].map((x) => x.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true })));
+    await waitFor(() => a.links.registry.get(d.links.key.id) !== undefined);
+    const out = revokeDevice(a.links.revokeOptions(), d.links.key.id);
+    await answer(b, "device-revoke", true);
+    await answer(c, "device-revoke", true);
+    expect((await out).steps.find((s) => s.step === "handshake-group")).toMatchObject({ ok: true });
+    expect(a.links.registry.group()!.members[d.links.key.id]).toBeUndefined();
+  }, 60_000);
 
   test("removing a member asks the other voters, each by its card: one declines, one agrees, and that's a quorum", async () => {
     const hs = service({ voteAfterMs: 0 });

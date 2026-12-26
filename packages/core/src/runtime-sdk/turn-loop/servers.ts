@@ -11,11 +11,13 @@
 //   A tool the manifest marks `preload` is loaded up front; the rest are on-demand, found through `Glossary`.
 // * The runtime's own copies of these names (`TaskStop`, `SendMessage`, `ListAgents`, `Agent`) are never offered to a
 //   bot's session (driver.ts leaves them out of `tools`), so the plain names never collide.
+import { pageResult, type PageResult } from "../../mcp-apps/bridge";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
 import type { HereJudge } from "../../tree/here-judge";
+import { actsOnScreen, endedByPause, type ActGate } from "./held-acts";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
 export interface CoreToolDef {
@@ -93,12 +95,14 @@ export interface BotMcpServer {
   /** The computers it runs on, for a local server. */
   computers?: readonly string[];
   reachable?: boolean;
+  /** Home has it too (`PluginMcp.remoteOnly`): one of the person's own apps, here for the other computers that have it. */
+  home?: true;
 }
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
   /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean; /** Who asks can be shown a tool's page, now (`McpCallContext.pages`). */ pages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown; _meta?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -195,7 +199,9 @@ export function routedMcpServer(o: {
   displays?: { put(callId: string, result: { isError?: unknown; structuredContent?: unknown }): void; drop(callId: string): void };
   /** MCP Apps: a call that succeeded, by call id, with the tool and its input, so a tool that names a page can be bound to
    *  its page (`mcp-apps/`); a call that failed or was cancelled is dropped. */
-  apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }): void; drop(callId: string): void };
+  apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): void; drop(callId: string): void };
+  /** The pause, which ends a running computer use call (held-acts.ts); `lifted` as there. */
+  pause?: { gate: ActGate; lifted(signal: AbortSignal | undefined): Promise<boolean> };
 }): McpSdkServerConfigWithInstance {
   const { server } = o;
   const names = new Set(server.tools.map((t) => t.name));
@@ -216,21 +222,28 @@ export function routedMcpServer(o: {
       if (place !== undefined && "line" in place) return text(place.line, true);
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
-        const { result, computer } = await o.runner.run(server.server, name, args, {
-          session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
+        const run = (signal: AbortSignal | undefined) => o.runner.run(server.server, name, args, {
+          session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }),
           ...(here === undefined ? {} : { here }),
           ...(sessionLevel === undefined ? {} : { sessionLevel }),
           ...(place === undefined ? {} : { at: place.at }),
           // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
           inlineImages: true,
         });
+        const ended = o.pause === undefined || !actsOnScreen(server) ? { result: await run(extra?.signal) } : await endedByPause(o.pause.gate, extra?.signal, run, () => o.pause!.lifted(extra?.signal));
+        if ("paused" in ended) {
+          o.displays?.drop(callId);
+          o.apps?.drop(callId);
+          return text(ended.paused, true);
+        }
+        const { result, computer } = ended.result;
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.
         if (extra?.signal?.aborted === true) { o.displays?.drop(callId); o.apps?.drop(callId); }
         else {
           o.displays?.put(callId, result);
           if (result.isError === true) o.apps?.drop(callId);
-          else o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: { content: result.content } });
+          else o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: pageResult(result.content, false, result) });
         }
         return { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
       } catch (err) {

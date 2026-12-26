@@ -25,6 +25,9 @@ export const GONE_BOT_TOOLS: Readonly<Record<string, string>> = {
   EditBotInstructions: "EditBotInstructions is now EditBot, which changes everything about a bot: its bot and instructions fields are the same. Load it with Glossary and call it.",
 };
 
+/** The same for a bot that messages the person with a tool (`bots/messages/`). */
+export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_TOOLS, send_file: "send_file is gone: send files with MessagePerson, in its files." };
+
 /** Answers a call to a tool of `gone` that the session doesn't have (`has`). */
 export function goneToolsHook(gone: Readonly<Record<string, string>>, has: (name: string) => boolean = () => false): HookCallbackMatcher {
   return {

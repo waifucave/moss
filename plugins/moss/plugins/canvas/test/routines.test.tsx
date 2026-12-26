@@ -68,7 +68,7 @@ test("a run that is going on is stopped from its menu, and the times it let pass
   menu("Keep the packages fresh", "Stop this run");
   expect(h.of("stop")).toEqual([waiting]);
   fireEvent.click(screen.getByRole("button", { name: "Runs of Keep the packages fresh" }));
-  expect((await within(row("Keep the packages fresh")).findByRole("button", { name: /Needs you/ })).textContent).toContain("2 times passed over");
+  expect((await within(row("Keep the packages fresh")).findByRole("button", { name: /Needs you/ })).textContent).toContain("2 runs skipped");
   fireEvent.click(within(row("Find flaky tests")).getByRole("button", { name: /^More/ }));
   expect(screen.queryByRole("menuitem", { name: "Stop this run" })).toBeNull();
 });

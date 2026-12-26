@@ -120,6 +120,43 @@ describe("the terminal entry", () => {
     expect(closed).toEqual(["tab_1_x"]);
   });
 
+  test("a terminal on an environment out of reach says so, whether it was open or not, and is joined once that is back", async () => {
+    let up = false, joins = 0;
+    let feed: ((data: string, exited?: { code: number | null }) => void) | undefined;
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async () => ({ terminalId: "never" }),
+        input: async () => { if (!up) throw new Error("Studio can't be reached now, and this session is there."); },
+        join: async () => { joins++; if (!up) throw new Error("Studio can't be reached now, and this session is there."); return { data: "Go on? " }; },
+        onData: (_id, fn) => { feed = fn; return () => { feed = undefined; }; },
+        resize: async () => undefined,
+        close: async () => undefined,
+      },
+    });
+    const runtime = runtimeWith({ api: () => api });
+    const at = (away?: string) => <TestLayer runtime={runtime}><TerminalEntry props={{ session: "code-1", single: { control: { current: null } }, agentTab: { id: "tab_1_x", title: "Sign in", ...(away === undefined ? {} : { away }) } }} /></TestLayer>;
+    const { rerender } = render(at("Studio"));
+    await act(() => settle());
+    expect([screen.queryByRole("log") === null, screen.getByRole("status").textContent]).toEqual([true, "Studio can't be reached now."]);
+    up = true;
+    rerender(at());
+    await act(() => settle());
+    expect([joins, screen.getByRole("log").textContent, screen.queryByRole("status") === null]).toEqual([2, "Go on? ", true]);
+    // It goes while it is open: what stood there stays, a key gets nowhere and breaks nothing.
+    up = false;
+    rerender(at("Studio"));
+    fireEvent.keyDown(screen.getByRole("log"), { key: "y" });
+    await act(() => settle());
+    expect([screen.getByRole("log").textContent, screen.getByRole("status").textContent]).toEqual(["Go on? ", "Studio can't be reached now."]);
+    // Back, it is told anew, and isn't joined twice.
+    up = true;
+    rerender(at());
+    await act(() => settle());
+    act(() => feed!("\u001b[H\u001b[2JGo on? yes\r\n"));
+    expect([joins, screen.getByRole("log").textContent]).toEqual([2, "Go on? yes\n"]);
+  });
+
   test("a terminal whose shell runs on pipes says so in one line, once, and a console's doesn't", async () => {
     const feeds = new Map<string, (data: string, exited?: { code: number | null }, pipes?: boolean) => void>();
     let n = 0;

@@ -37,10 +37,13 @@ import { AGENT_CANCEL_WAIT_MS, AGENT_COMMANDS_MAX } from "../../contracts/agent-
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { editsOfCall, linesOfCall, type MadeLines } from "../edits";
+import { questionInAsk, readForm, readPage, type AgentForm, type AgentPage, type FormAnswer } from "../agent-questions";
+import { modeAbove, type LevelModes } from "../level-modes";
 import { ownedByMoss } from "../session-options";
 import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
@@ -123,7 +126,9 @@ export interface OpenOptions {
    *  (Claude Code's `permissions.defaultMode`), is switched to the floor's `fallback`, or the session fails `refused`.
    *  Held again at every turn against the level then (`setLevel`). */
   modeFloor?: ModeFloorFor;
-  /** The session's level at its start, for `modeFloor`. */
+  /** Which of the agent's own modes fits each level (its quirks file's `levelModes`); set at the start and by `setLevel`. */
+  levelModes?: LevelModes;
+  /** The session's level at its start, for `modeFloor` and `levelModes`. */
   level?: Level;
   /** How long a mode switch may take to be confirmed (`MODE_CONFIRM_MS`). */
   modeConfirmMs?: number;
@@ -132,6 +137,8 @@ export interface OpenOptions {
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
   scripts?: import("../../projector/script-calls").ScriptCalls;
+  /** A request MOSS has no answer for; it is answered as not supported. */
+  unknownRequest?: (method: string) => void;
   /** What a finished call did to files, for an agent whose updates hold no diff (MOSS's own, `EditWatch`). */
   editsOf?: (toolCallId: string, call: { kind: string; rawInput?: unknown }) => FileEdit[] | undefined;
   /** The lines those edits changed, asked right after `editsOf`. */
@@ -164,7 +171,7 @@ export function floorAllows(floor: ModeFloor, mode: string): boolean {
  *  cancelled, or a session between turns ended. */
 export const MODE_CONFIRM_MS = 5_000;
 
-/** The most permission requests one agent may have open at once; more are refused without a card. */
+/** The most permission requests one agent may have open at once; more wait for their place. */
 export const MAX_OPEN_ASKS = 8;
 /** A tool call's `rawInput` longer than this, as JSON, is kept as a preview. */
 export const MAX_RAW_INPUT_CHARS = 256 * 1024;
@@ -192,12 +199,16 @@ export interface InProcessAgent {
   /** The agent has begun a turn of its own (background work ended), held until one of the session's covers it. */
   onLate(fn: () => void): Unsubscribe;
   hasLate(): boolean;
+  /** The background tasks that answer is about, by id. */
+  lateTasks?(): readonly string[];
   /** The next prompt is only that turn's. */
   takeLate(): void;
   canSteer(): boolean;
   steer(text: string): Promise<SteerOutcome>;
   compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
   contextUsage(): Promise<SessionContextFill | null>;
+  /** The model it was started on, by its key. */
+  model?: string;
 }
 
 /** The request agents take a message mid-turn by; one that has it says so at `initialize`. */
@@ -217,9 +228,14 @@ export function readCommands(raw: unknown): AgentCommand[] {
   return [...out.values()];
 }
 
+/** ACP's plan mode, by the name every agent that has one gives it. */
+const PLAN_MODE = { option: "mode", values: ["plan"] } as const;
+
 export class AcpAgentSession implements AgentSession {
   #saysSteering = false;
   #inProcess: InProcessAgent | undefined;
+  /** The model set since (`setConfig`). */
+  #model: string | undefined;
   #commands: readonly AgentCommand[] = [];
   readonly #quirks: AgentQuirks;
   readonly #clock: Clock;
@@ -238,12 +254,22 @@ export class AcpAgentSession implements AgentSession {
   /** Permission requests waiting on their answer. */
   #asking = 0;
   readonly #readOnlyMode: { option: string; values: readonly string[] } | undefined;
+  /** The mode `setReadOnly` switches to now: the backend's read-only one, or while the session plans the agent's plan mode. */
+  #heldMode: { option: string; values: readonly string[] } | undefined;
+  #planning = false;
   readonly #modeFloor: ModeFloorFor | undefined;
+  readonly #levelModes: LevelModes | undefined;
+  /** The mode it began in, its own default: where it goes back to at a level it lists no mode for. */
+  #ownMode: string | undefined;
+  #levelWork: Promise<void> = Promise.resolve();
   #level: Level | undefined;
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
+  readonly #unknownRequest: OpenOptions["unknownRequest"];
   readonly #away = new Set<string>();
+  /** Agents in the background whose question waits for its place (`MAX_OPEN_ASKS`). */
+  readonly #askNext: (() => void)[] = [];
   readonly #editsOf: OpenOptions["editsOf"];
   readonly #linesOf: OpenOptions["linesOf"];
   readonly #root: string;
@@ -256,6 +282,8 @@ export class AcpAgentSession implements AgentSession {
   /** ACP's session modes (`modes` at `session/new`, `current_mode_update`), for agents that offer no `mode` option. */
   #modes: { available: string[]; current?: string } | undefined;
   #permission: ((ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>) | undefined;
+  #question: ((form: AgentForm, signal: AbortSignal | undefined) => Promise<FormAnswer>) | undefined;
+  #page: ((page: AgentPage, signal: AbortSignal | undefined) => Promise<boolean>) | undefined;
   #turn: Turn | undefined;
   #turnDone: Promise<unknown> | undefined;
   #replaying = false;
@@ -275,11 +303,14 @@ export class AcpAgentSession implements AgentSession {
     this.#lastProgress = opts.clock.now();
     this.#selections = opts.selections ?? { keeper: new UserSelections(), backend: "agent" };
     this.#readOnlyMode = opts.readOnlyMode;
+    this.#heldMode = opts.readOnlyMode;
     this.#modeFloor = opts.modeFloor;
+    this.#levelModes = opts.levelModes;
     this.#level = opts.level;
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
     this.#scripts = opts.scripts;
+    this.#unknownRequest = opts.unknownRequest;
     this.#editsOf = opts.editsOf;
     this.#linesOf = opts.linesOf;
     this.#root = opts.cwd;
@@ -397,6 +428,10 @@ export class AcpAgentSession implements AgentSession {
     this.#permission = fn;
   }
 
+  /** Who answers its questions (`agent-questions.ts`), and its pages to open. With nobody, both are declined. */
+  onQuestion(fn: (form: AgentForm, signal: AbortSignal | undefined) => Promise<FormAnswer>): void { this.#question = fn; }
+  onPage(fn: (page: AgentPage, signal: AbortSignal | undefined) => Promise<boolean>): void { this.#page = fn; }
+
   onEvent(fn: (event: AgentEvent) => void): Unsubscribe {
     return this.#events.add(fn);
   }
@@ -405,7 +440,8 @@ export class AcpAgentSession implements AgentSession {
     const timeoutMs = opts.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
     const init = await this.#call("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      // (Its questions come as forms, which an agent that can't send one leaves out or squeezes into a permission request.)
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {}, url: {} } },
       clientInfo: opts.clientInfo ? { ...CLIENT_INFO, ...opts.clientInfo } : CLIENT_INFO,
     }, timeoutMs);
     opts.mark?.("acp.initialize");
@@ -469,10 +505,13 @@ export class AcpAgentSession implements AgentSession {
     await this.#setBackLeftovers();
     // What the agent chose for a new session, before MOSS sets anything: its own default.
     if (!opts.reattach) this.#ownModel = this.#config.find((c) => (this.#quirks.config.modelOption !== null && c.id === this.#quirks.config.modelOption) || c.category === "model")?.currentValue;
+    this.#ownMode = this.#currentModes()[0];
     if (this.#modeFloor) await this.#holdModeFloor(this.#modeFloor(this.#level));
     if (opts.readOnly) await this.setReadOnly(true);
     if (opts.model !== undefined) await this.setConfig("model", opts.model);
     if (opts.effort !== undefined && !this.#quirks.config.effortInModel) await this.setConfig("effort", opts.effort);
+    // Its mode for the level after its model: some modes are there with some models only (Claude Code's auto).
+    if (this.#levelModes && this.#level !== undefined) await this.#holdLevelModes(this.#levelModes, this.#level);
     opts.mark?.("acp.settings");
     this.#state = "ready";
   }
@@ -547,7 +586,7 @@ export class AcpAgentSession implements AgentSession {
       }
       if (stopReason === "end_turn" && this.#quirks.turns.refusal === "ends-turn" && turn.endedOnRefusal) stopReason = "refusal";
       if (stopReason === "cancelled") this.#closeOpenCalls(turn);
-      return { stopReason, text: turn.text || (errorText ?? ""), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
+      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
     })();
     this.#turnDone = run.catch(() => undefined);
     try {
@@ -579,15 +618,30 @@ export class AcpAgentSession implements AgentSession {
 
   /** MOSS's own agent: what the person says mid-turn and a compaction go to its runtime itself, not over ACP. */
   serveInProcess(o: InProcessAgent): void { this.#inProcess = o; }
+  /** The provider MOSS's own agent asks now; another maker's agent doesn't say. */
+  #asks(): string | undefined {
+    const model = this.#inProcess === undefined ? undefined : this.#model ?? this.#inProcess.model;
+    return model === undefined ? undefined : providerOfModel(model);
+  }
 
   /** The agent the call `id` sent off works in the background from now on, or has ended. */
   agentAway(id: string, on: boolean): void { if (on) this.#away.add(id); else this.#away.delete(id); }
   /** Whether the call `id` is a step of an agent in the background. */
   ofAgentAway(id: string): boolean { const by = this.#scripts?.agentOf(id); return by !== undefined && (this.#away.has(by) || this.ofAgentAway(by)); }
 
+  /** Of a step of an agent in the background: what the session itself did to send it off (its call; of many at once, their task), through the agents that sent
+   *  each other off. */
+  sentOffBy(id: string | undefined): string | undefined {
+    if (id === undefined || !this.ofAgentAway(id)) return undefined;
+    let by = this.#scripts!.agentOf(id)!;
+    for (let up = this.#scripts!.agentOf(by); up !== undefined; up = this.#scripts!.agentOf(by)) by = up;
+    return by;
+  }
+
   /** What `driver.ts` starts a turn for (MOSS's own agent's alone). */
   onLate(fn: () => void): Unsubscribe { return this.#inProcess?.onLate(fn) ?? (() => {}); }
   hasLate(): boolean { return this.#inProcess?.hasLate() ?? false; }
+  lateTasks(): readonly string[] { return this.#inProcess?.lateTasks?.() ?? []; }
 
   /** Compacts the idle conversation now (MOSS's own agent's alone). */
   async compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
@@ -660,6 +714,7 @@ export class AcpAgentSession implements AgentSession {
     const category = option === "model" ? "model" : "thought_level";
     const reported = this.#config.find((c) => c.id === named) ?? this.#config.find((c) => c.category === category);
     await this.#setOption(reported?.id ?? named, value);
+    if (option === "model") this.#model = value;
   }
 
   /** The person's pick of one of the agent's other options (never the model, the effort or the approval level's mode:
@@ -670,7 +725,7 @@ export class AcpAgentSession implements AgentSession {
     const q = this.#quirks.config;
     const option = this.#config.find((c) => c.id === id);
     if (option === undefined) throw new ContractError("refused", `the agent reports no option ${id.slice(0, 64)}`);
-    if (ownedByMoss(option, { modelOption: q.modelOption, effortOption: q.effortOption, ...(this.#readOnlyMode ? { readOnlyOption: this.#readOnlyMode.option } : {}) })) {
+    if (ownedByMoss(option, { modelOption: q.modelOption, effortOption: q.effortOption, ...(this.#levelModes?.options ? { levelOptions: this.#levelModes.options.map((o) => o.id) } : {}), ...(this.#readOnlyMode ? { readOnlyOption: this.#readOnlyMode.option } : {}) })) {
       throw new ContractError("refused", `${id.slice(0, 64)} is changed by MOSS's own control, not here`);
     }
     if (!option.values.includes(value)) throw new ContractError("refused", `${id.slice(0, 64)} has no value ${value.slice(0, 64)}`);
@@ -699,21 +754,33 @@ export class AcpAgentSession implements AgentSession {
    *  when the session started (`acceptEdits` at accept-edits) is switched to the floor's fallback when it drops. */
   async setLevel(level: Level): Promise<void> {
     this.#level = level;
-    if (!this.#modeFloor) return;
-    if (this.#state === "ready" || this.#state === "idle") return this.#holdFloorOrStop();
+    const modes = this.#levelModes;
+    if (!this.#modeFloor && !modes) return;
+    if (this.#state === "ready" || this.#state === "idle") {
+      if (modes) await this.#orStop(() => this.#holdLevelModes(modes, level));
+      if (this.#modeFloor) await this.#holdFloorOrStop();
+      return;
+    }
     // A running turn (the manager pushes a level change straight away): the mode is switched under it, since an agent
     // in a mode the level no longer allows (Claude Code's acceptEdits) would edit without asking until the turn ends.
     // Not confirmed in time, the turn is cancelled; the next turn's floor then ends a session that still hasn't left it.
     if (this.#state === "prompting") {
-      const held = await this.#holdModeFloor(this.#modeFloor(level)).then(() => true, () => false);
+      const held = await (async () => {
+        if (modes) await this.#holdLevelModes(modes, level);
+        if (this.#modeFloor) await this.#holdModeFloor(this.#modeFloor(level));
+      })().then(() => true, () => false);
       if (!held && this.#state === "prompting") await this.cancel();
     }
   }
 
   /** The floor at the current level on a running session: an agent that doesn't leave a refused mode is stopped. */
-  async #holdFloorOrStop(): Promise<void> {
+  #holdFloorOrStop(): Promise<void> {
+    return this.#orStop(() => this.#holdModeFloor(this.#modeFloor!(this.#level)));
+  }
+
+  async #orStop(hold: () => Promise<void>): Promise<void> {
     try {
-      await this.#holdModeFloor(this.#modeFloor!(this.#level));
+      await hold();
     } catch (err) {
       await this.stop().catch(() => {});
       this.#state = "failed";
@@ -741,6 +808,46 @@ export class AcpAgentSession implements AgentSession {
       const timer = setTimeout(() => done(false), this.#modeConfirmMs);
       this.#modeWaiters.add(check);
     });
+  }
+
+  /** Puts the agent into its own mode for `level` (level-modes.ts): the first the agent itself lists and then says it is in. It lists
+   *  none: it goes back to its own default, and MOSS's answers are the level. While it plans or is held at read-only, that mode is
+   *  its. Throws `refused` only where it stays in a mode of a level above this one; anything else costs nothing. */
+  #holdLevelModes(m: LevelModes, level: Level): Promise<void> {
+    // One after another: the level's change and the next turn's start both come here, and the second finds it done.
+    const next = this.#levelWork.catch(() => {}).then(() => this.#setLevelModes(m, level));
+    this.#levelWork = next;
+    return next;
+  }
+
+  async #setLevelModes(m: LevelModes, level: Level): Promise<void> {
+    if (this.#planning || (this.#readOnly && level === "read-only")) return;
+    for (const o of m.options ?? []) {
+      const option = this.#config.find((c) => c.id === o.id);
+      const value = o.values[level]?.find((v) => option?.values.includes(v));
+      if (option === undefined || value === undefined || option.currentValue === value) continue;
+      await this.#setOption(option.id, value);
+      if (this.#config.find((c) => c.id === o.id)?.currentValue !== value && level !== "automatic") throw new ContractError("refused", `the agent didn't confirm its ${o.id.slice(0, 64)} for this level, so its session was ended`);
+    }
+    const offered = this.offeredModes();
+    const wanted = (m.modes?.[level] ?? []).filter((v) => offered.includes(v));
+    const tries = wanted.length > 0 ? wanted : this.#ownMode !== undefined && offered.includes(this.#ownMode) && !modeAbove(m, this.#ownMode, level) ? [this.#ownMode] : [];
+    for (const to of tries) if (await this.#toMode(to)) return;
+    const stays = this.#currentModes().find((v) => modeAbove(m, v, level));
+    if (stays !== undefined) throw new ContractError("refused", `the agent is in its ${stays.slice(0, 64)} mode, which this level doesn't allow, and didn't confirm leaving it, so its session was ended`);
+  }
+
+  /** Switches the agent to `to`; whether it then says that it is in it. */
+  async #toMode(to: string): Promise<boolean> {
+    const option = this.#config.find((c) => c.id === PLAN_MODE.option);
+    if (option !== undefined) {
+      if (option.currentValue !== to) await this.#setOption(option.id, to).catch((err: unknown) => { if (this.#exited || this.#peer.closed) throw err; });
+      return this.#config.find((c) => c.id === option.id)?.currentValue === to;
+    }
+    if (this.#modes?.current === to) return true;
+    const confirmed = this.#confirmMode((v) => v === to);
+    const taken = await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: to }, CONFIG_TIMEOUT_MS).then(() => true, (err: unknown) => { if (this.#exited || this.#peer.closed) throw err; return false; });
+    return taken && confirmed;
   }
 
   /** Holds the floor: a mode it doesn't allow is switched to its fallback (the `mode` config option, whose answer
@@ -772,7 +879,7 @@ export class AcpAgentSession implements AgentSession {
    *  minor 11: MOSS counts on the agent's own word only once it says so). */
   async setReadOnly(on: boolean): Promise<void> {
     if (on === this.#readOnly) return;
-    const mode = this.#readOnlyMode;
+    const mode = this.#heldMode;
     const option = mode ? this.#config.find((c) => c.id === mode.option) : undefined;
     const refuse = (why: string): never => {
       throw new ContractError("refused", `this agent acts without asking and ${why}, so it can't run at read-only`);
@@ -823,6 +930,33 @@ export class AcpAgentSession implements AgentSession {
     this.#readOnly = false;
   }
 
+  /** The modes the agent offers. */
+  offeredModes(): readonly string[] {
+    return this.#config.find((c) => c.id === PLAN_MODE.option)?.values ?? this.#modes?.available ?? [];
+  }
+
+  /** The agent has a plan mode (`session.offers`' `plans`). */
+  get plans(): boolean {
+    return this.offeredModes().includes("plan");
+  }
+
+  /** Into the agent's plan mode, or back to the mode it had: as `setReadOnly` switches, and as strict about the agent saying so itself. */
+  async setPlanning(on: boolean): Promise<void> {
+    if (on === this.#planning) return;
+    if (on) {
+      if (this.#readOnly && !this.#currentModes().includes("plan")) await this.setReadOnly(false);
+      this.#heldMode = PLAN_MODE;
+      await this.setReadOnly(true);
+      // It was in it already (its own default): it goes on in the mode that asks.
+      if (this.#modeBefore === "plan" || this.#modeBefore === undefined) this.#modeBefore = this.offeredModes().includes("default") ? "default" : this.#modeBefore;
+      this.#planning = true;
+      return;
+    }
+    await this.setReadOnly(false);
+    this.#planning = false;
+    this.#heldMode = this.#readOnlyMode;
+  }
+
   async #setOption(id: string, value: string): Promise<void> {
     const persists = this.#quirks.config.choicePersists;
     const { keeper, backend } = this.#selections;
@@ -866,11 +1000,34 @@ export class AcpAgentSession implements AgentSession {
         return { outcome: await this.#onPermission(obj(params)) };
       case "elicitation/create":
       case "session/elicitation":
-        // A URL-mode sign-in would open a browser; form elicitations come with M2's cards. Declined for now.
-        return { action: "decline" };
+        return this.#onElicitation(params);
       default:
+        this.#unknownRequest?.(method);
         throw new RpcError(RPC_METHOD_NOT_FOUND, `MOSS's client doesn't offer ${method}`);
     }
+  }
+
+  /** Waits on `ask` as on a permission's card: the turn's end ends it, and the watchdog doesn't count it. */
+  async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T> {
+    const signal = this.#turn?.abort.signal;
+    if (this.#replaying || signal?.aborted === true) return over;
+    this.#asking++;
+    try {
+      const gone = new Promise<T>((resolve) => signal?.addEventListener("abort", () => resolve(over), { once: true }));
+      return await Promise.race([ask(signal).catch(() => over), gone]);
+    } finally {
+      this.#asking--;
+      this.#askNext.shift()?.();
+      this.#lastProgress = this.#clock.now();
+    }
+  }
+
+  async #onElicitation(params: unknown): Promise<Obj> {
+    const page = readPage(params);
+    if (page !== undefined) return { action: await this.#asked(async (signal) => (await this.#page?.(page, signal)) === true, false) ? "accept" : "decline" };
+    const form = readForm(params);
+    const answer = form === undefined || this.#question === undefined ? { action: "decline" as const } : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
+    return { ...answer };
   }
 
   async #onPermission(params: Obj | undefined): Promise<AgentPermissionAnswer> {
@@ -882,8 +1039,11 @@ export class AcpAgentSession implements AgentSession {
     const names = this.#quirks.permissions.mcpNames;
     // The request's own title and kind (never the merged record's): what the call it names was asked as.
     const own = names ? undefined : this.#mcpCallOf?.(id, { ...(str(toolCall?.["title"]) === undefined ? {} : { title: str(toolCall?.["title"])! }), ...(str(toolCall?.["kind"]) === undefined ? {} : { kind: str(toolCall?.["kind"])! }) });
-    const server = names ? str(at(record, names.server)) : own?.server;
-    const tool = names ? str(at(record, names.tool)) : own?.tool;
+    // (`_meta` is the request's own: what the agent's program says of the call, never kept in the record.)
+    const named = names ? { ...record, _meta: toolCall?.["_meta"] } : undefined;
+    const server = names ? str(at(named, names.server)) : own?.server;
+    const whole = names ? str(at(named, names.tool)) : own?.tool;
+    const tool = server !== undefined && whole?.startsWith(`mcp__${server}__`) === true ? whole.slice(`mcp__${server}__`.length) : whole;
     const ask: AgentPermissionAsk = {
       toolCallId: id,
       toolKind: record.kind,
@@ -893,6 +1053,14 @@ export class AcpAgentSession implements AgentSession {
       options,
       paths: pathsOf(record.fields, record.rawInput),
     };
+    // Its own question in a permission request's clothes: no level answers it.
+    const form = questionInAsk(this.#quirks.permissions.questions, ask, { meta: toolCall?.["_meta"], content: toolCall?.["content"] });
+    if (form !== undefined) {
+      const said = this.#question === undefined ? undefined : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
+      const picked = said?.action === "accept" ? options.find((o) => o.optionId === said.content["answer"]) : undefined;
+      const no = options.find((o) => o.kind === "reject_once");
+      return picked !== undefined ? { outcome: "selected", optionId: picked.optionId } : no !== undefined ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" };
+    }
     return this.#judged(record, ask, turn, turn?.abort.signal, false);
   }
 
@@ -929,14 +1097,21 @@ export class AcpAgentSession implements AgentSession {
     return answer.outcome === "selected" && answer.optionId === "allow";
   }
 
+  #askPlace(signal: AbortSignal): Promise<void> {
+    return new Promise((next) => {
+      const over = () => { const at = this.#askNext.indexOf(go); if (at >= 0) this.#askNext.splice(at, 1); next(); };
+      const go = () => { signal.removeEventListener("abort", over); next(); };
+      this.#askNext.push(go);
+      signal.addEventListener("abort", over, { once: true });
+    });
+  }
+
   async #decide(ask: AgentPermissionAsk, signal: AbortSignal | undefined, child = false): Promise<AgentPermissionAnswer> {
     const { options } = ask;
     let answer: AgentPermissionAnswer = { outcome: "cancelled" };
-    if (this.#asking >= MAX_OPEN_ASKS) {
-      // A flood: refused without a card (review 12).
-      const reject = options.find((o) => o.kind === "reject_once");
-      answer = reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    } else if (this.#permission && signal && !signal.aborted && !this.#replaying) {
+    // Many at once: each waits for its place among the open ones, so no more than so many cards stand, and none is refused for the crowd.
+    while (this.#asking >= MAX_OPEN_ASKS && signal?.aborted === false) await this.#askPlace(signal);
+    if (this.#permission && signal && !signal.aborted && !this.#replaying) {
       const cancelled = new Promise<AgentPermissionAnswer>((resolve) => {
         signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
       });
@@ -946,6 +1121,7 @@ export class AcpAgentSession implements AgentSession {
         answer = await Promise.race([request.catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
       } finally {
         this.#asking--;
+        this.#askNext.shift()?.();
         // The stall window starts again from the answer: the wait was the user's, not the agent's.
         this.#lastProgress = this.#clock.now();
       }
@@ -1043,7 +1219,11 @@ export class AcpAgentSession implements AgentSession {
             this.#modes.current = id;
             for (const w of [...this.#modeWaiters]) w();
             // The agent left its read-only mode on its own: MOSS no longer counts on it.
-            if (this.#readOnly && !this.#readOnlyMode?.values.includes(id)) this.#readOnly = false;
+            if (this.#readOnly && !this.#heldMode?.values.includes(id)) {
+              this.#readOnly = false;
+              this.#planning = false;
+              this.#heldMode = this.#readOnlyMode;
+            }
           }
         }
         return;

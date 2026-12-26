@@ -14,7 +14,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { UsageRow, UsageSource } from "@waifucave/moss-protocol";
+import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
+import { ownDay } from "@waifucave/moss-protocol/own-day";
 import { ContractError } from "../contracts/common";
 
 export const LEDGER_SCHEMA_VERSION = 1;
@@ -34,6 +35,8 @@ export interface LedgerRowInput {
   model?: string;
   bot?: string;
   session?: string;
+  /** `own`: a bot's turn nobody asked for (bots/own-work.ts). */
+  kind?: "own";
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
@@ -47,7 +50,7 @@ export interface LedgerCursor {
   ts: number;
 }
 
-export type UsageGroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
+export type UsageGroupBy = "source" | "model" | "bot" | "computer" | "day" | "session" | "kind";
 
 export interface UsageTotals {
   rows: number;
@@ -80,6 +83,7 @@ interface DbRow {
   model: string | null;
   bot: string | null;
   session: string | null;
+  kind: string | null;
   input: number;
   output: number;
   cache_read: number | null;
@@ -103,6 +107,8 @@ function decodeCursor(cursor: string): { at: number; n: number } {
   throw new ContractError("invalid", "not a usage cursor");
 }
 
+const READ_ANEW = "SUM(input) + COALESCE(SUM(cache_write), 0)";
+
 export class UsageLedger {
   readonly computer: string;
   /** This file's own id, part of every row's id. */
@@ -111,13 +117,13 @@ export class UsageLedger {
   readonly #wal: string;
   #flushing: Promise<void> | undefined;
   #again = false;
-  readonly #day: Intl.DateTimeFormat;
+  readonly #timeZone: string | undefined;
   /** Who hears that rows were added (`watch`), with the earliest `at` among them. */
   readonly #watchers = new Set<(since: number) => void>();
 
   constructor(opts: { path: string; computer: string; timeZone?: string }) {
     this.computer = opts.computer;
-    this.#day = new Intl.DateTimeFormat("en-CA", { timeZone: opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    this.#timeZone = opts.timeZone;
     mkdirSync(dirname(opts.path), { recursive: true });
     this.#db = new Database(opts.path, { create: true });
     this.#db.exec("PRAGMA journal_mode = WAL");
@@ -148,6 +154,8 @@ export class UsageLedger {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       PRAGMA user_version = ${LEDGER_SCHEMA_VERSION};
     `);
+    // (Added later, and by name: a MOSS from before it goes on reading and writing the file.)
+    if (!(this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).some((c) => c.name === "kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
     this.#db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('database', $v)").run({ $v: randomBytes(6).toString("hex") });
     this.database = (this.#db.query("SELECT value FROM meta WHERE key = 'database'").get() as { value: string }).value;
   }
@@ -176,8 +184,8 @@ export class UsageLedger {
   /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
    *  rows it added. */
   add(rows: readonly LedgerRowInput[], ...cursors: readonly (LedgerCursor & { session: string })[]): UsageRow[] {
-    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, input, output, cache_read, cache_write, cost_usd)
-      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $input, $output, $cacheRead, $cacheWrite, $cost)`);
+    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd)
+      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
     const added: UsageRow[] = [];
     this.#db.transaction(() => {
@@ -186,7 +194,7 @@ export class UsageLedger {
         if (r.costUsd !== undefined && !(Number.isFinite(r.costUsd) && r.costUsd >= 0)) throw new ContractError("invalid", `usage row ${r.dedupe}: a cost is a non-negative number`);
         const res = insert.run({
           $id: `pending:${r.dedupe}`, $dedupe: r.dedupe, $computer: this.computer, $source: r.source, $at: r.at,
-          $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null,
+          $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null, $kind: r.kind ?? null,
           $input: r.inputTokens, $output: r.outputTokens, $cacheRead: r.cacheReadTokens ?? null, $cacheWrite: r.cacheWriteTokens ?? null,
           $cost: r.costUsd ?? null,
         });
@@ -196,7 +204,7 @@ export class UsageLedger {
         rename.run({ $id: id, $n: n });
         added.push(toWire({
           n, id, computer: this.computer, source: r.source, at: r.at, provider: r.provider ?? null, model: r.model ?? null,
-          bot: r.bot ?? null, session: r.session ?? null, input: r.inputTokens, output: r.outputTokens,
+          bot: r.bot ?? null, session: r.session ?? null, kind: r.kind ?? null, input: r.inputTokens, output: r.outputTokens,
           cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null,
         }));
       }
@@ -248,21 +256,26 @@ export class UsageLedger {
     return { rows: page.map(toWire), ...(found.length > limit && last ? { next: encodeCursor(last.at, last.n) } : {}) };
   }
 
-  /** Totals over `[from, to)`, grouped (`usage.summary`); `day` is the date in the ledger's time zone. */
-  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
+  /** Totals over `[from, to)`, grouped (`usage.summary`). A group's input is what a model read for the first time, kept in its cache or not:
+   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone. */
+  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
     const where = ["at >= $from", "at < $to"];
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
     if (q.session !== undefined) (where.push("session = $session"), (params.$session = q.session));
+    // Free use beside use of a model nobody has a price for: the 0 would say it was all free, so the group has no cost.
+    const cost = "CASE WHEN SUM(cost_usd) = 0 AND COUNT(cost_usd) < COUNT(*) THEN NULL ELSE SUM(cost_usd) END";
     const out = (rows: { k: string; i: number; o: number; c: number | null }[]) =>
       rows.map((r) => ({ key: r.k, inputTokens: r.i, outputTokens: r.o, ...(r.c === null ? {} : { costUsd: r.c }) }));
     if (q.groupBy === "day") {
       // A day's bounds move with daylight saving, so dates are worked out here, per quarter hour of rows (every time
       // zone's offset is a whole number of quarter hours).
-      const quarters = this.#db.query(`SELECT (at / 900000) AS h, SUM(input) AS i, SUM(output) AS o, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const zone = q.timeZone ?? this.#timeZone;
+      try { ownDay(q.from, zone); } catch { throw new ContractError("invalid", "timeZone is no time zone's name"); }
       const days = new Map<string, { k: string; i: number; o: number; c: number | null }>();
       for (const h of quarters) {
-        const k = this.#day.format(new Date(h.h * 900_000));
+        const k = ownDay(h.h * 900_000, zone);
         const d = days.get(k) ?? { k, i: 0, o: 0, c: null };
         d.i += h.i;
         d.o += h.o;
@@ -272,13 +285,14 @@ export class UsageLedger {
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
     const key = {
-      source: "source",
+      source: `CASE WHEN session = '${PRIVATE_CHATS_USAGE}' THEN session ELSE source END`,
       model: "COALESCE(model, 'unknown')",
       bot: "COALESCE(bot, '-')",
       computer: "computer",
       session: "COALESCE(session, '-')",
+      kind: "COALESCE(kind, '-')",
     }[q.groupBy];
-    return out(this.#db.query(`SELECT ${key} AS k, SUM(input) AS i, SUM(output) AS o, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
   }
 
   /** Everything a bot or a session has used, over all time or a period. */
@@ -305,6 +319,7 @@ function toWire(r: DbRow): UsageRow {
     ...(r.model === null ? {} : { model: r.model }),
     ...(r.bot === null ? {} : { bot: r.bot }),
     ...(r.session === null ? {} : { session: r.session }),
+    ...(r.kind === "own" ? { kind: "own" as const } : {}),
     inputTokens: r.input,
     outputTokens: r.output,
     ...(r.cache_read === null ? {} : { cacheReadTokens: r.cache_read }),

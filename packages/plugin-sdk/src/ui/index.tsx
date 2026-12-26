@@ -6,7 +6,8 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
-import { follow, leave } from "./hand-over";
+import { follow, isLeaving, leave } from "./hand-over";
+import { watchTyping } from "./typing";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -24,7 +25,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
+import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -94,8 +95,9 @@ interface Runtime {
   cards: readonly CardMeta[];
   /** How long a frame stays away from the screen before it sleeps (§5.5). */
   sleepAfterMs: number;
-  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way. */
-  drawn: { waiting: number; told: boolean; timer?: ReturnType<typeof setTimeout> };
+  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way
+   *  (`turn` counts what began to wait: a word on its way from before that counts for nothing, until DRAWN_QUIET_MS after `since`, when nothing waited first). */
+  drawn: { waiting: number; told: boolean; turn: number; since?: number; timer?: ReturnType<typeof setTimeout> };
 }
 
 /** A frame away from the screen this long sleeps (§5.5: "a layer hidden for a while sleeps"). */
@@ -124,7 +126,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
     questions: [],
     cards: [],
     sleepAfterMs: input.sleepAfterMs ?? SLEEP_AFTER_MS,
-    drawn: { waiting: 0, told: false },
+    drawn: { waiting: 0, told: false, turn: 0 },
   };
   runtime = r;
   input.bridge.onMessage((m) => {
@@ -191,8 +193,18 @@ function trackFocus(): void {
     queueMicrotask(restoreFocus);
   });
   typing = follow((el) => { lastFocused = el; });
+  watchTyping((on) => { if (!isLeaving()) rt().bridge.typing?.(on); });
 }
 let typing: ReturnType<typeof follow> | undefined;
+/** What had the keyboard is taken away (a sealed card answered with a press in it): this document has it again, at the element it last had. Nobody left, yet
+ *  without this a key went nowhere and the document read as one nobody looks at, until the next press. */
+function keepFocus(): void {
+  if (typeof document === "undefined" || (document.activeElement !== null && document.activeElement !== document.body)) return;
+  restoreFocus();
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (!document.body.hasAttribute("tabindex")) document.body.tabIndex = -1;
+  document.body.focus({ preventScroll: true });
+}
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -324,14 +336,20 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
 
 /** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
 const DRAWN_SETTLE_MS = 60;
+/** How long new asks put the word off, from when nothing waited first: a conversation an agent is writing in has a new part again and again, and the window
+ *  isn't to stay on its old page for that. */
+const DRAWN_QUIET_MS = 2_000;
 function tellDrawn(r: Runtime): void {
   const d = r.drawn;
   if (d.told || d.waiting > 0) return;
   clearTimeout(d.timer);
+  const { turn } = d, since = (d.since ??= performance.now());
   d.timer = setTimeout(() => {
     // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
     const say = () => {
-      if (d.told || d.waiting > 0) return;
+      // Something waited since: between two of its asks nothing does for a moment, and said then, the window changed to a page whose message box had yet
+      // to come, which found nothing left of the files and the selection in the old one.
+      if (d.told || d.waiting > 0 || (d.turn !== turn && performance.now() - since < DRAWN_QUIET_MS)) return;
       if (typing?.ready() === false) return void setTimeout(say, 100);
       d.told = true;
       r.bridge.reportDrawn?.();
@@ -351,6 +369,7 @@ export function useDrawing(waiting: boolean): void {
     const r = runtime;
     if (!waiting || r === undefined) return;
     r.drawn.waiting++;
+    r.drawn.turn++;
     return () => {
       r.drawn.waiting--;
       tellDrawn(r);
@@ -689,6 +708,11 @@ function trackRect(el: HTMLElement, measure: () => void, gone: () => void, extra
   };
 }
 
+function sameTokens(a: Readonly<Record<string, TokenValue>>, b: Readonly<Record<string, TokenValue>>): boolean {
+  const names = Object.keys(a);
+  return a === b || (names.length === Object.keys(b).length && names.every((n) => a[n] === b[n] || JSON.stringify(a[n]) === JSON.stringify(b[n])));
+}
+
 function InlineItem({ item, parent, spot, spotKey, props, stopped }: { item: Extract<SpotItem, { kind: "inline" }>; parent: Part; spot: string; spotKey: string | undefined; props: unknown; stopped?: ReactNode }) {
   const r = rt();
   // Its own tokens: the descriptor's, then each update the core sends for this mount; none, its parent's. A change of
@@ -699,7 +723,9 @@ function InlineItem({ item, parent, spot, spotKey, props, stopped }: { item: Ext
   useEffect(() => onLayerMessage((m) => {
     if (m.type === "tokens" && m.tokens[item.mount] !== undefined) setOwnTokens(m.tokens[item.mount]!);
   }), [item.mount]);
-  const tokens = ownTokens ?? parent.tokens;
+  // The core sends every mount its tokens at a light/dark switch, the same as its parent's when it has none of its own: those stay the parent's, as
+  // they were at the first draw. Set again on the part, they covered what the document that holds it had changed (MOSS Code's stronger line went faint).
+  const tokens = ownTokens === undefined || sameTokens(ownTokens, parent.tokens) ? parent.tokens : ownTokens;
   const part: Part = useMemo(() => ({
     mount: item.mount,
     entry: { pluginId: item.pluginId, id: item.entryId, spot, ...(spotKey !== undefined ? { key: spotKey } : {}) },
@@ -800,6 +826,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       setGone(undefined);
       setAsleep(false);
       setHeld(false);
+      if (m.first === true) setHeight(undefined);
       setUrl(m.url);
     }
   }), [item.mount]);
@@ -1474,6 +1501,8 @@ export function usePluginApi(): PluginApi {
         onDrop: (listener: (grants: unknown[], refused?: string) => void): Unsubscribe => onLayerMessage((m) => {
           if (m.type === "files-dropped") listener([...m.grants], m.refused);
         }),
+        // The app's own message box only (main answers no other part): what the person gave the app from outside for this session.
+        handed: (session: string) => call<unknown>("files.handed", { session }),
         url: (token: string) => {
           const id = /^grant:([0-9a-f-]{36})$/.exec(token)?.[1];
           if (id === undefined) throw new Error("not a file token");
@@ -1814,21 +1843,70 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
+ *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
  *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   const [floating, setFloating] = useState<FloatingNow>({});
+  const [small, setSmall] = useState(false);
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
+    if (m.type === "small") setSmall(m.on);
     if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
+}
+
+/** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page
+ *  for its last words: what was typed until then is with it already. */
+const KEEP_LATE_MS = 150;
+const keepLater = new Map<string, () => void>();
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
+let keepsAtTheEnd = false;
+function keepNow(): void {
+  if (keepTimer !== undefined) clearTimeout(keepTimer);
+  keepTimer = undefined;
+  const all = [...keepLater.values()];
+  keepLater.clear();
+  for (const say of all) say();
+}
+function keepLate(name: string, say: () => void): void {
+  // The window goes, or the person turns to something else: what waits is told at once.
+  if (!keepsAtTheEnd && typeof addEventListener === "function") { keepsAtTheEnd = true; addEventListener("pagehide", keepNow); addEventListener("blur", keepNow); }
+  keepLater.set(name, say);
+  keepTimer ??= setTimeout(keepNow, KEEP_LATE_MS);
+}
+
+/** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
+ *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
+export function useKeptHere(): {
+  /** What is kept now, with what this document said last. */
+  read(): KeptHere;
+  window(state: unknown): void;
+  box(name: string, words: string, files: readonly string[]): void;
+  /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
+  file(file: File | string): Promise<string | undefined>;
+  files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
+} {
+  const part = useContext(PartContext);
+  const mount = part?.mount;
+  return useMemo(() => {
+    const bridge = mount === undefined ? undefined : runtime?.bridge;
+    const nothing = Promise.resolve(undefined);
+    return {
+      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
+      box: (name, words, files) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files] })); },
+      file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
+      files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
+    };
+  }, [mount]);
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -1874,8 +1952,8 @@ export interface ComposerHost {
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
   /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
-   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
-  setLevel(level: string | null): Promise<unknown>;
+   *  automatic is confirmed in the app's own dialog. `planning`, with `read-only`: the session plans. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null, planning?: true): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1919,7 +1997,7 @@ export function useComposerHost(): ComposerHost | undefined {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
-      setLevel: (level) => ask("setLevel", { level }),
+      setLevel: (level, planning) => ask("setLevel", { level, ...(planning === undefined ? {} : { planning }) }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,
@@ -2329,6 +2407,12 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
+  const drawnFrame = absent || src === undefined ? undefined : src;
+  useLayoutEffect(() => {
+    const at = frame.current;
+    // (Read as it goes: once it is out of the document, nothing says that the keyboard was in it.)
+    return () => { if (at !== null && document.activeElement === at) queueMicrotask(keepFocus); };
+  }, [drawnFrame]);
   const ready = src !== undefined && loaded && box.height !== undefined;
   useEffect(() => {
     onReady?.(absent || ready);
@@ -2455,17 +2539,33 @@ export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>;
 
 export const Cards = { Root: Card, Field: CardField, Approve: CardApprove, Deny: CardDeny };
 
+/** What of a scrolled list is really in sight: what lies over its edges (a title bar, the message field) is in its scroll padding. */
+function sightOf(p: HTMLElement, o = getComputedStyle(p)): { top: number; bottom: number; left: number; right: number } {
+  const r = p.getBoundingClientRect(), px = (v: string | undefined) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) && !String(v).endsWith("%") ? n : 0; };
+  return { top: r.top + px(o.scrollPaddingTop), bottom: r.bottom - px(o.scrollPaddingBottom), left: r.left, right: r.right };
+}
+
 /** Whether any scrolling or clipping ancestor (or the window) cuts `b` off: the core's view is a native one over the window and
  *  cannot be clipped to a scrolled list, so a page shows only while all of its place is in sight. */
 function clippedAway(el: HTMLElement, b: DOMRect): boolean {
   for (let p = el.parentElement; p !== null; p = p.parentElement) {
     const o = getComputedStyle(p);
     if (/(auto|scroll|hidden|clip)/.test(`${o.overflowX} ${o.overflowY}`)) {
-      const r = p.getBoundingClientRect();
+      const r = sightOf(p, o);
       if (b.top < r.top - 1 || b.bottom > r.bottom + 1 || b.left < r.left - 1 || b.right > r.right + 1) return true;
     }
   }
   return b.top < -1 || b.left < -1 || b.bottom > document.documentElement.clientHeight + 1 || b.right > document.documentElement.clientWidth + 1;
+}
+
+/** The height of what of the list around `el` is in sight, less a little air; without such a list there is no bound. */
+function roomOf(el: HTMLElement): number {
+  for (let p = el.parentElement; p !== null; p = p.parentElement) {
+    if (!/(auto|scroll)/.test(getComputedStyle(p).overflowY) || p.clientHeight <= 0) continue;
+    const s = sightOf(p);
+    return Math.max(120, Math.floor(s.bottom - s.top) - 24);
+  }
+  return Infinity;
 }
 
 /** Whether something of the window (a dialog, a menu) lies over the middle of `b`: the core's view would draw over it. */
@@ -2475,38 +2575,50 @@ function coveredAt(el: HTMLElement, b: DOMRect): boolean {
   return top !== null && top !== el && !el.contains(top);
 }
 
-/** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element. The
- *  element takes the height the page says it needs (capped by the core); while the core reads the page it holds a short
+/** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element, or over the larger
+ *  place the component gives it. The element takes the height the page says it needs (capped by the core and by what is in sight); while the core reads the page it holds a short
  *  placeholder, and when no page can be shown (another computer's tool, a refusal, a host with no views) it draws nothing,
  *  so the tool's text result is what shows. */
-export function AppView({ call, className, fill, fallback }: AppViewProps) {
+export function AppView({ call, className, fill, fallback, larger }: AppViewProps) {
   const part = usePart();
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<{ gone: boolean; height: number }>({ gone: false, height: 160 });
+  // The most height it takes: what of the list it lies in is in sight. A higher one scrolls inside itself (it would never be in sight whole).
+  const [room, setRoom] = useState(Infinity);
+  const tell = useRef(larger);
+  tell.current = larger;
+  const offers = larger !== undefined, big = (larger?.place ?? null) as HTMLElement | null;
   useEffect(() => {
     const bridge = rt().bridge;
     if (el === null) return;
+    const at = big ?? el, mode = offers ? big !== null : undefined;
+    const heard = (m: { height?: number; can?: boolean }): void => {
+      if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
+      if (m.can !== undefined) tell.current?.onCan?.(m.can);
+    };
     if (bridge.appView === undefined) { setView((v) => (v.gone ? v : { ...v, gone: true })); return; }
     let last = "";
     const measure = () => {
-      const b = el.getBoundingClientRect();
-      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b) && !(fill === true && coveredAt(el, b));
+      if (fill !== true) setRoom(roomOf(el));
+      const b = at.getBoundingClientRect();
+      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && at.isConnected && !clippedAway(at, b) && !coveredAt(at, b);
       const rect = shown ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
       const key = JSON.stringify(rect);
       if (key === last) return;
       last = key;
-      void bridge.appView!(part.mount, call, rect).then((r) => { if (r === undefined) setView((v) => (v.gone ? v : { ...v, gone: true })); }).catch(() => undefined);
+      void bridge.appView!(part.mount, call, rect, undefined, mode).then((r) => { if (r === undefined) setView((v) => (v.gone ? v : { ...v, gone: true })); else heard(r); }).catch(() => undefined);
     };
     const off = onLayerMessage((m) => {
       if (m.type !== "app-view" || m.session !== call.session || m.callId !== call.callId) return;
       if (m.unavailable === true) setView((v) => ({ ...v, gone: true }));
-      else if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
+      else heard(m);
+      if (m.asks !== undefined) tell.current?.onAsk?.(m.asks === "larger");
     });
-    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null, true).catch(() => undefined); });
+    const stop = trackRect(at, measure, () => { void bridge.appView!(part.mount, call, null, true, mode).catch(() => undefined); });
     return () => { off(); stop(); };
-  }, [el, part.mount, call.session, call.callId, fill]);
+  }, [el, part.mount, call.session, call.callId, fill, offers, big]);
   if (view.gone) return <>{fallback}</>;
-  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : view.height }} />;
+  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : Math.min(view.height, room) }} />;
 }
 
 /** The UI API as lane B declared it. */

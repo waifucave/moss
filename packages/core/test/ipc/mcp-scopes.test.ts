@@ -2,6 +2,7 @@
 //   local    `sdk/.moss.json` → `projects[<canonical project root>].mcpServers`   (the default)
 //   user     `sdk/.moss.json` → `mcpServers`
 //   project  `<project root>/.moss/mcp.json`                                     (the repo-root `.mcp.json` is never read)
+import { setGitAskForTests } from "../../src/platform/git-ask";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,16 +52,11 @@ class TestClient {
   close(): void { this.socket.end(); }
 }
 
-/** The git commands started on this thread (Bun.spawnSync) while `f` runs that name a path under `under`. */
+/** The git commands started on this thread (`askGit`) while `f` runs that name a path under `under`. */
 async function gitOnThisThread(under: string, f: () => Promise<unknown>): Promise<string[]> {
-  const real = Bun.spawnSync;
   const seen: string[] = [];
-  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
-    const argv = (Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd ?? []).map(String);
-    if (String(argv[0]).endsWith("git") && argv.some((a) => a.startsWith(under))) seen.push(argv.join(" "));
-    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
-  }) as typeof Bun.spawnSync;
-  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  setGitAskForTests({ asked: (args) => { if (args.some((a) => a.startsWith(under))) seen.push(args.join(" ")); } });
+  try { await f(); } finally { setGitAskForTests(); }
   return seen;
 }
 

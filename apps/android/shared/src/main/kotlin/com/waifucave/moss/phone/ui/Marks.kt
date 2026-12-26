@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.withFrameNanos
@@ -189,21 +190,11 @@ private const val CANVAS_SCALE = 1.12f
 @Composable
 fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, size: Dp, modifier: Modifier = Modifier, onRail: Boolean = false) {
     val bot = remember(name, face) { FaceLooks.get(name, face) }
-    val outline = remember(bot) {
-        Path().apply {
-            bot.outline.forEachIndexed { index, p ->
-                if (index == 0) moveTo(p[0].toFloat(), p[1].toFloat()) else lineTo(p[0].toFloat(), p[1].toFloat())
-            }
-            close()
-        }
-    }
-    val paint = remember(outline, face?.material) { FaceGlow.forMaterial(face?.material, outline.getBounds()) }
-    val eyePath = remember { Path() }
+    val drawing = remember(bot, face?.material) { FaceDrawing(bot, face?.material) }
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
     // Where it holds still it is a picture of its own; where it moves, every place draws the same face.
     val living = remember(name, face, still) { if (still) LivingFace(bot, mood) else LivingFaces.of(name, face, mood) }
     val life = living.life
-    val fit = remember(bot) { FaceFit() }
     var stood by remember { mutableLongStateOf(0L) }
     val front = inFront()
     val dark = MossTheme.colors.dark
@@ -246,43 +237,61 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (living.frame < 0L || stood < 0L) return@Canvas
-            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else null
-            val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
-            if (!fit.made) {
-                fit.made = true
-                val xs = pose.outline.map { it[0] }; val ys = pose.outline.map { it[1] }
-                val ext = max((xs.max() - xs.min()) * pose.sx, (ys.max() - ys.min()) * pose.sy)
-                fit.fit = if (ext > 1) (1000 / CANVAS_SCALE) / ext else 1.0
-                fit.ax = pose.x + ((xs.min() + xs.max()) / 2 - 500) * pose.sx
-                fit.ay = pose.y + ((ys.min() + ys.max()) / 2 - pose.foot) * pose.sy
+            drawing.draw(this, life, px, dark, onRail)
+        }
+    }
+}
+
+/** One face's drawing: its outline and paint, and where a pose of it stands in the canvas. For the screens, and for an icon the system shows. */
+internal class FaceDrawing(private val bot: LivingBots.Bot, private val material: String?) {
+    private val outline = Path().apply {
+        bot.outline.forEachIndexed { index, p ->
+            if (index == 0) moveTo(p[0].toFloat(), p[1].toFloat()) else lineTo(p[0].toFloat(), p[1].toFloat())
+        }
+        close()
+    }
+    private val paint = FaceGlow.forMaterial(material, outline.getBounds())
+    private val eyePath = Path()
+    private val fit = FaceFit()
+
+    /** `px`: the face's own size in dp, which the kit draws its details for. */
+    fun draw(scope: DrawScope, life: LivingBots.Life, px: Double, dark: Boolean, onRail: Boolean) = with(scope) {
+        val bodyColor = if (material == "glow" && bot.colorName == "gold") "#F6A217" else null
+        val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
+        if (!fit.made) {
+            fit.made = true
+            val xs = pose.outline.map { it[0] }; val ys = pose.outline.map { it[1] }
+            val ext = max((xs.max() - xs.min()) * pose.sx, (ys.max() - ys.min()) * pose.sy)
+            fit.fit = if (ext > 1) (1000 / CANVAS_SCALE) / ext else 1.0
+            fit.ax = pose.x + ((xs.min() + xs.max()) / 2 - 500) * pose.sx
+            fit.ay = pose.y + ((ys.min() + ys.max()) / 2 - pose.foot) * pose.sy
+        }
+        val factor = (size.minDimension / 1000 * fit.fit).toFloat()
+        val middle = center
+        withTransform({
+            translate(middle.x, middle.y)
+            scale(factor, factor, Offset.Zero)
+            translate((pose.x - fit.ax).toFloat(), (pose.y - fit.ay).toFloat())
+            rotate(Math.toDegrees(pose.roll).toFloat(), Offset.Zero)
+            scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)
+            translate(-500f, -pose.foot.toFloat())
+        }) {
+            if (paint == null) drawPath(outline, fillColor(pose.fill))
+            else paint.draw(this, outline, pose.fill)
+            if (onRail && !dark && fillColor(pose.fill).luminance() > .65f) {
+                drawPath(outline, Color.Black.copy(alpha = .3f), style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx() / factor))
             }
-            val factor = (this.size.minDimension / 1000 * fit.fit).toFloat()
-            val middle = center
-            withTransform({
-                translate(middle.x, middle.y)
-                scale(factor, factor, Offset.Zero)
-                translate((pose.x - fit.ax).toFloat(), (pose.y - fit.ay).toFloat())
-                rotate(Math.toDegrees(pose.roll).toFloat(), Offset.Zero)
-                scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)
-                translate(-500f, -pose.foot.toFloat())
-            }) {
-                if (paint == null) drawPath(outline, fillColor(pose.fill))
-                else paint.draw(this, outline, pose.fill)
-                if (onRail && !dark && fillColor(pose.fill).luminance() > .65f) {
-                    drawPath(outline, Color.Black.copy(alpha = .3f), style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx() / factor))
+            val eyeColor = hex(pose.eye)
+            for (eye in pose.eyes) {
+                eyePath.reset()
+                var i = 0
+                while (i + 1 < eye.size) {
+                    if (i == 0) eyePath.moveTo(eye[i].toFloat(), eye[i + 1].toFloat())
+                    else eyePath.lineTo(eye[i].toFloat(), eye[i + 1].toFloat())
+                    i += 2
                 }
-                val eyeColor = hex(pose.eye)
-                for (eye in pose.eyes) {
-                    eyePath.reset()
-                    var i = 0
-                    while (i + 1 < eye.size) {
-                        if (i == 0) eyePath.moveTo(eye[i].toFloat(), eye[i + 1].toFloat())
-                        else eyePath.lineTo(eye[i].toFloat(), eye[i + 1].toFloat())
-                        i += 2
-                    }
-                    eyePath.close()
-                    drawPath(eyePath, eyeColor)
-                }
+                eyePath.close()
+                drawPath(eyePath, eyeColor)
             }
         }
     }

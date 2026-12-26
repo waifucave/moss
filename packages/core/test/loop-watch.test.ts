@@ -24,20 +24,22 @@ const clock = () => {
 };
 
 describe("loop watch", () => {
-  test("a wrapped sync wait is named in the [loop] line", () => {
+  test("a wrapped sync wait is named in the [loop] line", async () => {
     const names: string[] = [];
     const stop = observeNamedSteps((n) => names.push(n));
     const dir = mkdtempSync(join(tmpdir(), "loop-named-"));
     try {
-      writeJsonFile(join(dir, "a.json"), { a: 1 });
+      const kept = writeJsonFile(join(dir, "a.json"), { a: 1 });
       const fd = openSync(join(dir, "b.txt"), "w");
       try { syncFile(fd); } finally { closeSync(fd); }
+      stop();
+      await kept;
     } finally {
       stop();
       rmSync(dir, { recursive: true, force: true });
     }
-    expect(names).toContain("device file flush");
-    expect(names).toContain("file flush to disk");
+    // (A device file's write isn't waited for there.)
+    expect(names).toEqual(["file flush to disk"]);
   });
 
 

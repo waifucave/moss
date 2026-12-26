@@ -59,7 +59,7 @@ export interface ReleaseServiceDeps {
   log?(line: string): void;
 }
 
-/** What the wait names to the person: the turns (the sessions' `turns` and the bots' `bot-turns`, as `host/engine.ts`'s midWorkOf
+/** What the wait names to the person: the turns (the sessions' `turns` and the bot side's `bot-turns` and `agent-turns`, as `host/engine.ts`'s midWorkOf
  *  counts them) and the agents (`agents` and `workflows`), each source's count added up. */
 function waitingFor(busy: readonly string[]): { turns: number; agents: number } {
   const sum = (names: readonly string[]): number => busy.reduce((total, b) => {
@@ -68,7 +68,7 @@ function waitingFor(busy: readonly string[]): { turns: number; agents: number } 
     const v = Number(b.slice(at + 1));
     return total + (Number.isFinite(v) ? v : 1);
   }, 0);
-  return { turns: sum(["turns", "bot-turns"]), agents: sum(["agents", "workflows"]) };
+  return { turns: sum(["turns", "bot-turns", "agent-turns"]), agents: sum(["agents", "workflows"]) };
 }
 
 export class ReleaseService {

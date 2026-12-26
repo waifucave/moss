@@ -114,8 +114,9 @@ export interface AccountDevice {
   revokedAt?: number;
 }
 
-/** What the account's deletion still has to do (PROTOCOL.md, "Deleting the account"), in the order it does it. */
-export const DELETION_STEPS = ["hooks", "push", "handshake", "sign-in"] as const;
+/** What the account's deletion still has to do (PROTOCOL.md, "Deleting the account"), in the order it does it. A service is a
+ *  step only where it runs (`DELETION_SERVICES`, `stepsOf`). */
+export const DELETION_STEPS = ["hooks", "push", "handshake", "cloud", "sign-in"] as const;
 export type DeletionStep = (typeof DELETION_STEPS)[number];
 
 export interface DeletionView {

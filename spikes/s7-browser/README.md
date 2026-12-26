@@ -1,7 +1,7 @@
 # Spike S7: the Clover Browser
 
 Lane L's M0 (plan §4 L, spec §12.1 and §14.1 item 7). The findings are in
-[docs/research/2026-11-05-s7-browser.md](../../docs/research/2026-11-05-s7-browser.md).
+[docs/archive/research/2026-11-05-s7-browser.md](../../docs/archive/research/2026-11-05-s7-browser.md).
 
 Everything that launches Electron or a browser runs in CI (`.github/workflows/spike-s7.yml`, on every push to
 `lane/l-m0`; M1 retargets the trigger when this becomes the browser suite), never on a developer's Mac: even a

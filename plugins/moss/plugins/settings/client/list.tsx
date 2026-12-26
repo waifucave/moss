@@ -1,14 +1,16 @@
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
+import { hasToolGroups, toolGroupsHelp, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
-import type { SettingsPlugin } from "./types";
+import type { SettingsModalProps, SettingsPlugin } from "./types";
 import { unsaved, usePressBeside } from "./unsaved";
 
 /** This environment's entry with this id, when the list has it. */
@@ -28,12 +30,12 @@ function useChange(id: string) {
 }
 
 /** A press that can't be taken back: the first turns the button into its two answers. */
-export function Sure({ label, name, onYes }: { label: string; name: string; onYes: () => void }) {
+export function Sure({ label, name, yes = S.removeForGood, onYes }: { label: string; name: string; yes?: string; onYes: () => void }) {
   const [asked, setAsked] = useState(false);
   if (!asked) return <button type="button" className="cl-settings__button" aria-label={name} onClick={() => setAsked(true)}>{label}</button>;
   return (
     <>
-      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{S.removeForGood}</button>
+      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{yes}</button>
       <button type="button" className="cl-settings__button" autoFocus onClick={() => setAsked(false)}>{S.cancel}</button>
     </>
   );
@@ -147,9 +149,9 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
-  const row = (control: ReactNode, stacked = false) => (
+  const row = (control: ReactNode, stacked = false, wraps = false) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
@@ -161,6 +163,18 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "toggle":
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
+      // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
+      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock") {
+        const all = entry.choices ?? [];
+        return row(
+          <>
+            {failed}
+            <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
+            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
+              ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
+              : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
+          </>, false, true);
+      }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>
@@ -206,7 +220,7 @@ export function EntryRows({ door, app, page, item }: { door: SettingsDoor | unde
 /** The apps bots and agents asked to use on this environment (OpenSky's list), empty until the first answer. */
 export function AppsPage({ door, app, item }: { door: SettingsDoor | undefined; app: SettingsAppName; item?: string | undefined }) {
   const any = (ownEnvironment(door)?.entries ?? []).some((e) => e.id.startsWith(APP_ENTRY));
-  return any ? <EntryRows door={door} app={app} page="opensky" item={item} /> : <p className="cl-settings__note">{S.appsNone}</p>;
+  return <><EntryRows door={door} app={app} page="opensky" item={item} />{any ? null : <p className="cl-settings__note">{S.appsNone}</p>}</>;
 }
 
 /** A page inside a page: its name with the way back above its rows. */
@@ -232,8 +246,8 @@ export const pluginEntries = (door: SettingsDoor | undefined, app: SettingsAppNa
 const mossOwn = (id: string): boolean => id === "moss" || id.startsWith("moss/");
 export const hasPluginPage = (door: SettingsDoor | undefined, app: SettingsAppName, p: SettingsPlugin): boolean => door !== undefined && p.notYet !== true && (pluginEntries(door, app, p.id).length > 0 || (!mossOwn(p.id) && !p.id.includes("/")));
 
-/** One plugin's settings: its own fields, its notifications, and removing it (the engine asks on its card). */
-export function PluginPage({ plugin, door, app, item, onBack }: { plugin: SettingsPlugin; door: SettingsDoor; app: SettingsAppName; item?: string | undefined; onBack: () => void }) {
+/** One plugin's settings: its own fields, its notifications, what its tools may do, and removing it (the engine asks on its card). */
+export function PluginPage({ plugin, door, app, item, tools, onSetTool, onTakeBackRule, onBack }: { plugin: SettingsPlugin; door: SettingsDoor; app: SettingsAppName; item?: string | undefined; tools?: SettingsModalProps["tools"] | undefined; onSetTool?: SettingsModalProps["onSetTool"] | undefined; onTakeBackRule?: SettingsModalProps["onTakeBackRule"] | undefined; onBack: () => void }) {
   const here = ownEnvironment(door)!;
   const mutable = !mossOwn(plugin.id) && !plugin.id.includes("/");
   const [mutes, setMutes] = useState<string[] | undefined>(undefined);
@@ -245,15 +259,23 @@ export function PluginPage({ plugin, door, app, item, onBack }: { plugin: Settin
     void door.mutes().then((m) => { if (live) setMutes(m); }, () => undefined);
     return () => { live = false; };
   }, [door, mutable]);
+  const setUp = useSetUp(door.setUp, plugin.id, plugin.enabled);
+  const fields = pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />);
   return (
     <SubPage title={plugin.name} onBack={onBack}>
-      {pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}
+      {door.setUp !== undefined && setUp.of ? <SetUp plugin={plugin} door={door.setUp} of={setUp.of} read={setUp.read}>{fields}</SetUp> : fields}
       {mutable && mutes !== undefined ? (
         <Saves.Provider value={mute.saves}>
           <Row label={S.pluginMuted} mark={marks(item, "muted")}>
             <Toggle label={S.pluginMuted} path="muted" on={!mutes.includes(plugin.id)} onChange={(on) => mute.run(async () => { await door.setMuted(plugin.id, !on); setMutes(await door.mutes()); })} />
           </Row>
         </Saves.Provider>
+      ) : null}
+      {tools !== undefined && hasToolGroups(tools, plugin.id) ? (
+        <section className="cl-settings__plugin-tools" aria-label={TOOL_WORDS.title}>
+          <Subhead title={TOOL_WORDS.title} help={toolGroupsHelp(tools, plugin.id)} />
+          <PluginTools view={tools} pluginId={plugin.id} onSet={onSetTool} onTakeBack={onTakeBackRule} />
+        </section>
       ) : null}
       {mutable && plugin.bundled !== true ? (
         <Row label={S.pluginRemove} {...(remove.state.note !== undefined ? { detail: remove.state.note } : remove.state.failed ? { detail: S.choiceFailed(plugin.name) } : {})}>

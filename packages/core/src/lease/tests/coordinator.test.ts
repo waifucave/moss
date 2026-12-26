@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
 import { ContractError } from "../../contracts/common";
-import { makeLinkCluster, type ClusterDevice } from "../../links/testing";
+import { makeLinkCluster, slowDrive, type ClusterDevice } from "../../links/testing";
 import { startMainComputer, type MainComputerHandle } from "../main";
 import { MemoryLeaseService } from "../testing";
 
@@ -36,7 +36,7 @@ type Scope = ReturnType<MemoryLeaseService["scope"]>;
 
 /** `scopeless`: picks, once the devices' ids are known, the computers that have no account and no group (no lease
  *  record to ask: `scope()` is undefined for them, as for such a computer in the daemon). */
-async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][], scopeless?: (ids: Record<string, string>) => string[]) {
+async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][], scopeless?: (ids: Record<string, string>) => string[], timings: Partial<typeof TIMINGS> = {}) {
   const c = await makeLinkCluster(names, { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 }, ...(pairs ? { pairAll: false } : {}) });
   if (pairs) for (const [a, b] of pairs) await c.pair(a, b);
   stops.push(() => c.close());
@@ -49,7 +49,7 @@ async function computers(names: string[], wrap?: (name: string, scope: Scope) =>
     const node: Node = { name, device, handBacks: 0, active: false, mc: undefined as unknown as MainComputerHandle };
     node.mc = startMainComputer({
       home: mkdtempSync(join(tmpdir(), "moss-h-lease-")), self: device.id, registry: device.registry, transport: device.transport,
-      clock, scope: () => scope, monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS, userActive: () => node.active,
+      clock, scope: () => scope, monotonic: () => performance.now(), watchSleep: false, timings: { ...TIMINGS, ...timings }, userActive: () => node.active,
       ...(process.env.LANE_H_DEBUG ? { log: (l: string) => console.log(`${Date.now() % 100000} ${name} ${l}`) } : {}),
     });
     stops.push(() => node.mc.close());
@@ -101,9 +101,10 @@ describe("the main environment", () => {
     await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Studio"));
     expect(w.n("Laptop").mc.lease.state().main).toBe(w.id("Studio"));
 
+    const from = w.service.record.epoch; // (an automatic start may have come first)
     w.off("Studio");
     await waitFor(() => w.holder() === "Laptop");
-    expect(w.service.record.epoch).toBe(2);
+    expect(w.service.record.epoch).toBe(from + 1);
     await waitFor(() => w.n("Laptop").mc.lease.canAct());
     // The studio, cut off from everything, stopped acting before its lease ran out.
     expect(w.n("Studio").mc.lease.canAct()).toBe(false);
@@ -113,14 +114,15 @@ describe("the main environment", () => {
     const w = await computers(["Studio", "Laptop"]);
     let release: () => void = () => undefined;
     const turnEnded = new Promise<void>((r) => (release = r));
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Studio") && w.holder() === "Studio");
     // Lane D's handBack: waits for the running turn to end, then gives the lease up.
     w.n("Laptop").mc.setHandBack(async () => {
       w.n("Laptop").handBacks++;
       await turnEnded;
       await w.n("Laptop").mc.lease.release();
     });
-    await w.n("Studio").mc.coordinator.chooseSelf();
-    await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Studio") && w.holder() === "Studio");
+    const from = w.service.record.epoch; // (an automatic start may have come first)
     w.off("Studio");
     await waitFor(() => w.holder() === "Laptop");
     w.off("Studio", false);
@@ -130,7 +132,7 @@ describe("the main environment", () => {
     expect(w.n("Laptop").mc.lease.state().state).toBe("handing-over");
     release();
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
-    expect(w.service.record.epoch).toBe(3);
+    expect(w.service.record.epoch).toBe(from + 2);
     expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
   }, 20_000);
 
@@ -262,6 +264,64 @@ describe("the main environment", () => {
     await waitFor(() => w.holder() !== "Studio" && w.holder() !== null, 10_000);
     expect(await twoActing(w, names)).toBe(0);
   }, 30_000);
+
+  // The bots are let go before the chosen environment has taken them. Another one reads the record just then, and hasn't heard of the choice: it has no
+  // link to the chosen one.
+  for (const another of ["takes itself for the main one", "is asked to take them by a third that hasn't heard either"] as const) {
+    test(`the bots on their way to the environment the person chose go to it, also when another ${another}`, async () => {
+      let between: (() => Promise<void>) | undefined;
+      const w = await computers(["Studio", "Laptop", "Server", "Mini"], (name, scope) => name !== "Laptop" ? scope : {
+        ...scope,
+        op: async (op, epoch, ttl) => {
+          const r = await scope.op(op, epoch, ttl);
+          if (op === "release") await between?.();
+          return r;
+        },
+      }, [["Studio", "Laptop"], ["Laptop", "Server"], ["Server", "Mini"]], undefined, { nudgeWaitMs: 1_000 });
+      await w.n("Laptop").mc.coordinator.chooseSelf();
+      await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
+      if (another === "takes itself for the main one") await w.n("Server").mc.choice.chooseSelf(clock.now());
+      let looked = 0;
+      between = async () => {
+        looked++;
+        if (another !== "takes itself for the main one") await (await w.c.devices.get("Mini")!.transport.connect(w.id("Server"))).notify("link.lease.take", {});
+        await w.n("Server").mc.lease.refresh();
+        await Bun.sleep(60); // (a request to the service may take 150 ms here)
+      };
+      const since = w.service.log.length;
+      await w.n("Studio").mc.coordinator.chooseSelf();
+      await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+      expect(looked).toBe(1);
+      expect(w.service.log.slice(since).filter((l) => !l.endsWith(" renew"))).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+    }, 20_000);
+  }
+
+  test("the person chooses another environment while the bots are on their way back to the one chosen before: they go to the new one at once", async () => {
+    let asked = false;
+    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {
+      ...scope, read: async () => { if (asked) await Bun.sleep(1_000); return scope.read(); }, // (asked whether it can take them, it reads the record first)
+    }, undefined, undefined, { ttlMs: 9_000, ttlSec: 9 });
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct() && ["Studio", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Laptop")));
+    asked = true;
+    // The Server is the main one now, and the Laptop asks it whether it can take them.
+    await w.n("Server").mc.choice.chooseSelf(clock.now());
+    (await w.c.devices.get("Server")!.transport.connect(w.id("Laptop"))).notify("link.lease.main", { at: w.n("Server").mc.choice.record()!.at });
+    await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Server"));
+    await Bun.sleep(20);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct(), 4_000);
+  }, 20_000);
+
+  test("bots that were let go and that nobody took go to the main environment after a moment", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    const epoch = w.service.record.epoch;
+    await w.n("Studio").mc.lease.release();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(w.service.record.epoch).toBe(epoch + 1);
+  }, 20_000);
 
   test("L5b: an environment that read the new epoch from the service before the taker's word reached it passes it on (check 5)", async () => {
     let slow = false;
@@ -432,11 +492,72 @@ describe("the main environment", () => {
   }, 30_000);
 
   test("a hand-over goes only to an environment that votes", async () => {
-    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => (name === "Studio" ? { ...scope, votes: (_now, device) => device !== w.id("Laptop") } : scope));
+    let laptop = "";
+    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => (name === "Studio" ? { ...scope, votes: (_now, device) => device === undefined || device !== laptop } : scope));
+    laptop = w.id("Laptop");
     await w.n("Studio").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Studio");
     expect(await w.n("Studio").mc.coordinator.handOver()).toEqual({ to: w.id("Server") });
     await waitFor(() => w.holder() === "Server");
+  }, 20_000);
+
+  test("a hand-over whose word arrives while the other one is still reading the record from before it: that one takes the lease at once", async () => {
+    let slow: PromiseWithResolvers<void> | undefined, reading = 0;
+    const w = await computers(["Studio", "Server"], (name, scope) => (name !== "Server" ? scope : {
+      ...scope, watch: () => () => undefined, read: async () => { const r = await scope.read(); if (slow !== undefined) { reading++; await slow.promise; } return r; },
+    }), undefined, undefined, { readEveryMs: 60_000, ttlMs: 9_000, ttlSec: 9 }); // (the lease it read runs out long after this row)
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    slow = Promise.withResolvers();
+    w.n("Server").mc.coordinator.wake();
+    await waitFor(() => reading > 0);
+    expect(await w.n("Studio").mc.coordinator.handOver()).toEqual({ to: w.id("Server") });
+    await Bun.sleep(100);
+    const { resolve } = slow;
+    slow = undefined;
+    resolve();
+    await waitFor(() => w.holder() === "Server", 4_000);
+  }, 20_000);
+
+  test("a hand-over whose word arrives when the other one has seen the lease let go and already waits for others: it waits no longer and takes it, before a third one can", async () => {
+    const w = await computers(["Studio", "Laptop", "Server"], undefined, undefined, undefined, { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 3_000, takeoverDelayMs: 3_000 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && [w.n("Laptop"), w.n("Server")].every((n) => n.mc.choice.current() === w.id("Studio")));
+    // Let go, and its word comes late.
+    const connect = w.n("Studio").device.transport.connect.bind(w.n("Studio").device.transport);
+    w.n("Studio").device.transport.connect = (async (...a: Parameters<typeof connect>) => { await Bun.sleep(700); return connect(...a); }) as typeof connect;
+    const { to } = await w.n("Studio").mc.coordinator.handOver();
+    expect(to).not.toBeNull();
+    await waitFor(() => w.holder() !== null, 2_500);
+    expect(w.id(w.holder()!)).toBe(to!);
+  }, 20_000);
+
+  test("a hand-over by the main environment to one that hasn't read yet that it had the bots: that one takes them at once", async () => {
+    let unread = true;
+    const w = await computers(["Studio", "Laptop"], (name, scope) => name !== "Laptop" ? scope : {
+      ...scope, read: async () => (unread ? { holder: null, holderRaw: null, epoch: 0, expiresAt: null } : scope.read()),
+    }, undefined, undefined, { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 3_000, takeoverDelayMs: 3_000 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    expect(w.n("Laptop").mc.lease.lastHolder()).not.toBe(w.id("Studio"));
+    unread = false;
+    expect(await w.n("Studio").mc.coordinator.handOver()).toEqual({ to: w.id("Laptop") });
+    await waitFor(() => w.holder() === "Laptop", 2_000);
+  }, 20_000);
+
+  test("a hand-over, and right after its word a third environment's: the one it went to still takes the bots at once", async () => {
+    let slow = false;
+    const w = await computers(["Studio", "Laptop", "Server"], (_name, scope) => ({ ...scope, read: async () => { if (slow) await Bun.sleep(300); return scope.read(); } }),
+      undefined, undefined, { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 5_000, takeoverDelayMs: 5_000 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && ["Laptop", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Studio") && w.n(n).mc.lease.lastHolder() === w.id("Studio")));
+    slow = true;
+    const { to } = await w.n("Studio").mc.coordinator.handOver();
+    const third = ["Laptop", "Server"].find((n) => w.id(n) !== to)!;
+    await Bun.sleep(100); // (the one it went to reads the record)
+    (await w.c.devices.get(third)!.transport.connect(to!)).notify("link.lease.take", {});
+    await waitFor(() => w.holder() !== null, 3_000);
+    expect(w.id(w.holder()!)).toBe(to!);
   }, 20_000);
 
   test("with no other environment on, a hand-over keeps the bots here", async () => {
@@ -452,18 +573,52 @@ describe("the main environment", () => {
   test("the user's choice of another main: the holder hands back between turns, and the new main holds it", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
-    await waitFor(() => w.holder() === "Studio" && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
     w.n("Studio").mc.setHandBack(async () => {
       w.n("Studio").handBacks++;
       await w.n("Studio").mc.lease.release();
     });
+    const from = w.service.record.epoch; // (an automatic start may have come first)
     await w.n("Laptop").mc.coordinator.chooseSelf();
     await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
     expect(w.n("Studio").handBacks).toBe(1);
     await waitFor(() => w.n("Studio").mc.choice.current() === w.id("Laptop"));
     // Handed back, not taken: the studio's lease was released, so one new epoch.
-    expect(w.service.record.epoch).toBe(2);
+    expect(w.service.record.epoch).toBe(from + 1);
   }, 20_000);
+
+  for (const when of ["long before", "just before"]) test(`told a second time to take the bots it already has, ${when} the user chooses another main: the holder lets go once and doesn't take them back`, async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    w.n("Studio").mc.setHandBack(async () => {
+      w.n("Studio").handBacks++;
+      await w.n("Studio").mc.lease.release();
+    });
+    const from = w.service.record.epoch, said = w.service.log.length;
+    // A hand-over says it twice (the hand-back's end, and the loop's own pass); on a busy computer the second comes when the first is done.
+    (await w.n("Laptop").device.transport.connect(w.id("Studio"))).notify("link.lease.take", {});
+    if (when === "long before") await Bun.sleep(400);
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
+    expect([w.n("Studio").handBacks, w.service.record.epoch]).toEqual([1, from + 1]);
+    expect(w.service.log.slice(said).filter((l) => /acquire|takeover/.test(l))).toEqual([`${w.id("Laptop")} acquire`]);
+  }, 20_000);
+
+  for (const late of [30, 300]) test(`with a drive that takes ${late} ms longer for every flush: the holder lets go once, the chosen main has it once, and it stays there`, async () => {
+    stops.push(slowDrive(late));
+    const w = await computers(["Studio", "Laptop", "Server"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && ["Laptop", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Studio")), 15_000);
+    const from = w.service.record.epoch, said = w.service.log.length;
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct(), 15_000);
+    // Longer than another environment waits before it takes a lease that was let go.
+    await Bun.sleep(1_500);
+    expect(w.holder()).toBe("Laptop");
+    expect(w.service.record.epoch).toBe(from + 1);
+    expect(w.service.log.slice(said).filter((l) => /release|takeover/.test(l))).toEqual([`${w.id("Studio")} release`]);
+  }, 40_000);
 
   test("a hand-back on its way to the automatic main stops when the user makes the holder the main meanwhile", async () => {
     const w = await computers(["Studio", "Laptop"]);
@@ -506,15 +661,16 @@ describe("the main environment", () => {
   test("the user's choice when the holder can't be reached: a takeover with a new epoch", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
-    await waitFor(() => w.holder() === "Studio");
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    const from = w.service.record.epoch; // (an automatic start may have come first)
     w.c.net.partition(w.c.devices.get("Studio")!.key.publicKey);
     await waitFor(() => !w.c.devices.get("Laptop")!.transport.links().some((l) => l.up));
     await w.n("Laptop").mc.coordinator.chooseSelf();
     expect(w.holder()).toBe("Laptop");
-    expect(w.service.record.epoch).toBe(2);
+    expect(w.service.record.epoch).toBe(from + 1);
     // The studio, still reaching the handshake, sees its renew refused and stops.
     await waitFor(() => !w.n("Studio").mc.lease.canAct());
-    expect(w.n("Studio").mc.lease.isStale(1)).toBe(true);
+    expect(w.n("Studio").mc.lease.isStale(from)).toBe(true);
   }, 20_000);
 
   test("with the main gone, the environment the user is using takes the lease first", async () => {
@@ -530,7 +686,8 @@ describe("the main environment", () => {
   test("after a wake nothing is acted on until a renew succeeds", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
-    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    const from = w.service.record.epoch; // (an automatic start may have come first)
     w.service.cutOff(w.id("Studio"));
     w.n("Studio").mc.coordinator.wake();
     expect(w.n("Studio").mc.lease.canAct()).toBe(false);
@@ -538,7 +695,7 @@ describe("the main environment", () => {
     expect(w.n("Studio").mc.lease.canAct()).toBe(false);
     w.service.cutOff(w.id("Studio"), false);
     await waitFor(() => w.n("Studio").mc.lease.canAct());
-    expect(w.service.record.epoch).toBe(1);
+    expect(w.service.record.epoch).toBe(from);
   }, 20_000);
 });
 

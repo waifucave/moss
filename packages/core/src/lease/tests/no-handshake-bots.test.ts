@@ -16,6 +16,7 @@ import { LinkOutbox } from "../../links/outbox";
 import { makeLinkCluster } from "../../links/testing";
 import { projectRecords } from "../../sessions/wire";
 import { SessionRecordSync } from "../../sync/session-records";
+import { LEASE_LINK } from "../coordinator";
 import { startMainComputer } from "../main";
 
 setDefaultTimeout(60_000);
@@ -107,6 +108,22 @@ test("the bots' message reaches the other environment whatever the two have coun
   await turn(studio, "one");
   await waitFor("Laptop's copy", () => said(laptop).includes("one"));
   expect(laptop.host.history("b_alpha").filter((r) => (r as { late?: boolean }).late === true)).toEqual([]);
+});
+
+test("the main one is moved and moved back, the word that the first move had arrived never heard: the bots run where the person put them last", async () => {
+  const w = await pair();
+  // Laptop doesn't hear Studio say that it runs the bots (it says so once at most in a short while, and a notice can be lost).
+  const on = w.c.devices.get("Laptop")!.transport, handle = on.onNotify.bind(on);
+  on.onNotify = (method, fn) => handle(method, (p, from) => { if (method !== LEASE_LINK.runner) fn(p, from); });
+  const studio = await w.start("Studio"), laptop = await w.start("Laptop");
+  await w.link();
+  await makeMain(laptop, studio);
+  await makeMain(studio, laptop);
+  const t0 = performance.now();
+  await makeMain(laptop, studio);
+  console.log(`[moved back] Laptop ran the bots after ${Math.round(performance.now() - t0)} ms`);
+  expect(runs(laptop)).toBe(true);
+  expect(runs(studio)).toBe(false);
 });
 
 test("the main one is moved while both are on: the bots never run on both, and each message still under way arrives once or is refused", async () => {

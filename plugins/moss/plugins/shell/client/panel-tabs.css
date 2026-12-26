@@ -15,8 +15,8 @@
   align-items: center;
   gap: 2px;
   height: var(--moss-plugin-moss-bar-height);
-  /* The panel's row and the window's bar read as one line: the same height, the same 2px lift of the content row (styles.css,
-     .cl-window__bar) and the same ground. */
+  /* The panel's row and the window's bar read as one line: the same height, the same ground
+     and, in MOSS Code's window, the same middle. */
   padding: 0 var(--moss-space-s) 2px;
   overflow-x: auto;
   /* What is brought into view (a tab the keyboard reaches) stands clear of + and the signs, which lie over the row's end. */
@@ -24,6 +24,11 @@
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-bar-tint);
   scrollbar-width: none;
+}
+
+/* This window's bar has its content in the middle of the 44 over its line (styles.css, .cl-window__bar): so has the panel's row. */
+.cl-window .cl-panel-tabs {
+  padding-bottom: 0;
 }
 
 /* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */
@@ -177,7 +182,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(100%, 300px);
+  width: min(100%, 274px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -186,7 +191,7 @@
 .cl-panel-options__item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
   min-height: 32px;
   padding: 0 var(--moss-space-s);
@@ -209,8 +214,13 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+}
+
+.cl-panel-options__icon > svg[data-moss-icon] {
+  width: 20px;
+  height: 20px;
 }
 
 .cl-panel-options__title {
@@ -225,7 +235,13 @@
 }
 
 .cl-panel-options__added {
+  margin-left: 4px;
   color: var(--moss-color-diff-added);
+}
+
+.cl-panel-options :is(.cl-panel-options__added, .cl-panel-options__removed) {
+  font-size: var(--moss-font-size-control);
+  font-variant-numeric: tabular-nums;
 }
 
 .cl-panel-options__removed {
@@ -238,6 +254,9 @@
   margin-left: auto;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
+  /* The signs stand a little apart. */
+  letter-spacing: 1.5px;
+  margin-right: -1.5px;
 }
 
 /* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name

@@ -18,6 +18,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import { during } from "../loop-watch";
 import { queuedText, queueFileWrite } from "../file-writes";
 import { RecordStream } from "../sync/record-stream";
+import { setUpList } from "../registry/connector-list";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
 import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord, type SettingsListOptions } from "./service";
@@ -51,6 +52,7 @@ export function fileRecordStore(home: string): SettingsRecordStore {
 const HEARD = new Set([
   "ui_settings_changed", "plugin_settings_changed", "tool_settings_changed", "plugin_ui_changed", "plugin_auth_changed",
   "bot_record_changed", "bot_record_removed", "setup_changed", "plugin_changed", "plugin_removed", "plugin_found",
+  "local_model_changed",
 ]);
 
 // Only self and the main environment enter the local record. Link metrics, lease renewals and the
@@ -76,7 +78,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "talks" | "setTalks" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -148,9 +150,10 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   let facts: { settings: string[]; keyed: { id: string; name: string }[] } | undefined;
   const pluginFacts = () => {
     if (facts !== undefined) return facts;
-    const on = o.plugins().filter((r) => r.enabled);
+    const all = o.plugins(), on = all.filter((r) => r.enabled);
     return facts = {
-      settings: on.filter((r) => r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
+      // What the person sets up by hand has its fields while it is off: it can't be on without them.
+      settings: all.filter((r) => r.enabled || setUpList([r]).length > 0).filter((r) => r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
       keyed: on.filter((r) => (r.manifest?.auth ?? []).some((a) => a.method === "api-key")).map((r) => ({ id: r.id, name: name(r) })),
     };
   };
@@ -176,12 +179,15 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.appearance ? { appearance: () => (appearanceCache ??= o.appearance!()) } : {}),
     ...(o.toolRows ? { toolRows: o.toolRows } : {}),
     ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}), ...(o.ownBrowser && o.setOwnBrowser ? { ownBrowser: o.ownBrowser, setOwnBrowser: o.setOwnBrowser } : {}), ...(o.pluginChoices ? { pluginChoices: o.pluginChoices } : {}),
+    ...(o.whileLocked && o.setWhileLocked ? { whileLocked: o.whileLocked, setWhileLocked: o.setWhileLocked } : {}),
+    ...(o.unlockKept && o.forgetUnlock ? { unlockKept: o.unlockKept, forgetUnlock: o.forgetUnlock } : {}),
     alerts: o.alerts,
     ...(o.coding ? { coding: o.coding } : {}),
-    toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, talks: o.talks, setTalks: o.setTalks, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
+    toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),
+    ...(o.localFiles && o.setLocalFiles ? { localFiles: o.localFiles, setLocalFiles: o.setLocalFiles } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };

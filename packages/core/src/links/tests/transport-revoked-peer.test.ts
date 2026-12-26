@@ -2,6 +2,7 @@
 // (The real-iroh row, sidecar.test.ts "a revoked device is told so at the sidecar's door", saw `wanted` true after the peer's answer on a loaded runner: the late inbound connection set it again.)
 import { afterEach, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
+import { fsWriteIo } from "../../file-writes";
 import { makeLinkCluster } from "../testing";
 
 /** The transport's own link object, which `connect` hands back as the plain `Link` (these two members are the transport's, not the contract's). */
@@ -40,6 +41,44 @@ describe("a pairing made again clears what the peer's revocation of the old one 
     const again = await b.transport.connect(a.id);
     expect(again.peer).toBe(a.id);
     expect(link.wanted).toBe(true);
+  });
+});
+
+describe("a device removed and paired again", () => {
+  test("while its new pairing is being written down there, the door says not yet, never that it was removed; it dials on and gets its link once it is", async () => {
+    let pairing = false;
+    const c = await makeLinkCluster(["a", "b"], {
+      clock, transport: { redialBackoffMs: [0, 20, 20, 20], failFastMs: 0 },
+      perDevice: { a: { directory: { target: () => undefined }, pairing: (peer: string) => pairing && peer === b.id } },
+    });
+    stops.push(() => c.close());
+    const a = c.devices.get("a")!, b = c.devices.get("b")!;
+    const told: string[] = [];
+    stops.push(b.transport.onRevokedByPeer((peer) => told.push(peer)));
+    const record = a.registry.get(b.id)!;
+    await a.registry.revoke(b.id);
+    pairing = true;
+    const { code, detail } = (await b.transport.connect(a.id, { signal: AbortSignal.timeout(300) }).catch((x: unknown) => x)) as { code: string; detail?: { revoked?: boolean } };
+    expect([code === "refused" && detail?.revoked === true, told, b.transport.link(a.id).up, a.transport.link(b.id).up]).toEqual([false, [], false, false]);
+    // Written down now, and the drive takes its time: as long as it does, the door says not yet, and nobody has a link the rest of the engine knows nothing of.
+    const real = fsWriteIo.flush!, drive = Promise.withResolvers<void>();
+    fsWriteIo.flush = async (path, kind) => { await drive.promise; return real(path, kind); };
+    try {
+      a.registry.clearRemoved(b.id);
+      const { addedAt: _a, addedBy: _b, revokedAt: _r, ...device } = record;
+      const added = a.registry.add(device, { via: "terminal" });
+      await Bun.sleep(200);
+      expect([told, a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([[], false, false]);
+      // The drive has it: its next dial, 20 ms on, gets the link, and it stays.
+      drive.resolve();
+      await added;
+      for (let i = 0; i < 50 && !b.transport.link(a.id).up; i++) await Bun.sleep(10);
+      await Bun.sleep(100);
+      expect([told, a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([[], true, true]);
+    } finally {
+      fsWriteIo.flush = real;
+      drive.resolve();
+    }
   });
 });
 

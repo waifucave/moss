@@ -70,12 +70,22 @@ export type SessionView = {
       files?: true;
     };
   };
+  private?: true;
   level?: string;
+  planning?: {
+    then: string;
+    follows?: true;
+  };
   definition?: string;
   queued?: number;
   needsYou?: {
     cards: number;
     questions: number;
+  };
+  inputQuestion?: {
+    seq: number;
+    start: number;
+    end: number;
   };
   rebasedAt?: number;
   archived?: boolean;
@@ -108,6 +118,13 @@ export type SessionView = {
     tasks: number;
     children: number;
     app?: string;
+    locked?: true;
+  };
+  manyAgents?: {
+    call: string;
+    running: number;
+    finished: number;
+    tokens?: number;
   };
   subagents?: {
     id: string;
@@ -130,6 +147,12 @@ export type SessionView = {
     id: string;
     title: string;
     running: boolean;
+    line?: {
+      seq: number;
+      at: number;
+    };
+    code?: number | null;
+    away?: true;
   }[];
   branchOf?: string;
 };
@@ -240,6 +263,18 @@ export type PluginSummary = {
   adult: boolean;
   children: string[];
   labels?: string[];
+  setUp?: {
+    steps: {
+      text: string | {
+        en: string;
+        [key: string]: string;
+      };
+      url?: string;
+    }[];
+    connector: string;
+    signIn?: true;
+  };
+  macAsks?: true;
   dev: boolean;
   partlyRemoved?: true;
   parts?: {
@@ -276,6 +311,18 @@ export type PluginDetail = {
   adult: boolean;
   children: string[];
   labels?: string[];
+  setUp?: {
+    steps: {
+      text: string | {
+        en: string;
+        [key: string]: string;
+      };
+      url?: string;
+    }[];
+    connector: string;
+    signIn?: true;
+  };
+  macAsks?: true;
   dev: boolean;
   partlyRemoved?: true;
   parts?: {

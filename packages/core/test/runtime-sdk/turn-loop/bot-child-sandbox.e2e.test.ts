@@ -95,14 +95,14 @@ describe("a bot's child's sandbox, by its bot's builder", () => {
 });
 
 describeWithEmbeddedRuntime("a bot's child on the real runtime, its cwd the project", (spawn) => {
-  darwinTest("its commands never make a run-later file, every card answered yes; its Write to one is refused with no card", async () => {
+  darwinTest("at ask, whose commands have a sandbox, they never make a run-later file, every card answered yes; its Write to one is refused with no card", async () => {
     const w = world();
     const backend = inProcessAgentBackend({
       home: w.moss, spawn, defaultModel: () => "winter-test/calls", pauseGateFor: () => ({ mayAct: () => true }), sandboxReady: () => true,
       botChild: botChildFor({ mossHome: w.moss, userHome: w.user, pathFolders: () => w.pathFolders }),
     });
     const spec: AgentStartSpec & { level: Level } = {
-      sessionId: "s_child", bot: "alpha", root: w.proj, model: "winter-test/calls", level: "ask-risky",
+      sessionId: "s_child", bot: "alpha", root: w.proj, model: "winter-test/calls", level: "ask",
       bridge: { name: "moss_bridge", command: "/bin/sh", args: ["-c", "exit 0"], env: {}, tools: [] },
       fence: w.childPolicy,
     };

@@ -78,6 +78,29 @@
   cursor: pointer;
 }
 
+/* The screen as it is turned, with the marks of an agent's touches over it. */
+.pv__glass {
+  position: relative;
+  flex: none;
+}
+
+.pv__touch {
+  position: absolute;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2px solid var(--moss-color-surface, #FFFFFF);
+  border-radius: 50%;
+  outline: 2px solid var(--moss-color-text, #1F1F1F);
+  pointer-events: none;
+}
+
+.pv__touch[data-up="true"] {
+  opacity: 0;
+  transition: opacity 500ms ease-out;
+}
+
 .pv__note {
   display: grid;
   flex: 1 1 auto;

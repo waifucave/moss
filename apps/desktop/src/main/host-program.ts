@@ -19,7 +19,7 @@ import { translate, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridg
 import type { MenuItemConstructorOptions } from "electron";
 import type { AppIdentity, AppProfile } from "./identity";
 import { CORE_STRINGS_EN } from "./ui/core-strings";
-import type { TrayState } from "./tray-menu";
+import { workItems, type TrayState } from "./tray-menu";
 
 export type DesktopProgram = "code" | "host";
 
@@ -166,6 +166,7 @@ export interface HostTrayActions {
   line?(ref: string): void;
   toggleFourFingerTap?(): void;
   toggleSoundMute?(): void;
+  stopWork?(session: string): void;
 }
 
 const ENGLISH: StringTable = { lang: "en", strings: CORE_STRINGS_EN };
@@ -174,6 +175,7 @@ export function hostTrayMenu(state: TrayState, actions: HostTrayActions, strings
   const t = (key: string, vars?: Record<string, string>) => translate(strings, `moss.core.${key}`, vars);
   return [
     ...(state.status !== undefined ? [{ label: state.status, enabled: false }, { type: "separator" as const }] : []),
+    ...workItems(state.atWork, actions.stopWork?.bind(actions), t),
     { label: t("host-tray.open-moss"), click: () => actions.openMoss() },
     { label: t("host-tray.open-code"), click: () => actions.openCode() },
     ...(actions.line !== undefined && (state.lines?.length ?? 0) > 0 ? [{ type: "separator" as const }] : []),

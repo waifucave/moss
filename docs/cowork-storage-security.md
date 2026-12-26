@@ -219,7 +219,7 @@ not prevent replay of previously valid ciphertext. The review's conservative
 limit**; lifetime accounting and replacement-volume migration still require
 review and implementation. Relocation and KEK rotation preserve exact DEK bytes,
 format and any future consumed budget; they are not fresh disk-key generations.
-[Independent candidate review](research/2026-10-12-cowork-encryption-format-review.md),
+Independent candidate review,
 [synthetic native broker](../apple/Cowork/WinterCoworkKeyBroker/README.md).
 [dm-crypt](https://www.kernel.org/doc/html/latest/admin-guide/device-mapper/dm-crypt.html),
 [cryptsetup authenticated-encryption status](https://gitlab.com/cryptsetup/cryptsetup/-/raw/v2.8.8/man/cryptsetup.8.adoc)

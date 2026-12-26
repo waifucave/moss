@@ -106,6 +106,11 @@ export class LayerLinks {
     return result;
   }
 
+  /** An event only the app's own connection hears, given to those of `plugins` whose parts listen to its area. */
+  tell(area: string, params: unknown, plugins: readonly string[]): void {
+    for (const id of plugins) if (this.shown?.has(id) === true && this.areas.get(id)?.has(area) === true) this.deps.onEvent(id, CORE_EVENT_NOTIFICATION, params);
+  }
+
   /** The main process's own call on a plugin's connection: the checks that the general door would skip ride the
    *  caller instead (the key and paste record and the paste's OK, in `terminalInput`). */
   async hand(pluginId: string, method: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {

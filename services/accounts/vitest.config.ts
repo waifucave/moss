@@ -114,7 +114,7 @@ export default defineConfig({
         // Only the fake project answers; anything else fails loudly instead of reaching a network.
         outboundService: (request: Request) => {
           if (new URL(request.url).host === "auth.test") return fakeSupabase(request);
-          if (["hooks.test", "push.test", "handshake.test"].includes(new URL(request.url).host)) return fakeService(request);
+          if (["hooks.test", "push.test", "handshake.test", "cloud.test"].includes(new URL(request.url).host)) return fakeService(request);
           return new Response(`outbound request refused in tests: ${new URL(request.url).host}`, { status: 599 });
         },
       },

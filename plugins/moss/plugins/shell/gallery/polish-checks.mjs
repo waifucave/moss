@@ -60,7 +60,7 @@ export async function readStill(page, id) {
       else if (signs.length === 1) {
         const w = win.getBoundingClientRect(), b = signs[0].getBoundingClientRect(), row = signs[0].closest(".cl-window__bar, .cl-panel-tabs").getBoundingClientRect();
         const safe = parseFloat(getComputedStyle(win).getPropertyValue("--cl-safe-right")) || 0;
-        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 3) / 2;
+        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 1) / 2;
         if (Math.abs(right - 8) > 0.6 || Math.abs(mid - want) > 0.6 || Math.abs(row.top - w.top) > 0.6) out.problems.push(`the panel's sign stands ${right.toFixed(1)} px from the right edge and ${mid.toFixed(1)} px down, not 8 and ${want.toFixed(1)}`);
         else out.notes.push(`the panel's sign ${win.querySelector(".cl-window__panel") ? "in its row" : "in the bar"}: ${right.toFixed(1)} px from the right edge, ${mid.toFixed(1)} px down`);
       }
@@ -87,6 +87,26 @@ export async function readStill(page, id) {
       // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the menus' own). A border in the colour of the ground behind it is a gap,
       // not a line. The steps of a run stand in a frame of their own, fainter than the window's lines (the owner's picture 168): what divides them there is
       // the frame's colour.
+      // Some lines are fainter or stronger in the owner's reference than the window's own, each measured there: they are held to exactly that.
+      const text = (part) => `light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) ${part}%, transparent))`;
+      const own = [
+        [".cl-conv-edits__top", "var(--cl-edits-line)"],
+        [".cl-search__kinds, .cl-search__keys", text(11)],
+        [".cl-recent-files__picture, .cl-recent-files__picture > *", text(12)],
+        [".cv-project__suggested, .cv-project__folders > li", text(10)],
+        ["[data-code-settings] .cl-settings__row", text(5.5)],
+        // Over the account: as clear in light as in dark.
+        [".cl-sidebar__footer", "color-mix(in srgb, var(--moss-color-text) 13%, transparent)"],
+      ];
+      const ownLine = (el) => {
+        const line = own.find(([where]) => el.matches(where))?.[1];
+        if (line === undefined) return undefined;
+        probe.style.background = line;
+        el.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      };
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
       const off = new Map();
       for (const el of win.querySelectorAll("*")) {
@@ -97,7 +117,7 @@ export async function readStill(page, id) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
           const steps = el.closest(".cl-conv-tools__calls");
-          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
+          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : ownLine(el) ?? want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }
@@ -212,6 +232,8 @@ export async function readStill(page, id) {
       const gear = footer.querySelector(".cl-sidebar__icon-button");
       const side = footer.closest(".cl-sidebar").getBoundingClientRect();
       if (name && name.clientWidth < Math.min(name.scrollWidth, 40)) out.problems.push(`the account row hides the person's name (${name.clientWidth} of ${name.scrollWidth} px drawn)`);
+      const plan = footer.querySelector(".cl-sidebar__account-plan");
+      if (plan && plan.scrollWidth > plan.clientWidth + 0.5) out.problems.push(`the account row cuts the plan's word (${plan.clientWidth} of ${plan.scrollWidth} px drawn)`);
       if (gear) {
         const g = gear.getBoundingClientRect();
         for (const t of footer.querySelectorAll(".cl-sidebar__account-names > *")) { const r = t.getBoundingClientRect(); if (r.width > 0 && r.right > g.left + 0.5) out.problems.push(`the account row's "${(t.textContent ?? "").trim().slice(0, 30)}" runs under the gear (${r.right.toFixed(1)} > ${g.left.toFixed(1)})`); }

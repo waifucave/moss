@@ -42,6 +42,8 @@ const KEPT: string[] = [
   "voice: the talk command didn't run (no voice plugin's talk command, or the engine didn't take it)",
   "updater: the engine was still answering after 15 s; installing anyway",
   "window: shown while headless",
+  "window: small while a bot works with the screen",
+  "window: at its own size again",
   "window: visible-on-xvfb: :99 is served by Xvfb; the windows are real visible ones",
   "window: visible-on-xvfb asked for but not taken (CI is not true); the windows stay as a headless run has them",
   "window: the test seam says MOSS's window is in front",
@@ -52,6 +54,7 @@ const KEPT: string[] = [
   "overlap: the OS window list read for a press (2 above, 1 of MOSS's own; headless: its own only; no point: a keyboard press)",
   "audio: muted (headless: every page muted)",
   "quit: not connected; nothing to tell",
+  "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
   "quit: the system ends MOSS (the engine is not told to quit)",
   "quit: told the engine (pair.quit, no hand-over)",
   "release: this copy of MOSS is recorded",
@@ -91,6 +94,7 @@ const REDUCED: [string, string][] = [
   [`connection: started the engine through the OS (${SECRET}): failed, 1, no answer in time`, "connection: started the engine through the OS: failed, 1, no answer in time"],
   [`connection: the endpoint isn't this user's engine (${SECRET}); MOSS sent it nothing`, "connection: the endpoint isn't this user's engine; MOSS sent it nothing"],
   [`engine: user.send failed (${SECRET} for ${BOT})`, "engine: user.send failed (error)"],
+  [`engine: session.interrupt failed (${SECRET})`, "engine: session.interrupt failed (error)"],
   [`engine: events.subscribe failed (${SECRET})`, "engine: events.subscribe failed (error)"],
   [`voice: the talk command is ${SECRET} (${BOT})`, "voice: a talk command is set"],
   [`voice: no talk command (${SECRET})`, "voice: no talk command"],
@@ -154,7 +158,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 25, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

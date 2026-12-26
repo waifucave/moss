@@ -11,6 +11,7 @@
 // * **Nothing is written.** The words stay in memory while the person searches and `KEEP_MS` after; a log that grew is read on
 //   from where it stood; a deleted session's words go with the next search. Over `HELD_MAX` characters the older sessions' words
 //   are not held, and a search says so (`cut`).
+import { MESSAGE_CHANGED_EVENT, MESSAGE_TAKEN_BACK_EVENT } from "../bots/messages/ledger";
 import { open, stat } from "node:fs/promises";
 import type { SessionKind } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
@@ -39,7 +40,7 @@ interface Said { seq: number; at: number; by: SaidHit["by"]; text: string; low: 
 interface Held { path: string; ino: number; size: number; offset: number; said: Said[]; chars: number; /** Its words were let go for room. */ over?: true }
 
 const SPOKEN: Readonly<Record<string, SaidHit["by"]>> = { user_message: "person", assistant_message: "agent", agent_message: "agent", session_message: "agent", bot_message: "agent" };
-const MARKS = ['"type":"input"', '"assistant_message"', '"agent_text"', '"agent_text_end"'].map((m) => Buffer.from(m));
+const MARKS = ['"type":"input"', `"${MESSAGE_CHANGED_EVENT}"`, `"${MESSAGE_TAKEN_BACK_EVENT}"`, '"assistant_message"', '"agent_text"', '"agent_text_end"'].map((m) => Buffer.from(m));
 
 /** Words as they are compared: small letters, accents off, so "Cafe" finds "café". */
 export const plainWords = (text: string): string => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
@@ -178,6 +179,18 @@ export class SaidWords {
     let record: SessionRecord;
     try { record = JSON.parse(line.toString("utf8")) as SessionRecord; } catch { return; }
     if (record === null || typeof record !== "object" || typeof record.ts !== "number") return;
+    // A message a bot corrected or took back is found by its new words, or not at all.
+    const e = record.type === "driver" ? record.event : undefined;
+    if (e?.type === MESSAGE_CHANGED_EVENT || e?.type === MESSAGE_TAKEN_BACK_EVENT) {
+      const text = e.type === MESSAGE_CHANGED_EVENT && typeof e["text"] === "string" ? e["text"] : undefined;
+      const at = h.said.findIndex((x) => x.seq === e["of"]);
+      if (at < 0) return;
+      const more = (text?.length ?? 0) - h.said[at]!.text.length;
+      if (text === undefined) h.said.splice(at, 1); else h.said[at] = { ...h.said[at]!, text, low: plainWords(text) };
+      h.chars += more;
+      this.#chars += more;
+      return;
+    }
     for (const e of projectRecords([record], { kind: s.kind, sealed: true })) {
       const by = Object.hasOwn(SPOKEN, e.type) ? SPOKEN[e.type]! : undefined;
       const text = e["text"];

@@ -16,7 +16,7 @@ function setup(answer: (method: string, computer: string) => unknown = () => ({ 
   const went: unknown[] = [], settled: string[] = [];
   const door = new OneDoor({
     listMs: 50, routineHere: (id) => id === "r_here", library: () => o.library,
-    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
+    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
     phoneMay: () => mayStart,
   });
   const press = (method: string, params: unknown, caller = APP, here: () => unknown = () => "here") => door.through(method, params, caller, here);
@@ -41,6 +41,22 @@ describe("the one door", () => {
   test("the person's message is looked at here first, and its handler sends it on", async () => {
     const { press, went } = setup();
     expect([await press("session.send", { id: FAR, message: { text: "Go", clientMessageId: "m1" } }), went]).toEqual(["here", []]);
+  });
+
+  test("a call that couldn't be done there is told of, and one that was isn't", async () => {
+    let away = true;
+    const failed: unknown[] = [];
+    const door = new OneDoor({
+      there: () => ({ others: () => [], linked: () => true, acts: () => undefined, settled: async () => {}, act: async () => { if (away) throw new ContractError("computer_offline", "Laptop is off"); return { ok: true }; } }) as never,
+      where: { "session.interrupt": (id, keeper) => keeper ?? (id === "s_there" ? "Laptop" : undefined) },
+      failed: { "session.interrupt": (d) => { failed.push(d); } },
+    });
+    const stop = (id: string) => door.through("session.interrupt", { id }, APP, () => "here");
+    await expect(stop("s_there")).rejects.toThrow("Laptop is off");
+    away = false;
+    expect(await stop("s_there")).toEqual({ ok: true });
+    expect(await stop("s_here")).toBe("here");
+    expect(failed).toEqual([{ computer: "Laptop", params: { id: "s_there" } }]);
   });
 
   test("a refusal there is the answer, also of a read", async () => {

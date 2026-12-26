@@ -27,6 +27,10 @@ export interface TaskInfo {
   connector?: true;
   /** When it began, for one kept over a restart. */
   startedAt?: number;
+  /** A task of many agents at once: the call that began it. */
+  many?: string;
+  /** One of those agents: the task it works for. */
+  of?: string;
   /** What it says of itself now, on one line. */
   note?: () => string | undefined;
   /** What it printed so far; absent, a file (`output`) or nothing. */
@@ -40,6 +44,8 @@ export interface KeptTask extends TaskInfo {
   failed?: boolean;
   /** The file the runtime writes its output to. */
   output?: string;
+  /** Of a task of many agents: how many of them work and have finished, and what they used so far. */
+  agents?: { running: number; finished: number; tokens?: number };
   /** The page it serves on this computer, once it said so (`serverIn`). */
   server?: string;
 }
@@ -58,6 +64,9 @@ export class SessionTasks {
     if (old !== undefined && old.endedAt === undefined) return;
     tasks.delete(id);
     tasks.set(id, { title: "Background command", kind: "command", ...info, id, startedAt: info?.startedAt ?? this.now() });
+    if (info?.many !== undefined) tasks.get(id)!.agents = { running: 0, finished: 0 };
+    const run = info?.of === undefined ? undefined : tasks.get(info.of)?.agents;
+    if (run !== undefined) run.running++;
     const ended = [...tasks.values()].filter((t) => t.endedAt !== undefined);
     for (const t of ended.slice(0, Math.max(0, ended.length - FINISHED_MAX))) tasks.delete(t.id);
   }
@@ -72,9 +81,26 @@ export class SessionTasks {
     const t = this.#sessions.get(session)?.get(id);
     if (t === undefined || t.endedAt !== undefined) return;
     t.endedAt = this.now();
+    const run = t.of === undefined ? undefined : this.#sessions.get(session)?.get(t.of)?.agents;
+    if (run !== undefined) { run.running--; run.finished++; }
     if (failed) t.failed = true;
     delete t.stop;
   }
+
+  /** What the agents of a task of many used so far, as its runtime counts it. */
+  used(session: string, id: string, tokens: number): void {
+    const run = this.#sessions.get(session)?.get(id)?.agents;
+    if (run !== undefined) run.tokens = tokens;
+  }
+
+  /** The task of many agents that runs in a session now, for its view. */
+  manyOf(session: string): { call: string; running: number; finished: number; tokens?: number } | undefined {
+    const run = [...(this.#sessions.get(session)?.values() ?? [])].findLast((t) => t.agents !== undefined && t.endedAt === undefined);
+    return run === undefined ? undefined : { call: run.many!.slice(0, 128), ...run.agents! };
+  }
+
+  /** Whether this is one of the agents of such a task: that task alone wakes the session. */
+  ofMany(session: string, id: string): boolean { return this.#sessions.get(session)?.get(id)?.of !== undefined; }
 
   /** Whether this is work a connector does for the session. */
   ofConnector(session: string, id: string): boolean {

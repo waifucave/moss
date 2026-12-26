@@ -107,6 +107,8 @@ export function launchContained(spec: LaunchSpec, opts: { table?: ProcessTableRe
   });
   // C-M1: an agent the daemon started is never the user to the caller check.
   noteSpawned(child.pid, child);
+  // An agent that ends while it is written to breaks the pipe: uncaught, that would end the engine. `exited` says that it is gone.
+  child.stdin?.on("error", () => {});
   if (spec.onStderr) child.stderr?.on("data", (c: Buffer) => spec.onStderr!(c));
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
     child.once("exit", (code, signal) => resolve({ code, signal }));

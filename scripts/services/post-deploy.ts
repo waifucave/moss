@@ -114,7 +114,9 @@ async function probe(spec: SmokeSpec, url: string, s: Settings, f: typeof fetch)
     return h === `https://${s.hosts.handshake}` ? { ok: true, detail: "points at the handshake" } : { ok: false, detail: "points at a different handshake than the one deployed" };
   }
   // worker-refusal: our Workers answer an unknown path with a JSON error; a missing route or DNS gives Cloudflare's page instead.
-  const error = (body as { error?: unknown } | null)?.error;
+  const said = (body as { error?: unknown } | null)?.error;
+  // MOSS Cloud's is the model APIs' shape, with the code inside.
+  const error = typeof said === "string" ? said : (said as { code?: unknown } | null | undefined)?.code;
   if (res.status >= 400 && res.status < 500 && type.includes("json") && typeof error === "string") return { ok: true, detail: `${res.status} ${error} (the Worker answers)` };
   return { ok: false, detail: `${res.status}, not our Worker's answer (is the route or custom domain set up?)` };
 }
@@ -122,6 +124,7 @@ async function probe(spec: SmokeSpec, url: string, s: Settings, f: typeof fetch)
 export async function smoke(s: Settings, ids: readonly ServiceId[], f: typeof fetch): Promise<SmokeResult[]> {
   const a = addresses(s);
   const base: Record<string, string> = { accounts: a.accounts, handshake: a.handshake, push: a.push, forwarder: a.hooks, web: a.web };
+  if (s.env.MOSS_CLOUD_UPSTREAM_URL) base.cloud = `https://${s.hosts.cloud}`;
   if (s.env.MOSS_RELAY_ORIGIN) base.relay = s.env.MOSS_RELAY_ORIGIN.replace(/\/+$/, "");
   const out: SmokeResult[] = [];
   for (const spec of SERVICES) {
@@ -173,7 +176,7 @@ export async function main(argv: readonly string[], env: Env, io: Io = { out: co
   }
   io.out("");
   io.out("smoke check (public requests only)");
-  const ids = SERVICES.filter((x) => x.group === "default" || (x.id === "relay" && s.env.MOSS_RELAY_ORIGIN)).map((x) => x.id);
+  const ids = SERVICES.filter((x) => x.group === "default" || (x.id === "relay" && s.env.MOSS_RELAY_ORIGIN) || (x.id === "cloud" && s.env.MOSS_CLOUD_UPSTREAM_URL)).map((x) => x.id);
   const results = await smoke(s, ids, io.fetch);
   for (const r of results) io.out(`  ${r.ok ? "pass" : "FAIL"}  ${r.service.padEnd(10)} ${r.url}  ${r.detail}`);
   return results.every((r) => r.ok) ? 0 : 1;

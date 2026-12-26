@@ -52,7 +52,7 @@ internal fun ProjectMembers(row: SessionRow, sessions: SessionsListModel, cards:
         compareByDescending<SessionRow> { it.id in pending || it.badge == SessionBadge.needsYou }.thenBy { it.startedAt }.thenBy { it.id })
     if (members.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(height).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
-            FadingText("Ask the main agent to delegate work.", MossType.line, c.secondary, maxLines = 2)
+            FadingText("No sessions yet. Ask for some work and it shows here.", MossType.line, c.secondary, maxLines = 2)
         }
     } else {
         LazyRow(Modifier.fillMaxWidth().height(height).testTag("project-members"),

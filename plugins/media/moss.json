@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "media",
   "name": "Media",
-  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each MOSS's own build, downloaded when you first ask for it. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
+  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each MOSS's own build, which comes with MOSS. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -22,22 +22,6 @@
     "files",
     "shell.control"
   ],
-  "downloads": {
-    "filmcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/filmcraft-0.21.1-web.zip",
-      "sha256": "1fbfc4e7bd14407eaaef0016794ce7a6d741a561075fe5567f4cb09ad3f928cb",
-      "size": 23606304,
-      "unpack": "zip",
-      "title": "FilmCraft 0.21.1 (video editor)"
-    },
-    "effectcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/effectcraft-0.26.0-web.zip",
-      "sha256": "bf4602bf6fffa4ea269429b2f11aceb1d6912c4b3b35d48f4cf1f0ab2dde8cfb",
-      "size": 28405686,
-      "unpack": "zip",
-      "title": "EffectCraft 0.26.0 (motion graphics editor)"
-    }
-  },
   "contributes": {
     "mcpServers": {
       "media": {

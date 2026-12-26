@@ -163,6 +163,27 @@ describe("the device preview on the tab shown here", () => {
     expect(methods(emu(api))).toEqual(THREE);
   });
 
+  test("the tab's own change says it is shown before the browser answered: the three wait for the answer", async () => {
+    const api = fakeBrowser([A]);
+    await mount(api);
+    const realShow = api.show.bind(api);
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    api.show = async (id, view, viewport) => {
+      const tab = await realShow(id, view, viewport);
+      api.emit({ ...A, place: "shown" });
+      await held;
+      return tab;
+    };
+    await choose("Phone");
+    await settle();
+    expect(emu(api)).toEqual([]);
+    answer();
+    await settle();
+    expect(methods(emu(api))).toEqual(THREE);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   test("leaving the view and coming back sends the three again, and leaving sends nothing", async () => {
     const api = fakeBrowser([A]);
     await mount(api);

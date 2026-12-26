@@ -4,7 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
-import { BAGUETTE, DOWNLOAD, PLUTIL, XCRUN } from "../shared/protocol";
+import { BAGUETTE, DOWNLOAD, PLUTIL, SIPS, XCRUN } from "../shared/protocol";
+import { AGENT_SPAWNS } from "../host/simulator";
 import * as host from "../host/index";
 import { SPAWNS_ENTRY } from "../host/stream-source";
 
@@ -47,9 +48,9 @@ describe("moss.json", () => {
     expect(d?.platform).toBe("darwin-arm64");
   });
 
-  test("outside the sandbox it runs xcrun, plutil and the tool from its own download, and no server, no capability, no program of its own", () => {
+  test("outside the sandbox it runs xcrun, plutil, sips and the tool from its own download, and no server, no capability, no program of its own", () => {
     expect(manifest.host.process).toBe("own");
-    expect(manifest.host.outside?.programs).toEqual([XCRUN, PLUTIL, BAGUETTE]);
+    expect(manifest.host.outside?.programs).toEqual([XCRUN, PLUTIL, SIPS, BAGUETTE]);
     expect(BAGUETTE).toBe(`download:${DOWNLOAD}/Baguette`);
     expect(manifest.host.outside?.servers).toBeUndefined();
     expect(manifest.host.programs).toBeUndefined();
@@ -63,7 +64,7 @@ describe("moss.json", () => {
   });
 
   test("the stream's program is a spawn the manifest names (host.outside.spawns), the baguette download's file, by the name the host half uses", () => {
-    expect(manifest.host.outside?.spawns).toEqual([{ name: "stream", program: BAGUETTE }, { name: "input", program: BAGUETTE }]);
+    expect(manifest.host.outside?.spawns).toEqual(["stream", "input", ...AGENT_SPAWNS].map((name) => ({ name, program: BAGUETTE })));
     expect(manifest.host.outside?.spawns).toContainEqual(SPAWNS_ENTRY);
   });
 

@@ -133,6 +133,13 @@ describe("the composer spot's callbacks", () => {
       }
     });
 
+    test("Plan goes as read-only with its mark, and nothing is asked: it goes on with the level it has now", async () => {
+      const s = at("automatic", { args: { level: "read-only", planning: true } });
+      await routeComposer(s.r);
+      expect([s.calls, s.asked]).toEqual([[`app:session.setLevel:${JSON.stringify({ id: "s_1", level: "read-only", planning: {} })}`], []]);
+      await expect(routeComposer(at("ask", { args: { level: "ask", planning: true } }).r)).rejects.toThrow("read-only");
+    });
+
     test("Fully automatic, and following an environment that is there, go only after a yes in MOSS's own question", async () => {
       for (const [level, there] of [["automatic", "ask"], [null, "automatic"]] as const) {
         const yes = at(there, { args: { level, confirmed: true } });

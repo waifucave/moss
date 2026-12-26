@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "usage-opencode",
   "name": "OpenCode usage",
-  "description": "Your OpenCode token counts and cost for the Usage tab, from its own program: `opencode stats`. It runs that one program as you and reads none of OpenCode's files.",
+  "description": "Shows your OpenCode token counts and cost under Usage. It asks OpenCode's own program, and reads none of its files.",
   "engines": { "moss": "^1.0.0" },
   "host": {
     "entry": "host/index.ts",

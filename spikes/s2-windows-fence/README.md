@@ -38,7 +38,7 @@ The helper does not provision a private object namespace, job object, service/RP
 network enforcement, or a persistent escape floor. No caller may use it to run untrusted
 commands. Fixed native launch failures cannot establish that all designs fail.
 
-See [the report](../../docs/research/2026-11-05-s2-s8-fence-and-secrets.md) and
+See [the report](../../docs/archive/research/2026-11-05-s2-s8-fence-and-secrets.md) and
 [`results/windows-compatibility.txt`](results/windows-compatibility.txt).
 
 Controlled original-user token/default-DACL/private-desktop comparison:

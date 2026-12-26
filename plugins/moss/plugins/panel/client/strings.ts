@@ -111,6 +111,7 @@ export const S = {
   serverInside: (address: string) => `${address}, only inside this session`,
   serverElsewhere: (address: string, environment: string) => `${address} on ${environment}`,
   clearTasks: "Clear finished",
+  manyAgents: (all: number, finished: number) => `${n(all, "1 agent", "# agents")}${finished > 0 ? ` (${finished} finished)` : ""}`,
   failedSteps: (count: number) => n(count, "1 failed", "# failed"),
   pr: (repo: string, number: number) => `${repo} #${number}`,
   agentStatus: {

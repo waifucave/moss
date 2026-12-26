@@ -1,0 +1,570 @@
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index 59f0d69..7626a3b 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -109,7 +109,10 @@ pub fn start() {
+                     let inbox: Inbox = Arc::default();
+                     let place_inbox: PlaceInbox = Arc::default();
+                     let served: Served = Arc::default();
+-                    load_font_manifest(served.clone(), cc.egui_ctx.clone());
++                    // MOSS serves no fonts beside Photo, so its panel is not asked for their list.
++                    if app_page.is_none() {
++                        load_font_manifest(served.clone(), cc.egui_ctx.clone());
++                    }
+                     let (session, warnings) = crate::preset_bridge::session(presets.clone());
+                     let actions_revision = session.actions().list.revision();
+                     preset_warnings.extend(warnings);
+diff --git a/crates/ui-egui/src/app/framework.rs b/crates/ui-egui/src/app/framework.rs
+index 184074d..4ac447e 100644
+--- a/crates/ui-egui/src/app/framework.rs
++++ b/crates/ui-egui/src/app/framework.rs
+@@ -314,6 +314,11 @@ fn base_root() -> RootEnv {
+     // The reference application's pointers are black and white in every theme: no accent tint on the painted ones
+     // (#21093).
+     root.values.set(craft::ui::primitives::DrawingCursorLook::Monochrome);
++    // MOSS: a button is a quiet tile, and one that is on has its pressed ground alone, both without an outline.
++    if crate::moss_quiet::hosted() {
++        root.values.set(craft::ui::buttons::PushButtonLook::Filled);
++        root.values.set(craft::ui::buttons::ActiveLook::Pressed);
++    }
+     root
+ }
+ 
+diff --git a/crates/ui-egui/src/canvas/document_display.rs b/crates/ui-egui/src/canvas/document_display.rs
+index 84d4575..76c1658 100644
+--- a/crates/ui-egui/src/canvas/document_display.rs
++++ b/crates/ui-egui/src/canvas/document_display.rs
+@@ -208,6 +208,8 @@ pub(crate) fn view_target(app: &PhotocraftApp, idx: usize, pixels_per_point: f32
+     let doc = &app.session.documents()[idx].doc;
+     let margin_px = if doc.mode == photocraft_doc::ColorMode::Bitmap { FIT_MARGIN_BITMAP_PX } else { FIT_MARGIN_PX };
+     let pixels_per_point = if pixels_per_point.is_finite() && pixels_per_point > 0.0 { pixels_per_point } else { 1.0 };
++    // MOSS: room for the page's shadow, the same in points on every screen.
++    let margin_px = if crate::moss_quiet::hosted() { crate::quiet::MARGIN * pixels_per_point } else { margin_px };
+     let pages = super::artboard_ui::pages(app, idx);
+     let screen_ppi = app.session.prefs().units_and_rulers.screen_resolution;
+     // Print Size uses whole screen ppi. Keep sub-1 values from older settings usable.
+diff --git a/crates/ui-egui/src/dialogs/adjust_editors/session.rs b/crates/ui-egui/src/dialogs/adjust_editors/session.rs
+index acb52f2..3e48005 100644
+--- a/crates/ui-egui/src/dialogs/adjust_editors/session.rs
++++ b/crates/ui-egui/src/dialogs/adjust_editors/session.rs
+@@ -156,11 +156,13 @@ pub fn layer_editor(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: LayerId, adj
+     match adj {
+         Adjustment::ColorLookup { .. } => return crate::adjust_ui::color_lookup_editor(app, ui, id, adj),
+         Adjustment::Invert => {
++            ui.add_space(8.0);
+             ui.label(egui::RichText::new(tl!("Invert has no settings.")).color(t.text_faint));
+             return;
+         }
+         Adjustment::Unsupported { psd_key, .. } => {
+             let template = "This adjustment ({key}) is kept as imported and can't be edited yet.";
++            ui.add_space(8.0);
+             ui.label(egui::RichText::new(crate::i18n::fmt(tl!(template), &[("key", psd_key)])).color(t.text_faint));
+             return;
+         }
+diff --git a/crates/ui-egui/src/panels/layer_props_ui.rs b/crates/ui-egui/src/panels/layer_props_ui.rs
+index c31e217..51c372d 100644
+--- a/crates/ui-egui/src/panels/layer_props_ui.rs
++++ b/crates/ui-egui/src/panels/layer_props_ui.rs
+@@ -406,8 +406,9 @@ fn quick_actions_section(app: &PhotocraftApp, ui: &mut egui::Ui, content: &Layer
+     Section::new(tl!("Quick Actions")).show(ui, |ui, _| {
+         let columns = if ui.available_width() >= TWO_COLUMNS_FROM { TWO_COLUMNS } else { ONE_COLUMN };
+         Grid::new(columns).label(tl!("Quick Actions")).sizing(Sizing::FillWidth).show(ui, |ui, _| {
+-            for (_, id) in &actions {
+-                Button::command(CommandRef::new(*id)).sizing(Sizing::FillWidth).show(ui);
++            for (name, id) in &actions {
++                // The button says what it does: the command alone is named for its menu ("Subject", under Select).
++                Button::command(CommandRef::new(*id)).label(tl!(name).to_owned()).sizing(Sizing::FillWidth).show(ui);
+             }
+         });
+     });
+diff --git a/crates/ui-egui/src/panels/options_bar.rs b/crates/ui-egui/src/panels/options_bar.rs
+index 32b51ca..e71f12b 100644
+--- a/crates/ui-egui/src/panels/options_bar.rs
++++ b/crates/ui-egui/src/panels/options_bar.rs
+@@ -8,7 +8,7 @@ use craft::behavior::{EditEvents, IconId, NumberCodec};
+ use craft::ui::bars::{Bar, BarHome, BarKind, BarOutput, BarTool};
+ use craft::ui::buttons::{IconButton, PopupMark, ToggleButton};
+ use craft::ui::choice::Checkbox;
+-use craft::ui::contract::{Bind, Entry, Gap, MemoProps, MemoView, Outbox, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::contract::{Bind, Entry, Gap, MemoProps, MemoView, Outbox, PopupKind, Props as _, Show as _, ShowContainer as _, Sizing, Trigger};
+ use craft::ui::display::Divider;
+ use craft::ui::form::Field;
+ use craft::ui::layout_components::Row;
+@@ -128,7 +128,12 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+     // The bar's dropdowns take the wheel without a click; its number fields only once clicked into, and then over the
+     // bar's body (not its leading or trailing group, which lie outside the scope's area) but not over the canvas
+     // (#19747).
++    // MOSS: as wide as its options in the card over the bar of tools, and on a new line where the panel is narrow.
++    if crate::moss_quiet::hosted() {
++        bar = bar.wrap().several_lines(crate::quiet::options_lines()).sizing(Sizing::Content);
++    }
+     let shown = bar.show(ui, |ui, _| with_env(ui, |set| set.wheel = Some(WheelScope::Bar), |ui| body(app, ui)));
++    crate::quiet::options_took(shown.output.response.rect);
+     if share_clicked && let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.export.shareJpg", json!({})) {
+         app.ui.status = e;
+     }
+@@ -343,9 +348,12 @@ fn lead(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+ /// line, so without the row they would stand at the top of the view, the small arrow above the icon's middle (#17946).
+ fn lead_view(props: &mut LeadProps<'_>, ui: &mut egui::Ui) {
+     let _ = Row::new().gap(Gap::Item).show(ui, |ui, _| {
+-        let home = BarHome::new(tl!("Home").to_owned(), Bind::given(props.home_on)).enabled(props.home_enabled).show(ui);
+-        if home.events.value().is_some() {
+-            props.out.send(LeadEvent::Home);
++        // MOSS's panel has no start screen to go to.
++        if !crate::moss_quiet::hosted() {
++            let home = BarHome::new(tl!("Home").to_owned(), Bind::given(props.home_on)).enabled(props.home_enabled).show(ui);
++            if home.events.value().is_some() {
++                props.out.send(LeadEvent::Home);
++            }
+         }
+         let tool = BarTool::new(icons::tool_icon(props.tool), tl!(props.tool.label()).to_owned()).enabled(!props.warping).show(ui);
+         // Photoshop: right-click the tool icon for Reset Tool / Reset All Tools.
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+index 75a183e..79d8f7f 100644
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -29,6 +29,9 @@ struct State {
+     last: std::collections::BTreeMap<&'static str, Tool>,
+     /// Whether the tool's options show over the bar.
+     options: bool,
++    /// The options drawn last: whose, their size, whether they stand on several lines and the room there is.
++    took: Option<Took>,
++    fitted: Option<Fitted>,
+     /// The editor's last word, and until when it shows.
+     said: (String, f64),
+     /// The picture that shows, and until when its first words are not repeated (its name is over it).
+@@ -43,6 +46,24 @@ struct State {
+     floor: f32,
+ }
+ 
++#[derive(Clone, Copy)]
++struct Took {
++    tool: Tool,
++    size: egui::Vec2,
++    several: bool,
++    room: f32,
++}
++
++/// A picture Photo fitted: which, the room it has, and how it lay in the last frame, once it did.
++#[derive(Clone, Copy)]
++struct Fitted {
++    doc: u64,
++    room: egui::Vec2,
++    lay: Option<[f32; 3]>,
++    /// It lay so for two frames: what changes from now on is the person's.
++    still: bool,
++}
++
+ thread_local! {
+     static STATE: RefCell<State> = RefCell::new(State::default());
+     /// Where a frame put its buttons, for the tests.
+@@ -53,10 +74,14 @@ thread_local! {
+ const PROPERTIES: &str = "properties";
+ const LAYERS: &str = "layers";
+ 
+-/// The height of the bubble with the tool's options.
++/// The height of the bubble with the tool's options before they were drawn once.
+ const OPTIONS: f32 = 44.0;
+ /// Its greatest width.
+-const OPTIONS_W: f32 = 920.0;
++const OPTIONS_W: f32 = 1120.0;
++/// How high options on one line are at most.
++const ONE_LINE: f32 = 58.0;
++/// The room of the bubble around the options.
++const OPTIONS_PAD: egui::Vec2 = vec2(6.0, 4.0);
+ 
+ // ---- the panel's colours ----
+ 
+@@ -84,7 +109,8 @@ pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
+         pins.insert(name.into(), written(p.selected).into());
+     }
+     pins.insert("text.on_accent".into(), written(p.text).into());
+-    pins.insert("accent.border".into(), written(p.text).into());
++    // What is on needs no outline beside its grey; a field with the keys has the panel's line.
++    pins.insert("accent.border".into(), written(p.line).into());
+     // A main button is the panel's: near black, near white in the dark, with what is written on it.
+     for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
+         pins.insert(name.into(), written(p.strong).into());
+@@ -144,6 +170,57 @@ pub(crate) fn covered() -> Option<CoveredEdges> {
+     parts::hosted().then(|| CoveredEdges::new(0.0, 0.0, 0.0, parts::BAR + parts::FOOT + 3.0 * parts::GAP))
+ }
+ 
++/// The room Photo leaves around a picture it fits, for its shadow.
++pub(crate) const MARGIN: f32 = 20.0;
++
++/// Whether the picture has its room and its margin at 100 %.
++fn fits_whole(app: &PhotocraftApp, room: egui::Vec2, ppp: f32) -> bool {
++    let foot = parts::BAR + parts::FOOT + 3.0 * parts::GAP;
++    app.session.active().is_some_and(|d| d.doc.size.width as f32 / ppp + 2.0 * MARGIN <= room.x && d.doc.size.height as f32 / ppp + 2.0 * MARGIN + foot <= room.y)
++}
++
++/// How the active picture lies in its canvas: how wide it is and where its middle is.
++fn lay(app: &PhotocraftApp) -> Option<[f32; 3]> {
++    let (picture, canvas) = placed(app)?;
++    let at = picture.center() - canvas.center();
++    Some([picture.width(), at.x, at.y])
++}
++
++/// Fits a picture as it opens and again whenever its room changes, until the person zooms or moves it. A picture smaller
++/// than its room stays at 100 %. Runs before the canvas, which takes the request in the same frame.
++fn keep_fitted(app: &mut PhotocraftApp, room: egui::Vec2, ctx: &egui::Context) {
++    use craft::ui::canvas::{ViewCommands, ViewRequest};
++    let Some((i, doc)) = app.session.active_index().zip(app.session.active().map(|d| d.doc.id.0)) else { return };
++    let whole = fits_whole(app, room, ctx.pixels_per_point());
++    let now = lay(app);
++    let Some(view) = app.ui.views.get_mut(i) else { return };
++    let opens = view.pending.contains(&ViewRequest::Open);
++    let was = STATE.with_borrow(|s| s.fitted).filter(|f| f.doc == doc);
++    let same = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.75);
++    let next = if !view.pending.is_empty() {
++        (opens || view.asks(ViewCommands::FitOnScreen)).then_some(Fitted { doc, room, lay: None, still: false })
++    } else {
++        was.and_then(|f| match (f.lay, now) {
++            _ if (f.room - room).length() > 0.5 => Some(Fitted { room, lay: None, still: false, ..f }),
++            (Some(a), Some(b)) if same(a, b) => Some(Fitted { still: true, ..f }),
++            _ if f.still => None,
++            (_, b) => Some(Fitted { lay: b, ..f }),
++        })
++    };
++    let again = view.pending.is_empty() && next.zip(was).is_some_and(|(n, w)| n.room != w.room);
++    if (opens || again) && !whole {
++        view.clear_pending();
++        view.place(ViewCommands::FitOnScreen);
++    } else if again {
++        view.clear_pending();
++        view.pending.push(ViewRequest::Open);
++    }
++    if next.is_some_and(|f| !f.still) {
++        ctx.request_repaint();
++    }
++    STATE.with_borrow_mut(|s| s.fitted = next);
++}
++
+ /// What the canvas is drawn anew for: the cards over it and the parts at its foot.
+ pub(crate) fn covers_key() -> u64 {
+     use std::hash::{Hash as _, Hasher as _};
+@@ -212,6 +289,35 @@ fn keep(ui: &Ui, panel: &str, height: f32) {
+     }
+ }
+ 
++// ---- the tool's options ----
++
++/// Whether the options stand on more than one line. It holds until the tool or the room changes: without the lines between
++/// their groups they may just fit on fewer.
++pub(crate) fn options_lines() -> bool {
++    STATE.with_borrow(|s| s.took.is_some_and(|took| took.several))
++}
++
++/// Where the options were drawn.
++pub(crate) fn options_took(rect: Rect) {
++    STATE.with_borrow_mut(|s| {
++        if let Some(took) = &mut s.took {
++            took.size = rect.size();
++            took.several |= rect.height() > ONE_LINE;
++        }
++    });
++}
++
++/// The size of the options, for the tests.
++#[cfg(test)]
++pub(crate) fn options_size() -> egui::Vec2 {
++    STATE.with_borrow(|s| s.took.map_or(egui::Vec2::ZERO, |took| took.size))
++}
++
++/// How high the bubble with the options is.
++fn options_height() -> f32 {
++    STATE.with_borrow(|s| s.took.filter(|took| took.size.y > 0.0).map_or(OPTIONS, |took| took.size.y + 2.0 * OPTIONS_PAD.y))
++}
++
+ // ---- the panel ----
+ 
+ fn begin(app: &mut PhotocraftApp, ctx: &egui::Context) {
+@@ -264,8 +370,9 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut Ui) {
+     // The picture has the whole panel under the strip: the parts at its foot float over it (`covered`).
+     let top = full.min.y + parts::TOP;
+     let area = Rect::from_min_max(pos2(full.min.x, top), pos2(full.max.x, full.max.y.max(top + 40.0)));
+-    let floor = places.bar(0.0).min.y - if options_shown() { parts::GAP + OPTIONS } else { 0.0 };
++    let floor = places.bar(0.0).min.y - if options_shown() { parts::GAP + options_height() } else { 0.0 };
+     STATE.with_borrow_mut(|s| s.floor = floor);
++    keep_fitted(app, area.size(), ui.ctx());
+     let mut canvas = ui.new_child(egui::UiBuilder::new().id_salt("quiet_canvas").max_rect(area));
+     canvas.set_clip_rect(area.intersect(ui.clip_rect()));
+     crate::canvas::document_area(app, &mut canvas);
+@@ -389,7 +496,16 @@ fn panel_rows(ui: &mut Ui, rows: &[PanelRow]) {
+     for row in rows {
+         match row {
+             PanelRow::Command(command) => {
+-                let _ = MenuItem::command(command.clone()).show(ui);
++                let item = MenuItem::command(command.clone());
++                // Outside the menu they are named for (New), these say what they do.
++                let item = match command.id.as_str() {
++                    "layer.new.layer" => item.label(tl!("New Layer…").to_string()),
++                    "layer.new.group" => item.label(tl!("New Group…").to_string()),
++                    "layer.new.groupFromLayers" => item.label(tl!("New Group from Layers…").to_string()),
++                    "layer.new.artboard" => item.label(tl!("New Artboard…").to_string()),
++                    _ => item,
++                };
++                let _ = item.show(ui);
+             }
+             PanelRow::Shortcut(command, keys) => {
+                 let _ = MenuItem::command(command.clone()).shortcut(keys.clone()).show(ui);
+@@ -625,15 +741,32 @@ fn options(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, look: &Look) {
+         return;
+     }
+     let bar = places.bar(0.0);
+-    let width = places.room().min(OPTIONS_W);
+-    let rect = Rect::from_min_size(pos2(places.canvas.center().x - width / 2.0, bar.min.y - parts::GAP - OPTIONS), vec2(width, OPTIONS));
+-    ui.interact(rect, ui.scope_id().with("quiet_options"), Sense::click_and_drag());
+-    parts::surface(ui.painter(), rect, parts::CARD_R, look);
+-    seen("options_bubble", rect);
+-    let room = rect.shrink2(vec2(8.0, 4.0));
+-    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("quiet_options_body").max_rect(room));
++    let tool = app.ui.tool;
++    let room = places.room().min(OPTIONS_W) - 2.0 * OPTIONS_PAD.x;
++    let was = STATE.with_borrow_mut(|s| {
++        let took = s.took.filter(|took| took.tool == tool).unwrap_or(Took { tool, size: vec2(0.0, 0.0), several: false, room });
++        // Other room, other lines.
++        s.took = Some(Took { room, several: took.several && took.room == room, ..took });
++        took.size
++    });
++    let known = was.y > 0.0;
++    // As wide as the options, which are drawn once to know it.
++    let size = if known { vec2(was.x.min(room), was.y) } else { vec2(room, OPTIONS - 2.0 * OPTIONS_PAD.y) } + 2.0 * OPTIONS_PAD;
++    let rect = Rect::from_min_size(pos2(places.canvas.center().x - size.x / 2.0, bar.min.y - parts::GAP - size.y), size);
++    let mut inner = egui::UiBuilder::new().id_salt("quiet_options_body").max_rect(Rect::from_min_size(rect.min + OPTIONS_PAD, vec2(room, size.y - 2.0 * OPTIONS_PAD.y)));
++    if known {
++        ui.interact(rect, ui.scope_id().with("quiet_options"), Sense::click_and_drag());
++        parts::surface(ui.painter(), rect, parts::CARD_R, look);
++        seen("options_bubble", rect);
++    } else {
++        inner = inner.invisible();
++    }
++    let mut inner = ui.new_child(inner);
+     inner.set_clip_rect(rect.intersect(ui.clip_rect()));
+     crate::panels::options_bar(app, &mut inner);
++    if STATE.with_borrow(|s| s.took.is_none_or(|took| (took.size - was).length() > 0.5)) {
++        ui.ctx().request_repaint();
++    }
+ }
+ 
+ /// The colour of what is painted next, with the one behind it: opens the colours.
+@@ -702,14 +835,19 @@ fn more(app: &mut PhotocraftApp, ctx: &egui::Context, hidden: &[usize]) -> Vec<N
+ 
+ // ---- the row at the bottom left ----
+ 
+-/// Where the picture is on the screen.
+-fn picture(app: &PhotocraftApp) -> Option<Rect> {
++/// Where the picture lies, whole, and the canvas it is in.
++pub(crate) fn placed(app: &PhotocraftApp) -> Option<(Rect, Rect)> {
+     use craft::behavior::kurbo::Point;
+     let size = app.session.active()?.doc.size;
+     let (w, h) = (f64::from(size.width), f64::from(size.height));
+     let view = crate::canvas::active_view(app)?;
+     let corners = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| view.to_screen(Point::new(x, y)));
+-    Some(Rect::from_points(&corners).intersect(view.rect))
++    Some((Rect::from_points(&corners), view.rect))
++}
++
++/// Where the picture is on the screen.
++fn picture(app: &PhotocraftApp) -> Option<Rect> {
++    placed(app).map(|(picture, canvas)| picture.intersect(canvas))
+ }
+ 
+ /// The picture's size, how large it is shown, and what was just said.
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+index 980fd69..64383e2 100644
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -3,6 +3,7 @@
+ 
+ use egui::Rect;
+ use egui_kittest::Harness;
++use egui_kittest::kittest::{NodeT as _, Queryable as _};
+ use serde_json::json;
+ 
+ use crate::moss_quiet as parts;
+@@ -121,6 +122,100 @@ fn the_tools_options_show_over_the_bar_when_asked() {
+     });
+ }
+ 
++/// The names of what can be used in the options of the current tool; what of it is not whole inside their card goes to `out`.
++fn options_of(h: &Panel, tool: Tool, width: f32, out: &mut Vec<String>) -> std::collections::BTreeSet<String> {
++    use egui::accesskit::Role;
++    let roles = [Role::Button, Role::SpinButton, Role::ComboBox, Role::CheckBox, Role::RadioButton, Role::TextInput, Role::Slider, Role::Switch, Role::ColorWell];
++    let Some(bubble) = at("options_bubble") else {
++        out.push(format!("{tool:?} at {width}: no card"));
++        return Default::default();
++    };
++    if bubble.min.x < 0.0 || bubble.max.x > width || bubble.min.y < parts::TOP {
++        out.push(format!("{tool:?} at {width}: the card {bubble:?} is not in the panel"));
++    }
++    let mut names = std::collections::BTreeSet::new();
++    for node in roles.into_iter().flat_map(|role| h.query_all_by_role(role)) {
++        let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
++        // The crop's handles lie on the picture, and the picture may go on behind the card.
++        let handle = ["Crop corner", "Crop edge"].iter().any(|of| name.starts_with(of));
++        if handle || rect.center().y < bubble.min.y || rect.center().y > bubble.max.y {
++            continue;
++        }
++        if !bubble.expand(0.5).contains_rect(rect) {
++            out.push(format!("{tool:?} at {width}: {name:?} at {rect:?} is not whole in the card {bubble:?}"));
++        }
++        names.insert(name);
++    }
++    names
++}
++
++#[test]
++fn every_option_of_every_tool_is_whole_inside_its_card() {
++    deep(|| {
++        let mut out = Vec::new();
++        let mut wide = std::collections::BTreeMap::new();
++        for width in [1286.0, 460.0] {
++            let mut h = panel(width);
++            press(&mut h, "options");
++            for tool in Tool::ALL.into_iter().filter(|t| *t != Tool::EditToolbar) {
++                h.state_mut().ui.tool = tool;
++                h.run_steps(8);
++                let names = options_of(&h, tool, width, &mut out);
++                match wide.remove(&format!("{tool:?}")) {
++                    None => drop(wide.insert(format!("{tool:?}"), names)),
++                    Some(all) => out.extend(all.difference(&names).map(|name| format!("{tool:?} at {width}: {name:?} is gone"))),
++                }
++            }
++            // The card's state is this thread's: closed again for the next width.
++            press(&mut h, "options");
++        }
++        assert!(out.is_empty(), "{} faults:\n{}", out.len(), out.join("\n"));
++    });
++}
++
++#[test]
++fn the_brushs_options_stand_in_a_card_as_wide_as_they_are() {
++    for width in [1286.0, 460.0] {
++        deep(move || {
++            let mut h = panel(width);
++            press(&mut h, "brush");
++            press(&mut h, "options");
++            h.run_steps(8);
++            let (bubble, took) = (at("options_bubble").expect("the options show"), quiet::options_size());
++            assert!(bubble.width() - took.x < 14.0, "the card {bubble:?} is wider than its options, {took:?}");
++            assert!(bubble.height() >= took.y, "{bubble:?} cuts the options, {took:?}");
++            // The label and its field are one piece.
++            for name in ["Mode", "Opacity", "Flow", "Smoothing"] {
++                let all: Vec<Rect> = h.query_all_by_label(name).map(|node| node.rect()).filter(|r| bubble.contains_rect(*r)).collect();
++                assert!(!all.is_empty() && all.iter().all(|r| (r.center().y - all[0].center().y).abs() < 6.0), "{name} at {width}: {all:?}");
++            }
++            assert!(h.query_by_label("Home").is_none());
++        });
++    }
++}
++
++#[test]
++fn a_fitted_picture_is_fitted_again_when_its_room_changes_and_a_zoomed_one_is_left() {
++    deep(|| {
++        let mut h = panel(1286.0);
++        for width in [900.0, 460.0, 1286.0] {
++            h.set_size(egui::vec2(width, 760.0));
++            h.run_steps(12);
++            let (picture, canvas) = quiet::placed(h.state()).unwrap();
++            let (left, right) = (picture.min.x - canvas.min.x, canvas.max.x - picture.max.x);
++            assert!((left - right).abs() < 2.0 && left >= quiet::MARGIN - 1.0, "at {width} the picture is {left} and {right} from the edges");
++            assert!(left < quiet::MARGIN + 2.0 || picture.width() >= 1199.0 || picture.min.y - canvas.min.y < quiet::MARGIN + 2.0, "at {width} it is smaller than its room: {picture:?} in {canvas:?}");
++        }
++        let ctx = h.ctx.clone();
++        crate::menus::invoke(h.state_mut(), &ctx, "view.zoomIn", json!({})).unwrap();
++        h.run_steps(20);
++        let zoomed = quiet::placed(h.state()).unwrap().0.width();
++        h.set_size(egui::vec2(700.0, 760.0));
++        h.run_steps(12);
++        assert_eq!(quiet::placed(h.state()).unwrap().0.width(), zoomed);
++    });
++}
++
+ #[test]
+ fn a_bar_at_the_picture_is_over_the_tools_and_goes_where_a_card_covers_it() {
+     deep(|| {
+@@ -176,7 +271,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
+ #[test]
+ fn only_the_first_letter_of_a_name_is_large() {
+     deep(|| {
+-        let _h = panel(460.0);
++        let h = panel(460.0);
+         for (written, shown) in [
+             ("Align and Distribute", "Align and distribute"),
+             ("Quick Actions", "Quick actions"),
+@@ -189,5 +284,9 @@ fn only_the_first_letter_of_a_name_is_large() {
+         ] {
+             assert_eq!(crate::i18n::t(written), shown);
+         }
++        // A command's name too, as its menu shows it.
++        for (command, shown) in [("layer.mergeVisible", "Merge visible"), ("layer.quickExportAsPng", "Quick export as PNG"), ("layer.new.groupFromLayers", "Group from layers…")] {
++            assert_eq!(craft::ui::runtime::commands::resolve(&h.ctx, craft::keymap::CommandRef::new(command)).label.as_ref(), shown);
++        }
+     });
+ }
+diff --git a/crates/ui-egui/src/tools/place_action_bar.rs b/crates/ui-egui/src/tools/place_action_bar.rs
+index bdae220..f7d469f 100644
+--- a/crates/ui-egui/src/tools/place_action_bar.rs
++++ b/crates/ui-egui/src/tools/place_action_bar.rs
+@@ -23,6 +23,7 @@ use craft::ui::canvas_controls::{TaskBar, TaskBarCx};
+ use craft::ui::contract::{Bind, Entry, PopupKind, Props as _, Show as _, Trigger};
+ use craft::ui::menu::{Menu, PanelRow};
+ use craft::theme::Variant;
++use craft::ui::style::GlyphRole;
+ use craft::ui::primitives::IconSpec;
+ use serde_json::json;
+ 
+@@ -193,7 +194,7 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>,
+         }
+ 
+         // 2. Select Subject icon
+-        if IconButton::new(IconId::new("quick_selection")).label(tl!("Select Subject")).tooltip(tl!("Select Subject")).enabled(can_cutout).show(ui).clicked() {
++        if IconButton::new(IconId::new("quick_selection")).glyphs(GlyphRole::Tool).label(tl!("Select Subject")).tooltip(tl!("Select Subject")).enabled(can_cutout).show(ui).clicked() {
+             set_active(app);
+             if let Err(e) = app.run("select.subject", json!({})) {
+                 crate::notices::error(app, e);
+@@ -201,7 +202,7 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>,
+         }
+ 
+         // 3. Free Transform icon
+-        if IconButton::new(IconId::new("vector-shape")).label(tl!("Free Transform")).tooltip(tl!("Free Transform")).enabled(can_transform).show(ui).clicked() {
++        if IconButton::new(IconId::new("vector-shape")).glyphs(GlyphRole::Tool).label(tl!("Free Transform")).tooltip(tl!("Free Transform")).enabled(can_transform).show(ui).clicked() {
+             set_active(app);
+             if let Err(e) = crate::menus::invoke(app, ctx, "edit.freeTransform", json!({})) {
+                 crate::notices::error(app, e);
+@@ -209,7 +210,7 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>,
+         }
+ 
+         // 4. Add image icon menu whose entry Add from device runs file.placeEmbedded
+-        let add_btn = IconButton::new(IconId::new("image")).label(tl!("Add image")).tooltip(tl!("Add image")).popup(PopupKind::Menu).show(ui);
++        let add_btn = IconButton::new(IconId::new("image")).glyphs(GlyphRole::Tool).label(tl!("Add image")).tooltip(tl!("Add image")).popup(PopupKind::Menu).show(ui);
+ 
+         let entries = [Entry::new("add_from_device", tl!("Add from device").to_string())];
+         if let Some(picked) = Menu::new(tl!("Add image").to_string()).opened_by(&add_btn, Trigger::Click).pick(ui, &entries).picked
+diff --git a/crates/ui-egui/src/tools/transform_task_bar.rs b/crates/ui-egui/src/tools/transform_task_bar.rs
+index c2df9bf..6a07383 100644
+--- a/crates/ui-egui/src/tools/transform_task_bar.rs
++++ b/crates/ui-egui/src/tools/transform_task_bar.rs
+@@ -89,7 +89,7 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) -> boo
+             ("rotate_ccw", tl!("Rotate 90° Counter Clockwise"), "edit.transform.rotate90Ccw"),
+             ("rotate_cw", tl!("Rotate 90° Clockwise"), "edit.transform.rotate90Cw"),
+         ] {
+-            if IconButton::new(IconId::new(icon)).label(label).show(ui).clicked() {
++            if IconButton::new(IconId::new(icon)).glyphs(craft::ui::style::GlyphRole::Tool).label(label).show(ui).clicked() {
+                 action = Some(Action::Preset(id));
+             }
+         }
+diff --git a/crates/ui-egui/src/tools/vector_ui/options.rs b/crates/ui-egui/src/tools/vector_ui/options.rs
+index 5ed9ec6..fe72a4e 100644
+--- a/crates/ui-egui/src/tools/vector_ui/options.rs
++++ b/crates/ui-egui/src/tools/vector_ui/options.rs
+@@ -61,7 +61,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
+     {
+         return false;
+     }
+-    Row::new().show(ui, |ui, cx| {
++    Row::new().wrap(crate::moss_quiet::hosted()).show(ui, |ui, cx| {
+         // PLAN: assumed the bar's popover flags live in the body's shown-memory slot (`BodyCx::memory.shown`); the contract lists no public accessor.
+         let open = cx.memory.shown::<BarOpen>(cx.id);
+         bar(app, ui, tool, open);

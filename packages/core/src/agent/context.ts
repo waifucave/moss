@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { ownDay } from "@waifucave/moss-protocol/own-day";
 import type { TrustStore } from "./trust";
 import type { SkillStore } from "./skills";
 import type { ResolvedStyle } from "./output-styles";
@@ -439,10 +440,8 @@ export class ContextAssembler {
     // F2 (4e gate ledger): the model has no other way to know the current date — recomputed each
     // assemble() call (once per turn) so it stays current across long sessions. LOCAL time, not
     // UTC (review-caught: the daemon runs on the user's own Mac, so toISOString would report the
-    // wrong date for up to a third of every day off-UTC); built by hand for locale stability.
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    sections.push(`Today's date is ${today}.`);
+    // wrong date for up to a third of every day off-UTC), the dreamer's rule too (protocol own-day.ts).
+    sections.push(`Today's date is ${ownDay(Date.now())}.`);
 
     // Phase 9c (P9c-4): live gate for the legacy read-only fallback (instructions + rules below).
     //

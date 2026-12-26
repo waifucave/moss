@@ -26,8 +26,10 @@ import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type WireTap } from "./acp/session";
+import { opensAt, type OpensOn } from "../fence/open-level";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
 import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
@@ -36,7 +38,9 @@ import { programHash } from "./sandbox/oks";
 import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
+import { levelStartKey, type LevelModes } from "./level-modes";
 import type { ModelListDecl } from "./model-list";
+import { SavedSessions, type SavedSessionsDecl } from "./saved-sessions";
 import { adapterPin, type AdapterStore } from "./adapter/store";
 import { adapterDeclinedLine, adapterFailedLine, type AdapterBackend, type AdapterDecl, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts, type AdapterUse } from "./adapter/types";
 
@@ -63,6 +67,8 @@ export interface AcpBackendOptions {
   /** Overrides the quirks' command (an `agentBackends` entry's `command` and `args`). */
   command?: BackendCommand;
   os?: Os;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
+  opensOn?: () => OpensOn;
   /** Where each session's wire goes, and its stderr: the transcript (transcript.ts). */
   wire?: (sessionId: string) => AgentWire;
   /** The environment the allow-list reads from; the daemon's own by default. */
@@ -87,8 +93,13 @@ export interface AcpBackendOptions {
   makeJob?: () => AgentJobLike | null;
   /** The agent's read-only mode, for an agent that acts without asking (its quirks file's `readOnlyMode`). */
   readOnlyMode?: { option: string; values: readonly string[] };
+  /** Which of its own permission modes fits each level (its quirks file's `levelModes`). */
+  levelModes?: LevelModes;
+  log?: (line: string) => void;
   /** Where the agent keeps its own model list (its quirks file's `modelList`, a bundled plugin's only). */
   modelList?: ModelListDecl;
+  /** Where it keeps its conversations (its quirks file's `savedSessions`, a bundled plugin's only). */
+  savedSessions?: SavedSessionsDecl;
   /** The program is an adapter MOSS provides (the quirks file's `launch.adapter`, with its lock read): `adapters` is the
    *  place MOSS keeps them and `runtime` the Bun that runs one (MOSS's own, never the person's `node`). */
   adapter?: AdapterDecl;
@@ -112,9 +123,16 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The session is a chat (`agents/chat.ts`): what it may reach. */
   chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;
+  /** The tools the session is held to (held-tools.ts), for MOSS's coding agent. */
+  held?: import("./held-tools").HeldTools;
+  /** The plugins' agent definitions, for a backend inside the daemon that can send them off; and the whole names of the bridge tools that have a short one. */
+  helpers?: PluginParts["agents"];
+  bridgeFull?: Readonly<Record<string, string>>;
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
   memory?: string;
+  /** The agent's finished plan, put to the person (MOSS's own agent hands it over through `ExitPlanMode`); undefined: not here, it is asked about as any call. */
+  planAsked?: (callId: string, input: unknown, signal: AbortSignal) => Promise<import("../bots/questions").PlanAnswer | undefined>;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */
@@ -171,6 +189,8 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   readonly name: string | undefined;
   readonly quirks: AgentQuirks;
   readonly #opts: AcpBackendOptions;
+  /** The requests it made that MOSS doesn't know, each named in the log once. */
+  readonly #unknown = new Set<string>();
   readonly #selections: UserSelections;
   /** What happened at the last offer of the adapter's download (`noteAdapter`), for `detect`'s reason. */
   #adapterNote: { declined: true } | { failed: string } | undefined;
@@ -200,9 +220,28 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     return this.#opts.modelList;
   }
 
+  /** Its conversations as they lie on this computer, where its plugin says how it keeps them. */
+  get saved(): SavedSessions | undefined {
+    const decl = this.#opts.savedSessions;
+    return decl === undefined ? undefined : new SavedSessions({ decl, name: this.name ?? this.id, env: () => this.#env() });
+  }
+
   /** The agent's read-only mode (the approval level's option), which MOSS owns. */
+  /** Which of its own permission modes fits each level. */
+  get levelModes(): LevelModes | undefined {
+    return this.#opts.levelModes;
+  }
+
+  /** What a start at `level` differs by (`levelStartKey`): a session whose level changed to another key is opened again. */
+  startKeyOf(level: Level): string {
+    const row = (this.#opts.admissions ?? ADMISSIONS)[this.id]?.[this.#opts.os ?? currentOs()];
+    // (Where MOSS draws the agent's sandbox, being without one is said at the start too.)
+    return levelStartKey(this.#opts.levelModes, level) + (row?.status === "protected" && opensAt(level, this.#opts.opensOn?.() ?? this.#opts.os) ? " open" : "");
+  }
+
   get readOnlyMode(): { option: string; values: readonly string[] } | undefined {
-    return this.#opts.readOnlyMode;
+    const plan = this.#opts.levelModes?.modes?.["read-only"];
+    return this.#opts.readOnlyMode ?? (plan === undefined ? undefined : { option: "mode", values: plan });
   }
 
   /** The backend's own program and identity: a list command of the same program is checked against these. */
@@ -239,7 +278,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       let runtime: string | undefined;
       let why: string | undefined;
       try {
-        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         why = `MOSS's own runtime can't start it: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -336,7 +375,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const store = this.#opts.adapters;
     if (a === undefined || store === undefined) return undefined;
     try {
-      await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+      await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
     } catch {
       return undefined; // `detect` says why it can't start
     }
@@ -441,13 +480,14 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     }
     if (!this.quirks.mcp.transports.includes("stdio")) throw new ContractError("refused", `${this.id} takes no stdio MCP server, so the bridge can't reach it`);
     const readOnly = spec.readOnly === true && this.quirks.marks.includes("unasked-actions");
-    if (readOnly && !this.#opts.readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
+    const readOnlyMode = this.readOnlyMode;
+    if (readOnly && !readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
     const cmd = this.command()!;
     const wire: AgentWire = spec.listing ? { setupDir: spec.setupDir } : this.#opts.wire?.(spec.sessionId) ?? {};
-    // The fenced set, in the backend's own format, where its sandbox is admitted.
+    // The fenced set, in the backend's own format, where its sandbox is admitted: none where the level opens this environment.
     const sandbox = this.admission(d.version);
     let setup: ReturnType<Extract<SandboxAdmission, { status: "protected" }>["writer"]> = {};
-    if (sandbox.status === "protected") {
+    if (sandbox.status === "protected" && !opensAt(spec.level, this.#opts.opensOn?.() ?? this.#opts.os)) {
       const dir = wire.setupDir ?? this.#opts.setupDir?.(spec.sessionId);
       if (!dir) throw new ContractError("refused", `${this.id}'s sandbox needs a setup folder`);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -481,7 +521,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     let usesEnv: Record<string, string> = {};
     if (provided) {
       try {
-        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         throw new ContractError("refused", `${this.id} wasn't started: MOSS's own runtime can't start its adapter (${err instanceof Error ? err.message : String(err)})`);
       }
@@ -491,11 +531,13 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       usesEnv = uses.env;
     }
     mark("backend.place+uses");
+    // What only its start can say of the level (a flag, a variable): MOSS's own table, for this process alone.
+    const atLevel = spec.listing || spec.level === undefined ? undefined : this.#opts.levelModes?.start?.[spec.level];
     const proc = launchContained({
       command,
-      args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
+      args: [...prefix, ...(atLevel?.args ?? cmd.acpArgs), ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...(spec.listing ? setup.env : harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) })) },
+      env: { ...this.#env(), ...(atLevel?.env ?? {}), ...usesEnv, ...(spec.listing ? setup.env : harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) })) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -524,9 +566,16 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(wire.tap ? { tap: wire.tap } : {}),
       ...(this.#opts.clientInfo ? { clientInfo: this.#opts.clientInfo } : {}),
       selections: { keeper: this.#selections, backend: this.id },
-      ...(this.#opts.readOnlyMode ? { readOnlyMode: this.#opts.readOnlyMode } : {}),
+      ...(readOnlyMode ? { readOnlyMode } : {}),
       ...(readOnly ? { readOnly: true } : {}),
-      ...(setup.modeFloor ? { modeFloor: setup.modeFloor, ...(spec.level ? { level: spec.level } : {}) } : {}),
+      ...(setup.modeFloor ? { modeFloor: setup.modeFloor } : {}),
+      ...(this.#opts.levelModes && !spec.listing ? { levelModes: this.#opts.levelModes } : {}),
+      ...(spec.level ? { level: spec.level } : {}),
+      unknownRequest: (method) => {
+        if (this.#unknown.has(method) || this.#unknown.size >= 64) return;
+        this.#unknown.add(method);
+        this.#opts.log?.(`[agents] ${this.id} asked for ${JSON.stringify(method.slice(0, 128))}, which MOSS doesn't know: it was told that it isn't supported`);
+      },
       ...(this.#opts.modeConfirmMs === undefined ? {} : { modeConfirmMs: this.#opts.modeConfirmMs }),
       ...(this.#opts.startTimeoutMs === undefined ? {} : { startTimeoutMs: this.#opts.startTimeoutMs }),
     });
@@ -592,7 +641,7 @@ export function runCapture(cmd: string, args: string[], env: Record<string, stri
       clearTimeout(timer);
       reject(e);
     });
-    child.on("close", () => {
+    afterLastWords(child, "an agent's version", () => {
       clearTimeout(timer);
       resolve(out);
     });

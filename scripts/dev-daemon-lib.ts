@@ -131,10 +131,10 @@ export function devPluginBunSignArgs(path: string, entitlements: string): string
 
 /** The dev signature on a plugin's helper app (its manifest's `helper.identifier`): codesign on the app's path signs the
  *  whole bundle, with the dev identity, the hardened runtime and no secure timestamp — as the dev core's other parts are
- *  signed (dev-engine.ts's holder, link and screen app), no entitlements, and a stated requirement on MOSS's team, against which macOS keeps
+ *  signed (dev-engine.ts's holder, link and screen app), the entitlements its build file declares, and a stated requirement on MOSS's team, against which macOS keeps
  *  the helper's permissions whichever of the team's certificates signs the next copy. */
-export function devHelperSignArgs(path: string, identityHash: string, identifier: string): string[] {
-  return ["--force", "--sign", identityHash, "--identifier", identifier, "--options", "runtime", "--timestamp=none",
+export function devHelperSignArgs(path: string, identityHash: string, identifier: string, entitlements?: string): string[] {
+  return ["--force", "--sign", identityHash, "--identifier", identifier, "--options", "runtime", "--timestamp=none", ...(entitlements === undefined ? [] : ["--entitlements", entitlements]),
     `-r=designated => identifier "${identifier}" and anchor apple generic and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`, path];
 }
 

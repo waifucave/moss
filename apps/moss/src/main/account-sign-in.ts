@@ -13,7 +13,7 @@ export async function startAccountSignIn(engine: AccountSignInEngine, provider: 
   if (!("url" in r)) return r;
   let secure = false;
   try { secure = new URL(r.url).protocol === "https:"; } catch { /* not an address at all */ }
-  if (!secure) return { ok: false, why: "The engine gave a sign-in page MOSS won't open, because it isn't a secure web address." };
+  if (!secure) return { ok: false, why: "The sign-in page wasn't opened, because its address isn't a secure web address." };
   open(r.url);
   return { ok: true };
 }

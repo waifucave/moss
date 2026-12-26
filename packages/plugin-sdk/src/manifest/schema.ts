@@ -74,7 +74,7 @@ export const KeyPlacementSchema = z.discriminatedUnion("header", [
 ]);
 
 /** The sign-in flows the core runs itself (`method: "core"`). */
-export const CORE_SIGN_IN_FLOWS = ["anthropic-console", "anthropic-console-oauth", "xai-device"] as const;
+export const CORE_SIGN_IN_FLOWS = ["anthropic-console", "anthropic-console-oauth", "xai-device", "moss-account"] as const;
 
 /** A sign-in for the plugin's own service (§5.1 "Sign-ins"). `secret` names where the core keeps the key or token. */
 export const AuthSchema = z.discriminatedUnion("method", [
@@ -88,8 +88,9 @@ export const AuthSchema = z.discriminatedUnion("method", [
   }),
   z.strictObject({ method: z.literal("custom"), handler: HandlerName, placement: KeyPlacementSchema.optional() }),
   /** A sign-in the core runs by a flow of its own (lane A's ask), for the bundled `moss` tree only: the Console's
-   *  sign-ins through their official brokers, xAI's device flow. */
-  z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), placement: KeyPlacementSchema.optional() }),
+   *  sign-ins through their official brokers, xAI's device flow, and a service reached with the person's MOSS account,
+   *  which they turn on (`moss-account`). */
+  z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), help: utf16(2000).optional(), placement: KeyPlacementSchema.optional() }),
 ]);
 
 export const SettingSchema = z.strictObject({
@@ -164,6 +165,12 @@ export const McpServerSchema = z.strictObject({
   env: z.record(utf16(256, 1), utf16(8192)).optional(),
   url: Url.optional(),
   headers: z.record(utf16(256, 1), utf16(8192)).optional(),
+  /** `http` only: a server that lets only registered apps sign in. The app's id (the person's own, as a rule: `${setting:…}`), its secret where it
+   *  has one (`${secret:…}` alone), what the sign-in asks for, and the one sign-in service both may be sent to. MOSS's own plugins alone: no OK card
+   *  says it. */
+  oauth: z.strictObject({ clientId: utf16(512, 1), clientSecret: utf16(128, 1).regex(/^\$\{secret:[A-Za-z0-9_.-]+\}$/).optional(), scopes: z.array(utf16(300, 1)).min(1).max(32).optional(), issuer: Url,
+    /** Where the maker takes one fixed way back alone: the port of it on this computer. */ callbackPort: z.number().int().min(1024).max(65535).optional(),
+    /** That way back named `localhost` (with `callbackPort`), for a maker that takes no other; else it is `127.0.0.1`. */ callbackHost: z.literal("localhost").optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a
@@ -476,7 +483,8 @@ export const ContributionsSchema = z.object({
 // The manifest
 // -------------------------------------------------------------------------------------------------
 
-export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera"] as const;
+export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera",
+  "calendars", "reminders", "contacts", "automation", "full-disk-access"] as const;
 
 // -------------------------------------------------------------------------------------------------
 // downloads: archives the engine fetches for the plugin when it first asks
@@ -626,7 +634,8 @@ export const ManifestSchema = z.strictObject({
    *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
    *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
    *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
-   *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
+   *  owner lists it; one of MOSS's own may add `asks`, the helper's word for the one thing it needs macOS's yes for: the
+   *  helper has macOS ask at the person's press on Connect, never by itself. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
    *  and checks against its Info.plist. MOSS's own plugins alone may name `part` instead of `bin`: a part built into
    *  MOSS's own app that holds the same permissions already, so the person grants them once; `before` is then where the
    *  plugin's own app was, in its folder, and an old copy still running from there is ended. */
@@ -637,12 +646,15 @@ export const ManifestSchema = z.strictObject({
     ipc: z.enum(["socket", "stdio"]).optional(),
     clients: z.array(utf16(200, 1)).max(16).optional(),
     of: utf16(200, 1).optional(),
+    asks: utf16(32, 1).optional(),
     part: utf16(32, 1).optional(),
     before: Path.optional(),
   }).optional(),
   /** They gate the plugin API; they are not containment (§5.4). */
   capabilities: z.array(utf16(300, 1)).max(256).optional(),
   settings: z.record(SettingKey, SettingSchema).optional(),
+  /** What the person does before it works, one step each (`url`: the page it is done on): a numbered list on its own page. */
+  guide: z.array(z.strictObject({ text: Text, url: Url.optional() })).min(1).max(16).optional(),
   /** Sign-ins for the plugin's own service (§5.1). */
   auth: z.array(AuthSchema).max(32).optional(),
   /** Runs add-ons of its own, in a format it chooses (§5.4). */

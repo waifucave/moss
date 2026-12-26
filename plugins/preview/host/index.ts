@@ -5,14 +5,12 @@
 //
 // Exports (the plugin SDK's host module): start(api) / stop(), and `ui`, what the panel calls: status, fetchTool, boot, install, launch, open,
 // close, tap, swipe, key, type.
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { HostPluginApi, McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { Input } from "./input";
-import { servePreview } from "./tools";
+import { cutShort, Simulators, type Pace } from "./simulator";
+import { serveSimulator } from "./tools";
 import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
-import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
+import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, NO_ANSWER, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
 import { makeStartStream, type SpawnOutside, type StartStream, type StreamHandle } from "./stream-source";
 
 type Run = { code: number | null; stdout: string; stderr: string };
@@ -65,6 +63,7 @@ export class PreviewHost {
     return task;
   }
   #bundles = new Map<string, string>();
+  #types = new Map<string, { family?: string; bundlePath?: string }>();
   /** One command at a time per device, in the order they came: each is its own process, so nothing else would keep them in order. */
   readonly #queues = new Map<string, Promise<unknown>>();
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
@@ -75,8 +74,12 @@ export class PreviewHost {
    *  a steady frame gains about 3 ms at the 95th percentile, 17 ms at worst), so it only ever waits for a program that really is slow to end. */
   static readonly EXIT_WAIT_MS = 2000;
 
-  constructor(api: PreviewHostApi, deps: { startStream?: StartStream; graceMs?: number } = {}) {
+  /** The agents' side: the `Simulator` tool. */
+  readonly simulators: Simulators;
+
+  constructor(api: PreviewHostApi, deps: { startStream?: StartStream; graceMs?: number; pace?: Partial<Pace> } = {}) {
     this.#api = api;
+    this.simulators = new Simulators(api, this, deps.pace);
     this.#graceMs = deps.graceMs ?? 30_000;
     this.#startStream = deps.startStream ?? makeStartStream(api.outside);
   }
@@ -98,14 +101,18 @@ export class PreviewHost {
   async #devices(preferred?: string): Promise<{ devices: Device[]; problem?: string }> {
     let r: Run;
     try {
-      r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devices", "available", "-j"], { timeoutMs: SHORT_MS });
+      const list = () => this.#api.outside.run(XCRUN, ["simctl", "list", "devices", "available", "-j"], { timeoutMs: SHORT_MS });
+      r = await list();
+      if (cutShort(r)) r = await list();
     } catch (err) {
       return { devices: [], problem: err instanceof Error ? err.message : String(err) };
     }
-    if (r.code !== 0) return { devices: [], problem: why(r) };
-    const types = await this.#types();
+    if (r.code !== 0) return { devices: [], problem: cutShort(r) ? NO_ANSWER : why(r) };
     try {
       const all = (JSON.parse(r.stdout) as { devices?: Record<string, { udid?: unknown; name?: unknown; state?: unknown; deviceTypeIdentifier?: unknown }[]> }).devices ?? {};
+      // The types are asked for again only when one turns up that wasn't there: every call of an agent comes through here.
+      if (Object.values(all).flat().some((d) => typeof d.deviceTypeIdentifier === "string" && !this.#types.has(d.deviceTypeIdentifier))) this.#types = await this.#readTypes();
+      const types = this.#types;
       const out: Device[] = [];
       for (const [runtime, list] of Object.entries(all)) {
         if (!runtime.includes(".SimRuntime.iOS-")) continue;
@@ -119,7 +126,7 @@ export class PreviewHost {
           out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale, scaleSource: read !== undefined ? "profile" : byFamily !== undefined ? "productFamily" : "default", ...(read !== undefined ? { points: { width: Math.round(read.width / read.scale), height: Math.round(read.height / read.scale) } } : {}) });
         }
       }
-      for (const d of out) if (d.state === "Shutdown") this.#forget(d.udid);
+      for (const d of out) if (d.state === "Shutdown") this.#stopped(d.udid);
       this.#known = out;
       const selected = out.find((d) => d.udid === preferred) ?? out.find((d) => d.state === "Booted");
       if (selected) await this.#measure(selected);
@@ -130,7 +137,7 @@ export class PreviewHost {
   }
 
   /** Each device type's product family ("iPhone", "iPad") and bundle folder, by identifier; none when simctl can't say. */
-  async #types(): Promise<Map<string, { family?: string; bundlePath?: string }>> {
+  async #readTypes(): Promise<Map<string, { family?: string; bundlePath?: string }>> {
     const out = new Map<string, { family?: string; bundlePath?: string }>();
     try {
       const r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devicetypes", "-j"], { timeoutMs: SHORT_MS });
@@ -239,11 +246,16 @@ export class PreviewHost {
     this.#owned.delete(udid);
   }
 
+  #stopped(udid: string) {
+    this.#forget(udid);
+    this.simulators.gone(udid);
+  }
+
   async #shutdown(udid: string): Promise<Done> {
     this.#boots.delete(udid);
     if (this.#session?.udid === udid) await this.#close();
     const result = await this.#simctl(["shutdown", udid]);
-    if (result.ok) this.#forget(udid);
+    if (result.ok) this.#stopped(udid);
     return result;
   }
 
@@ -252,7 +264,8 @@ export class PreviewHost {
     return this.#serial(async () => UDID_RE.test(udid) ? this.#shutdown(udid) : refuse("That isn't a simulator's id"));
   }
 
-  endAgent(id: string) {
+  async endAgent(id: string) {
+    await this.simulators.ended(id);
     return this.#serial(async () => {
       for (const [udid, device] of this.#owned) {
         if (device.agent !== id) continue;
@@ -262,7 +275,8 @@ export class PreviewHost {
     });
   }
 
-  dispose() {
+  async dispose() {
+    await this.simulators.stop();
     return this.#serial(async () => {
       this.#boots.clear();
       await this.#close();
@@ -320,19 +334,8 @@ export class PreviewHost {
     return result;
   }
 
-  async screenshot(a: unknown) {
-    if (!isObject(a) || typeof a.udid !== "string" || !UDID_RE.test(a.udid)) throw new Error("That isn't a simulator's id");
-    // outside.run decodes stdout as text. Use a private, host-chosen file for the PNG.
-    const dir = await mkdtemp(join(tmpdir(), "preview-screen-"));
-    try {
-      const file = join(dir, "screen.png");
-      const result = await this.#simctl(["io", a.udid, "screenshot", "--type=png", file]);
-      if (!result.ok) throw new Error(result.message);
-      const png = await readFile(file);
-      if (png.length < 24 || png.toString("hex", 0, 8) !== "89504e470d0a1a0a") throw new Error("Simulator returned no PNG picture.");
-      return { data: png.toString("base64"), width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  }
+  /** The screen as a PNG file. */
+  screenshotFile(udid: string, file: string): Promise<Done> { return this.#simctl(["io", udid, "screenshot", "--type=png", file]); }
 
   async install(a: unknown): Promise<Done> {
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
@@ -383,7 +386,8 @@ export class PreviewHost {
     this.#session = session;
     void this.#pump(session);
     const liveInput = await input.start();
-    return { kind: "streaming", udid, ...(liveInput ? { liveInput } : {}) };
+    const turn = this.simulators.turnOf(udid);
+    return { kind: "streaming", udid, ...(liveInput ? { liveInput } : {}), ...(turn !== undefined ? { turn } : {}) };
   }
 
   /** One chunk at a time: the next is not read until the panel's stream took the last (its write resolves). */
@@ -559,5 +563,5 @@ export const ui = {
 };
 
 export const mcp = {
-  preview: (transport: McpServerTransport, api: HostPluginApi) => servePreview(transport, ready(), api.tools),
+  preview: (transport: McpServerTransport, api: HostPluginApi) => serveSimulator(transport, ready().simulators, api.tools),
 };

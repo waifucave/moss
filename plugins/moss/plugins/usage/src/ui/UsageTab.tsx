@@ -65,6 +65,7 @@ export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial 
                     <span style={{ width: `${row.fraction * 100}%` }} />
                   </span>
                   {(hovered === row.id || row.stale) && row.detail ? <RowWords text={row.detail} /> : null}
+                  {hovered === row.id && row.note ? <RowWords text={row.note} /> : null}
                 </span>
               }
             />

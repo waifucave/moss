@@ -73,7 +73,9 @@ object Decode {
         val say = o["say"].obj()?.let { s ->
             text(s["ask"])?.ifBlank { null }?.let { ask ->
                 CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
-                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet())
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(),
+                    title = text(s["title"])?.ifBlank { null }?.let(clean), line = text(s["line"])?.ifBlank { null }?.let(clean),
+                    acts = if (s["acts"] == null) null else s["acts"].arr().mapNotNull { it.str() }, words = text(s["words"])?.ifBlank { null }?.let(clean))
             }
         }
         return Card(
@@ -137,12 +139,18 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null },
         )
     }
+    /** What a bot remembers, read only. */
+    suspend fun memory(bot: String): List<BotMemoryFile> = call("memory.list", p("bot" to bot))["entries"].arr().take(500).mapNotNull { e ->
+        BotMemoryFile(e["path"].str() ?: return@mapNotNull null, e["modifiedAt"].long() ?: 0)
+    }
+    suspend fun memoryText(bot: String, path: String): String = clean(call("memory.read", p("bot" to bot, "path" to path))["text"].str().orEmpty().take(100_000))
     suspend fun act(id: String, act: BoxAct): String? = when (act) {
         is BoxAct.TakeBack -> call("session.takeBack", p("id" to id, "seq" to act.seq))["text"].str()
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
         is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
+        is BoxAct.Branch -> call("session.branch", p("id" to id, "place" to act.place.name, "seq" to act.seq))["id"].str()
         is BoxAct.Folder -> { call(if (act.on) "session.addFolder" else "session.removeFolder", p("id" to id, "folder" to act.path)); null }
     }
 
@@ -156,7 +164,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 MoveStand.Thing(t["id"].str() ?: return@mapNotNull null, clean(t["name"].str() ?: return@mapNotNull null), t["kind"].str() ?: "file", t["size"].long() ?: 0, t["by"].str().orEmpty(),
                     t["why"].str()?.let(clean), t["where"].str()?.let(clean), t["ticked"].bool() == true)
             },
-            o["step"].str(), o["percent"].long()?.toInt(), o["copy"].str(), o["root"].str()?.let(clean), o["why"].str()?.let(clean))
+            o["step"].str(), o["percent"].long()?.toInt(), o["copy"].str(), o["root"].str()?.let(clean), o["why"].str()?.let(clean), o["left"].arr().mapNotNull { it.str()?.let(clean) })
     }
     suspend fun move(id: String, act: MoveAct): String? = when (act) {
         is MoveAct.Begin -> { call("session.move", if (act.asks) p("id" to id, "computer" to act.to) else p("id" to id, "computer" to act.to, "ask" to false)); null }
@@ -171,6 +179,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
             is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
             is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+            is SessionEdit.Under -> "under" to JsonPrimitive(edit.session)
         }
         val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
         check(call("session.organize", payload)["ok"].bool() == true)
@@ -249,6 +258,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
+    suspend fun looks(session: String): OwnWorkListing {
+        val answer = call("bot.looks", p("id" to session))
+        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
+            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
+        }, answer["next"].long())
+    }
+
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
         val listed = answer["routines"] as? JsonArray
@@ -260,7 +276,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 clean(item["state"].str() ?: return@mapNotNull null),
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
-                item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str())
+                item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str(),
+                item["own"].str()?.let(clean), item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

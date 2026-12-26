@@ -148,6 +148,16 @@ describe("the recommended default: the family's one default, as the provider ser
 });
 
 describe("effectiveDefault", () => {
+  test("a provider whose only model is weak and that is all the person has gives it as the default; beside another it recommends nothing", () => {
+    const none = (): undefined => undefined;
+    const own = { model: "moss-cloud/claude-haiku-5-5", effort: "high" };
+    expect(effectiveDefault(undefined, new Set(["moss-cloud"]), none)).toEqual({ ...own, source: "computed" });
+    expect(settledDefault(undefined, { present: new Set(["moss-cloud"]), complete: true }, none)).toEqual({ kind: "write", ...own });
+    expect(effectiveDefault(undefined, new Set(["moss-cloud", "groq"]), none)).toEqual({});
+    // Another provider taken away again: what is left is all they have.
+    expect(settledDefault("groq/x", { present: new Set(["moss-cloud"]), complete: true }, none, new Set(["groq"]))).toEqual({ kind: "write", ...own });
+    expect(settledDefault("groq/x", { present: new Set(["groq", "moss-cloud"]), complete: true }, none)).toBeUndefined();
+  });
   const two = new Set(["anthropic", "openai"]);
   test("a fresh home with no provider has no default", () => {
     expect(effectiveDefault(undefined, new Set(), rec)).toEqual({});

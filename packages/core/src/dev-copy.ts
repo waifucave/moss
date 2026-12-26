@@ -1,7 +1,8 @@
 // The dev copy (`bun run dev:copy`, scripts/dev-copy.ts): MOSS Dev and MOSS Code Dev built from one pushed commit and run next to
 // the installed apps on the dev profile's own home. The command sets `MOSS_DEV_COPY=1` for the engine it starts; that engine then
 // leaves the island out: no window or host draws one, and the router puts each card in the dev window (its fallback card when the
-// window isn't in front), as it does for a host the engine gave up on. Two engines would otherwise each draw an island at the same
+// window isn't in front), as it does for a host the engine gave up on. It also has the plugins that wait only for their service to be live
+// (`tryServices`, contracts/plugin-registry-rules.ts), so that the service can be tried. Two engines would otherwise each draw an island at the same
 // notch. Honoured only on the dev profile and never in a release build (`DIST_BUILD`), whatever the environment says.
 import { statSync } from "node:fs";
 import type { MossProfile } from "./profile";

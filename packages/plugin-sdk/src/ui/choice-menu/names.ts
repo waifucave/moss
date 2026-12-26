@@ -2,6 +2,8 @@
 
 /** An approval level's name, and the short one for a row with little room. */
 export const LEVEL_WORDS: Readonly<Record<string, { label: string; short: string }>> = {
+  /** No level of its own on the wire: a session at read-only that plans (`SessionView.planning`). */
+  plan: { label: "Plan", short: "Plan" },
   "read-only": { label: "Read only", short: "Read only" },
   ask: { label: "Ask before every action", short: "Ask always" },
   "ask-risky": { label: "Ask before risky actions", short: "Ask if risky" },

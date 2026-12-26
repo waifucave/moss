@@ -99,7 +99,7 @@ async function panel(frames: Frames, app: AppId, s: Partial<PanelState>) {
   const pair = await channelPair("office", { app });
   frames.add(pair.host, pair.host.meta);
   const asked: unknown[] = [];
-  pair.ui.on(async (msg, _b, reply) => { asked.push(msg); await reply?.({ result: { echoed: msg } }); });
+  pair.ui.on(async (msg, _b, reply) => { asked.push(msg); await reply?.((msg as { op?: string }).op === "open" ? { opened: true } : { result: { echoed: msg } }); });
   await pair.ui.request({ op: "state", state: state(app, s) });
   return { asked, ui: pair.ui as Channel };
 }
@@ -146,7 +146,7 @@ describe("with Sheets closed, the program does the work (row a)", () => {
     const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
     expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets", search: "bold" }))).toContain("home.bold");
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
-    expect(textOf(await runTool(s.d, "OfficeInspect", { app: "sheets" }))).toBe("info of doc.xlsx");
+    expect(textOf(await runTool(s.d, "OfficeInspect", { app: "sheets" }))).toBe("In B.xlsx (without the panel):\ninfo of doc.xlsx");
     expect(s.ran[0]!.args).toEqual(["commands"]);
     expect(s.ran[1]!.args).toEqual(["run", "--in", "doc.xlsx", "--cmd", "home.bold", "--out", "next.xlsx"]);
     expect(s.ran[2]!.args).toEqual(["info", "--json", "doc.xlsx"]);

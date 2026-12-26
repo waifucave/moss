@@ -18,7 +18,7 @@ You can change a bot's model, and its effort where the model offers levels, on t
 Type in the box that says *Message* and the bot's name, and press Return.
 
 - **Files and pictures.** Press **+** (*Attach files*). A message can carry up to 4 pictures and 10 files.
-- **Talking.** With a voice set up, hold the microphone button, or Ctrl+Shift+Space, while you talk. [Voice](/docs/voice/) says more.
+- **Talking.** Hold the microphone button, or Ctrl+Shift+Space, while you talk. [Voice](/docs/voice/) says more.
 - **If it can't send.** Sending needs MOSS's engine reachable on the environment that runs the bot. If it isn't, MOSS says *MOSS couldn't send just now. Your message is still here: press Send again.*
 
 ## Your message interrupts
@@ -37,7 +37,7 @@ A longer answer comes the way a person writes: one message after the other, each
 
 A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching for trains to Porto*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. When a tool is done and the bot has nothing new to say yet, it says *Reading what came back*, and *Writing* once it writes. It names a file, a website or what a web search looks for at most, never a folder or a command.
 
-In the list of bots, a few words beside its face say the same in short, without what is searched for.
+Rest the pointer on its face in the strip of bots, and a small card says the same in short, without what is searched for.
 
 Its face shows it too: [Faces and moods](/docs/faces/).
 

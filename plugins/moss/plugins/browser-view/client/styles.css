@@ -153,7 +153,7 @@
   align-items: center;
   gap: var(--moss-space-xs);
   height: 36px;
-  padding: 0 var(--moss-space-s);
+  padding: 0 var(--moss-space-s) 0 12px;
 }
 
 .cl-browser__button {
@@ -208,8 +208,8 @@
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
-  height: 31px;
-  margin: 0 var(--moss-space-xs);
+  height: 30px;
+  margin: 0 -1px;
   padding: 0 var(--moss-space-m);
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-medium);
@@ -455,15 +455,23 @@
   color: var(--moss-color-text-muted);
   text-align: center;
 }
+/* Measured on 110: a sign of 23, its name 14, what to do 13 in lines of 17. */
+.cl-browser__placeholder > svg[data-moss-icon] {
+  width: 31px;
+  height: 31px;
+}
+
 .cl-browser__placeholder-title {
-  margin: var(--moss-space-s) 0 0;
+  margin: 11px 0 0;
   color: var(--moss-color-text);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-browser__placeholder-text {
-  max-width: 300px;
-  margin: 0;
+  max-width: 240px;
+  margin: 4px 0 0;
+  font-size: var(--moss-font-size-label);
+  line-height: 17px;
 }
 
 /* "Preview your app instead?": the question with its press, and what was found above it. */
@@ -473,7 +481,7 @@
   align-items: center;
   gap: var(--moss-space-m);
   width: min(100%, 340px);
-  margin-top: var(--moss-space-l);
+  margin-top: 13px;
 }
 .cl-browser__detect {
   display: flex;
@@ -482,6 +490,7 @@
   justify-content: center;
   gap: 0 var(--moss-space-m);
   margin: 0;
+  font-size: var(--moss-font-size-label);
 }
 .cl-browser__detect-button {
   padding: 0;

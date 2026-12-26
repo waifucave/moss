@@ -18,6 +18,6 @@ export const BY_HAND = {
   pluginFromFile: { title: "Add a plugin from a folder or a file", where: "Plugins, Add", why: "You pick the folder or the file on your own screen." },
   devFolder: { title: "Add a folder of a plugin you are developing", where: "MOSS Code, Plugins, Add", why: "You pick the folder on your own screen." },
   avatarModel: { title: "Add or remove your own avatar model", where: "MOSS Code, Settings, Avatar", why: "You pick the model's file on your own screen." },
-  phone: { title: "This phone: its hosts, switching between them, unpairing", where: "On the phone, Settings, This phone", why: "The phone keeps these itself." },
+  phone: { title: "This phone: its environments, switching between them, unpairing", where: "On the phone, Settings, This phone", why: "The phone keeps these itself." },
   phoneAlerts: { title: "Allow notifications on the phone", where: "On the phone, when MOSS asks, or in the phone's own settings", why: "The phone's system asks you itself." },
 } as const satisfies Record<string, ByHand>;

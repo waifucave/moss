@@ -1,4 +1,6 @@
+import AVFoundation
 import CoreGraphics
+import SwiftUI
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -166,7 +168,347 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertTrue(w.stopped)
     }
 
+    // MARK: The phone kept awake
+
+    @Observable final class Page { var phase = ScenePhase.active; var watched: ScreenWatchModel? }
+    private struct PageView: View {
+        let page: Page
+        var body: some View {
+            NavigationStack {
+                if let m = page.watched {
+                    ScreenWatchScreen(model: m, computerName: "Studio", displays: [], watch: { _ in m }).id(ObjectIdentifier(m)).environment(\.scenePhase, page.phase)
+                } else { Text("The displays") }
+            }
+        }
+    }
+
+    func testThePhoneStaysAwakeOnlyWhileTheScreenIsInFrontAndItsPicturesCome() async {
+        let c = fake(), page = Page()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: PageView(page: page))
+        window.isHidden = false
+        defer { window.isHidden = true; PhoneAwake.keep(false) }
+        XCTAssertFalse(PhoneAwake.kept)
+
+        page.watched = ScreenWatchModel(display: main, client: c)
+        await until("awake while it is watched") { PhoneAwake.kept }
+        page.phase = .background
+        await until("not with the app put away") { !PhoneAwake.kept }
+        page.phase = .active
+        await until("awake again") { PhoneAwake.kept }
+        page.watched = nil
+        await until("not once the view is left") { !PhoneAwake.kept }
+
+        let second = ScreenWatchModel(display: main, client: c)
+        page.watched = second
+        await until("awake in the next one") { PhoneAwake.kept }
+        await c.screenWatches.last?.end(.linkLost)
+        await until("not once the environment has gone") { !PhoneAwake.kept }
+        if case .ended = second.state {} else { XCTFail("the watch has ended: \(second.state)") }
+    }
+
+    // MARK: The sound
+
+    /// What a test hears with: it keeps what it was given, and says what the phone would.
+    private final class Ear: ScreenSounding, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _packets: [Data] = []
+        private var _closed = false
+        let changed: @Sendable (ScreenSoundChange) -> Void
+        init(_ changed: @escaping @Sendable (ScreenSoundChange) -> Void) { self.changed = changed }
+        var packets: [Data] { lock.withLock { _packets } }
+        var closed: Bool { lock.withLock { _closed } }
+        func packet(_ opus: Data) { lock.withLock { _packets.append(opus) } }
+        func close() { lock.withLock { _closed = true } }
+    }
+    private final class Ears { var all: [Ear] = [] }
+
+    private func hearing(_ c: FakeEngineClient) async -> (ScreenWatchModel, FakeScreenWatch, Ears) {
+        let (m, w) = await live(c)
+        let ears = Ears()
+        m.makeSpeaker = { let e = Ear($0); ears.all.append(e); return e }
+        await until("what it offers") { m.canHear && m.canShareClipboard }
+        return (m, w, ears)
+    }
+
+    func testTheComputerIsHeardOnlyWhileThePersonWantsIt() async {
+        let (m, w, ears) = await hearing(fake())
+        XCTAssertFalse(m.hears, "off at every opening")
+        w.play(Data([1]))
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(ears.all.isEmpty, "the phone's sound isn't touched before the press")
+        XCTAssertEqual(w.sound, [])
+        m.setSound(true)
+        XCTAssertEqual(w.sound, [true])
+        w.play(Data([2]))
+        await until("a packet") { ears.all.first?.packets == [Data([2])] }
+        m.setSound(false)
+        XCTAssertFalse(m.hears)
+        XCTAssertEqual(w.sound, [true, false])
+        XCTAssertTrue(ears.all[0].closed)
+        m.setSound(true)
+        m.stop()
+        XCTAssertFalse(m.hears)
+        XCTAssertTrue(ears.all[1].closed, "leaving gives the phone's sound back")
+    }
+
+    func testACallHoldsTheSoundAndHeadphonesTakenOffEndIt() async {
+        let (m, w, ears) = await hearing(fake())
+        m.setSound(true)
+        ears.all[0].changed(.held)
+        await until("held") { w.sound == [true, false] }
+        XCTAssertTrue(m.hears, "it comes back after the call")
+        ears.all[0].changed(.back)
+        await until("back") { w.sound == [true, false, true] }
+        ears.all[0].changed(.gone)
+        await until("over") { !m.hears }
+        XCTAssertEqual(w.sound, [true, false, true, false])
+        XCTAssertNil(m.said)
+        // A word about a sound that is over changes nothing in the next one.
+        m.setSound(true)
+        ears.all[0].changed(.gone)
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(m.hears)
+        ears.all[1].changed(.refused)
+        await until("refused") { !m.hears }
+        XCTAssertEqual(m.said, ScreenWatchModel.noSoundWords)
+        m.stop()
+    }
+
+    func testTheSoundRestsWithTheAppAndGoesWhereTheComputerCannotSendIt() async {
+        let (m, w, ears) = await hearing(fake())
+        m.rest()
+        m.resume()
+        XCTAssertEqual(w.sound, [], "it was off, and stays off")
+        m.setSound(true)
+        m.rest()
+        XCTAssertFalse(m.hears)
+        m.resume()
+        XCTAssertTrue(m.hears)
+        XCTAssertEqual(w.sound, [true, false, true])
+        XCTAssertEqual(ears.all.count, 2)
+        w.say(.session(ScreenSession(sound: false, clip: true)))
+        await until("not offered") { !m.canHear && !m.hears }
+        w.say(.session(ScreenSession(sound: true, clip: true)))
+        await until("offered again") { m.hears }
+        m.stop()
+    }
+
+    func testSoundIsLaidOneAfterTheOtherAndLateSoundIsLeftOut() {
+        var h = SoundPlayhead()
+        XCTAssertEqual(h.place(now: 1, seconds: 0.02) ?? 0, 1.08, accuracy: 0.0001)
+        XCTAssertEqual(h.place(now: 1.01, seconds: 0.02) ?? 0, 1.10, accuracy: 0.0001)
+        // A gap: a little is kept in hand again.
+        XCTAssertEqual(h.place(now: 5, seconds: 0.02) ?? 0, 5.08, accuracy: 0.0001)
+        var placed = 0
+        for _ in 0..<50 where h.place(now: 5, seconds: 0.02) != nil { placed += 1 }
+        XCTAssertEqual(placed, 13, "a third of a second ahead, no more")
+        XCTAssertNotNil(h.place(now: 5.2, seconds: 0.02))
+    }
+
+    func testThePhonesOwnDecoderReadsWhatAComputerSends() throws {
+        // A tone, encoded as the computers do it: 48 kHz, stereo, packets of 20 ms.
+        var d = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 960, mBytesPerFrame: 0, mChannelsPerFrame: 2, mBitsPerChannel: 0, mReserved: 0)
+        let opus = try XCTUnwrap(AVAudioFormat(streamDescription: &d))
+        let pcm = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false))
+        let encoder = try XCTUnwrap(AVAudioConverter(from: pcm, to: opus))
+        let tone = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 960 * 25))
+        tone.frameLength = tone.frameCapacity
+        for c in 0..<2 { for i in 0..<Int(tone.frameLength) { tone.floatChannelData![c][i] = 0.5 * sin(Float(i) * 2 * .pi * 440 / 48_000) } }
+        let out = AVAudioCompressedBuffer(format: opus, packetCapacity: 30, maximumPacketSize: max(1500, encoder.maximumOutputPacketSize))
+        var given = false
+        var error: NSError?
+        encoder.convert(to: out, error: &error) { _, said in
+            if given { said.pointee = .endOfStream; return nil }
+            given = true; said.pointee = .haveData
+            return tone
+        }
+        XCTAssertNil(error)
+        XCTAssertGreaterThan(out.packetCount, 10)
+        let reader = try XCTUnwrap(OpusReader())
+        var frames = 0, loudest: Float = 0
+        for i in 0..<Int(out.packetCount) {
+            let at = out.packetDescriptions![i]
+            guard let b = reader.read(Data(bytes: out.data + Int(at.mStartOffset), count: Int(at.mDataByteSize))) else { continue }
+            frames += Int(b.frameLength)
+            for f in 0..<Int(b.frameLength) { loudest = max(loudest, abs(b.floatChannelData![0][f])) }
+        }
+        XCTAssertGreaterThan(frames, 960 * 10)
+        XCTAssertGreaterThan(loudest, 0.3)
+        XCTAssertLessThan(loudest, 0.8)
+        XCTAssertNil(reader.read(Data()))
+    }
+
+    // MARK: Copy and paste
+
+    func testCopyPressesTheComputersKeysAndWhatComesGoesOnThePhonesClipboard() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        var put: [ScreenClip] = []
+        m.putOnClipboard = { put.append($0) }
+        XCTAssertTrue(m.canControl)
+        await until("what it offers") { m.canShareClipboard }
+        XCTAssertEqual(w.takesCopies, 1)
+        XCTAssertEqual(put, [])
+        m.toggle(.option)
+        m.copy()
+        XCTAssertEqual(w.inputs, [.keyDown(code: 8, flags: [.command]), .keyUp(code: 8, flags: [.command])], "its own modifier, whatever is held for the next key")
+        XCTAssertEqual(m.heldForNext, [.option])
+        w.say(.copied(.text("from there")))
+        await until("copied") { m.said == ScreenWatchModel.copiedWords }
+        XCTAssertEqual(put, [.text("from there")])
+        m.copyWait = .milliseconds(50)
+        m.copy()
+        await until("nothing came") { m.said == ScreenWatchModel.nothingCopiedWords }
+        // The computer says itself why nothing comes: that is the answer.
+        m.copyWait = .milliseconds(300)
+        m.copy()
+        w.say(.notice("Files aren't copied between the two screens.", brief: true))
+        await until("the computer's words") { m.said == "Files aren't copied between the two screens." }
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(m.said, "Files aren't copied between the two screens.")
+        XCTAssertNil(m.computerNotice, "about this moment, not about the watch")
+        m.stop()
+    }
+
+    func testAPasteGoesBeforeItsKeysAndARefusedOneSendsNone() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        m.paste(.text("too early"))
+        await until("what it offers") { m.canShareClipboard }
+        let before = w.inputs.count
+        w.refusePastes("Pictures aren't pasted while the connection goes through a relay.")
+        m.paste(.picture(Data([1])))
+        XCTAssertEqual(m.said, "Pictures aren't pasted while the connection goes through a relay.")
+        XCTAssertEqual(w.inputs.count, before)
+        w.refusePastes(nil)
+        m.paste(.text("from here"))
+        XCTAssertEqual(w.pasted.last, .text("from here"))
+        XCTAssertEqual(Array(w.inputs.suffix(2)), [.keyDown(code: 9, flags: [.command]), .keyUp(code: 9, flags: [.command])])
+        m.paste(nil)
+        XCTAssertEqual(m.said, ScreenWatchModel.nothingToPasteWords)
+        m.stop()
+    }
+
+    func testAWindowsOrLinuxComputerGetsItsOwnCopyAndPasteKeys() async {
+        var linux = main
+        linux.os = .linux
+        let c = fake()
+        let m = ScreenWatchModel(display: linux, client: c)
+        m.start()
+        await until("what it offers") { m.canShareClipboard }
+        let w = (await c.screenWatches)[0]
+        m.copy()
+        m.paste(.text("x"))
+        XCTAssertEqual(w.inputs, [.keyDown(code: 114, flags: [.control]), .keyUp(code: 114, flags: [.control]), .keyDown(code: 9, flags: [.control]), .keyUp(code: 9, flags: [.control])])
+        m.stop()
+    }
+
+    func testAComputerThatOffersNeitherShowsNoButtonForThem() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        await until("the first word") { m.session != nil }
+        w.say(.session(ScreenSession(locked: true)))
+        await until("the later word") { m.session?.clip == false }
+        XCTAssertFalse(m.canHear); XCTAssertFalse(m.canShareClipboard)
+        XCTAssertEqual(m.session?.words, "Locked. Type its password as you would there.")
+        m.copy(); m.setSound(true)
+        XCTAssertTrue(w.inputs.isEmpty); XCTAssertEqual(w.sound, [])
+        XCTAssertEqual(ScreenSession(locked: true, otherUser: true).words, "Another user is on that screen.")
+        XCTAssertNil(ScreenSession(sound: true).words)
+        m.stop()
+    }
+
+    func testWhatAPasteBringsIsTextBeforePicturesAndAPhotoBecomesPNG() async {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 1500), format: format).jpegData(withCompressionQuality: 0.5) { UIColor.gray.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 3000, height: 1500)) }
+        let jpeg = NSItemProvider(item: photo as NSData, typeIdentifier: "public.jpeg")
+        let png = NSItemProvider(item: FakeScreenSamples.arrowPNG as NSData, typeIdentifier: "public.png")
+        let words = NSItemProvider(object: "words" as NSString)
+        let both = await ScreenClipboard.clip(from: [png, words])
+        XCTAssertEqual(both, .text("words"))
+        let asIs = await ScreenClipboard.clip(from: [png])
+        XCTAssertEqual(asIs, .picture(FakeScreenSamples.arrowPNG), "a PNG goes as it is")
+        guard case .picture(let made)? = await ScreenClipboard.clip(from: [jpeg]) else { return XCTFail("no picture") }
+        XCTAssertEqual(Array(made.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+        XCTAssertEqual(UIImage(data: made)?.size, CGSize(width: 2048, height: 1024))
+        let link = await ScreenClipboard.clip(from: [NSItemProvider(object: URL(string: "https://example.com/a")! as NSURL)])
+        XCTAssertEqual(link, .text("https://example.com/a"))
+        let nothing = await ScreenClipboard.clip(from: [])
+        XCTAssertNil(nothing)
+    }
+
+    // MARK: How it runs
+
+    func testTheDelayIsFromAPressToTheFirstPictureTakenAfterIt() {
+        var t = ScreenMeter(now: 0)
+        XCTAssertEqual(t.pressed(now: 1), 1)
+        XCTAssertNil(t.pressed(now: 1.1), "one at a time")
+        t.drew(timestamp: 500, tookSeconds: 0.004, now: 1.02)
+        t.answered(id: 9, at: 0)
+        t.answered(id: 1, at: 1_000)
+        t.drew(timestamp: 900, tookSeconds: 0.004, now: 1.04)
+        t.drew(timestamp: 1_000, tookSeconds: 0.004, now: 1.05)
+        let (n, report) = t.count(now: 2, size: CGSize(width: 1920, height: 1080), session: ScreenSession(path: .direct), relayed: false)
+        XCTAssertEqual(n.delayMs ?? 0, 50, accuracy: 0.001)
+        XCTAssertEqual(n.decodeMs ?? 0, 4, accuracy: 0.001)
+        XCTAssertEqual(n.fps, 1.5)
+        XCTAssertFalse(report)
+        // An answer that never came: after two seconds the next press measures.
+        XCTAssertNotNil(t.pressed(now: 3))
+        XCTAssertFalse(t.count(now: 4, size: .zero, session: nil, relayed: false).report)
+        XCTAssertNil(t.pressed(now: 4.5))
+        _ = t.count(now: 5.5, size: .zero, session: nil, relayed: false)
+        XCTAssertNotNil(t.pressed(now: 6))
+        XCTAssertFalse(t.count(now: 7, size: .zero, session: nil, relayed: false).report)
+        XCTAssertTrue(t.count(now: 8, size: .zero, session: nil, relayed: false).report, "the fifth second")
+        XCTAssertEqual((0..<60).filter { t.count(now: 9 + Double($0), size: .zero, session: nil, relayed: false).report }.count, 2)
+    }
+
+    func testTheFiguresAreSaidInAFewWords() {
+        func n(_ fps: Double, _ delay: Double? = nil, _ path: ScreenPath? = nil, _ limit: ScreenLimit? = nil) -> ScreenNumbers { ScreenNumbers(fps: fps, width: 1, height: 1, delayMs: delay, path: path, limit: limit) }
+        XCTAssertEqual(n(30.6, 45.2, .direct).line, "31 pictures a second · 45 ms · Direct")
+        XCTAssertEqual(n(1, nil, .lan).line, "1 picture a second · Same network")
+        XCTAssertEqual(n(2.54, 200, .relay, .relay).line, "2.5 pictures a second · 200 ms · Through a relay")
+        XCTAssertEqual(n(0, nil, .direct, .quiet).line, "Screen is still · Direct")
+        XCTAssertNil(n(0, nil, .direct, .quiet).why)
+        XCTAssertEqual(n(12, nil, .direct, .link).why, "The connection is slow")
+        XCTAssertNil(n(30).why)
+    }
+
+    func testAPressIsMarkedAndTheLastFiguresGoToTheLogs() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        await until("what it offers") { m.session != nil }
+        m.press(.escape)
+        XCTAssertEqual(w.marks, [1])
+        m.handle(.hover(CGPoint(x: 10, y: 10)), in: surface)
+        XCTAssertEqual(w.marks, [1], "a move is no press")
+        m.count()
+        XCTAssertEqual(m.numbers?.path, .direct)
+        XCTAssertEqual(m.numbers?.width, 1440)
+        m.stop()
+        XCTAssertEqual(w.reports.count, 1)
+        XCTAssertNil(m.numbers)
+    }
+
+    func testWhatCannotBeDoneWhileNoOneIsThereComesWithTheDisplays() async {
+        let m = ScreenDisplaysModel(client: fake())
+        await m.load()
+        XCTAssertEqual(m.away, FakeScreenSamples.away)
+    }
+
     // MARK: The cursor
+
+    func testASharpPointerIsAsLargeAsAPlainOne() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        w.say(.shape(id: "sharp", png: FakeScreenSamples.arrowPNG, hotspot: CGPoint(x: 1, y: 2), scale: 2))
+        w.say(.cursor(x: 100, y: 40, shapeId: "sharp"))
+        await until("the sharp shape") { m.cursorShape?.scale == 2 }
+        XCTAssertEqual(m.cursorShape?.size, CGSize(width: 6, height: 9))
+        m.stop()
+    }
 
     func testTheCursorIsDrawnFromItsShapeAtItsHotspotScaledToTheView() async {
         let c = fake()

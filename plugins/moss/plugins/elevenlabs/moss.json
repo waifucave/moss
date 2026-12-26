@@ -16,7 +16,7 @@
     {
       "method": "api-key",
       "secret": "elevenlabs-api-key",
-      "help": "Your own ElevenLabs API key, from your account on elevenlabs.io. MOSS keeps it in your credential store and adds it to ElevenLabs' requests itself; this plugin never sees it.",
+      "help": "Your own ElevenLabs API key, from your account on elevenlabs.io. MOSS keeps it in your secret store and adds it to ElevenLabs' requests itself; this plugin never sees it.",
       "placement": {
         "header": "xi-api-key"
       }

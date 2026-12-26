@@ -2,7 +2,7 @@
   "manifest": 1,
   "name": { "en": "waifucave push" },
   "description": {
-    "en": "Wakes your phone and your browsers when something happens, through push.waifucave.com. The push says only how many updates there are; your phone then fetches what happened from your own computer, so waifucave never sees it."
+    "en": "Wakes your phone and your browsers when something happens, through push.waifucave.com. The push says only how many updates there are; your phone then fetches them from your own environment, so waifucave never sees them."
   },
   "engines": { "moss": "^1.0.0" },
   "availability": { "status": "not-yet", "reason": "push-origin", "note": { "en": "Waits for the MOSS phone apps to sign up for push, and for waifucave push (push.waifucave.com) to be running." } },

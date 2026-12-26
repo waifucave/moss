@@ -36,8 +36,8 @@ describe("the files the steps changed", () => {
   test("the words of the row: a kind of step by its files, whatever tool made them; all new, all gone; one by its name", () => {
     const four = [call([{ path: "a.ts", added: 1, removed: 0 }]), call([{ path: "a.ts", added: 1, removed: 0 }, { path: "b.ts", added: 1, removed: 0 }], { name: "Editing files" }), call([{ path: "c.ts", added: 1, removed: 0, change: "added" }], { name: "Write" })];
     const ran: ToolCall = { callId: "r", name: "Bash", status: "succeeded" };
-    expect(toolSentence([...four, ran])).toBe("Edited 3 files and ran a command");
-    expect(toolSentence([ran, call([{ path: "x/a.ts", added: 3, removed: 0, change: "added" }], { name: "Write" })])).toBe("Ran a command and created a file");
+    expect(toolSentence([...four, ran])).toBe("Edited 3 files, ran a command");
+    expect(toolSentence([ran, call([{ path: "x/a.ts", added: 3, removed: 0, change: "added" }], { name: "Write" })])).toBe("Ran a command, created a file");
     expect(toolSentence([call([{ path: "x/a.ts", added: 0, removed: 3, change: "deleted" }])])).toBe("Deleted a.ts");
     expect(toolSentence([call([{ path: "x/a.ts" }], { status: "running", edits: undefined, detail: "x/a.ts" })])).toBe("Editing a.ts");
     expect(editVerb([{ path: "a", added: 0, removed: 0, change: "renamed" }])).toBe("renamed");

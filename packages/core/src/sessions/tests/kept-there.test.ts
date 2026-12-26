@@ -17,6 +17,17 @@ test("a session kept here is nobody else's; one kept there is that environment's
   expect(["c_here", "c_there", "a_there", "t_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
 });
 
+test("a reaction in a bot's conversation is done where the bots run, and nowhere else", async () => {
+  const bots = (here: boolean) => ({ get: () => ({ kind: "bot", computer: here ? "Studio" : "Laptop" }), runsElsewhere: () => !here, runsNowHere: () => here, keptHere: () => false }) as never;
+  const ask = async () => ({});
+  expect([true, false].map((here) => new KeptThere({ host: bots(here), send: async () => ({ seq: 1 }), ask }).botAt("b_alpha"))).toEqual([undefined, "Laptop"]);
+  const act = (here: boolean, method: string) => actHere({ host: bots(here), method: () => async () => ({ seq: 4 }) }, { method, params: { id: "b_alpha", message: "m1-aaaaa", emoji: null } }, "laptop0000000000000a");
+  expect(await act(true, "session.react")).toEqual({ seq: 4 });
+  expect(await why(act(false, "session.react"))).toBe("That session isn't here.");
+  // Everything else stays a coding session's alone.
+  expect(await why(act(true, "session.setModel"))).toBe("That session isn't here.");
+});
+
 test("where no environment can be asked only a message goes there", async () => {
   const p = part();
   expect([p.asks, p.keeper("c_there"), p.acts("c_there")]).toEqual([false, "Laptop", undefined]);
@@ -74,6 +85,29 @@ test("a phone's call carried here is the phone's own where this environment know
   expect(callers).toHaveLength(1);
 });
 
+test("a bot's own conversation is stopped from another environment where it runs, and nothing else of it is done from there", async () => {
+  const act = (method: string, id = "b_here0000", keeps = true) => actHere({
+    host: { get: (s: string) => (s === "b_here0000" ? { kind: "bot" } : undefined), keptHere: () => keeps } as never, method: () => async () => ({ ok: true }), self: () => ({ name: "Studio", level: "ask" }),
+  }, { method, params: { id, model: "m" } }, "laptop0000000000000a");
+  expect(await act("session.interrupt")).toEqual({ ok: true });
+  expect(await why(act("session.setModel"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_none00000"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_here0000", false))).toBe("That session isn't here.");
+});
+
+test("two changes that came from another environment in one breath are done here in the order they came", async () => {
+  let go!: () => void;
+  const slow = new Promise<void>((r) => { go = r; }), models: unknown[] = [];
+  const host = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+  const act = (model: string) => actHere({ host, method: () => async (p) => { if (model === "one") await slow; models.push((p as { model: string }).model); return { ok: true }; } }, { method: "session.setModel", params: { id: "c_here", model } }, "laptop0000000000000a");
+  const both = [act("one"), act("two")];
+  await Bun.sleep(10);
+  expect(models).toEqual([]);
+  go();
+  expect(await Promise.all(both)).toEqual([{ ok: true }, { ok: true }]);
+  expect(models).toEqual(["one", "two"]);
+});
+
 test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {
   type Lists = ConstructorParameters<typeof SessionLists>[0];
   const heard: Record<string, string[]> = { Studio: [], Laptop: [] };
@@ -94,4 +128,17 @@ test("an environment still starting as it is told what is kept here is told all 
   await Bun.sleep(10);
   expect(heard).toEqual({ Studio: ["agent_onlaptop01"], Laptop: ["agent_onstudio01"] });
   studio.close(); laptop.close();
+});
+
+test("an environment set to read only takes no command, no keys and no close of a session's terminal from another; what stands there is still shown", async () => {
+  const ran: string[] = [];
+  const act = (method: string, params: object, level: string) => actHere({
+    host: { get: () => ({ kind: "coding" }), keptHere: () => true } as never, method: (m) => async () => { ran.push(m); return { ok: true }; }, self: () => ({ name: "Studio", level }),
+  }, { method, params: { session: "c_here0000", terminalId: "tab_1", ...params } }, "laptop0000000000000a");
+  for (const [m, p] of [["terminal.runLine", { seq: 1, at: 0, line: "ls" }], ["terminal.write", { data: "x" }], ["terminal.close", {}]] as const) {
+    expect(await why(act(m, p, "read-only"))).toBe("Studio is set to read only, so nothing is changed there from another environment.");
+    expect(await act(m, p, "ask")).toEqual({ ok: true });
+  }
+  expect(await act("terminal.join", {}, "read-only")).toEqual({ ok: true });
+  expect(ran).toEqual(["terminal.runLine", "terminal.write", "terminal.close", "terminal.join"]);
 });

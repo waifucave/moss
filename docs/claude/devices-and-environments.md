@@ -1,0 +1,48 @@
+# Devices and environments
+
+*Read this before you touch pairing, the links between devices, the main environment, or anything that works on another computer.*
+
+**One group.** All of a person's computers and phones belong together. A device paired with any one of them is known to all. One that is removed, or leaves, is out everywhere.
+
+**An environment** is a computer that runs MOSS. People read "environment" everywhere; the code mostly says `computer`. Sessions, projects, routines and files on one environment can be seen and used from the others.
+
+**The main environment** runs the bots. If it goes off, another one takes over, and it gets them back when it returns.
+
+What is deployed and what still needs checking on real machines is in [devices-map.md](../devices-map.md).
+
+## Where things are
+
+| Part | Where |
+|---|---|
+| Pairing: the code, the QR, the four words | `packages/core/src/links/pairing.ts` |
+| Who belongs: signed statements every member keeps | `devices/belong.ts`, `links/one-group.ts` |
+| The list of devices and their public keys | `devices/registry.ts` (`<home>/devices/registry.json`) |
+| One lasting link per pair of devices | `links/transport.ts`, over the `moss-link` program (`native/link`, iroh) |
+| Phones and browsers on that link | `links/remote-clients.ts` |
+| **Where a call belongs** | `links/one-door.ts`, from the table in `packages/protocol/src/lives.ts` |
+| Which computer runs the bots | `lease/` |
+| Files and commands on another computer | `tree/` (`home/<Computer>/…`), `computers/` |
+| Another computer's files as a real folder in a command | `mount/`, `native/mount` |
+| What is kept the same everywhere: settings, keys, memory, plugins | `sync/` |
+| Sent files, kept on the main environment | `sessions/library/`, `sessions/kept-files/` |
+| The services | `services/handshake`, `accounts`, `relay`, `push`, each with a `PROTOCOL.md` or README |
+
+Paths without a folder are under `packages/core/src`.
+
+## How it works
+
+- **Pairing.** One device shows a code or a QR; the other takes it. Both show the same four words. The person confirms on the one that showed the code, and the joining app follows. The words are drawn only by the engine's own card or in the person's own terminal, never by a page or a plugin.
+- **Links.** The link proves the device by its key. Everything else about a call is checked by the environment that receives it, never taken from what the caller says about itself. Two versions of MOSS that differ agree on what both know through the features each names in its hello.
+- **The one door.** A person's call names a thing: a session, a project, a routine, a bot, an environment. The door looks up where that thing lives. If it is here, the call runs here; if not, it goes there as it is and runs with that environment's own checks. A list is asked of every environment that can answer, and the ones that couldn't are named in it.
+- **The lease.** The main holds a lease and renews it. An environment without the lease refuses to act for a bot, so two never run one bot at once.
+- **Approvals follow the files.** Work on another environment is judged there, at the stricter of the two levels ([permission-cards.md](permission-cards.md)).
+
+## What to watch for
+
+- **A new method needs its line in `lives.ts`**: what it is about, and whether it writes. That one line makes it work from every environment and phone. A method without one fails a test. Don't build a second way beside the door; the few that remain serve environments with an older MOSS only.
+- **Another environment may be off, slow or older.** Say so in words in the answer. Never leave something out silently and never wait without a limit.
+- **Never make the engine wait on another computer's files.** A synchronous file call that lands in a mounted folder can stop the whole engine.
+- **Which device called comes from the link**, not from the call's parameters.
+- What crosses between two versions of MOSS is hard to change later: a message on the link, a record that syncs, a stored format. Add; don't alter.
+- Strings such as `clover/link/1` are on the wire and keep their old name.
+- Tests with two engines: `packages/test-harness`, `links/tests/daemon-two-engines.test.ts`, and the `computers` part of the acceptance run (`scripts/acceptance/computers-step.ts`).

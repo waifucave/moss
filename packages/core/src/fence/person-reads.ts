@@ -158,7 +158,7 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   up: (r) => `${r} climbs out of a folder (..), so it names no one place, and a bot is not held to it.`,
   "too-many": (r) => `${r} came after the first ${PERSON_READ_RULES_MAX} read rules, which is as many as bots follow.`,
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
-  "odd-name": (r) => `${r} names a folder whose name (a backslash, a trailing space, or characters the sandbox reads as a pattern) the agent runtime does not map to the real folder: a bot's file tools are held to it, but its commands are not.`,
+  "odd-name": (r) => `${r} names a folder with a backslash, a trailing space or a pattern character in its name: a bot's file tools are held to it, but its commands are not.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
   "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this environment, and its commands, and a command another of your environments runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points. A command can't rename or delete a folder above a file a rule holds, so rm -rf of a folder with a held file inside it (a .env deep in node_modules) fails in that session.`,
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
@@ -451,6 +451,21 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
   const mine = identOf(real);
   if (mine !== undefined) {
     for (const p of c.places) for (const at of p.at) if (ruleIdentOf(at, o.idents) === mine) return p.rule;
+  }
+  return undefined;
+}
+
+/** The rule that rules out a file which isn't on this computer (the MOSS folder on the person's phone), by its NAME there alone: a
+ *  rule for any folder (every `.env`, `*.pem`) holds for it. One that names a place of a computer (`~/Private`) names nothing on a
+ *  phone. `rel`: its path in that folder. No disk is looked at. */
+export function personReadDeniedByName(rel: string, rules: PersonReadRules | undefined, userHome: string): string | undefined {
+  if (rules === undefined) return undefined;
+  const patterns = rules.held.some((h) => h.pattern && h.path !== "") ? compile(rules, { userHome, os: "macos" }).patterns : [];
+  // Each folder on the way too: a rule for a folder's name holds for what is in it.
+  const parts = rel.split("/").filter((x) => x !== "");
+  for (let n = 1; n <= parts.length; n++) {
+    const at = `/${parts.slice(0, n).join("/")}`;
+    for (const p of patterns) if (p.regex === undefined || p.regex.test(at)) return p.rule;
   }
   return undefined;
 }

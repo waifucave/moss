@@ -2,6 +2,7 @@
 // indexes themselves (spec §5.1: plain lists the user added by URL; the owner's ruling, 2026-11-13: no official index,
 // nothing signed). Installing asks for the plugin's OK, which is a sealed card (§5.6): the page says it waits on it.
 
+import type { ToolPermission, ToolsOfPlugins } from "@waifucave/moss-plugin-sdk/tool-groups";
 export interface IndexResult {
   id: string;
   /** The index it came from: its URL, and its name when it has one. */
@@ -97,7 +98,7 @@ export interface PopularPlugin {
   name: string;
   /** What it is for, one sentence. */
   about: string;
-  /** The host of its maker's address. */
+  /** Where it is: its maker's address, or that it is the person's own app on this Mac. */
   site: string;
   /** Its server's own picture, once it is connected; until then, and when it doesn't load, its first letter. */
   icon?: string;
@@ -106,7 +107,7 @@ export interface PopularPlugin {
   /** The plugin it is added as. */
   plugin?: string;
   /** Undefined: not added. */
-  step?: "asking" | "ok" | "sign-in" | "signing-in" | "added";
+  step?: "set-up" | "asking" | "ok" | "sign-in" | "signing-in" | "added";
   /** Why the last press didn't work. */
   failed?: string;
 }
@@ -140,6 +141,8 @@ export type SettingControl =
 /** A sign-in as the detail shows it. */
 export interface DetailSignIn {
   index: number;
+  /** The service it is for, where the plugin has more than one. */
+  name?: string;
   method: "api-key" | "oauth-pkce" | "custom" | "core";
   signedIn: boolean;
   account?: string;
@@ -158,6 +161,10 @@ export interface PluginDetailView extends InstalledPlugin {
   tools: string[];
   /** Its MCP servers, by name. */
   servers: string[];
+  /** What each of its tools may do, from the engine's rows (`tool.permissions`); absent until they are read. */
+  toolGroups?: ToolsOfPlugins;
+  /** What the person does before it works, one step each. */
+  guide?: { text: string; url?: string }[];
   settings: DetailSetting[];
   signIns: DetailSignIn[];
   /** A local server's plugin: whether it answers now, and how many models it lists. */
@@ -237,6 +244,8 @@ export interface DetailProps {
   onRemoveWithData?: () => void;
   /** Opens the app's own key dialog for a secret setting or a key sign-in. */
   onKey: (target: { key: string } | { index: number }) => void;
+  /** Opens a page in the person's browser. */
+  onOpenLink?: (url: string) => void;
   onSignIn: (index: number) => void;
   onSignOut: (index: number) => void;
   /** Holds its updates back on this computer (none offered), or lets them through (an index or npm plugin's). */
@@ -250,6 +259,9 @@ export interface DetailProps {
   onConfirmAdult?: () => void;
   /** Takes a picked file or folder back (`plugin.grant.remove`). */
   onGrantRemove?: (token: string) => void;
+  /** What one or several of its tools may do (`tool.setPermission`), and a card's kept Always allow taken back. */
+  onSetTools?: (server: string, tools: readonly string[], permission: ToolPermission) => void;
+  onTakeBackRule?: (server: string, tool: string, bot: string | undefined) => void;
   status?: DetailStatus;
 }
 

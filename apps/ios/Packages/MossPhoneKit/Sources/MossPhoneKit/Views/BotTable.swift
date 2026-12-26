@@ -169,7 +169,7 @@ struct TableBubble: View {
         let limit = BotTable.top(bounds), kept = words.rows.count >= BotTable.long
         BotTable(words: words, edge: ChatRhythm.horizontal, keepsHeads: kept) { heads = $0 }
             .clipShape(RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
-            .modifier(ReplyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true))
+            .replyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true)
             .modifier(CutAtTop(on: kept, limit: limit, heads: heads))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("bot-table")

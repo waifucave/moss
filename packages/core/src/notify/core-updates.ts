@@ -65,13 +65,13 @@ export const noteTitle = (session: string | undefined): string => {
 type Followable = "bot" | "coding" | "agent";
 
 /** What the rules below read of a session: a live one's view, or one still opening (it has no status yet). */
-export type Told = Pick<SessionView, "kind" | "bot" | "parent" | "sideOf" | "startedBy"> & Partial<Pick<SessionView, "status">>;
+export type Told = Pick<SessionView, "kind" | "bot" | "parent" | "sideOf" | "startedBy" | "private"> & Partial<Pick<SessionView, "status">>;
 
 /** What a session is followed as, or undefined for one that is left alone (a side thread, a bot's view with no bot, one that
  *  has ended). */
 function followedAs(view: Told): Followable | undefined {
-  // A side chat is answered where it is asked: the person is in front of it.
-  if (view.sideOf !== undefined) return undefined;
+  // A side chat is answered where it is asked, and a private chat is known to its own window alone: the person is in front of it.
+  if (view.sideOf !== undefined || view.private === true) return undefined;
   if (view.kind === "bot") return view.bot === undefined ? undefined : "bot";
   if (view.kind === "coding" || view.kind === "agent") return view.status === "stopped" || view.status === "failed" ? undefined : view.kind;
   return undefined;

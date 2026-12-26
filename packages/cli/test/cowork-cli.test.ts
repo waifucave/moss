@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COWORK_RPC, type CoworkMethod } from "@waifucave/moss-protocol";
-import { startDaemon, FileSecretStore, type RunningDaemon } from "@waifucave/moss-core";
 import { CoworkRepository } from "../../core/src/cowork/repository";
 import { runtimeStateOnline } from "../../core/src/runtime-state/wiring";
 import { MossClient } from "../src/client";
+import { startEngine, startHook, type Engine } from "./helpers/engine";
 import { rejection } from "./helpers/rejection";
 import { COWORK_CLI_USAGE, parseCoworkArgs, runCoworkRoute, formatCoworkResult, coworkErrorMessage, type CoworkCliRoute } from "../src/cowork-cli";
 
@@ -128,16 +128,17 @@ describe("Cowork CLI result and retry/refusal output", () => {
   });
 });
 
-let daemon: RunningDaemon | undefined; const homes: string[] = [], clients: MossClient[] = [];
-afterEach(async () => { clients.splice(0).forEach(client => client.close()); if (daemon) { await daemon.stop(); daemon = undefined; } homes.splice(0).forEach(home => rmSync(home, { recursive: true, force: true })); });
-async function boot() {
-  const home = mkdtempSync(join(tmpdir(), "winter-cowork-cli-")); homes.push(home);
-  daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "secrets")), agentProvider: null });
-  const records = new CoworkRepository(runtimeStateOnline(daemon.runtimeState)!.db);
+let engine: Engine | undefined; const homes: string[] = [], clients: MossClient[] = [];
+afterEach(() => { clients.splice(0).forEach(client => client.close()); homes.splice(0).forEach(home => rmSync(home, { recursive: true, force: true })); });
+async function connected() {
+  const { daemon } = engine!, records = new CoworkRepository(runtimeStateOnline(daemon.runtimeState)!.db);
   const client = await MossClient.connect({ socketPath: daemon.socketPath, token: daemon.tokens.harness, clientName: "cowork-cli-fixture", onEvent: () => {} }); clients.push(client);
   return { records, client };
 }
 describe("typed Cowork CLI against a private daemon with disabled production provisioning", () => {
+  // One engine for the rows; each makes a workspace of its own in it.
+  beforeAll(async () => { engine = await startEngine({ agentProvider: null }); }, startHook());
+  afterAll(async () => { if (engine) { await engine.daemon.stop(); rmSync(engine.home, { recursive: true, force: true }); } }, 60_000);
   test("actual command help and invalid arguments exit before connection, home creation or autolaunch", async () => {
     const home = mkdtempSync(join(tmpdir(), "winter-cowork-help-")); homes.push(home);
     for (const [args, expected, output] of [[["workspace", "--help"], 0, "Creation is unavailable"], [["project", "update", "project-fixture"], 1, "Invalid arguments"], [["workspace", "create"], 1, "creation is unavailable"]] as const) {
@@ -147,7 +148,7 @@ describe("typed Cowork CLI against a private daemon with disabled production pro
     }
   }, 30_000); // three real CLI cold starts; the 5 s default is too tight on hosted runners
   test("source/detail pages, metadata mutation and exact retry use the canonical RPCs", async () => {
-    const { records, client } = await boot();
+    const { records, client } = await connected();
     const made = records.create({ principalId: "fixture-seed", requestId: "fixture" }, { ownership: "project", title: "Fixture", sources: [{ kind: "githubRepository", label: "Fixture repository", access: "read-write", detail: { repositoryId: "private-repository-id", authorityRef: "private-authority-ref", initialRef: "main" } }], ceiling }), workspaceId = made.workspaceId;
     const get = route("workspace", ["get", workspaceId, "--json"]), snapshot = await runCoworkRoute(client, get);
     expect(JSON.stringify(snapshot)).not.toContain("private-authority-ref"); expect(JSON.stringify(snapshot)).not.toContain("private-repository-id");
@@ -161,7 +162,7 @@ describe("typed Cowork CLI against a private daemon with disabled production pro
     expect(records.sources(workspaceId)).toHaveLength(1);
   });
   test("legacy summary pages and narrow policy receipts remain typed; malformed results are rejected", async () => {
-    const { records, client } = await boot(), names = Array.from({ length: 256 }, (_value, index) => `${index}-` + "x".repeat(187));
+    const { records, client } = await connected(), names = Array.from({ length: 256 }, (_value, index) => `${index}-` + "x".repeat(187));
     const large = { toolClasses: names, hostServices: names, connectors: names, network: "internet" as const };
     const made = records.create({ principalId: "fixture-seed", requestId: "legacy" }, { ownership: "project", title: "Legacy", sources: [{ kind: "githubRepository", label: "Fixture", access: "read-write", detail: { repositoryId: "private-repo", authorityRef: "private-account", initialRef: "main" } }], ceiling: large }), workspaceId = made.workspaceId;
     const snapshot = await client.cowork("workspace.get", { workspaceId }); expect(snapshot.detailState).toBe("summary");

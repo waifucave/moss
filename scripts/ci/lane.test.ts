@@ -395,13 +395,25 @@ describe("lane rerun", () => {
   });
 });
 
-test("lane start --keep asks for a run a newer push does not end; only an own run takes it", () => {
+test("lane start --keep asks for a run nothing newer ends, for a run of any kind", () => {
   fixtures({});
   writeFileSync(join(fixDir, "runlist.json"), "[]");
   writeFileSync(join(dir, "gh.log"), "");
   expect(lane(["start", "--keep"]).code).toBe(0);
   expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("-f keep=true");
-  expect(lane(["start", "--all", "--why", "x", "--keep"]).err).toContain("--keep is for an own run");
+  for (const [args, asks] of [[["--all", "--why", "x"], "scope=all"], [["--only", "acceptance-windows"], "only=acceptance-windows"]] as const) {
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    writeFileSync(join(dir, "gh.log"), "");
+    expect(lane(["start", ...args, "--keep"]).code).toBe(0);
+    const log = readFileSync(join(dir, "gh.log"), "utf8");
+    expect([asks, log.includes(asks), log.includes("-f keep=true")]).toEqual([asks, true, true]);
+  }
+});
+
+test("lane start ends what the new head makes stale after its push and before it starts the run, naming the kinds it starts", () => {
+  const text = readFileSync(LANE, "utf8"), at = (x: string) => { const i = text.indexOf(x); expect([x, i > 0]).toEqual([x, true]); return i; };
+  const push = at('*) git push origin "HEAD:refs/heads/$branch"'), room = at('make-room --ref "$branch" --sha "$sha" --starts "$onlys"'), run = at(`gh workflow run ci.yml --ref "$branch" "\${args[@]}"`);
+  expect([push < room, room < run]).toEqual([true, true]);
 });
 
 describe("lane gate", () => {

@@ -49,6 +49,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import { sealToBoxKey } from "../identity/box-key";
 import { type Bytes, fromBase64, fromBase64Url, fromUtf8, toBase64, toBase64Url, utf8 } from "../identity/bytes";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
+import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import { botSegment } from "../sessions/ids";
 import { isDeletedBot, tombstoneProblem } from "../deletion/tombstones";
 import { MAIL_MAX_PIECE, type SyncMailbox } from "./mailbox";
@@ -183,7 +184,8 @@ export class MemorySync {
     this.#o = o;
     this.#limits = { ...MEMORY_LIMITS, ...o.limits };
     this.#ring = ring;
-    const peers = readJson(this.#peersFile()) as { boxKeys?: Record<string, string> } | undefined;
+    let peers: { boxKeys?: Record<string, string> } | undefined;
+    try { peers = readJsonFile(this.#peersFile()); } catch { /* unreadable: each device says its key again */ }
     this.#peerBoxKeys = { ...(peers?.boxKeys ?? {}) };
   }
 
@@ -414,7 +416,8 @@ export class MemorySync {
   #learnBoxKey(peer: string, key: unknown): void {
     if (typeof key !== "string" || fromBase64Url(key)?.length !== 32 || this.#peerBoxKeys[peer] === key) return;
     this.#peerBoxKeys[peer] = key;
-    writeJsonAtomic(this.#peersFile(), { v: 1, boxKeys: this.#peerBoxKeys });
+    // Beside the main thread: a device says its key again at each link, so nothing waits for the drive here.
+    void writeJsonFile(this.#peersFile(), { v: 1, boxKeys: this.#peerBoxKeys }).catch((e: unknown) => this.#log(`keeping a device's memory key: ${errText(e)}`));
   }
 
   // ---- taking versions ----

@@ -90,15 +90,47 @@ public struct AskedQuestion: Hashable, Sendable {
         public var header: String?
         public var text: String
         public var options: [String]
-        public init(header: String? = nil, text: String, options: [String]) { self.header = header; self.text = text; self.options = options }
+        /// Several choices may be taken.
+        public var multi: Bool
+        /// The finished plan it asked about.
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [String], multi: Bool = false, plan: String? = nil) { self.header = header; self.text = text; self.options = options; self.multi = multi; self.plan = plan }
+
+        /// What was given, as it reads: several choices come as one text, joined with ", " and the person's own words last, and stand here in the
+        /// order they were offered. A choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
+        public func given(_ answer: String) -> String {
+            if plan != nil { return answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer }
+            func shown(_ label: String) -> String { label.replacingOccurrences(of: #"\s*\(recommended\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
+            guard multi else { return options.contains(answer) ? shown(answer) : answer }
+            var left = options.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+            var picked: Set<String> = [], own: [String] = [], rest = answer
+            while !rest.isEmpty {
+                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { own = [rest]; break }
+                let label = left.remove(at: i)
+                picked.insert(label)
+                rest = String(rest.dropFirst(label.count + 2))
+            }
+            return (options.filter { picked.contains($0) }.map(shown) + own).joined(separator: ", ")
+        }
+
+        /// The options an answer names; none when it is the person's own words.
+        func picks(in answer: String?) -> [String] {
+            guard let answer else { return [] }
+            if options.contains(answer) { return [answer] }
+            let parts = answer.components(separatedBy: ", ")
+            return parts.allSatisfy(options.contains) ? parts : []
+        }
     }
     public var callId: String
     /// Every question of the call (up to four).
     public var parts: [Part]
     public var state: State
+    /// What the person gave for a coding session's question that is over, drawn in its own row (none given: an empty list). Nil for a
+    /// bot's, whose answer is the person's own message.
+    public var given: [QuestionAnswer]?
     /// The first question's text: what an answer's caption names the call by.
     public var text: String { parts.first?.text ?? "" }
-    public init(callId: String, parts: [Part], state: State = .open) { self.callId = callId; self.parts = parts; self.state = state }
+    public init(callId: String, parts: [Part], state: State = .open, given: [QuestionAnswer]? = nil) { self.callId = callId; self.parts = parts; self.state = state; self.given = given }
     /// A call asking one question.
     public init(callId: String, header: String? = nil, text: String, options: [String], state: State = .open) {
         self.init(callId: callId, parts: [Part(header: header, text: text, options: options)], state: state)
@@ -144,8 +176,10 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var preview: String?
     /// Its id in the library, when the library keeps it (`KeptFile`).
     public var file: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
-        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// How large a picture the person sent is shown: its place has that shape before its small picture is here.
+    public var shown: CGSize?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil) {
+        self.shown = shown; self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
 
@@ -155,6 +189,31 @@ public extension ChatMessage {
         guard role == .user, !files.isEmpty else { return text }
         return text.replacingOccurrences(of: #"[ \t]*\[(?:Image|File) #[0-9]{1,3}\]"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+/// One bubble of a message, held to answer it: which piece (`ChatMessage.reactions`), and what it says, its own name first where it isn't words.
+public struct HeldBubble: Hashable, Sendable {
+    public var piece: String
+    public var words: String?
+    public init(piece: String, words: String? = nil) { self.piece = piece; self.words = words }
+}
+
+/// Which message one answers, by the ids they have in the conversation.
+public struct ReplyLink: Hashable, Sendable {
+    /// How the answered message begins, as it stands now.
+    public struct Said: Hashable, Sendable {
+        public var mine: Bool
+        public var text: String
+        public var files: [String]
+        public var takenBack: Bool
+        public init(mine: Bool, text: String, files: [String] = [], takenBack: Bool = false) { self.mine = mine; self.text = text; self.files = files; self.takenBack = takenBack }
+    }
+    public var id: String
+    public var thread: String
+    public var said: Said?
+    /// The bubble of it that was held; none: the message as a whole.
+    public var on: HeldBubble?
+    public init(id: String, thread: String, said: Said? = nil, on: HeldBubble? = nil) { self.id = id; self.thread = thread; self.said = said; self.on = on }
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
@@ -205,17 +264,56 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
+    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    public internal(set) var forBot = false
+    /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
+    var opened: String?
+
+    // In a bot's conversation (an older MOSS says none of it):
+    /// The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's.
+    public var message: String?
+    /// These files were sent with a message, in one: they go when it is taken back.
+    public var withMessage = false
+    /// The message it answers and the first one of that thread of replies (their `id`s), and how the answered one begins, for when it isn't loaded.
+    public var replyTo: String?
+    public var thread: String?
+    public var replied: ReplyLink.Said?
+    /// The bubble of it that was held.
+    public var repliedOn: HeldBubble?
+    /// The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `Markdown.pieces`; "f1": the file with that `n`).
+    public var reaction: String?
+    public var reactions: [String: String] = [:]
+    /// The bot corrected it; its sender took it back: then nothing of it is here but its place.
+    public var edited = false
+    public var takenBack = false
+
+    /// A bot corrected it: its words, or the line over files it sent without any.
+    mutating func correct(_ words: String) {
+        if text.isEmpty && !files.isEmpty { replyCaption = words } else { text = words }
+        edited = true
+    }
+    public mutating func takeBack() {
+        text = ""; file = nil; files = []; replyCaption = nil; delivery = nil
+        reaction = nil; reactions = [:]; edited = false; takenBack = true
+    }
+    public mutating func answers(_ to: ReplyLink?) { replyTo = to?.id; thread = to?.thread; replied = to?.said; repliedOn = to?.on }
+    mutating func react(_ emoji: String?, by person: Bool, on piece: String) {
+        if person { reactions[piece] = emoji } else { reaction = emoji }
+    }
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
+        message.forBot = true
         return message
     }
 
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        result.forBot = false
+        return result
     }
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
@@ -263,6 +361,12 @@ public func sessionMotion(status: SessionStatus, waiting: SessionWaiting?) -> Se
     }
 }
 
+/// Half-open UTF-16 range in the assistant message numbered `seq`.
+public struct InputQuestion: Codable, Hashable, Sendable {
+    public let seq, start, end: Int64
+    public init(seq: Int64, start: Int64, end: Int64) { self.seq = seq; self.start = start; self.end = end }
+}
+
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var id: String
@@ -298,29 +402,37 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     private var chatMark: Bool?
     /// Another version of a chat, from a message the person wrote anew.
     public var version: ChatVersion?
+    /// The session whose agent started it: it stands under that one until the person puts it elsewhere.
+    public var startedBy: String?
+    public var inputQuestion: InputQuestion?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
     /// Read only here: the phone may not set it. `PermissionLevel.of(level:)` says which level it is, if any.
     public var level: String?
+    /// The session it goes on from: it stands under that one until the person puts it elsewhere.
+    public var branchOf: String?
 
     public init(id: String, kind: String = "coding", bot: String? = nil, parent: String? = nil, computer: String,
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil, branchOf: String? = nil, startedBy: String? = nil, inputQuestion: InputQuestion? = nil) {
+        self.inputQuestion = inputQuestion
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version; self.branchOf = branchOf; self.startedBy = startedBy
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
     /// The session it stands under: where the person put it, else the one it came from.
-    var standsUnder: String? { placed == true ? under : parent }
+    var standsUnder: String? { placed == true ? under : branchOf ?? parent ?? startedBy }
     /// Whether the lists show it: one an agent started is that session's (the map joins them) until the person gives it a place.
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
+    /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
+    var isBots: Bool { bot != nil && kind == "agent" }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.
@@ -417,13 +529,18 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// The model its runs go on and its effort; none: its bot's own.
     public let model: String?
     public let effort: String?
+    /// Its bot made it by itself: why, in the bot's words.
+    public let own: String?
+    /// Its runs of the last 30 days, and how many brought something.
+    public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
+    public let lately: Lately?
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
     public var schedule: String? { triggers.first { $0.type == "schedule" }?.summary }
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                model: String? = nil, effort: String? = nil) {
-        self.model = model; self.effort = effort
+                model: String? = nil, effort: String? = nil, own: String? = nil, lately: Lately? = nil) {
+        self.model = model; self.effort = effort; self.own = own; self.lately = lately
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
@@ -443,12 +560,16 @@ public enum EngineEvent: Hashable, Sendable {
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
-    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
-    case replyBubble(subject: String, text: String, first: Bool)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
+    case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
+    /// A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any.
+    case corrected(subject: String, id: String, text: String)
+    /// A reaction to a message already shown (`message_reaction`), the person's own to one piece of it or the bot's; `emoji` `nil`: taken back.
+    case reacted(subject: String, id: String, mine: Bool, piece: String, emoji: String?)
     case sessionChanged(SessionRow)
     case sessionLink(SessionConnection)
     case cardRequested(Card)
@@ -457,7 +578,8 @@ public enum EngineEvent: Hashable, Sendable {
     /// A question was asked or closed (answered or skipped, here or on another device) in this session: re-read what is open.
     case questionChanged(subject: String)
     /// A question in this session closed: how (the conversation updates the question where it was asked).
-    case questionResolved(subject: String, callId: String, state: AskedQuestion.State)
+    /// `given`: what the person gave, in a coding session.
+    case questionResolved(subject: String, callId: String, state: AskedQuestion.State, given: [QuestionAnswer]? = nil)
     /// The person deleted a bot (`bot_removed`) or a session or bot's conversation (`session_removed`): lists drop it, and an
     /// open conversation says it is gone.
     case botRemoved(id: String)
@@ -540,8 +662,12 @@ public struct AgentBackend: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var canOrchestrate: Bool
-    public init(id: String, name: String, canOrchestrate: Bool = false) {
-        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate
+    /// Where a new session can go on from; `nil`: it can't copy its conversation.
+    public var branches: BranchesFrom?
+    /// It can hold a side chat beside a session.
+    public var sideChats: Bool
+    public init(id: String, name: String, canOrchestrate: Bool = false, branches: BranchesFrom? = nil, sideChats: Bool = false) {
+        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate; self.branches = branches; self.sideChats = sideChats
     }
 }
 
@@ -762,6 +888,10 @@ public struct ComposerOffers: Equatable, Sendable {
     public var maxFiles: Int?
     /// A coding session keeps the files it received this many days.
     public var fileKeptDays: Int?
+    /// The session's agent has a plan mode: `PermissionLevel.plan` can be chosen.
+    public var plans = false
+    /// The levels that mean something else for its agent, by id: the line shown in place of the level's own.
+    public var levelNotes: [String: String] = [:]
     public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 
@@ -791,10 +921,14 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
         public var text: String
         public var options: [Option]
         public var multiSelect: Bool
-        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect
+        /// The finished plan it asks about (markdown): drawn with its two answers (`PlanComposerView`).
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false, plan: String? = nil) {
+            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect; self.plan = plan
         }
     }
+    /// The two answers to a finished plan; words of the person's own mean the second.
+    public static let start = "Start", keepPlanning = "Keep planning"
     public var callId: String
     public var questions: [Part]
     /// The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so.
@@ -901,14 +1035,31 @@ public enum AgentReport {
     /// A background agent's end (`agent_finished`).
     public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
         let title = title(backend: backend, end: end)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
-        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return forBot(ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend)) }
+        return forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend))
     }
 
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
     public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend))
     }
+
+    /// An agent that wasn't started (`agent_start_refused`): the bot is told, and says itself what the person should know.
+    public static func notStarted(id: String, backend: String, reason: String, at: Int64) -> ChatMessage {
+        forBot(ChatMessage(id: id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: at, backend: backend))
+    }
+
+    /// A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat.
+    public static func opened(id: String, session: String, backend: String?, title: String?, at: Int64) -> ChatMessage {
+        struct Block: Encodable { let type = "session", id: String, title: String }
+        let name = title.map { $0.components(separatedBy: .controlCharacters).joined(separator: " ") }.map { String($0.prefix(120)) } ?? AgentLook.of(backend).name
+        let block = (try? JSONEncoder().encode(Block(id: session, title: name))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        var message = ChatMessage(id: id, role: .agent, text: "```moss-bot\n\(block)\n```", at: at)
+        message.opened = session
+        return message
+    }
+
+    private static func forBot(_ m: ChatMessage) -> ChatMessage { var m = m; m.forBot = true; return m }
 
     /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
     /// takes that backend's name; with none, it stays "Agent".

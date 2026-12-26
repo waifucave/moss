@@ -1,6 +1,6 @@
 # S6 result tables
 
-Rendered from the JSON files in this folder by `bun spikes/s6-mounts/bench/tables.ts spikes/s6-mounts/results`. Cells are cold / warm. A later run of the same workload replaces an earlier one. Tables named `before` are the macOS NFS runs from before the handle-table fix (review B1), kept for comparison; `PROVENANCE.md` says which commit and CI run made each file. The report is [docs/research/2026-11-05-s6-mounts.md](../../../docs/research/2026-11-05-s6-mounts.md).
+Rendered from the JSON files in this folder by `bun spikes/s6-mounts/bench/tables.ts spikes/s6-mounts/results`. Cells are cold / warm. A later run of the same workload replaces an earlier one. Tables named `before` are the macOS NFS runs from before the handle-table fix (review B1), kept for comparison; `PROVENANCE.md` says which commit and CI run made each file. The report is [docs/archive/research/2026-11-05-s6-mounts.md](../../../docs/archive/research/2026-11-05-s6-mounts.md).
 
 #### linux: time (cold / warm)
 
@@ -57,28 +57,72 @@ Rendered from the JSON files in this folder by `bun spikes/s6-mounts/bench/table
 Failures on windows:
 - git-status mount nocache +0 cold: fatal: Unable to read current working directory: No such file or directory
 - git-status mount nocache +0 warm: fatal: Unable to read current working directory: No such file or directory
-- tsc-protocol mount nocache +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount nocache +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-core mount nocache +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-core mount nocache +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-protocol mount cached +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount cached +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-core mount cached +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-core mount cached +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-protocol mount cached +20 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount cached +20 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-core mount cached +20 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-core mount cached +20 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-protocol mount cached +80 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount cached +80 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-core mount cached +80 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-core mount cached +80 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-protocol mount plain +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount plain +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-core mount plain +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-core mount plain +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations. | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
-- tsc-protocol mount plain +20 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
-- tsc-protocol mount plain +20 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'. | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type. | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount nocache +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount nocache +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-core mount nocache +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-core mount nocache +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-protocol mount cached +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount cached +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-core mount cached +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-core mount cached +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-protocol mount cached +20 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount cached +20 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-core mount cached +20 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-core mount cached +20 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-protocol mount cached +80 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount cached +80 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-core mount cached +80 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-core mount cached +80 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-protocol mount plain +0 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount plain +0 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-core mount plain +0 cold: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-core mount plain +0 warm: scripts/dev-daemon-lib.ts(2,25): error TS2307: Cannot find module 'node:os' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(3,31): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+ | scripts/dev-daemon-lib.ts(64,36): error TS2503: Cannot find namespace 'NodeJS'.
+- tsc-protocol mount plain +20 cold: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
+- tsc-protocol mount plain +20 warm: packages/protocol/test/parity-fixtures.test.ts(77,42): error TS2339: Property 'dir' does not exist on type 'ImportMeta'.
+ | packages/protocol/test/parity-fixtures.test.ts(78,57): error TS7006: Parameter 'f' implicitly has an 'any' type.
+ | packages/protocol/test/session-mode.test.ts(1,40): error TS2307: Cannot find module 'bun:test' or its corresponding type declarations.
 
 #### macos27-gonfs-serial-nfs: time (cold / warm)
 

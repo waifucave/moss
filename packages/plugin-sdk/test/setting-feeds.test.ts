@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, settingFeeds, settingHostTemplates, settingTemplated, type Manifest } from "../src/index";
+import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, settingFeeds, settingHostTemplates, settingTemplated, validateManifest, type Manifest } from "../src/index";
 
 const m = (o: Record<string, unknown>): Manifest => ({ manifest: 1, id: "ocean", name: "Ocean", version: "1.0.0", settings: {}, ...o }) as unknown as Manifest;
 
@@ -70,6 +70,14 @@ describe("the scanner knows every form the core expands", () => {
       expect(parsed.ok).toBe(true);
       expect([kind, settingTemplated(m({ contributes: { mcpServers: { s: { type: "stdio", command: "bun", env: { X: value } } } } }), "k1")]).toEqual([kind, true]);
     }
+  });
+
+  test("the id of a person's own app feeds no program and no host, and only MOSS's own plugins may sign in with one", () => {
+    const own = { settings: { appId: { type: "string", title: "App id" } }, contributes: { mcpServers: { mail: { type: "http", url: "https://mail.example.com/mcp", oauth: { clientId: "${setting:appId}", issuer: "https://sign-in.example.com" } } } } };
+    expect(settingTemplated(m(own), "appId")).toBe(false);
+    const said = (bundled: boolean) => validateManifest({ manifest: 1, name: "Mail", engines: { moss: "^1.0.0" }, ...(bundled ? {} : { id: "mail", version: "1.0.0" }), ...own },
+      bundled ? { parent: { id: "moss", namespace: "moss" }, folderName: "mail", bundled: true } : { folderName: "mail" }).issues.map((f) => f.code);
+    expect([said(true).includes("server_oauth_own"), said(false).includes("server_oauth_own")]).toEqual([false, true]);
   });
 
   test("the hooks' environment name lives in one place: the core writes it only through hookOptionEnvName", () => {

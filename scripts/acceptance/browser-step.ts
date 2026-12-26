@@ -16,7 +16,7 @@ import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
 import { holdSplit, holdSplitNote } from "./hold-split";
 import { diagnosing, stallsSince } from "./stall-watch";
-import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
+import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, lookAtToday, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
 export const BROWSER_STEP = "a bot uses the built-in browser through OpenSky's js tool: it opens a fixture page in its own tab (drawn offscreen), reads its text and elements, takes a picture, navigates it, never reaches a loopback address, and its first click on a site is answered with Always allow and kept for that site; the bundled panel's layer lists that tab, shows it, hears the change as an event and hides it; the diff panel's layer reads a coding session's changed and new file and the column's layer its outputs, context and connectors; and the usage plugin's layer reads the session's counted tokens, which its Settings section and island tab draw; F5: a folder plugin's own Browser tool drives the session's tab, a folder live view lists, shows and hides it with no press and navigates only on a real press, a folder background part is refused the browser, and a folder terminal opens and speaks, its own write refused";
@@ -478,15 +478,20 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const settings = await settingsUsageText(ctx.cdp).catch((e: unknown) => fail(`the Settings Usage section: ${(e as Error).message}`));
     const settingsProblem = settingsDrawnProblem(settings);
     if (settingsProblem !== undefined) fail(`the Settings Usage section drew, but ${settingsProblem}`);
-    const otherButton = await buttonRef(fixture.otherUrl);
-    let island: string | undefined;
-    let islandError: string | undefined;
-    await ctx.inspectTurn(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, async () => {
-      const renders = process.env.MOSS_ACCEPT_RENDERS;
-      const shooter = renders ? islandShooter(islandCdp, renders, ctx.setAppearance) : undefined;
-      try { island = await islandUsageText(islandCdp, shooter?.shoot, { label: "Weather · Acceptance tab", words: "21 degrees and clear", say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000) }); } catch (e) { islandError = (e as Error).message; }
-      await shooter?.done();
-    });
+    // (The page opened again and read is the look's own small use: its turns are what Today counts.)
+    const { seen: { island, islandError }, again } = await lookAtToday(async () => {
+      const otherButton = await buttonRef(fixture.otherUrl);
+      let island: string | undefined;
+      let islandError: string | undefined;
+      await ctx.inspectTurn!(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, async () => {
+        const renders = process.env.MOSS_ACCEPT_RENDERS;
+        const shooter = renders ? islandShooter(islandCdp, renders, ctx.setAppearance) : undefined;
+        try { island = await islandUsageText(islandCdp, shooter?.shoot, { label: "Weather · Acceptance tab", words: "21 degrees and clear", say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000) }); } catch (e) { islandError = (e as Error).message; }
+        await shooter?.done();
+      });
+      return { island, islandError };
+    }, (r) => r.islandError !== undefined || r.island === undefined || usageDrawnProblem(r.island) !== undefined);
+    if (again) lines.push("the day changed while the island's Usage tab was looked at: one more small use was made and the tab was looked at again");
     if (islandError !== undefined || island === undefined) fail(`the island's Usage tab: ${islandError ?? "the click raised no card to hold the island open"}`);
     const islandProblem = usageDrawnProblem(island!);
     if (islandProblem !== undefined) fail(`the island's Usage tab drew, but ${islandProblem}`);
@@ -735,7 +740,8 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   // The person points at the page's heading: a press in its picture, and what was pressed is in the message box, with its picture. Nothing
   // is sent, the page got no press, and the session's tab is still its agent's.
   const asked = ctx.requests().length;
-  await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");
+  // (Off while the panel takes the page for loading: a press on it then does nothing, and the wait after it would say nothing of why.)
+  await press("the pointer button, on once the page has loaded", ".cl-browser__button[aria-label='Point at a part of the page']:not(:disabled)");
   const layer = await until("the page's picture to point in", 20_000, () => inPanel<string>("(() => { const l = document.querySelector('.cl-browser__point'), i = l?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? i.naturalWidth + ' px wide' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
   // The page begins with its heading: the picture fills the frame at the page's own size.
   await until("a press on the page's heading in its picture", 20_000, async () => {

@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
+import type { Message } from "../src/shared/view";
 import { PresenceReporter } from "../src/main/presence";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
-import { startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
+import { HARBOUR, startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
 import { sealedCard } from "./fake-engine/fixtures";
 
 const homes: string[] = [];
@@ -147,6 +148,28 @@ describe("the conversation", () => {
     await until(() => got.includes("kite:Yes, go ahead"));
   });
 
+  test("a message goes as the answer to another one, by the id it has in the window; the thread it is in; a reaction to one bubble", async () => {
+    const { engine } = await setup();
+    await engine.conversation("juniper");
+    const heard = new Map<string, Message>();
+    engine.onMessage((_b, m) => heard.set(m.text, m));
+    expect(await engine.send("juniper", "Plan my week", "c-1")).toEqual({ ok: true });
+    await until(() => heard.has("Plan my week"));
+    const first = heard.get("Plan my week")!;
+    expect(await engine.send("juniper", "Tuesday first", "c-2", [], [], first.id)).toEqual({ ok: true });
+    await until(() => heard.has("Tuesday first"));
+    const second = heard.get("Tuesday first")!;
+    expect(second).toMatchObject({ replyTo: first.id, thread: first.id });
+    expect((await engine.replyThread("juniper", second.id))?.messages.map((m) => m.id)).toEqual([first.id, second.id]);
+    expect(await engine.react("juniper", second.id, "\u{1F44D}", "1", "first")).toEqual({ ok: true });
+    await until(() => heard.get("Tuesday first")!.ownReactions !== undefined);
+    expect(heard.get("Tuesday first")).toMatchObject({ id: second.id, ownReactions: { "1": "\u{1F44D}" } });
+    expect(await engine.react("juniper", second.id, null, "1")).toEqual({ ok: true });
+    await until(() => heard.get("Tuesday first")!.ownReactions === undefined);
+    expect(await engine.react("juniper", "s_x:999", "\u{1F44D}", "0")).toMatchObject({ ok: false });
+    expect(await engine.replyThread("juniper", "s_x:999")).toBeUndefined();
+  });
+
   test("files go with the words, and the engine's own sentence about a refused file is the reason shown, as it is", async () => {
     const { engine } = await setup();
     expect(await engine.send("kite", "see this", "m2", [], [{ path: "/Users/x/a.pdf" }])).toEqual({ ok: true });
@@ -242,6 +265,8 @@ describe("presence and the router's placement", () => {
     const cards = new Map(engine.view().cards.map((c) => [c.id, c.place]));
     expect(cards.get("card_juniper_book")).toBe("conversation");
     expect(cards.get("card_kite_delete")).toBe("strip");
+    // The engine's short question is the card's line behind the bell; an older engine's card says its own title there.
+    expect(engine.view().cards.map((c) => [c.id, c.title])).toEqual([...cards.keys()].map((id) => [id, id === "card_kite_delete" ? "Run a command?" : "Submit the booking form?"]));
     // Not in front: both go to the island, and the window draws neither.
     presence.update({ focused: false, visible: true, showing: { kind: "bot", id: "juniper" } });
     await until(() => engine.view().cards.length === 0);
@@ -525,6 +550,18 @@ describe("a change the person made themselves (a device added)", () => {
     expect(seen).toEqual([card.id]);
   });
 
+  test("a coding agent's card names the session it opens, a bot's own card none", async () => {
+    const { engine } = await setup();
+    for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, kind, change: undefined, session: "coding_one", bot: "luna" } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "strip", program: "moss", window: "main" } });
+    }
+    const rows = engine.view().cards.filter((c) => c.id !== undefined && c.id.startsWith("card_"));
+    expect(rows.find((c) => c.id === "card_agent1")?.session).toBe("coding_one");
+    expect(rows.find((c) => c.id === "card_tool1")).toBeDefined();
+    expect(rows.find((c) => c.id === "card_tool1")?.session).toBeUndefined();
+  });
+
   test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];
@@ -567,15 +604,18 @@ describe("the status line's inputs", () => {
     const { e, engine } = await setup();
     await engine.conversation("juniper");
     const heard: Record<string, unknown>[] = [];
-    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id }));
-    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first });
+    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id, replyTo: m.replyTo, thread: m.thread, replied: m.replied }));
+    const replyTo = { message: "m4-aaaaa", thread: "m2-aaaaa", said: { by: "person", text: "and Tuesday?" } };
+    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first, ...(first ? { replyTo } : {}) });
     bubble("Cut off before it began.", false);
     // Heard before anything of the turn: there already when this window came.
     await until(() => { if (heard.length === 0) bubble("One.\n\n", true); return heard.length > 0; });
     expect(heard[0]).toMatchObject({ text: "One.\n\n", coming: true, stood: true });
     bubble("Two.\n\n", false);
     await until(() => heard.at(-1)!.text === "One.\n\nTwo.\n\n");
-    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id });
+    // Which message it answers is said with its first bubble, and holds for all of them.
+    const session = String(heard[0]!.id).split(":coming:")[0];
+    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id, replyTo: `${session}:4`, thread: `${session}:2`, replied: { from: "user", text: "and Tuesday?" } });
     e.hear("juniper", { type: "assistant_message", seq: 10, ts: 2, threadId: "main", text: "One.\n\nTwo.\n\nThree." });
     await until(() => heard.at(-1)!.came === true);
     expect(heard.at(-1)).toMatchObject({ text: "One.\n\nTwo.\n\nThree.", came: true, coming: undefined });
@@ -802,5 +842,24 @@ describe("the engine's notices", () => {
     ]);
     const lone = new MossEngine(new SealedFrames("moss"));
     expect(await lone.noticesSeen()).toBe(false);
+  });
+});
+
+describe("the library, from the engine", () => {
+  test("its list a page at a time: who sent a file, what the person sent, and what lies on an environment that is off", async () => {
+    const { engine } = await setup();
+    expect(await engine.library("")).toEqual({ asking: false, next: "2", items: [
+      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper", kept: { on: "Studio", files: ["file_1"] } },
+      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true, kept: { on: "Studio", files: ["file_2"] } },
+    ] });
+    expect(await engine.library("", "2")).toEqual({ asking: false, items: [{ id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, of: "Plan the year", away: "Laptop" }] });
+    expect(await engine.library("harbour")).toMatchObject({ items: [{ id: "k.file_2" }] });
+  });
+
+  test("a picture's preview, and a file's opening with the reason when it can't be got", async () => {
+    const { engine } = await setup();
+    expect([await engine.libraryPreview("k.file_2"), await engine.libraryPreview("k.file_1")]).toEqual([{ picture: `data:image/jpeg;base64,${HARBOUR}` }, {}]);
+    expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
+    expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });
 });

@@ -201,8 +201,9 @@ export class LightEditor implements LightLike {
   readonly #change = new Set<() => void>();
   readonly #dirty = new Set<(d: boolean) => void>();
   readonly #files = new Set<(file: Saved) => void>();
-  /** How many here wait for a file of the editor's. */
-  #awaited = 0;
+  /** The kind of file somebody here waits for: the next of that kind the editor hands out is theirs. Any other is the person's (they pressed the
+   *  editor's own Export while the backup was being made); one of no known kind is taken too, so that the one who waits can say what is wrong with it. */
+  #awaited?: string;
   #pending = 0;
   #nudge?: ReturnType<typeof setInterval>;
   #loading?: HTMLElement;
@@ -279,7 +280,7 @@ export class LightEditor implements LightLike {
     });
     hear("save", (d) => {
       const file = { name: String(d?.name ?? "untitled"), bytes: toBytes(d?.bytes) ?? new Uint8Array() };
-      if (this.#awaited > 0 || this.#files.size === 0) this.#saves.push(file);
+      if (this.#files.size === 0 || (this.#awaited !== undefined && ["", this.#awaited].includes(magicOf(file.bytes)))) this.#saves.push(file);
       else for (const fn of [...this.#files]) fn(file);
     });
   }
@@ -420,22 +421,22 @@ export class LightEditor implements LightLike {
     throw new Error(`${what}: the editor handed over no file in ${Math.round(ms / 1000)} s`);
   }
 
-  /** The next file the editor hands out is the caller's. */
-  async #handed(ask: () => Promise<unknown>, ms: number, what: string): Promise<Saved> {
+  /** The next file of this kind the editor hands out is the caller's (one waits at a time: the panel asks in turn). */
+  async #handed(kind: string, ask: () => Promise<unknown>, ms: number, what: string): Promise<Saved> {
     const from = this.#saves.length;
-    this.#awaited++;
+    this.#awaited = kind;
     try {
       await ask();
       const got = await this.#awaitSave(from, ms, what);
       this.#saves.splice(0, this.#saves.length);
       return got;
     } finally {
-      this.#awaited--;
+      this.#awaited = undefined;
     }
   }
 
   async exportPhoto(id: number, ext: string): Promise<Uint8Array> {
-    return (await this.#handed(() => this.command("app.export", { path: `export.${ext}`, ids: [id] }, EXPORT_MS), 15_000, "export")).bytes;
+    return (await this.#handed(ext, () => this.command("app.export", { path: `export.${ext}`, ids: [id] }, EXPORT_MS), 15_000, "export")).bytes;
   }
 
   async backup(): Promise<Uint8Array> {
@@ -448,7 +449,7 @@ export class LightEditor implements LightLike {
       if (Date.now() > until) throw new Error("the editor was still writing its storage");
       await sleep(250);
     }
-    const got = await this.#handed(() => this.command("file.backupLibrary", {}, 30_000), 120_000, "backup");
+    const got = await this.#handed("zip", () => this.command("file.backupLibrary", {}, 30_000), 120_000, "backup");
     if (magicOf(got.bytes) !== "zip") throw new Error("the editor's backup isn't a zip file");
     return got.bytes;
   }

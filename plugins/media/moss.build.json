@@ -1,0 +1,22 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Video and Motion, MOSS's own FilmCraft and EffectCraft web builds (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/filmcraft-0.21.1-web.zip",
+        "sha256": "1fbfc4e7bd14407eaaef0016794ce7a6d741a561075fe5567f4cb09ad3f928cb",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/filmcraft-web"
+      },
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/effectcraft-0.26.0-web.zip",
+        "sha256": "bf4602bf6fffa4ea269429b2f11aceb1d6912c4b3b35d48f4cf1f0ab2dde8cfb",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/effectcraft-web"
+      }
+    ]
+  }
+}

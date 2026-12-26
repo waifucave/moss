@@ -82,8 +82,8 @@ export function ScreenCard() {
     setNote(undefined);
     setPolls(1);
     try {
-      if (!take(await bridge().askScreenGrants())) setNote("The engine didn't answer. Try again in a moment.");
-    } catch { setNote("The engine didn't answer. Try again in a moment."); }
+      if (!take(await bridge().askScreenGrants())) setNote("MOSS didn't answer. Try again in a moment.");
+    } catch { setNote("MOSS didn't answer. Try again in a moment."); }
   };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>

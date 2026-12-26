@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { describeOk, validateManifest, PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { describeSession } from "../../bots/tools";
 import { agentDefinitionOf, plainName } from "../../runtime-sdk/turn-loop/glossary";
+import { lateAgentPlugins } from "../plugin-reach";
 import { agentToolDefs, type AgentDefinitionView } from "../tools";
 
 const temps: string[] = [];
@@ -44,6 +45,12 @@ test("a definition brings its words only: its instructions before the brief; the
   expect(checked).toEqual(["anthropic/claude-sonnet-5-5"]);
 });
 
+test("a definition's list of tools goes with the start", async () => {
+  const { agent, started } = setup({ held: { only: ["Read"] } });
+  await agent.run({ agent: "alpha:study-buddy", prompt: "x", worker: "moss-code", root: "home/Studio/a" });
+  expect(started[0]).toMatchObject({ held: { only: ["Read"] } });
+});
+
 test("a definition never names the backend: without the bot's, the call is refused; an unknown definition is too", async () => {
   const { agent, started } = setup({ backend: "moss-code" });
   expect((await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/a" })).isError).toBe(true);
@@ -65,6 +72,12 @@ test("agentDefinitionOf reads a definition by Glossary's name, as words only, fr
   const def = agentDefinitionOf(reg, "alpha:study-buddy");
   expect(def).toEqual({ pluginId: "alpha", id: "study-buddy", name: "Study buddy", prompt: "Read the folder, write notes.md.", backend: "moss-code" });
   expect(agentDefinitionOf(reg, "alpha:other")).toBeUndefined();
+  // The tools its file holds it to come with it.
+  writeFileSync(join(folder, "agents", "study-buddy.md"), "---\nname: study-buddy\ntools: Read, Grep\n---\nRead.\n");
+  expect(agentDefinitionOf(reg, "alpha:study-buddy")!.held).toEqual({ only: ["Read", "Grep"] });
+  // The daemon's own parts say it to a start that names only the definition.
+  const { heldOf } = lateAgentPlugins(() => ({ registry: reg }) as never).pluginParts;
+  expect([heldOf!({ pluginId: "alpha", id: "study-buddy" }), heldOf!({ pluginId: "alpha", id: "other" })]).toEqual([{ only: ["Read", "Grep"] }, undefined]);
   expect(agentDefinitionOf(reg, "alpha:study-buddy", () => false)).toBeUndefined();
 });
 

@@ -35,8 +35,11 @@ async function answerFrom(from: { role: "app" | "cli"; testHarness?: true }, fra
 }
 
 describe("a real build (this process: no test-build define)", () => {
-  test("the role gate refuses card.list, card.get, card.frame and card.answer to the cli role", () => {
-    for (const m of ["card.list", "card.get", "card.frame", "card.answer", "layer.token"]) expect(gateMossRequest("cli", USER_CLI, m)?.message).toContain(`the cli role may not call ${m}`);
+  test("the role gate refuses card.get, card.frame and card.answer to the cli role; the person's own terminal may list cards, a session's may not", () => {
+    // (Which cards it is given: card-methods.test.ts, "the person's terminal".)
+    expect(gateMossRequest("cli", USER_CLI, "card.list")).toBeNull();
+    expect(gateMossRequest("cli", SESSION, "card.list")).not.toBeNull();
+    for (const m of ["card.get", "card.frame", "card.answer", "layer.token"]) expect(gateMossRequest("cli", USER_CLI, m)?.message).toContain(`the cli role may not call ${m}`);
     expect(gateMossRequest("app", { kind: "user", client: "app" }, "card.answer")).toBeNull();
   });
 

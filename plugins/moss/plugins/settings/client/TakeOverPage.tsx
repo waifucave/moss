@@ -8,8 +8,8 @@ import { S } from "./strings";
 
 const NAMES: Readonly<Record<OtherAgentFoundRow["agent"], string>> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const PLACES: Readonly<Record<OtherAgentFoundRow["agent"], string>> = {
-  "claude-code": "~/.claude/settings.json, CLAUDE.md, skills \u00b7 ~/.claude.json",
-  codex: "~/.codex/config.toml, AGENTS.md, AGENTS.override.md, rules \u00b7 ~/.agents/skills",
+  "claude-code": "~/.claude/settings.json, CLAUDE.md, skills, commands, agents \u00b7 ~/.claude.json",
+  codex: "~/.codex/config.toml, AGENTS.md, AGENTS.override.md, rules, prompts, agents \u00b7 ~/.agents/skills",
   opencode: "~/.config/opencode/opencode.json, opencode.jsonc, AGENTS.md, skills",
 };
 const AGENTS = Object.keys(NAMES) as OtherAgentFoundRow["agent"][];

@@ -69,17 +69,21 @@ public enum BoxAct: Equatable, Sendable {
     case sideChat
     /// Another version of a chat, up to the person's message at this place, which they write anew; its id comes back.
     case anew(Int64)
+    /// A new session with the conversation up to the answer at this place (the last one without it); its id comes back.
+    case branch(Int64?, BranchPlace)
     /// A folder of its environment's home it works in beside its own, given (`on`) or taken back; the folder itself is left as it is.
     case folder(String, on: Bool)
 }
 
 /// An environment whose MOSS doesn't offer the message box to a phone yet.
 public struct MessageBoxNotOffered: Error, Sendable { public init() {} }
+/// One whose MOSS keeps no reactions and no replies yet.
+public struct RepliesNotOffered: Error, Sendable { public init() {} }
 
 /// One line the box takes after a `/`.
 struct SlashCommand: Equatable, Identifiable, Sendable {
     enum Does: Equatable, Sendable {
-        case model, permissions, changes, compact, sideChat, rename
+        case model, permissions, changes, compact, sideChat, branch, rename
         /// A plugin's command, by its full name.
         case plugin(String)
         /// The agent's own (`true`): only ever a message of its own, never inside a running turn. Or a skill.
@@ -90,13 +94,16 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
     /// What stands after its name, when it takes words.
     var takes: String?
     let does: Does
+    /// Why it can't be done here: the line says so in its place.
+    var off: String?
     var id: String { name }
 }
 
 /// The commands of a session's message box, and what a typed line means. The desktop's `slash-rows.ts`, with what a phone can do: what needs
 /// the computer's own window (another folder, a file saved, the files taken back) is not in it.
 enum SlashCommands {
-    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool) -> [SlashCommand] {
+    /// `agent`: the session's, once it is known and a new session could be shown from here.
+    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -104,6 +111,8 @@ enum SlashCommands {
         if box.compacts { out.append(.init(name: "compact", about: "Free up context by turning the conversation so far into a summary", does: .compact)) }
         if !sideChat { out.append(.init(name: "diff", about: "What this session changed in its folder", does: .changes)) }
         if box.sideChats && !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", does: .sideChat)) }
+        else if let agent, !agent.sideChats, !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", does: .sideChat, off: SideAsk.off(agent.name))) }
+        if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         for c in box.commands {
             out.append(.init(name: c.name, about: c.description, takes: c.hint ?? (c.kind == "skill" ? "what it should do" : nil), does: .agent(own: c.kind != "skill")))
@@ -168,7 +177,7 @@ enum BoxHint: String, CaseIterable, Sendable {
 
     static func can(box: MessageBox?, commands: [SlashCommand], running: Bool, chat: Bool = false) -> [BoxHint] {
         guard let box else { return [] }
-        let has = Set(commands.map(\.name))
+        let has = Set(commands.filter { $0.off == nil }.map(\.name))
         // A chat's box says only that it is nearly full (the desktop's rule).
         if chat { return !running && (box.used ?? 0) >= full && has.contains("compact") ? [.compact] : [] }
         if running { return [box.joins ? .queue : .queueOnly] + (has.contains("btw") ? [.btw] : []) }

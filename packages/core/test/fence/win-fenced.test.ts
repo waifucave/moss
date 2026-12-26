@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
+import { agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
   existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
   type WinFencedDeps,
@@ -356,6 +356,16 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     }
   });
 
+  test("with no sandbox and no Git Bash another environment's command that names no shell runs in PowerShell, and its answer says so; one that names bash is refused", async () => {
+    const m = machine({});
+    const peer = { ...runOf(m.home), who: { caller: { kind: "peer" as const, device: "desk0000000000000001", sessionId: "s_1" } }, network: true };
+    const deps = { ...m.deps, lookAtShells: undefined, shells: { ...m.deps.shells, bash: null, powershell: process.execPath } };
+    const spawner = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const ran = await spawner.run(peer);
+    expect([ran.kind, ran.kind === "exited" ? ran.stderr.startsWith("moss: ran in PowerShell (no Git Bash here)\n") : ran]).toEqual(["exited", true]);
+    expect(await spawner.run({ ...peer, shell: "bash" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("Git for Windows' bash isn't installed") });
+  });
+
   test("the environment of a command run as the person is theirs whole, with Git's folders added to the end of its Path only when missing", () => {
     const git = "C:\\Program Files\\Git";
     const env = personRunEnv({ Path: "C:\\Windows\\System32;C:\\tools", APPDATA: "C:\\Users\\p\\AppData\\Roaming", GONE: undefined }, git);
@@ -447,6 +457,37 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     expect((await t.PowerShell!.run({ command: "Get-ChildItem" })).isError).toBe(false);
     expect(runs.map((r) => [r.shell, r.cwd, r.timeoutMs])).toEqual([["bash", "C:\\h\\.moss\\scratch\\luna", 600_000], ["powershell", "C:\\h\\.moss\\scratch\\luna", 120_000]]);
     expect(runs[0]!.sandbox).toEqual(SANDBOX);
+  });
+
+  test("a coding agent's command keeps its temporary files and its home out of the project, in the background too; a bot's stay in its own folder", async () => {
+    const { runs, spawner } = spy();
+    const home = "C:\\h", temp = "C:\\h\\AppData\\Local\\Temp", project = "D:\\work\\shop";
+    // (A real folder: the log of a command left running is written there, and a Windows path is a relative name on another system.)
+    const mossHome = mkdtempSync(join(tmpdir(), "win-temp-place-"));
+    const agent = (sessionId: string, allowWrite: string[]) => Object.fromEntries(agentShellTools({ spawner, caller: { kind: "session", sessionId, sessionKind: "agent" } as typeof BOT, cwd: () => project, userHome: home, temp, mossHome,
+      sandbox: () => ({ filesystem: { allowWrite, denyWrite: [], denyRead: [] } }), wake: async () => {} }).map((t) => [t.name, t]));
+    // What a coding session's settings write: the home and the temp folder; an agent a bot started: the temp folder alone. No folder is named, so the Windows
+    // leg takes the session's own (`winFencedSpawner`).
+    for (const roots of [[home, temp], [temp], [`${temp.toUpperCase()}\\`]]) for (const shell of ["Bash", "PowerShell"]) await agent("s_a", roots)[shell]!.run({ command: "x" });
+    await agent("s_bg", [home, temp]).Bash!.run({ command: "x", run_in_background: true });
+    expect(runs.map((r) => [r.cwd, r.env])).toEqual(Array.from({ length: 7 }, () => [project, {}]));
+    // Settings that write neither: the session's temp folder is closed to the command, so nothing changes for it.
+    await agent("s_b", [project]).Bash!.run({ command: "x" });
+    expect(runs.at(-1)!.env).toEqual({ TMPDIR: project });
+    // A bot, in its conversation and in a side thread: its own scratch folder, as before.
+    for (const kind of ["bot", "side-thread"] as const) { await tools(kind, spawner).Bash!.run({ command: "x" }); expect(runs.at(-1)!.env).toEqual({ TMPDIR: "C:\\h\\.moss\\scratch\\luna" }); }
+  });
+
+  test("at a level with no sandbox every command runs as the person, an agent's and one left running too, and the tools say so", async () => {
+    const { runs, spawner } = spy();
+    const mossHome = mkdtempSync(join(tmpdir(), "win-open-"));
+    const t = Object.fromEntries(agentShellTools({ spawner, caller: { kind: "session", sessionId: "s_open", sessionKind: "agent" } as typeof BOT, cwd: () => "D:\\work", userHome: "C:\\h", temp: "C:\\t", mossHome, open: true,
+      sandbox: () => ({ enabled: false }), wake: async () => {} }).map((x) => [x.name, x]));
+    await t.Bash!.run({ command: "x" });
+    await t.PowerShell!.run({ command: "x" });
+    await t.Bash!.run({ command: "x", run_in_background: true });
+    expect(runs.map((r) => [r.shell, r.network])).toEqual([["bash", true], ["powershell", true], ["bash", true]]);
+    expect([t.Bash!.description.includes("It runs as the user"), t.Bash!.description.includes("inside MOSS's sandbox")]).toEqual([true, false]);
   });
 
   test("a background command is refused with the reason; a side thread's command never leaves the sandbox", async () => {
@@ -1397,27 +1438,34 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       expect([answers, grew]).toEqual([answers, answers ? 1 : 0]);
     }
   }, 30_000);
-  test.skipIf(process.platform === "win32")("rule 8c's baseline is the grant in force: a place that appeared before the command but that the grant doesn't hold yet (its refresh failed) ends it", async () => {
-    const m = machine();
-    const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
-    const launcher = join(dir, "sleepy-srt.sh");
-    writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
-    chmodSync(launcher, 0o755);
-    let grants = 0;
-    const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, exec: (argv, o) => {
-      if (argv[1] === "profile" && argv[2] === "grant" && ++grants > 1) return Promise.resolve({ code: 24, stdout: "", stderr: "" }); // the refresh fails
-      return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o);
-    } };
-    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
-    await s.run({ ...runOf(m.home), timeoutMs: 10_000 }); // the grant, made with what exists now
-    mkdirSync(profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!, { recursive: true });
-    m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = "";
-    let grew = 0;
-    const r = await s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
-    expect(r).not.toMatchObject({ kind: "refused" });
-    expect(grants).toBeGreaterThan(1); // the refresh was tried, and failed
-    expect(grew).toBe(1);
+  test.skipIf(process.platform === "win32")("rule 8c: a place that appeared before the command and that the grant couldn't take in yet is shut to it by its own stamp, and it runs on; once another stands in that place, it is ended", async () => {
+    for (const replaced of [false, true]) {
+      const m = machine();
+      const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
+      const launcher = join(dir, "sleepy-srt.sh");
+      writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
+      chmodSync(launcher, 0o755);
+      let grants = 0;
+      const stamps: string[] = [];
+      const exec = m.deps.exec;
+      const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, exec: (argv, o) => {
+        if (argv[1] === "profile" && argv[2] === "grant" && ++grants > 1) return Promise.resolve({ code: 24, stdout: "", stderr: "" }); // the refresh fails
+        if (argv[1] === "acl" && argv[2] === "stamp") stamps.push(...(JSON.parse(o?.stdin ?? "{}") as { denyRead?: string[] }).denyRead ?? []);
+        return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o);
+      } };
+      const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      await s.run({ ...runOf(m.home), timeoutMs: 10_000 }); // the grant, made with what exists now
+      const place = profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!;
+      mkdirSync(place, { recursive: true });
+      m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = "";
+      stamps.length = 0;
+      let grew = 0;
+      const run = s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
+      if (replaced) { await Bun.sleep(700); renameSync(place, `${place}-before`); mkdirSync(place, { recursive: true }); }
+      expect(await run).not.toMatchObject({ kind: "refused" });
+      expect(grants).toBeGreaterThan(1); // the refresh was tried, and failed
+      expect([replaced, stamps.some((d) => place === d || place.startsWith(`${d}\\`)), grew]).toEqual([replaced, true, replaced ? 1 : 0]);
+    }
   }, 30_000);
   test.skipIf(process.platform === "win32")("another engine's Repair: this engine's next command reads the home again", async () => {
     const m = machine();

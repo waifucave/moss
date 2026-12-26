@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Web search and fetch",
-  "description": "mcp__moss__WebSearch and mcp__moss__WebFetch: a bot's web search (Exa) and page fetch, through the core's fetch.",
+  "description": "Lets your bots and agents search the web (through Exa) and read web pages.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -62,7 +62,7 @@
         "en": "Largest video WebFetch saves (MB), 0 for no limit"
       },
       "description": {
-        "en": "A video or audio file bigger than this is not saved. 0, the default, means no limit: WebFetch saves the best quality a site has, and only the free space on this computer holds it back. Set a number to hold bigger files back yourself."
+        "en": "A video or audio file bigger than this is not saved. 0, the default, means no limit: WebFetch saves the best quality a site has, and only the free space on this environment holds it back. Set a number to hold bigger files back yourself."
       },
       "default": 0,
       "min": 0

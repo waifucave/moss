@@ -1,6 +1,6 @@
 # S9 retained CI evidence
 
-Three GitHub Actions runs are kept here, so the report's numbers can be rechecked after the CI artifacts expire (14 days). JSON files are the run's own output, unedited. Interpret them with the [report](../../../docs/research/2026-11-05-s9-layers.md). A green job only means the experiment completed; the outcome is each file's `verdict` and, for the network check, its `assertions`.
+Three GitHub Actions runs are kept here, so the report's numbers can be rechecked after the CI artifacts expire (14 days). JSON files are the run's own output, unedited. Interpret them with the [report](../../../docs/archive/research/2026-11-05-s9-layers.md). A green job only means the experiment completed; the outcome is each file's `verdict` and, for the network check, its `assertions`.
 
 ## `run-42018941532/`: the belt and stub run
 

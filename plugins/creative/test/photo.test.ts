@@ -1,5 +1,5 @@
 // The Photo tools (host/photo.ts): PhotoCraft's command-line program does the work on a copy, asked for (a sealed card) before it
-// is downloaded, the file written back only in its own format, a read-only call never asking, and a file a panel holds never
+// is downloaded, the file written back only where it may be, a read-only call never asking, and a file a panel holds never
 // touched. The program is a stand-in that edits the copy the way a real one would; one test starts a real process.
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
-import { OUTPUT_CAP, Photo, looksLike, programPath, spawnWith, type RunResult, type Runner } from "../host/photo";
+import { OUTPUT_CAP, Photo, type Held, looksLike, programPath, spawnWith, type RunResult, type Runner } from "../host/photo";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
 import { Frames } from "../host/frames";
 import { PHOTO_SIZES } from "../shared/apps";
@@ -76,7 +76,7 @@ function runner(o: { fail?: RunResult } = {}) {
   return { ran, run };
 }
 
-function setup(o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; run?: Runner; tmpRoot?: string; timeoutMs?: number; held?: string[] } = {}) {
+function setup(o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; run?: Runner; tmpRoot?: string; timeoutMs?: number; held?: Held[] } = {}) {
   const files = fakeFiles(o.files ?? {});
   const downloads = fakeDownloads(o.ready === true);
   const cards: string[] = [];
@@ -87,25 +87,54 @@ function setup(o: { ready?: boolean; answer?: boolean; files?: Record<string, Ui
 }
 
 describe("with no panel, the program edits a picture (row a)", () => {
-  test("PhotoOpen, PhotoExecute invert, PhotoSave: the pixels on disk are really inverted, in the same PNG; the program is the photocraft one; never mcp", async () => {
+  test("PhotoOpen, PhotoExecute invert, PhotoSave: the picture stays as it is and a .psd is written beside it; the program is the photocraft one; never mcp", async () => {
     const before = png(10);
     const s = setup({ files: { "home/p.png": before } });
     expect(textOf(await runTool(s.d, "PhotoOpen", { path: "home/p.png" }))).toContain("Opened p.png with PhotoCraft's command-line program (bin/photocraft-cli; no panel;");
     expect(textOf(await runTool(s.d, "PhotoExecute", { command: "image.adjustments.invert" }))).toContain('"command":"image.adjustments.invert"');
     expect(s.files.store.get("home/p.png")).toEqual(before);
-    expect(textOf(await runTool(s.d, "PhotoSave", {}))).toContain("Saved p.png");
-    const after = s.files.store.get("home/p.png")!;
-    expect(Array.from(after.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    expect(Array.from(after.subarray(8, 12))).toEqual([245, 245, 245, 245]);
+    expect(textOf(await runTool(s.d, "PhotoSave", {}))).toBe("Saved p.psd (64 bytes) at home/p.psd. p.png stays as it is; the document is p.psd from now on.");
+    expect(s.files.store.get("home/p.png")).toEqual(before);
+    expect(looksLike("psd", s.files.store.get("home/p.psd")!)).toBe(true);
+    expect(s.ran.at(-1)!.args).toEqual(["convert", "doc.pcraft", "copy-1.psd"]);
     expect(s.ran[0]!.program).toBe("/downloads/photocraft-cli-linux-x64/bin/photocraft-cli");
-    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.invert", "--out", "next.png"]);
+    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.invert", "--out", "next.pcraft"]);
     expect(s.ran.some((r) => r.args.includes("mcp"))).toBe(false);
   });
 
   test("params go as --params JSON; PhotoExecute with a path opens the file itself", async () => {
     const s = setup({ ready: true, files: { "home/p.png": png(1) } });
     await runTool(s.d, "PhotoExecute", { command: "image.adjustments.brightness", params: { amount: 20 }, path: "home/p.png" });
-    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.brightness", "--params", '{"amount":20}', "--out", "next.png"]);
+    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.brightness", "--params", '{"amount":20}', "--out", "next.pcraft"]);
+  });
+
+  test("`layer` is selected in the same run before the command, and the answer is the command's own", async () => {
+    const ran: string[][] = [];
+    const run: Runner = async (_program, args, cwd) => {
+      ran.push(args);
+      writeFileSync(join(cwd, args[args.indexOf("--out") + 1]!), png(1));
+      const cmds = args.flatMap((a, i) => (a === "--cmd" ? [args[i + 1]!] : []));
+      return { code: 0, stdout: cmds.map((c) => `{"command":"${c}","result":null}\n`).join(""), stderr: "" };
+    };
+    const s = setup({ ready: true, run, files: { "home/p.psd": psd() } });
+    const by = textOf(await runTool(s.d, "PhotoExecute", { command: "paint.stroke", params: { size: 6 }, layer: "Sky", path: "home/p.psd" }));
+    expect(ran[0]).toEqual(["run", "doc.psd", "--cmd", "layer.select", "--params", '{"layer":"Sky"}', "--cmd", "paint.stroke", "--params", '{"size":6}', "--out", "next.psd"]);
+    expect(by).toContain('"command":"paint.stroke"');
+    expect(by).not.toContain("layer.select");
+    await runTool(s.d, "PhotoExecute", { command: "image.adjustments.invert", layer: 3 });
+    expect(ran[1]).toEqual(["run", "doc.psd", "--cmd", "layer.select", "--params", '{"layer":3}', "--cmd", "image.adjustments.invert", "--out", "next.psd"]);
+  });
+
+  test("a layer that isn't there is refused with the names of those that are, and nothing changes", async () => {
+    const run: Runner = async (_program, args) => args[0] === "info"
+      ? { code: 0, stdout: JSON.stringify({ layers: [{ id: 5, name: "Ink" }, { id: 4, name: "Trees", children: [{ id: 3, name: "Oak" }] }, { id: 2, name: "Background" }] }), stderr: "" }
+      : { code: 1, stdout: "", stderr: "error: `layer.select`: no layer 9\n" };
+    const s = setup({ ready: true, run, files: { "home/p.png": png(1) } });
+    const r = await runTool(s.d, "PhotoExecute", { command: "paint.stroke", layer: 9, path: "home/p.png" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('p.png has no layer 9, so nothing was changed. Its layers, top first: 5 "Ink", 4 "Trees", 3 "Oak", 2 "Background".');
+    expect(textOf(await runTool(s.d, "PhotoStatus", {}))).toContain('"unsaved": false');
+    expect((await runTool(s.d, "PhotoExecute", { command: "paint.stroke", layer: { name: "Ink" } })).isError).toBe(true);
   });
 
   test("the program's file by platform", () => {
@@ -170,7 +199,7 @@ describe("the program is asked for on first use (row b)", () => {
 });
 
 describe("saves (row c)", () => {
-  test("a flat image is saved only over itself in its own format; a different format is a copy by convert, magic-checked: PNG to JPG", async () => {
+  test("a copy in another format is made by convert, magic-checked: PNG to JPG", async () => {
     const before = png(3);
     const s = setup({ ready: true, files: { "home/p.png": before } });
     await runTool(s.d, "PhotoOpen", { path: "home/p.png" });
@@ -236,12 +265,12 @@ describe("a run that fails, times out or prints too much changes nothing", () =>
   });
 });
 
-describe("never two writers (row d, a unit test only: no panel holds a picture today)", () => {
+describe("never two writers (row d)", () => {
   test("a file a panel holds, or that waits for one, is refused: open, and save over it", async () => {
-    const s = setup({ ready: true, files: { "home/p.png": png(1), "home/q.png": png(2) }, held: ["home/p.png"] });
+    const s = setup({ ready: true, files: { "home/p.png": png(1), "home/q.png": png(2) }, held: [{ path: "home/p.png", where: "the Photo panel of session s2" }] });
     const r = await runTool(s.d, "PhotoOpen", { path: "home/p.png" });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toBe("p.png is open in a panel, so the command-line program won't touch it (two editors on one file). Close the file there first.");
+    expect(textOf(r)).toBe("p.png is open in the Photo panel of session s2, so the command-line program won't touch it (two editors on one file). Work on it there with the Creative tools, or ask the person to close it.");
     await runTool(s.d, "PhotoOpen", { path: "home/q.png" });
     const copy = await runTool(s.d, "PhotoSave", { path: "home/P.png" });
     expect(copy.isError).toBe(true);
@@ -290,7 +319,7 @@ describe("no copy is left behind", () => {
     const s = setup({ ready: true, tmpRoot: root, files: { "home/p.png": png(1) } });
     await runTool(s.d, "PhotoOpen", { path: "home/p.png" });
     expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toHaveLength(1);
-    s.photo.forget();
+    s.photo.forgetAll();
     expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toEqual([]);
     // The write of the copy fails: the made folder is removed and the failure is the answer.
     const files = fakeFiles({ "home/p.png": png(1) });

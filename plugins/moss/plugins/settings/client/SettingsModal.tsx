@@ -4,6 +4,7 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
+import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
@@ -14,6 +15,7 @@ import { OpenSourceRow } from "./OpenSource";
 import { unsaved, usePressBeside } from "./unsaved";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
+import type { SetUpService } from "./door";
 import { Choice, marks, moveAmong, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
@@ -21,7 +23,7 @@ import { VersionRow } from "./VersionRow";
 import { CodingPage } from "./CodingPage";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
-import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
+import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolsView } from "./types";
 
 export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", "opensky", "privacy", "levels"];
 
@@ -42,7 +44,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   coding: [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
-  tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
+  tools: [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"],
   opensky: ["computer use", "apps", "mouse and keyboard"],
   levels: [S.levels],
 };
@@ -83,22 +85,6 @@ function AccountRow({ account }: { account: AccountControls }) {
   );
 }
 
-const TOOL_VALUES = ["allow", "ask", "deny"] as const;
-const TOOL_LABEL: Record<ToolPermission, string> = { allow: S.toolAllow, ask: S.toolAsk, deny: S.toolDeny };
-
-/** The three-way control: one radio group, the value that holds pressed. */
-function ThreeWay({ label, value, mixed, onPick }: { label: string; value: ToolPermission | undefined; mixed?: boolean; onPick?: (v: ToolPermission) => void }) {
-  return (
-    <div className="cl-settings__three" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
-      {TOOL_VALUES.map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} className="cl-settings__three-option" disabled={!onPick} onClick={() => onPick?.(v)}>
-          {TOOL_LABEL[v]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const AVAILABILITIES = ["off", "on-demand", "always"] as const;
 const AVAILABILITY_LABEL: Record<ToolAvailability, string> = { off: S.toolOff, "on-demand": S.toolOnDemand, always: S.toolAlways };
 /** What a plugin's declaration gives with nothing chosen (spec §6.7): a preloaded tool is always on, the rest on demand. */
@@ -108,13 +94,13 @@ const declaredAvailability = (declared: "preload" | "on-demand" | undefined): To
  *  permission's: "Off" hides a tool, "Always block" refuses a call to one that is offered. */
 function Availability({ label, value, mixed, fallback, onPick }: { label: string; value: ToolAvailability | undefined; mixed?: boolean; fallback?: ToolAvailability | undefined; onPick?: (v: ToolAvailability) => void }) {
   return (
-    <div className="cl-settings__three" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
+    <span className="cl-tools__choice" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
       {AVAILABILITIES.map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} {...(fallback === v ? { "data-default": "", title: S.toolDefaultMark } : {})} className="cl-settings__three-option" disabled={!onPick} onClick={() => onPick?.(v)}>
+        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} {...(fallback === v ? { "data-default": "", title: S.toolDefaultMark } : {})} disabled={!onPick} onClick={() => onPick?.(v)}>
           {AVAILABILITY_LABEL[v]}{fallback === v ? S.toolDefaultSuffix : ""}
         </button>
       ))}
-    </div>
+    </span>
   );
 }
 
@@ -155,7 +141,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
   const flip = (id: string): void => setOpen((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   return (
     <>
-      <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
+      <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsConnectorDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
       <p className="cl-settings__note">{S.toolsWarn}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
@@ -167,7 +153,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
         return (
           <section key={p.server} className="cl-settings__tool-group" aria-label={p.name} data-item={p.pluginId} {...(item === p.pluginId ? { "data-marked": true } : {})}>
             <Row label={p.name} {...(fresh ? { detail: S.toolsNew } : {})}>
-              <ThreeWay label={S.toolsAllFor(p.name)} value={every} mixed={every === undefined} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, undefined, v) } : {})} />
+              <PermissionChoice label={S.toolsAllFor(p.name)} value={every} onPick={onSet && ((v) => onSet(p.server, undefined, v))} />
               <button type="button" className="cl-settings__fold" aria-expanded={shown} aria-label={S.toolsEachFor(p.name)} title={S.toolsEach} onClick={() => flip(p.pluginId)}><IconChevron /></button>
             </Row>
             {shown ? (
@@ -177,24 +163,18 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
                     <Availability label={S.toolsAllOfferedFor(p.name)} value={everyOffered} mixed={everyOffered === undefined} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, undefined, v) } : {})} />
                   </Row>
                 )}
-                {p.tools.map((t) => (
-                  <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : undefined} {...(t.availability === "on-demand" ? { help: S.toolOnDemandRunning } : {})}>
-                    {t.availability !== undefined && (
+                <ToolGroups
+                  name={p.name} tools={p.tools} unmarked={p.unmarked}
+                  onSet={onSet && ((names, v) => onSet(p.server, names.length === 1 ? names[0] : names, v))}
+                  onTakeBack={onTakeBack && ((tool, bot) => onTakeBack(p.server, tool, bot))}
+                  mark={(g) => (p.tools.find((t) => t.name === g.name)?.availability === "on-demand" ? <HelpMark text={S.toolOnDemandRunning} /> : null)}
+                  before={(g) => {
+                    const t = p.tools.find((x) => x.name === g.name);
+                    return t?.availability === undefined ? null : (
                       <Availability label={S.toolOfferedFor(t.name)} value={t.availability} fallback={declaredAvailability(t.declared)} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, t.name, v) } : {})} />
-                    )}
-                    <ThreeWay label={S.toolFor(t.name)} value={t.permission} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, t.name, v) } : {})} />
-                    {t.cardRules.map((r) => (
-                      <span key={r.bot} className="cl-settings__tool-rule">
-                        {S.toolRule(r.botName, r.computers)}
-                        {onTakeBack && (
-                          <button type="button" className="cl-settings__button" aria-label={S.toolTakeBackFor(r.botName, t.name)} onClick={() => onTakeBack(p.server, t.name, r.bot)}>
-                            {S.toolTakeBack}
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                  </Row>
-                ))}
+                    );
+                  }}
+                />
               </div>
             ) : null}
           </section>
@@ -387,8 +367,10 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
     setRenaming(undefined);
     void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
   };
+  // Listed here, but not one of the person's devices as this environment has them now.
+  const apart = (d: SettingsDevice): boolean => d.removedHere === true || d.unconfirmed === true;
   // What a row offers: the main environment hands that role on, from any of them; this one leaves; any other device is removed.
-  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !x.removedHere);
+  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !apart(x));
   const main = values.devices.find((x) => x.main);
   const act = (d: SettingsDevice): void => { if (d.here) props.onLeave?.(); else props.onRemoveDevice?.(d.id); };
   const filesOutOfReach = (d: SettingsDevice): string | undefined => {
@@ -399,13 +381,21 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   // Asked first only when files are at stake; the card comes after it as ever.
   const press = (d: SettingsDevice): void => { const files = filesOutOfReach(d); if (files === undefined) act(d); else setAsking({ id: d.id, files }); };
   // Two phones of one name are told apart by when each was paired.
-  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !x.removedHere && x.name === d.name);
-  const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
+  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !apart(x) && x.name === d.name);
+  const devices = [...values.devices].sort((a, b) => Number(apart(a)) - Number(apart(b)));
   return (
     <>
       <Subhead title={S.devices} help={S.devicesDetail} />
       {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
       {devices.map((d) => {
+        if (d.unconfirmed) {
+          return (
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.unconfirmed].join(" · ")}>
+              {props.onPairBegin && <button type="button" className="cl-settings__button" aria-label={S.pairAgainFor(d.name)} onClick={props.onPairBegin}>{S.pairAgain}</button>}
+              {props.onRemoveDevice && <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>{S.removeLabel}</button>}
+            </Row>
+          );
+        }
         if (d.removedHere) {
           return (
             <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.removedHere].join(" · ")}>
@@ -447,7 +437,7 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
                     {S.transferMain}
                   </button>
                 )}
-                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !x.removedHere) && props.onLeave && (
+                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !apart(x)) && props.onLeave && (
                   <button type="button" className="cl-settings__button" aria-label={S.leaveLabel} onClick={() => press(d)}>
                     {S.leave}
                   </button>
@@ -527,9 +517,13 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       <div className="cl-settings__text">
         <span className="cl-settings__label">
           {row.name}
+          {row.byAccount !== undefined ? <HelpMark text={S.keysByAccountHelp} /> : null}
           {row.connected ? <span className="cl-settings__state" data-state="running">{row.status}</span> : null}
         </span>
         {row.lines}
+        {row.byAccount !== undefined ? <span className="cl-settings__detail" data-key-by-account>{S.keysByAccount}</span> : null}
+        {row.byAccount?.waiting === true ? <span className="cl-settings__detail" role="status">{S.finishSigningIn}</span> : null}
+        {row.byAccount?.why !== undefined && note === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
@@ -537,11 +531,19 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
         ) : row.method === "api-key" ? (
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
+        ) : row.byAccount?.signedIn === true ? (
+          <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
+        ) : row.byAccount !== undefined ? (
+          (["discord", "google"] as const).map((by) => (
+            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { say(props.onKeySignIn?.(row.id).then(() => undefined)); props.account?.onSignIn(by); }}>
+              {by === "discord" ? S.signInWithDiscord : S.signInWithGoogle}
+            </button>
+          ))
         ) : row.method !== "core" && !row.connected ? (
           <button type="button" className="cl-settings__button" data-key-sign-in onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysSignIn}</button>
         ) : null}
-        {row.connected && row.method !== "core" && !askKey ? (
-          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : S.keysSignOut}</button>
+        {row.connected && !askKey ? (
+          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : row.method === "core" ? S.keysTurnOff : S.keysSignOut}</button>
         ) : null}
       </div>
     </div>
@@ -558,7 +560,8 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
   if (rows === undefined) return <p className="cl-settings__note">{S.keysLoading}</p>;
   const connected = rows.filter((r) => r.connected);
   const q = query.trim().toLowerCase();
-  const rest = rows.filter((r) => !r.connected).sort((a, b) => a.name.localeCompare(b.name));
+  // MOSS's own first, as in the setup guide; the others by name.
+  const rest = rows.filter((r) => !r.connected).sort((a, b) => Number(b.byAccount !== undefined) - Number(a.byAccount !== undefined) || a.name.localeCompare(b.name));
   const found = q === "" ? rest : rest.filter((r) => r.name.toLowerCase().includes(q));
   const marked = props.item !== undefined ? found.find((r) => r.id === props.item) : undefined;
   const shown = [...(marked !== undefined ? [marked] : []), ...found.filter((r) => r !== marked)].slice(0, KEYS_SHOWN);
@@ -634,7 +637,15 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   useEffect(() => { if (field !== undefined) setOpened(field); }, [field]);
   const [providers, setProviders] = useState(false);
   const page = values.plugins.find((p) => p.id === opened);
-  if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} onBack={() => setOpened(undefined)} />;
+  // The services set up once by hand stand first, each with its one next step.
+  const [services, setServices] = useState<SetUpService[]>([]);
+  useEffect(() => {
+    let live = true;
+    void door?.setUp?.services().then((r) => { if (live) setServices(r); }, () => undefined);
+    return () => { live = false; };
+  }, [door, opened]);
+  const byHand = services.flatMap((s) => { const p = values.plugins.find((x) => x.id === s.plugin); return p === undefined ? [] : [{ s, p }]; });
+  if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} tools={props.tools} onSetTool={props.onSetTool} onTakeBackRule={props.onTakeBackRule} onBack={() => setOpened(undefined)} />;
   const row = (p: SettingsPlugin) => (
     <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
       <div className="cl-settings__text">
@@ -650,7 +661,7 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
       </div>
       {/* Not available in this build yet: the reason is its one line, nothing to open, read or switch. */}
       {!p.notYet && <div className="cl-settings__control">
-        {hasPluginPage(door, app, p) && (
+        {(hasPluginPage(door, app, p) || (door !== undefined && hasToolGroups(props.tools, p.id))) && (
           <button type="button" className="cl-settings__button" aria-label={S.pluginSettingsFor(p.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>
             {S.pluginSettings}
           </button>
@@ -672,9 +683,15 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   const many = values.plugins.filter((p) => p.provider);
   return (
     <>
+      {byHand.length > 0 ? <Subhead title={S.setUpOnce} /> : null}
+      {byHand.map(({ s, p }) => (
+        <Row key={p.id} label={s.name} detail={s.about} mark={marks(props.item, p.id)} icon={s.picture !== undefined ? <img className="cl-settings__app" alt="" src={`data:image/png;base64,${s.picture}`} /> : <span className="cl-settings__app" data-tile aria-hidden="true">{s.name.charAt(0)}</span>}>
+          <button type="button" className="cl-settings__button" aria-label={p.enabled ? S.pluginSettingsFor(s.name) : S.setUpFor(s.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>{p.enabled ? S.pluginSettings : S.setUp}</button>
+        </Row>
+      ))}
       <Subhead title={S.plugins} help={S.pluginsDetail} />
       <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
-      {values.plugins.filter((p) => !p.provider).map(row)}
+      {values.plugins.filter((p) => !p.provider && !byHand.some((x) => x.p.id === p.id)).map(row)}
       {many.length > 0 ? <Fold title={S.pluginProviders} count={many.length} open={providers || many.some((p) => p.id === props.item)} onOpen={setProviders}>{many.map(row)}</Fold> : null}
       {props.onOpenPluginManager && (
         <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={props.onOpenPluginManager}>
@@ -891,8 +908,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               </Row>
             );
           })}
-          {/* MOSS's: how many agents each of its bots may have. */}
-          {props.app === "moss" ? <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} /> : null}
+          {/* How many agents work at once, for a bot and for a coding session with many of them. */}
+          <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
         </>
       );
     case "devices":
@@ -988,7 +1005,7 @@ export function SettingsModal(input: SettingsModalProps) {
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
-    const group = id === "menu-bar" || id === "voice" ? groups.app : code && /^moss[/-]usage#/.test(id) ? groups.account : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
+    const group = id === "menu-bar" || id === "voice" ? groups.app : code && /^moss[/-]usage#/.test(id) ? groups.account : id === "archived" || id === "library" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
     add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : id === "voice" ? <IconVoice /> : <IconPlugin section={id} />) }, group, [...(index ?? []), ...(listed.get(id) ?? [])]);
   }
   const listedTabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));

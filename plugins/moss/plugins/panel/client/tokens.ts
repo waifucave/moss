@@ -33,6 +33,7 @@ export const CATALOG_TOKENS = [
   "radius.large",
   "radius.medium",
   "radius.round",
+  "radius.small",
   "space.m",
   "space.s",
   "space.xs",

@@ -63,6 +63,16 @@ describe("the Devices tab's model", () => {
     expect(seenAgo(NOW - 9 * 86_400_000, NOW)).toBe("Seen 2026-10-27");
   });
 
+  test("the date is the day of the one who looks", () => {
+    const was = process.env.TZ, seen = Date.UTC(2026, 9, 27, 23, 30);
+    try {
+      for (const [zone, day] of [["Europe/Berlin", "2026-10-28"], ["America/Los_Angeles", "2026-10-27"]] as const) {
+        process.env.TZ = zone;
+        expect(seenAgo(seen, seen + 9 * 86_400_000)).toBe(`Seen ${day}`);
+      }
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  });
+
   test("each row: what it is, how it is linked or when it was seen, its round trip under the pointer", () => {
     const rows = deviceRows(DEVICES, NOW);
     expect(rows[0]).toEqual({ id: "studio", title: "Studio", side: "Environment · this device · main", state: "online", status: "Running", detail: null, quiet: false });

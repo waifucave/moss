@@ -43,6 +43,13 @@ export function engineLogTails(texts: readonly (readonly [string, string | undef
   return out;
 }
 
+/** What an engine's log said while a turn went on that never ended, for the job's own log: its lines from `from` on without the loop's
+ *  measures, the first and the last ones, bounded. The start is kept too: what a turn waits for is said as it begins. */
+export function engineLinesSince(text: string, from: number, lines = 40, lineMax = TAIL_LINE_MAX): string[] {
+  const all = lastLines(text.slice(from), Number.MAX_SAFE_INTEGER, lineMax).filter((l) => !/^(\S+ )?\[loop\]/.test(l));
+  return all.length <= lines ? all : [...all.slice(0, lines / 2), `(${all.length - lines} more)`, ...all.slice(-lines / 2)];
+}
+
 /** The tails of every `daemon-*.log` in `logs`, ready for `console.error`. Never throws. */
 export function engineLogTailsIn(logs: string, opts: { lines?: number; lineMax?: number; totalMax?: number } = {}): string[] {
   try {

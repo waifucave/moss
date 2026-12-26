@@ -49,17 +49,20 @@ export const KEEP: RegExp[] = [
   // pair: the app's connection to the engine
   kp(String.raw`pair: (?:main\.handOver at suspend: (?:ok|no)|ignored a (?:ui_settings_changed|card_requested|card_placed) event that isn't one|the daemon's UI settings aren't valid; the defaults apply|an empty UI list while a shell is showing; keeping it until it lasts|no plugin has UI yet; asking again in ${N} ms|connected after the window said MOSS can't start|the daemon went away without saying so|no daemon for ${N} s: the window says MOSS can't start; still trying|registered the daemon's login item: ${OKFAIL}|this app \(release ${V}\) is behind the engine \(${V}\); it updates to ${V} before it connects|this app is ahead of the engine \(${V}\); only the release door is open|the daemon doesn't serve [\w.]{1,60} yet; the app runs without it and asks again)`),
   kp(String.raw`updater: the daemon was still answering after ${N} ms; installing anyway`),
+  // The app's end waited for answers to its own pages (leaving.ts).
+  kp(String.raw`leaving: ${N} answer\(s\) to the app's pages were still going out; (?:stopped|${N} still are) after ${N} ms`),
   // The shared release code (packages/app-release: release.ts, updater.ts, engine-launch.ts) logs through the same `log`.
   kp(String.raw`updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\.yml; this build doesn't update itself)`),
+  kp(String.raw`updater: (?:${V} waits for the person: this computer is in use|the person pressed to install ${V}|the person kept the app open; the update waits)`),
   // The test twin's feed seam (packages/app-release/src/test-feed.ts and its call in index.ts; a test-marked build's only, folded out of a
   // real one): the seam's marker as one word (not spelled out here: a real build carries none of the seam, scripts/release/feed-guard.ts),
   // the try's loopback feed, a version, a fixed reason.
-  kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
+  kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|nothing is installed; the app ends here|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
   kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
   // A session's own window (session-windows.ts): its opening, the bound, a tab's drop, a move back, the kept windows at a start.
-  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
+  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|small while an agent works with the screen|at its own size again|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
   kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
@@ -103,14 +106,15 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
-  kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
+  kp(String.raw`layers: ${REF} (?:holds unsaved work or an open dialog|is being typed in): ${REF} is placed once it lets go`),
   kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
+  kp(String.raw`notify: a click goes to MOSS(?: Code)?(?:, what it was about is gone)?`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
   // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
   kp(String.raw`test: main asked Set this session to Fully automatic\?`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
   // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
-  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
+  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told (?:nothing is held|that the private chats are closed))`),
   kp(String.raw`layers: ${REF} \(${REF}\) reported a height of -?${N}`),
   kp(String.raw`layers: ${REF} \(${REF}\) already holds ${N} parts, the most it may: a [a-z-]{1,24} instance of it gets no part placed and shows its fallback`),
   kp(String.raw`layers: refused ${REF}: its layer is ${REF}, not ${REF}`),
@@ -187,6 +191,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: answer refused at handler\b.*/, "sealed: answer refused at handler"],
   [/^sealed: answer refused \(.*/, "sealed: answer refused (reason not kept)"],
   [/^sealed: core refused answer\b.*/, "sealed: the core refused an answer"],
+  [/^sealed: the password wasn't taken$/, "sealed: the password wasn't taken"],
   [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
   [/^sealed: the key for \S+$/, "sealed: the person pressed the key that allows a card"],
@@ -221,6 +226,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: \S+ .*/, "card: a card (text not kept)"],
   [/^router: \S+ placed ([a-z-]{1,16})\b.*/, "router: a card was placed ($1)"],
   [/^notify: closed\b.*/, "notify: closed"],
+  [/^notify: a click opened nothing: .*/, "notify: a click opened nothing"],
+  [/^test: notification \S+ (pressed|isn't there)$/, "test: a notification $1"],
   [/^notify: (a headless run shows no notification|this desktop has no notifications) \(.*\)$/, "notify: $1"],
   [/^browser: the tab events refused \(.*\); the host's state only$/, "browser: the tab events refused; the host's state only"],
   [/^browser: (shutdown|start|[\w.-]{1,40}) failed: .*/, "browser: $1 failed"],
@@ -230,6 +237,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^surface: .*'s settings couldn't be read\b.*/, "surface: a plugin's settings couldn't be read; its surfaces that need one stay closed"],
   [/^surface: a request .*/, "surface: a request"],
   [/^tray: \S+'s command didn't run\b.*/, "tray: a command didn't run"],
+  [/^tray: a stop wasn't done\b.*/, "tray: a stop wasn't done"],
   [/^tray: none here\b.*/, "tray: none here"],
   [/^touches: four-finger tap off\b.*/, "touches: four-finger tap off"],
   [/^touches: no add-on\b.*/, "touches: no add-on; no four-finger tap"],
@@ -241,6 +249,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^keys: reading the commands' keys failed\b.*/, "keys: reading the commands' keys failed"],
   [/^keys: \S+ failed\b.*/, "keys: a command failed"],
   [/^keys: a new session didn't open\b.*/, "keys: a new session didn't open"],
+  [/^icon menu: (not set|it didn't open)\b.*/, "icon menu: $1"],
+  [/^opened: .*/, "opened: what was dropped on the icon or opened with the app didn't reach a message box"],
   [/^keys: the engine wasn't told about the key\b.*/, "keys: the engine wasn't told about the key"],
   [/^overlap: no window list\b.*/, "overlap: no window list; the in-page check stands alone"],
   [/^overlap: the OS window list couldn't be read for a press\b.*/, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],

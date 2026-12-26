@@ -178,10 +178,10 @@ describe("ci-changes", () => {
     // The machines: Windows is its own job, so the lane gate can leave it out.
     expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest"]);
-    // gate: always, and it needs every job any of the three runs can take (the dispatch-only Cowork jobs aside, which
+    // gate: always (a run by hand that was ended has none), and it needs every job any of the three runs can take (the dispatch-only Cowork jobs aside, which
     // were never part of it).
     const gate = jobs.gate!;
-    expect(gate.if).toBe("always()");
+    expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
     const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["already-tested", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
@@ -321,7 +321,7 @@ describe("CI on a merge-queue group", () => {
 
   test("ci.yml runs on merge_group, and gate runs whatever happened", () => {
     expect(Object.keys(ci.on)).toContain("merge_group");
-    expect(ci.jobs.gate?.if).toBe("always()");
+    expect(ci.jobs.gate?.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
   });
 
   test("the changes job compares a group with the base it was built on", () => {
@@ -520,7 +520,7 @@ describe("CI for the lanes", () => {
     expect(["win-peer-probe", gate.includes("win-peer-probe"), lane.includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false]);
     expect(["transfer-speed", gate.includes("transfer-speed"), lane.includes("transfer-speed")]).toEqual(["transfer-speed", false, false]);
     expect(ci.jobs["lane-gate"]!.if).toContain("always()");
-    expect(ci.jobs.gate!.if).toBe("always()");
+    expect(ci.jobs.gate!.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
   });
 
   test("the acceptance run is one macOS job per unit the run needs (the changes job's list, of ON_GITHUB), and every unit of shards.ts is on GitHub or says why not (NOT_ON_GITHUB)", () => {
@@ -805,8 +805,8 @@ describe("the scope a run states", () => {
   });
 
   test("the device preview area (parked): its own sources only, and `--only-area` runs it alone with no acceptance unit", () => {
-    for (const f of ["plugins/preview/moss.json", "plugins/preview/host/index.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/store.ts", "scripts/acceptance/preview-device-step.ts"]) expect(areasFor([f]).previewdevice, f).toBe(true);
-    for (const f of [".github/workflows/ci.yml", "package.json", "plugins/media/moss.json", "scripts/ci-changes.ts"]) expect(areasFor([f]).previewdevice, f).toBe(false);
+    for (const f of ["plugins/preview/moss.json", "plugins/preview/host/index.ts", "scripts/acceptance/preview-device-step.ts", "scripts/acceptance/simulator-real.ts", "scripts/acceptance/simulator-sample/Sample.swift"]) expect(areasFor([f]).previewdevice, f).toBe(true);
+    for (const f of [".github/workflows/ci.yml", "package.json", "plugins/media/moss.json", "scripts/ci-changes.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/store.ts"]) expect(areasFor([f]).previewdevice, f).toBe(false);
     expect(areasFor(undefined).previewdevice).toBe(false);
     const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--only-area", "previewdevice", "--why", "a manual run of only: preview-device"], { stdout: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
     expect(out).toContain("previewdevice=true\n");

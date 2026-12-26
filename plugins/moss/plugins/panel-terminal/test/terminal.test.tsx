@@ -21,6 +21,16 @@ describe("the terminal panel", () => {
     expect(container.querySelector(".cl-term__cursor")).toBeNull();
   });
 
+  test("asked to type in it, it takes the cursor as after a press; an ask of a while ago leaves the cursor where it is", () => {
+    const { rerender } = render(<TerminalPanel tabs={TABS} active="t1" chunks={FEED} />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<TerminalPanel tabs={TABS} active="t1" chunks={FEED} typeAsk={Date.now() - 60_000} />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<TerminalPanel tabs={TABS} active="t1" chunks={FEED} typeAsk={Date.now()} />);
+    expect(document.activeElement).toBe(screen.getByRole("log"));
+    expect(screen.getByRole("log").hasAttribute("data-keys")).toBe(false);
+  });
+
   test("keys go to the PTY as the bytes a terminal sends", () => {
     const onInput = mock((_d: string) => undefined);
     render(<TerminalPanel tabs={TABS} active="t1" chunks={FEED} onInput={onInput} />);

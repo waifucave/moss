@@ -29,13 +29,16 @@ public struct AppLaunch {
             case "headerFade": l.scenario = .headerFade
             case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles
+            case "everything": l.scenario = .everything
             case "codeLayout": l.scenario = .codeLayout
             case "privateEntry": l.scenario = .privateEntry
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
             case "toolActivity": l.scenario = .toolActivity
+            case "codeNested": l.scenario = .codeNested
             case "botSteps": l.scenario = .botSteps
             case "botStepsLong": l.scenario = .botStepsLong
+            case "longTurn": l.scenario = .longTurn
             case "botStepStands": l.scenario = .botStepStands
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
@@ -50,8 +53,22 @@ public struct AppLaunch {
             case "inventedCard": l.scenario = .inventedCard
             case "wantedBy": l.scenario = .wantedBy
             case "proposal": l.scenario = .proposal
+            case "connect": l.scenario = .connect
+            case "connectHistory": l.scenario = .connectHistory
+            case "connectService": l.scenario = .connectService
+            case "connectSetUp": l.scenario = .connectSetUp
+            case "connectSetUpCanva": l.scenario = .connectSetUpCanva
+            case "connectToken": l.scenario = .connectToken
+            case "connectTokenKept": l.scenario = .connectTokenKept
+            case "connectThere": l.scenario = .connectThere
+            case "settingsWait": l.scenario = .settingsWait
+            case "settingsOff": l.scenario = .settingsOff
+            case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "unlockScreen": l.scenario = .unlockScreen
+            case "unlockKept": l.scenario = .unlockKept
+            case "unlockWrong": l.scenario = .unlockWrong
             case "browserAsks": l.scenario = .browserAsks
             case "browserRefused": l.scenario = .browserRefused
             case "browserPermissions": l.scenario = .browserPermissions
@@ -65,6 +82,7 @@ public struct AppLaunch {
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
+            case "cardKinds": l.scenario = .cardKinds
             case "browserTab": l.scenario = .browserTab
             case "visualReply": l.scenario = .visualReply
             case "cardColours": l.scenario = .cardColours
@@ -76,13 +94,17 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "nested": l.scenario = .nested
             case "chats": l.scenario = .chats
             case "chatVersions": l.scenario = .chatVersions
+            case "branches": l.scenario = .branches
             case "heldCard": l.scenario = .heldCard
             case "cardAway": l.scenario = .cardAway
             case "answerThere": l.scenario = .answerThere
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
+            case "codeQuestionsOver": l.scenario = .codeQuestionsOver
+            case "codePlan": l.scenario = .codePlan
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -92,6 +114,7 @@ public struct AppLaunch {
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles
+            case "fileStates": l.scenario = .fileStates
             case "readme": l.scenario = .readme
             case "readmeCard": l.scenario = .readmeCard
             case "joinedHosts": l.scenario = .joinedHosts
@@ -115,7 +138,8 @@ public struct AppLaunch {
         l.pairLinkOther = args.contains("-pairLinkOther")
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
-        l.composer.file = args.contains("-file")
+        l.composer.file = args.contains("-file"); l.composer.pictures = args.contains("-pictures")
+        l.handedFile = args.contains("-handedFile")
         if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
         if let i = args.firstIndex(of: "-dictation"), i + 1 < args.count { l.composer.dictation = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
@@ -169,6 +193,8 @@ public struct AppLaunch {
     /// Types a name and presses Create, for the picture of a refusal.
     public var newBotTry = false
     public var composer = ComposerPreset()
+    /// For pictures and tests: a file comes in as from another app.
+    public var handedFile = false
     /// A picture or a test asked for a screen or a scenario: the app runs on the fake, whatever engine it was given.
     public var explicit = false
     #if DEBUG
@@ -189,7 +215,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", replyPage: l.settingsTab) }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", everyLook: true, replyPage: l.settingsTab) }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -221,8 +247,16 @@ public struct MossRoot: View {
     @State private var selectedID: String?
     @State private var searchTarget: String?
     @State private var showSearch = false
+    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var botTab: BotTab = .chat
+    /// The strip at the page's other side in a wide window, and what it shows.
+    @State private var sideOpen = false
+    @State private var sideEntry: BotSideStrip.Entry?
+    @State private var sideFile: BotSideStrip.File?
+    @State private var sideFull = false
     @State private var settingsBot: Bot?
+    /// The bot whose look and name are being changed.
+    @State private var lookBot: Bot?
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
@@ -235,6 +269,9 @@ public struct MossRoot: View {
     @State private var railOpen: Bool
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
+    @State private var placesBar = BotPlacesBar()
+    /// Where Settings opens, from the right sidebar.
+    @State private var settingsAt: String?
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -281,7 +318,9 @@ public struct MossRoot: View {
         #if DEBUG
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
             if launch.settingsTab == "bot" || launch.settingsTab == "bot-glow" { _settingsBot = State(initialValue: bot) }
-            if launch.settingsTab == "files" || launch.settingsTab == "library" { _botTab = State(initialValue: .files) }
+            if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
+            if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
+            if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
             if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
         }
         #endif
@@ -299,7 +338,7 @@ public struct MossRoot: View {
         railOpen = false
         showSearch = false
         botTab = .chat
-        settingsBot = nil
+        settingsBot = nil; lookBot = nil
         showCards = false
         showNotices = false
         showNewBot = false
@@ -325,17 +364,126 @@ public struct MossRoot: View {
         }
     }
 
+    /// A look or a name the engine took shows at once wherever the bot is drawn.
+    private func lookSaved(_ bot: Bot, on host: PairedComputer, key: String, value: String) {
+        guard paired?.id == host.id, var current = bots.rows.first(where: { $0.id == bot.id })?.bot else { return }
+        if key == "name" { current.name = value } else { current.face = BotLook.updated(current.face, key: key, value: value) }
+        bots.apply(.botChanged(current))
+    }
+
     private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
-        selectedID = bot.id
+        select(bot.id, on: host, target: target, closeRail: closeRail)
+    }
+    private func select(_ id: String, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
+        if selectedID != id { sideFile = nil }
+        selectedID = id
         if target != nil { botTab = .chat }
         searchTarget = target
         if closeRail { railOpen = false }
-        recent[host.id] = bot.id
-        if real { UserDefaults.standard.set(bot.id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+        recent[host.id] = id
+        if real { UserDefaults.standard.set(id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+    }
+
+    // MARK: From outside the app
+
+    private func ready(for door: PhoneDoor?) -> Bool {
+        guard checked, paired != nil, let door else { return false }
+        switch door {
+        case .bot, .session, .newSession: return true
+        // They go to the bot chosen last.
+        case .newMessage, .file: return selectedID != nil
+        }
+    }
+    private var outside: OutsideDoors.Listed? {
+        guard let paired else { return checked ? .unpaired : nil }
+        guard bots.loaded, !bots.loadFailed else { return nil }
+        return .items((bots.pinned + bots.others).map { DoorItem(host: paired.id, subject: $0.id, name: $0.bot.name, place: paired.name, at: $0.lastAt) })
+    }
+    private func open(_ door: PhoneDoor) async -> Bool {
+        let doors = PhoneDoors.shared
+        switch door {
+        case .bot(let id, let host):
+            guard var on = paired else { return false }
+            if let host, host != on.id {
+                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                switchToHost(other)
+                on = other
+            } else if bots.loaded, !bots.loadFailed, !bots.rows.contains(where: { $0.id == id }) {
+                doors.note = "That bot isn't there any more."
+                return true
+            }
+            clearTheWay()
+            select(id, on: on)
+        case .newMessage:
+            clearTheWay()
+            doors.writeIn = selectedID
+        case .file(let file):
+            guard let selectedID else { return false }
+            clearTheWay()
+            doors.land(file, in: selectedID)
+        case .session, .newSession: break
+        }
+        return true
+    }
+    /// The conversation is what the person sees now: nothing stands over it.
+    private func clearTheWay() {
+        showSettings = false; showCards = false; showNotices = false; showSearch = false; showNewBot = false
+        settingsBot = nil; lookBot = nil; environmentScreen = nil
+        railOpen = false
+        botTab = .chat
+    }
+    private var cardsCovered: Bool {
+        railOpen || botTab != .chat || settingsBot != nil || lookBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices
+            || environmentScreen != nil || PhoneDoors.shared.moving != nil
+    }
+
+    private var sheetUp: Bool {
+        settingsBot != nil || lookBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil
+    }
+
+    private func step(_ by: Int, on host: PairedComputer) {
+        let rows = bots.pinned + bots.others
+        guard let at = rows.firstIndex(where: { $0.id == selectedID }), rows.indices.contains(at + by) else { return }
+        select(rows[at + by].bot, on: host)
+    }
+
+    /// What an attached keyboard's keys do here: over a sheet, only closing it.
+    private func keys(_ host: PairedComputer) -> PhoneKeys {
+        var keys = PhoneKeys()
+        keys.bots = (bots.pinned + bots.others).map { .init(id: $0.id, name: $0.bot.name) }
+        if sheetUp {
+            keys.close = {
+                settingsBot = nil; lookBot = nil; environmentScreen = nil
+                showSearch = false; showSettings = false; showCards = false; showNewBot = false; showNotices = false
+            }
+            return keys
+        }
+        keys.open = { id in if let row = bots.rows.first(where: { $0.id == id }) { select(row.bot, on: host) } }
+        keys.step = { step($0, on: host) }
+        keys.new = { railOpen = false; showNewBot = true }
+        keys.search = { railOpen = false; showSearch = true }
+        keys.settings = { railOpen = false; showSettings = true }
+        if sideOpen { keys.close = { if sideFull { sideFull = false } else { sideOpen = false } } } else if railOpen { keys.close = { railOpen = false } }
+        else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
+        return keys
+    }
+
+    private var searchFloats: Bool { UIDevice.current.userInterfaceIdiom == .pad && widthClass == .regular }
+    private func search(on host: PairedComputer) -> some View {
+        BotSearch(rows: bots.pinned + bots.others, client: client, floats: searchFloats) { bot, target in
+            select(bot, on: host, target: target)
+            showSearch = false
+        }
+    }
+
+    private func sideStrip(_ host: PairedComputer) -> DockedSide? {
+        guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width, ground: Theme.drawer) {
+        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: 600, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
@@ -345,13 +493,14 @@ public struct MossRoot: View {
         } content: {
             Group {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
-                    BotTabs(tab: $botTab, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
+                    BotTabs(tab: $botTab, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
-                            routines: { botTab = .routines }, settings: { settingsBot = bot }, open: { railOpen = true },
-                            bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
-                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
+                            routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
+                            bell: { showCards = true },
+                            notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
+                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {
@@ -409,22 +558,20 @@ public struct MossRoot: View {
                     }
                 }
                 .sheet(item: $settingsBot) { bot in
-                    BotPreferences(bot: bot, client: client, simulated: !real) { key, value in
-                        guard self.paired?.id == paired.id,
-                              var current = bots.rows.first(where: { $0.id == bot.id })?.bot else { return }
-                        if key == "name" { current.name = value }
-                        else { current.face = BotLook.updated(current.face, key: key, value: value) }
-                        bots.apply(.botChanged(current))
-                    }
+                    BotPreferences(bot: bot, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
-                .sheet(isPresented: $showSearch) {
-                    BotSearch(rows: bots.pinned + bots.others, client: client) { bot, target in
-                        select(bot, on: paired, target: target)
-                        showSearch = false
-                    }
+                .sheet(item: $lookBot) { bot in
+                    BotPreferences(bot: bot, look: true, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
+                // Over a wide page the search is a layer of its own (FoundGround); elsewhere the system's sheet.
+                .fullScreenCover(isPresented: Binding(get: { showSearch && searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
+                .transaction(value: showSearch) { if searchFloats { $0.disablesAnimations = true } }
+                .sheet(isPresented: Binding(get: { showSearch && !searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
+                .focusedSceneValue(\.phoneKeys, keys(paired))
+                .environment(\.stepBot, { step($0, on: paired) })
+                .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
+                .environment(\.cardsCovered, cardsCovered)
                 .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
@@ -434,6 +581,7 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -444,10 +592,13 @@ public struct MossRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                    // The launch option names a page of Settings only where it opens Settings.
+                    .environment(\.settingsOpensAt, settingsAt ?? (launch.screen == .settings ? launch.settingsTab : nil))
+                    .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" },
-                                  accent: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } }.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) } }, onDone: { showCards = false })
+                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } },
+                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -491,6 +642,9 @@ public struct MossRoot: View {
             }
         }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
+        .modifier(OutsideDoors(app: .moss, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+                               places: (bots.pinned + bots.others).map { FilePlace(id: $0.id, name: $0.bot.name, bot: $0.bot) },
+                               open: open, choose: { id in if let paired { select(id, on: paired) } }))
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -536,7 +690,7 @@ public struct MossRoot: View {
             if let id = route.bot, let bot = try? await client.bots().first(where: { $0.id == id }), !Task.isCancelled {
                 botTab = .chat
                 showSearch = false
-                settingsBot = nil
+                settingsBot = nil; lookBot = nil
                 showNewBot = false
                 select(bot, on: host)
             }
@@ -544,6 +698,11 @@ public struct MossRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if launch.handedFile {
+                let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
+                try? Data("Milk, eggs, bread".utf8).write(to: file)
+                PhoneDoors.shared.take(file)
+            }
             if launch.screen == .pairWords {
                 if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .code : .moss)) }
                 else { await pairing.scanned("moss-pair:sample") }
@@ -563,6 +722,8 @@ public struct MossCodeRoot: View {
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
     @State private var paired: PairedComputer?
+    /// The page of Settings a yes on a card leads to.
+    @State private var settingsAt: String?
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var showNewProject = false
@@ -572,6 +733,8 @@ public struct MossCodeRoot: View {
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
+    /// The session opened last on each environment.
+    @State private var lastOpened: [String: String] = [:]
     /// The sessions list, revealed at the left.
     @State private var sidebarOpen: Bool
     @State private var addingEnvironment = false
@@ -645,6 +808,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)
@@ -724,7 +888,7 @@ public struct MossCodeRoot: View {
                         }
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             PhoneBar {
-                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true)
+                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true, compact: true)
                             }
                         }
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
@@ -769,10 +933,83 @@ public struct MossCodeRoot: View {
         openRow(row)
     }
 
+    /// From a coding agent's card in "Needs you": its session is on show, and the list is away.
+    private func openCardSession(_ id: String) async -> Bool {
+        guard let row = (real ? sessions.sessions : Fake.sessions).first(where: { $0.id == id }) else { return false }
+        showCards = false
+        openRow(row)
+        return true
+    }
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
         sidebarOpen = false
+    }
+
+    // MARK: From outside the app
+
+    private var listedSessions: [SessionRow] {
+        sessions.rows.filter { $0.archived != true && $0.isListed }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+    private func ready(for door: PhoneDoor?) -> Bool {
+        guard checked, let paired, let door else { return false }
+        switch door {
+        case .newSession, .bot, .newMessage: return true
+        case .session(_, let host): return (host != nil && host != paired.id) || (sessions.loaded && !sessions.loadFailed)
+        case .file: return sessions.loaded && !sessions.loadFailed
+        }
+    }
+    private var outside: OutsideDoors.Listed? {
+        guard let paired else { return checked ? .unpaired : nil }
+        guard sessions.loaded, !sessions.loadFailed else { return nil }
+        return .items(listedSessions.map { DoorItem(host: paired.id, subject: $0.id, name: $0.title ?? $0.untitled, place: paired.name, at: $0.updatedAt) })
+    }
+    private func open(_ door: PhoneDoor) async -> Bool {
+        let doors = PhoneDoors.shared
+        guard let paired else { return false }
+        switch door {
+        case .session(let id, let host):
+            if let host, host != paired.id {
+                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                // Its sessions are read first; then this is asked again.
+                switchToHost(other)
+                return false
+            }
+            clearTheWay()
+            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = "That session isn't there any more." }
+        case .newSession(let words):
+            clearTheWay()
+            sidebarOpen = false
+            path = []
+            tab = .home
+            if !words.isEmpty { newSession.firstMessage = newSession.firstMessage.isEmpty ? words : newSession.firstMessage + "\n\n" + words }
+            doors.writeIn = PhoneDoors.start
+        case .file(let file):
+            clearTheWay()
+            let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
+            guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
+                doors.stop(file)
+                doors.note = "Start a session first, then open the file again."
+                return true
+            }
+            openRow(row)
+            doors.land(file, in: row.id)
+        case .bot, .newMessage: break
+        }
+        return true
+    }
+    private func chose(_ id: String) {
+        if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) }
+    }
+    /// The page the person asked for is what they see now: nothing stands over it.
+    private func clearTheWay() {
+        showSettings = false; showCards = false; showNotices = false; showNew = false; showNewProject = false
+        previewShard = false; addingEnvironment = false; environmentScreen = nil
+    }
+    private func keepLast(_ row: SessionRow?, on host: PairedComputer) {
+        guard let row else { return }
+        lastOpened[host.id] = row.id
+        if real { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
     }
 
     private func home(_ paired: PairedComputer) -> some View {
@@ -846,6 +1083,7 @@ public struct MossCodeRoot: View {
                 switch panel {
                 case .changes: sessions.openingChanges = s.id
                 case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .ask(let about): sessions.askingBeside = .init(session: s.id, about: about)
                 case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break
                 }
@@ -855,7 +1093,7 @@ public struct MossCodeRoot: View {
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
-            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) } }
+            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) }; keepLast(p.last, on: paired) }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -870,7 +1108,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil || PhoneDoors.shared.moving != nil }
 
     public var body: some View {
         Group {
@@ -903,7 +1141,9 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                        .environment(\.openCardSession, openCardSession)
                 }
+                .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -914,6 +1154,8 @@ public struct MossCodeRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                    .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
@@ -954,6 +1196,9 @@ public struct MossCodeRoot: View {
             }
         }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
+        .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+                               places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) },
+                               open: open, choose: chose))
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -1008,6 +1253,11 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if launch.handedFile {
+                let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
+                try? Data("Milk, eggs, bread".utf8).write(to: file)
+                PhoneDoors.shared.take(file)
+            }
             if launch.screen == .pairWords {
                 if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .moss : .code)) }
                 else { await pairing.scanned("moss-pair:sample") }
@@ -1024,3 +1274,35 @@ public struct MossCodeRoot: View {
     }
 }
 
+/// A yes to "Set up GitHub?" opens that connector's page, where its steps and fields are: in Settings, or by itself for one of another environment. The
+/// sheet the card was in goes first.
+private struct OpensSetUp: ViewModifier {
+    let cards: CardsModel
+    let client: EngineClient
+    let app: PhoneApp
+    @Binding var others: Bool
+    /// For pictures (Debug): `there|Laptop|moss/github`.
+    var asked: String?
+    let open: (String) -> Void
+    @State private var there: SetUpPlace?
+    func body(content: Content) -> some View {
+        content.onChange(of: cards.setUpAsked) { _, place in
+            guard let place else { return }
+            cards.setUpOpened()
+            let wait = others
+            others = false
+            Task {
+                // One sheet leaves before the next comes.
+                if wait { try? await Task.sleep(for: .milliseconds(600)) }
+                if place.there == nil { open("plugins|" + place.plugin) } else { there = place }
+            }
+        }
+        .sheet(item: $there) { place in SetUpThereSheet(client: client, app: app, place: place, onDone: { there = nil }) }
+        #if DEBUG
+        .onAppear {
+            let part = asked?.split(separator: "|").map(String.init) ?? []
+            if part.count == 3, part[0] == "there" { there = SetUpPlace(plugin: part[2], there: part[1]) }
+        }
+        #endif
+    }
+}

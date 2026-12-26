@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BrowserWindow, screen, type Rectangle } from "electron";
 import { PanelMotion, panelFrame, panelTarget, panelMaterial } from "../../../../packages/app-release/src/menu-motion";
 import { shardPixels, recentCode, type CodeView } from "../code-menu";
+import type { AtWorkRow } from "../../../../packages/app-release/src/menu-work";
 import { UI_PARTITION } from "./identity";
 import { webPreferences } from "./window";
 import type { SendGate } from "./ui/brokers";
@@ -15,6 +16,9 @@ export class CodePanel {
   private closePanel?: () => void;
   private blurred = 0;
   design?: string;
+  /** Who uses this computer now, and the person's Stop for one of them (index.ts). */
+  atWork: AtWorkRow[] = [];
+  stopWork: (session: string) => void = () => {};
 
   constructor(private here: string, private client: () => DaemonClient | undefined, private sends: SendGate,
     private open: (id?: string) => Promise<void>) {}
@@ -92,13 +96,14 @@ export class CodePanel {
         if (!client) throw new Error("Offline");
         const result = await client.request<{ sessions: Parameters<typeof recentCode>[0] }>("session.list", { kinds: ["coding"] }, 5000);
         rows = recentCode(result.sessions);
-        return { sessions: rows, design: this.design };
+        return { sessions: rows, design: this.design, atWork: this.atWork };
       }
-      if (a.action !== "open" || a.active !== true || !win.isFocused()) return false;
-      if (a.id !== undefined && !rows.some(row => row.id === a.id)) return false;
+      if ((a.action !== "open" && a.action !== "stop") || a.active !== true || !win.isFocused()) return false;
+      if (a.action === "stop" ? !this.atWork.some(w => w.session === a.id) : a.id !== undefined && !rows.some(row => row.id === a.id)) return false;
       const arrived = Date.now();
       await this.sends.settle(id);
       if (win.isDestroyed() || !this.sends.takeIn(id, frame(), arrived)) return false;
+      if (a.action === "stop") { this.stopWork(a.id); return true; }
       await this.open(a.id);
       close();
       return true;

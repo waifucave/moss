@@ -24,7 +24,8 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
   let tools: Record<string, CoreToolDef>;
   let sid: string;
   const facts = () => realFirstRunFacts({ ownerSid: sid, execPath: join(install, "moss-core.exe") });
-  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), holdCommands: () => holdCommandsForSetup({ marks: windowsMarks(sid)! }), commandsEnd: () => commandsNowEnd(), gate: () => elevatedGate(windowsMarks(sid), crypto.randomUUID()), log: (l) => console.log(`[first-run] ${l}`) });
+  /** `stepOver`: called once the elevated step has ended, while the commands that wait for it (this app's and the other's) are still held. */
+  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>, stepOver?: () => void) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), holdCommands: () => { const h = holdCommandsForSetup({ marks: windowsMarks(sid)! }); return { release: () => { try { stepOver?.(); } finally { h.release(); } } }; }, commandsEnd: () => commandsNowEnd(), gate: () => elevatedGate(windowsMarks(sid), crypto.randomUUID()), log: (l) => console.log(`[first-run] ${l}`) });
   const settled = async (s: FirstRunService, minutes: number) => {
     const until = Date.now() + minutes * 60_000;
     while (s.state().working && Date.now() < until) await Bun.sleep(2_000);
@@ -123,7 +124,16 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     expect(existsSync(own(accounts[3]!.principal))).toBe(false);
     expect((await call(tools.Bash!, { command: "whoami" })).isError).toBe(false);
     expect((await call(tools.PowerShell!, { command: "[Environment]::UserName" })).isError).toBe(false);
-    const s = service(startElevatedForReal);
+    // Each account's folder as Repair leaves it, looked at before the commands that wait for Repair go on: an account's reset after a command makes
+    // its whole profile new, so a look after them is one at the reset's work, not at Repair's.
+    const left: unknown[] = [];
+    const s = service(startElevatedForReal, () => {
+      for (const m of accounts) {
+        const list = Bun.spawnSync(["icacls", own(m.principal)], { stdout: "pipe", stderr: "pipe" });
+        const lines = new TextDecoder().decode(list.stdout);
+        left.push([m.principal, list.exitCode, lines.split(/\r?\n/).some((l) => l.includes(`${m.principal}:`) && l.includes("(OI)(CI)(N)"))]);
+      }
+    });
     clearLog();
     s.start();
     // Bots start a command in the middle, one in this app and one in the other (a process of its own): each waits, runs once Repair is over, and
@@ -143,11 +153,7 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     expect([beside.text.includes(noGrant), otherSaid.includes(noGrant)]).toEqual([false, false]);
     expect(after).toMatchObject({ kind: "ready", working: false });
     expect(after.last === undefined || after.last.result === "done").toBe(true);
-    for (const m of accounts) {
-      const list = Bun.spawnSync(["icacls", own(m.principal)], { stdout: "pipe", stderr: "pipe" });
-      const lines = new TextDecoder().decode(list.stdout);
-      expect([m.principal, list.exitCode, lines.split(/\r?\n/).some((l) => l.includes(`${m.principal}:`) && l.includes("(OI)(CI)(N)"))]).toEqual([m.principal, 0, true]);
-    }
+    expect(left).toEqual(accounts.map((m) => [m.principal, 0, true]));
     const b = await call(tools.Bash!, { command: "echo once more" });
     expect(b.isError).toBe(false);
     expect(b.text).toContain("once more");

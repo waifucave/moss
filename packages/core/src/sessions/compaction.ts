@@ -5,7 +5,7 @@
 //   100k tokens. Reading the long context then costs cached prices, and the next message starts from a short summary
 //   instead of paying full price to read 100k+ tokens of expired cache. The cache's life is measured from the last
 //   model call (the end of the last turn, or the last compaction), and each turn restarts it.
-// * **The numbers** come from the model's cache lifetime and are settings (`policy`): the cache's life, the threshold
+// * **The numbers** come from the model's own cache lifetime (`cache-life.ts`; where its maker states none, nothing is shortened on the clock) and are settings (`policy`): the cache's life, the threshold
 //   and the lead (how long before expiry to start, enough to read the context while it is still cached).
 // * **The context's size** is `contextTokens`, agreed with lane A (review S5): the whole prompt of the turn's last
 //   main-loop call, cache reads and writes included, output not. Lane A's driver gives it on `TurnEnd.usage`, or on a
@@ -20,6 +20,9 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
+import { providerOfTag } from "../default-model";
+import { accountProviders } from "../runtime-sdk/account-use";
+import { botChatCache } from "./cache-life";
 import type { CompactOutcome, CompactReason, DurableSessionHost } from "./durable-host";
 
 export interface CompactionPolicy {
@@ -29,16 +32,32 @@ export interface CompactionPolicy {
   thresholdTokens: number;
   /** How long before the cache expires the compaction starts. */
   leadMs: number;
+  /** False where the maker of the model states no life for its cache: nothing is then shortened to save it, and `cacheTtlMs` only says from when it counts as cold. */
+  timed?: boolean;
 }
 
-/** The spec's numbers, for a model whose cache lives five minutes (Anthropic's default cache, and about OpenAI's). */
+/** The spec's numbers, for a cache of five minutes. */
 export const DEFAULT_COMPACTION_POLICY: CompactionPolicy = { cacheTtlMs: 5 * 60_000, thresholdTokens: 100_000, leadMs: 30_000 };
+
+/** For a model whose requests are kept for an hour and paid out of a day's amount (MOSS Cloud, whose plugin asks for the hour): a bot's instructions stay as
+ *  they are for that long, and a shorter conversation pays from less, since reading 40k tokens anew after a longer pause costs about four times what
+ *  shortening them does. */
+export const HOUR_COMPACTION_POLICY: CompactionPolicy = { cacheTtlMs: 60 * 60_000, thresholdTokens: 40_000, leadMs: 60_000 };
+/** The numbers for a session on this model. */
+export function compactionPolicyFor(model: string | undefined, at?: Date): CompactionPolicy {
+  if (accountProviders().has((model === undefined ? undefined : providerOfTag(model)) ?? "")) return HOUR_COMPACTION_POLICY;
+  const life = botChatCache(model, at), cacheTtlMs = life.lifeSeconds * 1000;
+  return { cacheTtlMs, thresholdTokens: DEFAULT_COMPACTION_POLICY.thresholdTokens, leadMs: Math.min(cacheTtlMs / 10, 60_000), timed: life.stated };
+}
+
+/** How long a model's prompt cache lives after its last use: the one place this engine asks. */
+export const cacheLifeMs = (model: string | undefined): number => compactionPolicyFor(model).cacheTtlMs;
 
 /** How far back from a log's end a start looks for the last turn, to know the cache's age after a restart. */
 const PRIME_SCAN = 500;
 
 export interface CacheTimedCompactionOptions {
-  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length">;
+  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length"> & { turnOrigin?(id: string): unknown };
   clock: Clock;
   /** A session's policy (its model's cache lifetime, and the settings); undefined: it never compacts on the clock. */
   policy?: (view: SessionView) => CompactionPolicy | undefined;
@@ -53,6 +72,8 @@ interface Tracked {
   /** The latest `contextTokens` a runtime event of the running turn gave. */
   turnContext?: number;
   timer?: TimerHandle;
+  /** The copies of it that run now (`reading`): each call of theirs uses its cache. */
+  copies?: number;
 }
 
 /** A `contextTokens` a record carries, if it carries one. */
@@ -82,6 +103,26 @@ export class CacheTimedCompaction {
     return this.#o.clock.now() >= t.lastCallAt + policy.cacheTtlMs;
   }
 
+  /** A copy of the conversation runs on its model (a routine's run that knows it): what it reads is this conversation's own cache, which lives on from its last
+   *  call. No compaction comes meanwhile. The answer says it is over; `used`: it made a call. */
+  reading(id: string): (used: boolean) => void {
+    const t = this.#track(id, 0);
+    t.copies = (t.copies ?? 0) + 1;
+    this.#disarm(id);
+    let over = false;
+    return (used) => {
+      if (over) return;
+      over = true;
+      t.copies = Math.max(0, (t.copies ?? 1) - 1);
+      if (used) t.lastCallAt = this.#o.clock.now();
+      const view = this.#o.host.get(id);
+      if (view !== undefined && this.#o.host.turnOrigin?.(id) === undefined) this.#arm(id, view);
+    };
+  }
+
+  /** The conversation's size at its last call, in tokens; 0 when none is known. */
+  contextOf(id: string): number { return this.#sessions.get(id)?.contextTokens ?? 0; }
+
   /** When the next cache-timed compaction is due, for the tests and the CLI. */
   dueAt(id: string): number | undefined {
     const t = this.#sessions.get(id);
@@ -89,6 +130,11 @@ export class CacheTimedCompaction {
     const policy = view === undefined ? undefined : this.#policy(view);
     if (t?.timer === undefined || policy === undefined) return undefined;
     return t.lastCallAt + policy.cacheTtlMs - policy.leadMs;
+  }
+
+  /** Sets every resting conversation's time anew: as the engine starts, the logs are read before the bots, and so their models, are known. */
+  rearm(): void {
+    for (const view of this.#o.host.list({ kind: "bot" })) if (this.#o.host.turnOrigin?.(view.id) === undefined) this.#arm(view.id, view);
   }
 
   /** What each cache-timed compaction came to, oldest first (the tests'). */
@@ -164,10 +210,11 @@ export class CacheTimedCompaction {
     this.#disarm(id);
     const t = this.#sessions.get(id);
     const policy = this.#policy(view);
-    if (t === undefined || policy === undefined || t.contextTokens < policy.thresholdTokens) return;
+    if (t === undefined || policy === undefined || t.contextTokens < policy.thresholdTokens || (t.copies ?? 0) > 0) return;
     const now = this.#o.clock.now();
     // Already expired: nothing cached is left to save, and the next turn rebuilds without compacting.
     if (now >= t.lastCallAt + policy.cacheTtlMs) return;
+    if (policy.timed === false) return;
     const due = t.lastCallAt + policy.cacheTtlMs - policy.leadMs;
     t.timer = this.#o.clock.setTimeout(() => {
       delete t.timer;
@@ -177,6 +224,10 @@ export class CacheTimedCompaction {
 
   async #fire(id: string): Promise<void> {
     const reason: CompactReason = "cache";
+    // The bot may have another model since: its cache is not the one this time was set by.
+    const t = this.#sessions.get(id), view = this.#o.host.get(id);
+    const policy = view === undefined ? undefined : this.#policy(view);
+    if (t === undefined || policy === undefined || policy.timed === false || this.#o.clock.now() >= t.lastCallAt + policy.cacheTtlMs) return;
     try {
       const outcome = await this.#o.host.compact(id, reason);
       this.#outcomes.push({ id, outcome });

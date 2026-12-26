@@ -39,13 +39,14 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod files_phone;
 mod screen_watch;
 mod tab_input;
 mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_phone::PhoneBrowserItem;
-pub use screen_watch::{ScreenControlEvent, ScreenWatch};
+pub use screen_watch::{ScreenControlEvent, ScreenSound, ScreenWatch};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
@@ -486,9 +487,10 @@ impl Session {
         }
         let _unregister = Unregister(self, id);
         let mut msg = json!({ "jsonrpc": "2.0", "id": id, "method": method });
+        let private = crate::engine::is_private(method, &params);
         msg["params"] = params;
         let frame = serde_json::to_vec(&msg).map_err(|_| CoreError::protocol("could not encode request"))?;
-        if crate::engine::PRIVATE_CALLS.contains(&method) {
+        if private {
             for field in ["value", "key"] {
                 if let Some(Value::String(value)) = msg.get_mut("params").and_then(|p| p.get_mut(field)) {
                     zeroize::Zeroize::zeroize(value);
@@ -554,6 +556,8 @@ struct Inner {
     cards: StdMutex<CardTable>,
     /// The phone's own browser: the computer's `browser.phone` stream, across reconnects (`tab_phone.rs`).
     phone: Arc<tab_phone::PhoneBridge>,
+    /// The MOSS folder this app serves (`files_phone.rs`).
+    folder: Option<Arc<crate::folder::PhoneFolder>>,
     /// Each bot's last known face and view, across reconnects: a `bot_changed` (no face) keeps the face its record has.
     faces: StdMutex<crate::engine::Faces>,
     /// A `bot.records` that failed is asked again once in the background; set while that is under way.
@@ -678,7 +682,7 @@ impl CardTable {
     }
 }
 
-pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
+pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions, folder: Option<Arc<crate::folder::PhoneFolder>>) -> Result<Arc<Connection>, CoreError> {
     let key: [u8; 32] = bytes::from_b64(&computer.public_key).and_then(|k| k.try_into().ok()).ok_or_else(|| CoreError::storage("the computer's key isn't 32 bytes"))?;
     let inner = Arc::new(Inner {
         target: StdMutex::new(Target { key, relay: computer.relay.clone(), addrs: computer.addrs.clone(), others: endpoints.relays() }),
@@ -700,6 +704,7 @@ pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, 
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         cards: StdMutex::new(CardTable::default()),
         phone: Arc::default(),
+        folder,
         faces: StdMutex::default(),
         faces_retry: AtomicBool::new(false),
     });
@@ -720,6 +725,15 @@ fn close_words(code: u32) -> &'static str {
 }
 
 impl Inner {
+    /// What this app says of itself in `protocol.hello`.
+    fn said_features(&self) -> Vec<&'static str> {
+        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE];
+        if self.folder.is_some() {
+            said.push(files_phone::FILES_FEATURE);
+        }
+        said
+    }
+
     fn tracked_cards(&self) -> usize {
         self.cards.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
@@ -1073,7 +1087,7 @@ impl Inner {
             let hello_res = s
                 .request(
                     "protocol.hello",
-                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [crate::engine::SIDE_CHATS_FEATURE] }),
+                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": self.said_features() }),
                     timeout,
                 )
                 .await?;
@@ -1151,10 +1165,14 @@ impl Inner {
             // (`tab_watch.rs`), reset otherwise.
             Some("S") => {
                 let head = head.as_ref().expect("decoded above");
-                // The two streams a phone serves, each only as that feature asks (a watch it started, the computer's
-                // browser for the phone's own tabs); every other label is reset.
+                // The streams a phone serves, each only as that feature asks (a watch it started, the computer's
+                // browser for the phone's own tabs, its MOSS folder); every other label is reset.
                 if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(tab_phone::PHONE_LABEL) {
                     return self.take_phone_stream(s, send, recv).await;
+                }
+                // The MOSS folder, where this app serves it (`files_phone.rs`).
+                if let (Some(files_phone::FILES_LABEL), Some(folder)) = (head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str), &self.folder) {
+                    return files_phone::serve(folder.clone(), s, send, recv).await;
                 }
                 // A display this phone asked to watch (`screen_watch.rs`), taken as a tab's stream is.
                 if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(screen_watch::SCREEN_STREAM_LABEL) {
@@ -1407,7 +1425,7 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
-        if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method) {
+        if method == "phone.push" || crate::engine::is_private(method, &params) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
             return live.request(method, params, Some(Duration::from_secs(15))).await;
@@ -1472,12 +1490,12 @@ impl Inner {
 
     /// The person's message to a session: stamped with this phone's clock and signed with its answer key, as the
     /// desktop app signs (`AnswerKey.signUserMessage`), so a computer that relays it can show the turn is the user's.
-    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool) -> Result<u64, CoreError> {
+    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<(&str, Option<Value>)>) -> Result<u64, CoreError> {
         let sent_at = now_ms() as i64;
         let hash = cards::user_message_hash(text, images, files);
         let input = cards::user_message_signing_input(session, client_message_id, &hash, sent_at);
         let signature = bytes::b64(&self.identity.answer.sign(input.as_bytes()));
-        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait);
+        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait, reply_to);
         let r = self.call("session.send", json!({ "id": session, "message": message })).await?;
         r.get("seq").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.send answered no seq"))
     }
@@ -1646,10 +1664,14 @@ impl Connection {
 
     /// Calls a method the engine lets a `remote` client call; `params_json` and the answer are JSON.
     pub async fn call(&self, method: String, params_json: String) -> Result<String, CoreError> {
+        let typed = || CoreError::refused("use the typed private entry call");
         if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method.as_str()) {
-            return Err(CoreError::refused("use the typed private entry call"));
+            return Err(typed());
         }
         let params: Value = serde_json::from_str(&params_json).map_err(|_| CoreError::invalid("params aren't JSON"))?;
+        if crate::engine::is_private(&method, &params) {
+            return Err(typed());
+        }
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.call(&method, params).await.map(|v| v.to_string()) }).await
     }
@@ -1681,13 +1703,22 @@ impl Connection {
     /// message. Returns the message's place in the session.
     pub async fn send_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, None).await }).await
+    }
+
+    /// The same message to a bot, as an answer to a message of its conversation (`MessageNote.message`), the person's or the bot's; `on`: the bubble of it
+    /// that was held. Neither is in what the phone signs, so an environment whose MOSS doesn't know replies takes it as a message of its own.
+    pub async fn send_reply(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>, reply_to: String, on: Option<crate::engine::HeldBubble>) -> Result<u64, CoreError> {
+        crate::engine::need_message(&reply_to)?;
+        let on = on.map(|o| o.said()).transpose()?;
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, Some((&reply_to, on))).await }).await
     }
 
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
     pub async fn send_waiting_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, true).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, true, None).await }).await
     }
 
     /// Sends a file for the session's next message (`session.stageFile`, in 512 KiB chunks); name it in
@@ -1767,6 +1798,15 @@ impl Connection {
     pub async fn session_seen(&self, session: String, up_to: i64) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::session_seen(&*i, &session, up_to))
     }
+    /// `session.react`: the person's reaction to one piece (`ReactionMark.piece`) of a message of a bot's conversation (`MessageNote.message`); none takes it
+    /// back. `words`: what the piece says.
+    pub async fn react(&self, session: String, message: String, piece: String, emoji: Option<String>, words: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::react(&*i, &session, &message, &piece, emoji, &words))
+    }
+    /// `session.thread`: a thread of replies, found from any message in it, as a page.
+    pub async fn thread(&self, session: String, message: String) -> Result<crate::engine::MessagePage, CoreError> {
+        typed!(self, |i| crate::engine::thread(&*i, &session, &message))
+    }
     pub async fn sessions(&self) -> Result<Vec<crate::engine::SessionRow>, CoreError> {
         typed!(self, |i| crate::engine::sessions(&*i))
     }
@@ -1786,7 +1826,7 @@ impl Connection {
     pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
     }
-    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`).
+    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`), or `plan`.
     pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
         typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
     }
@@ -1899,6 +1939,16 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
     }
 
+    /// What a card that asks to unlock an environment's screen is drawn with (`unlock.about`); None once it is over, or from an older engine.
+    pub async fn unlock_about(&self, card: String) -> Result<Option<crate::unlock::UnlockAbout>, CoreError> {
+        typed!(self, |i| crate::unlock::about(&*i, &card))
+    }
+
+    /// The password typed on it, sealed to the environment it opens (`unlock.enter`). Sent once, on the live link, before the card's answer.
+    pub async fn unlock_enter(&self, card: String, about: crate::unlock::UnlockAbout, password: String, keep: bool) -> Result<crate::unlock::UnlockEntered, CoreError> {
+        typed!(self, |i| crate::unlock::enter(&*i, &card, &about, password, keep))
+    }
+
     /// `secret.save`: adds or replaces a saved secret from Settings. Sent once, on the live link; a failure says a fixed sentence.
     pub async fn secret_save(&self, name: String, purpose: String, value: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::secret_save(&*i, &name, &purpose, value))
@@ -1928,6 +1978,10 @@ impl Connection {
     pub async fn settings_set(&self, computer: String, id: String, value: crate::engine::SettingValue, confirmed: bool) -> Result<crate::engine::SettingsEntry, CoreError> {
         typed!(self, |i| crate::engine::settings_set(&*i, &computer, &id, value, confirmed))
     }
+    /// `settings.set` for a setting that is a key: the value, or None to remove it. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn settings_secret(&self, computer: String, id: String, value: Option<String>) -> Result<crate::engine::SettingsEntry, CoreError> {
+        typed!(self, |i| crate::engine::settings_secret(&*i, &computer, &id, value))
+    }
     /// The ids of the cards pending now (`card.list`).
     pub async fn pending_card_ids(&self) -> Result<Vec<String>, CoreError> {
         typed!(self, |i| crate::engine::pending_card_ids(&*i))
@@ -1942,6 +1996,10 @@ impl Connection {
     /// Whether files of a conversation can be opened now, by the ids their entries carry (at most 40 are asked). An older MOSS has no such call.
     pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
         typed!(self, |i| crate::engine::library_files(&*i, ids))
+    }
+    /// The small picture of a file of the library; one a message carries by `k.` and its id. An older MOSS has no such call.
+    pub async fn library_preview(&self, id: String) -> Result<Option<String>, CoreError> {
+        typed!(self, |i| crate::engine::library_preview(&*i, &id))
     }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))
@@ -2096,14 +2154,21 @@ impl Drop for Connection {
     }
 }
 
-/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end.
-fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool) -> Value {
+/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end, `replyTo` by an answer to a message.
+#[allow(clippy::too_many_arguments)]
+fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<(&str, Option<Value>)>) -> Value {
     let mut message = json!({
         "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
         "images": cards::numbered(images), "files": cards::numbered(files),
     });
     if wait {
         message["wait"] = json!(true);
+    }
+    if let Some((to, on)) = reply_to {
+        message["replyTo"] = json!(to);
+        if let Some(on) = on {
+            message["replyOn"] = on;
+        }
     }
     message
 }
@@ -2114,8 +2179,15 @@ mod message_tests {
 
     #[test]
     fn a_message_says_wait_only_when_it_was_told_to() {
-        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true);
+        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true, None);
         assert_eq!((waits["wait"].as_bool(), waits["text"].as_str(), waits["files"][0]["n"].as_u64()), (Some(true), Some("later"), Some(1)));
-        assert!(user_message("now", "m2", 5, "sig", &[], &[], false).get("wait").is_none());
+        let now = user_message("now", "m2", 5, "sig", &[], &[], false, None);
+        assert!(now.get("wait").is_none() && now.get("replyTo").is_none());
+        let answers = user_message("at what time?", "m3", 5, "sig", &[], &[], false, Some(("m18-k3f9z", None)));
+        assert!(answers["replyTo"] == "m18-k3f9z" && answers.get("replyOn").is_none());
+        let on = crate::engine::HeldBubble { piece: "3".into(), words: Some(" Can you sign in there today? ".into()) };
+        let one = user_message("tonight", "m4", 5, "sig", &[], &[], false, Some(("m18-k3f9z", Some(on.said().unwrap()))));
+        assert_eq!(one["replyOn"], json!({ "piece": "3", "words": "Can you sign in there today?" }));
+        assert!(crate::engine::HeldBubble { piece: "the last".into(), words: None }.said().is_err());
     }
 }

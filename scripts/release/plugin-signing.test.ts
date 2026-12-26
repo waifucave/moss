@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 import { machOFiles, nativeIdentifier } from "./build";
 import { codesignArgs } from "./lib";
-import { declaredHelpers, executableEntitlementProblems, helperAppProblems, pluginSigningPlan, publisherDisplayProblems, publisherSignatureProblems, signPluginTree, type Runner } from "./plugin-signing";
+import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, pluginSigningPlan, publisherDisplayProblems, publisherSignatureProblems, signPluginTree, type Runner } from "./plugin-signing";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -59,6 +59,13 @@ describe("the plugins tree's signing plan", () => {
       { path: "moss/plugins/tool/bin/yt", identifier: nativeIdentifier("moss/plugins/tool/bin/yt"), entitlements: ["com.apple.security.cs.allow-jit"], bundle: false },
       { path: HELPER, identifier: ID, entitlements: [], bundle: true },
     ]);
+  });
+
+  test("a helper app is signed with what its build file declares, no more", () => {
+    const keys = ["com.apple.security.personal-information.calendars"];
+    expect(pluginSigningPlan([], [{ app: HELPER, identifier: ID }], [{ file: HELPER, entitlements: keys }], nativeIdentifier)).toEqual([{ path: HELPER, identifier: ID, entitlements: keys, bundle: true }]);
+    expect(declaredExecutables(join(import.meta.dir, "../../plugins"), "darwin-arm64").find((e) => e.file.endsWith("MOSS Connect.app"))).toEqual({ file: "moss/plugins/mac-connect/helper/MOSS Connect.app",
+      entitlements: ["com.apple.security.automation.apple-events", "com.apple.security.personal-information.addressbook", "com.apple.security.personal-information.calendars"] });
   });
 
   test("every Mach-O a fetch brings is signed on its own under a file identifier, none of them declared", () => {

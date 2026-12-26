@@ -5,14 +5,19 @@
 import { mintedTokenSource, type KeyedTokenSource } from "../contracts/secret-store";
 import type { AccountClient } from "./account";
 
-const sources = new WeakMap<Pick<AccountClient, "mint">, KeyedTokenSource>();
+type Client = Pick<AccountClient, "mint"> & Partial<Pick<AccountClient, "watch">>;
+const sources = new WeakMap<Client, KeyedTokenSource>();
 
 /** This computer's account tokens, or undefined while no account is set up here. */
-export function accountTokenSource(account: Pick<AccountClient, "mint"> | undefined, clock: { now(): number }): KeyedTokenSource | undefined {
+export function accountTokenSource(account: Client | undefined, clock: { now(): number }): KeyedTokenSource | undefined {
   if (account === undefined) return undefined;
   let source = sources.get(account);
   if (source === undefined) {
-    source = mintedTokenSource((audience) => account.mint(audience), clock);
+    const make = () => mintedTokenSource((audience) => account.mint(audience), clock);
+    let minted = make();
+    // Another account signed in, or none: a token kept from the last one never goes with the next one's requests.
+    account.watch?.(() => { minted = make(); });
+    source = { current: (audience) => minted.current(audience), newer: (generation, audience) => minted.newer(generation, audience) };
     sources.set(account, source);
   }
   return source;

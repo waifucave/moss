@@ -158,10 +158,25 @@ enum Records {
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
                                        failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
-                                       version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) })
+                                       version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
+                                       branchOf: r.branchOf, startedBy: r.startedBy,
+                                       inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
+        guard case .message(var m) = kind(i), let n = i.note else { return kind(i) }
+        m.message = n.message; m.withMessage = n.withMessage
+        m.answers(n.replyTo.map { link($0, i.session) })
+        m.reaction = n.bot; m.reactions = Dictionary(n.person.map { ($0.piece, $0.emoji) }, uniquingKeysWith: { _, b in b })
+        m.edited = n.edited != nil
+        return .message(m)
+    }
+    /// The answered message by the id it has here: the place in its own id is where it was written.
+    static func link(_ r: MossPhoneCore.ReplyNote, _ session: String) -> ReplyLink {
+        func here(_ id: String) -> String { "\(session)#\(id.dropFirst().prefix { $0 != "-" })" }
+        return ReplyLink(id: here(r.message), thread: here(r.thread), said: r.said.map { .init(mine: $0.byPerson, text: $0.text, files: $0.files, takenBack: $0.takenBack) }, on: r.on.map { .init(piece: $0.piece, words: $0.words) })
+    }
+    private static func kind(_ i: MossPhoneCore.SessionItem) -> LinkItem {
         if let action = i.action {
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) })
         }
@@ -200,23 +215,23 @@ enum Records {
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
-        case .replyBubble(let text, let first): return .replyBubble(text, first: first)
+        case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
+        case .agentOpened(let agent, let backend, _, let title): return .message(AgentReport.opened(id: i.id, session: agent, backend: backend, title: title, at: i.at))
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-        case .agentStartRefused(let backend, let reason):
-            return .message(ChatMessage(id: i.id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: i.at))
+        case .agentStartRefused(let backend, let reason): return .message(AgentReport.notStarted(id: i.id, backend: backend, reason: reason, at: i.at))
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }
             // (Only drawn, never sent back: a hidden character reads as its escape. The answer's own key stays as it came, `question(_:)`.)
             return .message(ChatMessage(id: i.id, role: .question, text: Sealed.visible(first.question), at: i.at,
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
-                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label))
+                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label), multi: $0.multiSelect, plan: $0.plan)
                                         })))
-        case .questionResolved(let callId, _, _, let toBot, _, let end, let answers):
+        case .questionResolved(let callId, _, _, _, _, let end, let answers):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
             let state: AskedQuestion.State
             switch end {
@@ -228,17 +243,23 @@ enum Records {
             case .closed: state = .closed
             }
             // Its question reads as where it was asked (above), so its answer is found under it.
-            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) } : nil)
+            return .questionResolved(callId: callId, state: state, answers: answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) })
         // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
                                         thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
+        case .messageChanged(_, let of, let text): return .corrected(of: of, text: text)
+        case .messageReaction(_, let of, let byPerson, let piece, let emoji): return .reacted(of: of, mine: byPerson, piece: piece, emoji: emoji)
+        case .messageGone(let byPerson):
+            var m = ChatMessage(id: i.id, role: byPerson ? .user : .agent, text: "", at: i.at)
+            m.takeBack()
+            return .message(m)
         case .other: return .other
         }
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } })
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -338,10 +359,13 @@ enum Records {
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
     static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual, endsOn: m.endsOn) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
-        MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
+        var offers = MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
                                     files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
                                     modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
+        offers.plans = o.plans
+        offers.levelNotes = Dictionary(o.levelNotes.map { ($0.level, $0.note) }, uniquingKeysWith: { a, _ in a })
+        return offers
     }
     /// A card as the screens draw it, read from its JSON exactly as the core checked it (`CardView.card_json`), every string through
     /// the core's visible-text rule: a field of any shape, an answer of any kind (`Card.read`). Whose it is, as the core read it.
@@ -355,7 +379,7 @@ enum Records {
         guard !q.questions.isEmpty else { return nil }
         return MossPhoneKit.AskQuestion(callId: q.callId, questions: q.questions.map { part in
             .init(header: part.header, text: part.question,
-                  options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect)
+                  options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect, plan: part.plan)
         }, canSkip: q.canSkip)
     }
 }
@@ -424,6 +448,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
                 : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
         }
     }
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: MossPhoneKit.HeldBubble?) async throws -> UInt64 {
+        try await mapped { try await c.sendReply(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: message, on: on.map { .init(piece: $0.piece, words: $0.words) }) }
+    }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
+        try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
+    }
+    func thread(session: String, message: String) async throws -> LinkPage { try await mapped { Records.page(try await c.thread(session: session, message: message)) } }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }
     }
@@ -453,6 +484,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
     }
     func removeFromLibrary(_ files: [String]) async throws { try await mapped { try await c.libraryRemove(files: files) } }
+    func libraryPreview(_ id: String) async throws -> Data? { try await mapped { try await c.libraryPreview(id: id).flatMap { Data(base64Encoded: $0) } } }
     func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
         try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
     }
@@ -460,7 +492,21 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
 
-    // These two read-only methods use the core's existing remote call transport.
+    private struct MemoryList: Decodable { struct Entry: Decodable { let path: String; let modifiedAt: Double }; let entries: [Entry] }
+    private struct MemoryText: Decodable { let text: String }
+    /// What a bot remembers, read only.
+    func memory(bot: String) async throws -> [BotMemoryFile] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.list", paramsJson: params) }
+        return try JSONDecoder().decode(MemoryList.self, from: Data(json.utf8)).entries.prefix(500).map { BotMemoryFile(path: $0.path, at: Int64($0.modifiedAt)) }
+    }
+    func memoryText(bot: String, path: String) async throws -> String {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot, "path": path]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.read", paramsJson: params) }
+        return String(try JSONDecoder().decode(MemoryText.self, from: Data(json.utf8)).text.prefix(100_000))
+    }
+
+    // These read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
         // Subscribe separately on every connection. Older hosts may reject this
         // area without interrupting the mandatory card and conversation streams.
@@ -474,6 +520,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
         return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
+    }
+
+    func looks(session: String) async throws -> OwnWorkListing {
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "bot.looks", paramsJson: params) }
+        return try JSONDecoder().decode(OwnWorkListing.self, from: Data(json.utf8))
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
@@ -502,6 +554,15 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         do { return try await c.secretSubmit(request: request, value: value) }
         catch { throw PrivateEntryUnavailable() }
     }
+    func unlockAbout(card: String) async throws -> MossPhoneKit.UnlockAbout? {
+        try await mapped { try await c.unlockAbout(card: card).map { .init(computer: $0.computer, field: $0.field, ask: $0.ask, key: $0.key) } }
+    }
+    func unlockEnter(card: String, about: MossPhoneKit.UnlockAbout, password: String, keep: Bool) async throws -> String? {
+        do {
+            let r = try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, ask: about.ask, key: about.key), password: password, keep: keep)
+            return r.ok ? nil : r.say ?? "The password wasn’t taken. Try again."
+        } catch { throw PrivateEntryUnavailable() }
+    }
     func settingsList(computer: String?) async throws -> [MossPhoneKit.SettingsComputerList] {
         try await mapped { try await c.settingsList(computer: computer).map(Records.settingsComputer) }
     }
@@ -514,6 +575,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func hostCall(method: String, params: String) async throws -> String { try await mapped { try await c.call(method: method, paramsJson: params) } }
     func secretSave(name: String, purpose: String, value: String) async throws {
         do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
+    }
+    func settingsSecret(computer: String, id: String, value: String?) async throws -> MossPhoneKit.SettingsEntry {
+        do { return Records.settingsEntry(try await c.settingsSecret(computer: computer, id: id, value: value)) } catch { throw NotSaved() }
     }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
@@ -595,7 +659,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
     func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }, branches: $0.branches.flatMap(BranchesFrom.init), sideChats: $0.sideChats) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {
@@ -647,7 +711,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped {
             let r = try await c.screenDisplays(on: on)
             let os = r.os.flatMap(ComputerOs.init(rawValue:))
-            return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
+            return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason, away: r.away)
         }
     }
     func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
@@ -772,9 +836,31 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
         switch await w.nextControlEvent() {
         case .cursor(let x, let y, let shapeId): return .cursor(x: x, y: y, shapeId: shapeId)
         case .cursorShape(let shapeId, let png, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY))
+        case .sharpCursorShape(let shapeId, let png, let scale, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY), scale: scale)
         case .notice(let text): return .notice(text)
+        case .briefNotice(let text): return .notice(text, brief: true)
+        case .session(let sound, let clip, let path, let limit, let locked, let otherUser):
+            return .session(ScreenSession(sound: sound, clip: clip, path: path.flatMap(ScreenPath.init), limit: limit.flatMap(ScreenLimit.init), locked: locked, otherUser: otherUser))
+        case .mark(let id, let atUs): return .mark(id: id, at: atUs)
+        case .copiedText(let text): return .copied(.text(text))
+        case .copiedPicture(let png): return .copied(.picture(png))
         case nil: return nil
         }
+    }
+    func nextSound() async -> Data? { await w.nextSound()?.opus }
+    func setSound(_ on: Bool) { try? w.setSound(on: on) }
+    func takeCopies() { try? w.takeCopies() }
+    func paste(_ clip: ScreenClip) throws {
+        do {
+            switch clip {
+            case .text(let text): try w.pasteText(text: text)
+            case .picture(let png): try w.pastePicture(png: png)
+            }
+        } catch CoreError.Refused(let words) { throw ScreenRefused(words: words) } catch { throw linkError(error) }
+    }
+    func mark(_ id: UInt32) { try? w.mark(id: id) }
+    func report(_ n: ScreenNumbers) {
+        try? w.report(fps: n.fps, width: UInt32(clamping: n.width), height: UInt32(clamping: n.height), delayMs: n.delayMs, decodeMs: n.decodeMs)
     }
     func stop() { w.stop() }
 }
@@ -797,7 +883,10 @@ public enum MossEngine {
         var factory = CoreFactory(
             makeForPrefix: { prefix in
                 do {
-                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)), incoming: incoming, outgoing: outgoing)
+                    let core = try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil))
+                    // The files on this phone the person's agents may use: one folder, the MOSS app's.
+                    if app == .moss { core.serveFolder(folder: PhoneFolder(root: MossFolder.root.path(percentEncoded: false), uploads: MossFolder.arriving.path(percentEncoded: false), hidden: MossFolder.systems)) }
+                    return CoreLinkImpl(core, incoming: incoming, outgoing: outgoing)
                 } catch { throw linkError(error) }
             },
             wipePrefix: { prefix in

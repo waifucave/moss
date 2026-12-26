@@ -41,6 +41,11 @@ export interface HostSupervisionInput {
   quitEverything(): void;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
   source?(): AppInstallRecord | undefined;
+  /** Opens a place in MOSS or MOSS Code, starting it first when it isn't running (`MossServer.openPlace`, "Open in MOSS"'s own way). Absent: MOSS Code
+   *  is shown a session as `launchApp` starts it, and MOSS its window. */
+  openPlace?(program: "moss" | "code", what: { kind: "window" } | { kind: "bot"; bot: string } | { kind: "session"; session: string }): Promise<void>;
+  /** The bot a session is of, while the person has that bot. */
+  botOf?(session: string): string | undefined;
   /** Starts an app through the OS when it isn't running (the newest record of that program). */
   launchApp?(program: "moss" | "code"): Promise<void>;
   /** R12: the host's surfaces on the screen (this computer's MOSS windows, `computers.mossWindows`). */
@@ -69,13 +74,22 @@ export function midWorkOf(busy: readonly string[]): MidWork {
     const [name, c] = b.split(":");
     return names.includes(name ?? "") ? n + (Number(c) || 0) : n;
   }, 0);
-  return { turns: count(["turns", "bot-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
+  return { turns: count(["turns", "bot-turns", "agent-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
 }
 
 /** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
-export function hostUnconfirmedNotice(why: string): string {
-  const cause = why.includes("no installed host") ? "it cannot find where MOSS is installed (the install record is missing)" : "it cannot read which program connected";
-  return `MOSS couldn't confirm its own background program on this environment (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
+export const HOST_UNCONFIRMED_NOTICE = "The menu bar or tray icon, the pill and the island are off: MOSS couldn't confirm its own background program. Its windows work as usual. Open MOSS again; if that doesn't help, install it again.";
+
+/** An app at a session, for the host, which has no window: MOSS Code shows it, MOSS its bot. A bot that MOSS doesn't show, or that the person has no longer, leaves
+ *  MOSS where it was. */
+export async function openAtSession(o: Pick<HostSupervisionInput, "botOf"> & { openPlace: NonNullable<HostSupervisionInput["openPlace"]>; log(line: string): void }, program: "moss" | "code", session: string): Promise<void> {
+  if (program === "code") return o.openPlace("code", { kind: "session", session });
+  const bot = o.botOf?.(session);
+  if (bot === undefined) return o.openPlace("moss", { kind: "window" });
+  try { await o.openPlace("moss", { kind: "bot", bot }); } catch (e) {
+    o.log(`[host] MOSS didn't show ${bot}: ${(e as Error).message}`);
+    await o.openPlace("moss", { kind: "window" });
+  }
 }
 
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
@@ -106,7 +120,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     windowFront: () => input.windowFront?.() ?? false,
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
-    hostUnconfirmed: (why) => input.notice?.({ kind: "host-unconfirmed", text: hostUnconfirmedNotice(why) }),
+    hostUnconfirmed: () => input.notice?.({ kind: "host-unconfirmed", text: HOST_UNCONFIRMED_NOTICE }),
     heldHostPid: () => (input.os === "darwin" ? hostLockHolder(input.home, input.os) : recordedHostPid(input.home)),
     endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
@@ -116,6 +130,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
     openApp: async (program, target) => {
+      if (input.openPlace !== undefined && target !== undefined && "session" in target) return openAtSession({ openPlace: input.openPlace, botOf: input.botOf, log }, program, target.session);
       const connected = () => input.connections().find(c => c.role === "app" && c.program === program && !c.releaseDoor);
       let live = connected();
       if (!live) {

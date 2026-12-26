@@ -25,19 +25,19 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
     case "updating":
       return n.phase === "installing"
         ? { kind: "behind", reason: `Installing the MOSS update (release ${n.needs}). MOSS opens again by itself.` }
-        : { kind: "behind", reason: `Updating MOSS to release ${n.needs}, the engine's, before it connects…` };
+        : { kind: "behind", reason: `Updating MOSS to release ${n.needs}…` };
     case "offline":
-      return { kind: "behind", reason: `MOSS needs release ${n.needs} to talk to the engine and can't reach the update server. It keeps trying, and connects once it has updated.` };
+      return { kind: "behind", reason: `MOSS needs an update (release ${n.needs}) and can't reach the update server. It keeps trying: check the internet connection.` };
     case "cannot":
-      return { kind: "behind", reason: `MOSS needs release ${n.needs} to talk to the engine and couldn't update itself.${n.command !== undefined ? ` To start over with this copy's engine, quit MOSS and MOSS Code, then run: ${n.command}` : ""}` };
+      return { kind: "behind", reason: `MOSS needs an update (release ${n.needs}), and it couldn't be installed.${n.command !== undefined ? ` To go on with this copy, quit MOSS and MOSS Code, then run this in a terminal: ${n.command}` : ""}` };
     case "waiting": {
-      const work = [n.turns > 0 ? plural(n.turns, "turn") : undefined, n.agents > 0 ? plural(n.agents, "agent") : undefined].filter((x) => x !== undefined);
-      return { kind: "connecting", reason: `This MOSS (release ${n.incoming}) is newer than the engine: it is waiting for work to finish${work.length > 0 ? ` (${work.join(" and ")} running)` : ""} before the engine switches to it.` };
+      const work = [n.turns > 0 ? (n.turns === 1 ? "1 reply" : `${n.turns} replies`) : undefined, n.agents > 0 ? plural(n.agents, "agent") : undefined].filter((x) => x !== undefined);
+      return { kind: "connecting", reason: `A newer MOSS (release ${n.incoming}) is ready. It starts once running work is done${work.length > 0 ? ` (${work.join(" and ")} running)` : ""}.` };
     }
     case "switching":
-      return { kind: "starting-engine", reason: `Switching the engine to release ${n.incoming}…` };
+      return { kind: "starting-engine", reason: `Switching to release ${n.incoming}…` };
     case "engine-down":
-      return { kind: "unavailable", reason: `The engine hasn't answered since it switched to release ${n.incoming}.` };
+      return { kind: "unavailable", reason: `MOSS switched to release ${n.incoming} and hasn't started again yet.` };
   }
 }
 
@@ -45,7 +45,7 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
  *  engine never answered; none otherwise. */
 export function releaseChoice(n: ReleaseNotice | undefined): { act: "switch" | "retry"; message: string; detail: string; buttons: [string, string] } | undefined {
   if (n?.kind === "waiting") return { act: "switch", message: "Switch to the newer MOSS now?", detail: `${releaseBanner(n).reason} Switching now stops what is running.`, buttons: ["Switch now", "Keep waiting"] };
-  if (n?.kind === "engine-down") return { act: "retry", message: "The engine hasn't started", detail: releaseBanner(n).reason, buttons: ["Try again", "Not now"] };
+  if (n?.kind === "engine-down") return { act: "retry", message: "MOSS hasn't started", detail: releaseBanner(n).reason, buttons: ["Try again", "Not now"] };
   return undefined;
 }
 

@@ -26,7 +26,8 @@ final class KeyboardMotionUITests: XCTestCase {
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
-        XCTAssertEqual(field.frame.width, rest.width, accuracy: 1)
+        // The keys widen the box by 12 points on each side (the design of 2026-12-24); it keeps its height.
+        XCTAssertEqual(field.frame.width, rest.width + 24, accuracy: 1)
         XCTAssertEqual(field.frame.height, rest.height, accuracy: 1)
         // The keyboard accessibility frame excludes the prediction strip. Measure the system keyboard notification’s screen frame.
         // The pill is 46 points high and stands 12 over the keyboard, as in the owner's reference picture (2026-12-19).

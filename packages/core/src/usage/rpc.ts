@@ -26,6 +26,7 @@ export function usageMethods(deps: { ledger: UsageLedger; /** This environment's
         from: q.from, to: q.to, groupBy: q.groupBy,
         ...(q.bot === undefined ? {} : { bot: q.bot }),
         ...(q.session === undefined ? {} : { session: q.session }),
+        ...(q.timeZone === undefined ? {} : { timeZone: q.timeZone }),
       }),
     })),
   };
@@ -75,6 +76,7 @@ export async function planReadings(deps: { readers: PlanReaders; computer(): str
         usedPercent: Math.min(1000, Math.max(0, w.usedPercent)),
         ...(w.resetsAt === undefined ? {} : { resetsAt: Math.max(0, Math.round(w.resetsAt)) }),
         readAt: Math.max(0, Math.round(readAt)),
+        ...(r.note === undefined ? {} : { note: r.note.slice(0, 200) }),
       });
     }
   }

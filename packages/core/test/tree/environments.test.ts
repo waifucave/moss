@@ -122,7 +122,9 @@ describe("list_environments", () => {
       expect(idOf(beta)).toHaveLength(8);
       // The same fields as plain text for the model.
       const text = (await s.tool("list_environments")).text;
-      expect(text).toContain(`- environment_id: ${idOf(beta)}\n  name: Beta\n  description: Beta · ${label} · headless\n  kind: headless\n  os: ${os}\n  list_index: 1\n  status: online\n  selected_for_turn: false\n  session_start: false`);
+      expect(text.split("\n").slice(0, 3)).toEqual(["environments:",
+        `- environment_id: ${idOf(alpha)} · name: Alpha · kind: headless · os: ${os} · list_index: 0 · status: attached · selected_for_turn: true · session_start: true`,
+        `- environment_id: ${idOf(beta)} · name: Beta · kind: headless · os: ${os} · list_index: 1 · status: online`]);
     } finally {
       await driver.stop();
     }
@@ -168,7 +170,7 @@ describe("attach_environment", () => {
       const r = await session(driver).tool("attach_environment", { environment_id: "Beta", folder: "proj" });
       expect(r.isError).toBe(false);
       expect(r.fields).toEqual({ environment_id: idOf(beta), status: "attached", workspace_roots: ["home/Beta/proj"], persists_across_turns: true });
-      expect(r.text).toContain("until attach_environment is called again");
+      expect(r.text).toEndWith("starting in home/Beta/proj. The files of Alpha, where this session runs, are home/Alpha/….");
     } finally {
       await driver.stop();
     }

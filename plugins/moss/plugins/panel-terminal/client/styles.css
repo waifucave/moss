@@ -145,6 +145,7 @@
   font-size: var(--moss-font-size-caption);
 }
 
+.cl-term__hint[data-about="away"],
 .cl-term__screen:focus ~ .cl-term__hint[data-about="console"],
 .cl-term__screen[data-keys]:focus ~ .cl-term__hint {
   display: block;

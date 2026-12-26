@@ -251,6 +251,8 @@ export function offlineLine(computer: string): string {
 export interface SessionMounts {
   /** Whether a live folder can be had on this computer at all (the prompt is keyed on it). */
   canMount(): boolean;
+  /** Why none can be had here now, in words the bot can pass on; undefined where one can. */
+  whyNone?(): string | undefined;
   /** Before a Bash or PowerShell command of `session` that runs here, or a file tool on a live folder's own path
    *  (`forFileTool`: no command runs, so no "ended during this command" word follows it): its scratch folder's places
    *  made, or waited for while they are being made or ended and then made again (never throws). */
@@ -299,6 +301,11 @@ export class MountManager implements SessionMounts {
   canMount(): boolean {
     const s = this.#o.support();
     return "scope" in s && (s.scope === "command" || this.#sessionAllowed());
+  }
+
+  whyNone(): string | undefined {
+    const s = this.#o.support();
+    return "none" in s ? s.none : undefined;
   }
 
   /** THE HARD GUARD (the security review's conditions 1 and 2): a session-scoped mount sits inside the bot's own

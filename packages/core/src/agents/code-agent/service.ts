@@ -104,6 +104,8 @@ export class CodeAgentService {
   readonly #relays = new Map<number, Relay>();
   /** Connections whose session is being opened: reserved before the first await, so a second open can't slip in. */
   readonly #opening = new Set<number>();
+  /** The endings under way: a relay leaves `#relays` as its own begins. */
+  readonly #endings = new Set<Promise<void>>();
   #ownSeq = 0;
 
   constructor(o: CodeAgentServiceOptions) {
@@ -184,9 +186,11 @@ export class CodeAgentService {
   }
 
   /** MOSS is stopping: every relayed session ends, its client's connection with it (INT, #292 review S4: the daemon
-   *  closes the server's doors before the agents, so a connection's own close never reaches this). */
+   *  closes the server's doors before the agents, so a connection's own close never reaches this). One whose ending had
+   *  begun by itself is waited for too: after this none is left. */
   async closeAll(reason = "MOSS is stopping"): Promise<void> {
-    await Promise.all([...this.#relays.values()].map((relay) => this.#close(relay, reason)));
+    for (const relay of [...this.#relays.values()]) void this.#close(relay, reason);
+    await Promise.all(this.#endings);
   }
 
   /** The connections that relay a session (for the endpoint's refusals). */
@@ -360,9 +364,16 @@ export class CodeAgentService {
     };
   }
 
+  /** Ends the relay once. A second call answers at once: the ending itself stops the session, whose driver calls this again. */
   async #close(relay: Relay, reason: string, o: { host?: boolean; end?: boolean } = {}): Promise<void> {
     if (relay.closed) return;
     relay.closed = true;
+    const ending = this.#end(relay, reason, o).finally(() => this.#endings.delete(ending));
+    this.#endings.add(ending);
+    await ending;
+  }
+
+  async #end(relay: Relay, reason: string, o: { host?: boolean; end?: boolean }): Promise<void> {
     this.#relays.delete(relay.conn.connId);
     relay.pending.clear();
     await relay.served?.close().catch(() => {});

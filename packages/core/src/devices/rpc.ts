@@ -355,7 +355,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
 
   /** A change made here: at once from the person's own terminal with none of their apps or phones connected, else once its card is answered. */
-  const confirmed = async (ctx: MethodContext, run: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
+  const confirmed = async (ctx: MethodContext, change: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
+    // Applied is what the drive holds.
+    const run = async (): Promise<void> => { await change(); await registry.kept(); };
     if (inTerminal(ctx) && deps.personAt?.() !== true) {
       await run();
       return { applied: true };
@@ -390,7 +392,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
       const removedHere = (deps.oneGroup?.removedHere() ?? []).filter((d) => d.phoneParent === undefined);
+      const unconfirmed = registry.unconfirmed().slice(0, 64);
       return {
+        ...(unconfirmed.length > 0 ? { unconfirmed: unconfirmed.map((d) => ({ id: d.id, name: d.name, kind: d.kind, runsCore: false, online: false, isThis: false, isMain: false, addedAt: d.addedAt })) } : {}),
         ...(removedHere.length > 0 ? { removedHere: removedHere.map((d) => deviceView({ ...d, addedAt: registry.get(d.id)?.addedAt ?? 0, addedBy: "group" }, self, undefined)) } : {}),
         devices: registry.list().filter((d) => !d.phoneParent && registry.phoneFamily(d.id)[0] === d.id).map((d) => ({
           ...listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self), (id) => deps.oneGroup?.seen?.(id) ?? {}),
@@ -429,6 +433,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!verifyEd25519(other, samePhoneBytes(registry.self().id, a.id, b), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
       try {
         await deps.oneGroup.samePhone(a.id, b);
+        await registry.kept();
       } catch (e) {
         if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
         throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
@@ -446,6 +451,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!verifyEd25519(key, replacesPhoneBytes(registry.self().id, now.id, old), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
       try {
         await deps.oneGroup.replacesPhone(old, now.id);
+        await registry.kept();
       } catch (e) {
         if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
         throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
@@ -506,6 +512,13 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.deviceRevoke.name]: handler(M.deviceRevoke, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "revoke a device");
+      // One that is only named in the list (`unconfirmed`) has no link to cut and nothing at a service: taken out of it, asked as any other.
+      const odd = registry.get(p.id) === undefined ? registry.unconfirmed().find((x) => x.id === p.id) : undefined;
+      if (odd !== undefined) {
+        return confirmed(ctx, () => { registry.forgetUnconfirmed(odd.id); }, changeCard({ title: "Remove a device?", does: `take ${nameInLine(odd.name) ?? "this device"} out of the list of your devices`, acts: nameInLine(odd.name) === undefined ? ["detail"] : [], ...askedFrom(ctx) }, "device-revoke", verbs("Remove", "Keep"), "Remove a device?", "It isn't let in now", [
+          { label: "The device", value: odd.name, name: true }, { label: "What it is", value: deviceKindWords(odd.kind) },
+        ], undefined, ctx.caller.kind === "user" && ctx.caller.device !== undefined ? { askedBy: ctx.caller.device } : { thisOnly: true }));
+      }
       const d = registry.get(p.id);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
@@ -903,8 +916,10 @@ export function devicesEvents(
   const self = deps.registry.self().id;
   const offs: Unsubscribe[] = [];
   offs.push(deps.registry.watch((c) => {
-    if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
-    else emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
+    deps.registry.whenKept(() => {
+      if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
+      else if (deps.registry.get(c.device.id)?.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
+    });
   }));
   offs.push(deps.transport.watch((link) => {
     emit({ type: "link_changed", ts: ts(), link });

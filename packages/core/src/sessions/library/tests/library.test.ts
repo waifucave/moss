@@ -134,3 +134,12 @@ test("thousands of files come in pages, each once, while the engine does other t
   expect((await l.list({ query: "file-49-199" })).items.map((f) => f.name)).toEqual(["file-49-199.md"]);
   expect(longest).toBeLessThan(1_000);
 }, 30_000);
+
+test("a word finds the files of a bot by its name too, together with words of the file's own", async () => {
+  const { library } = set([]);
+  const kept = (id: string, name: string, bot: string, at: number) => ({ id, name, sha: id, by: "agent", at, size: 1, bot });
+  const l = library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip plan.pdf", "b1", 3), kept("file_2", "Budget.xlsx", "b1", 2), kept("file_3", "Juniper berries.jpg", "b2", 1)] as never }), botName: (id) => ({ b1: "Juniper", b2: "Wren" })[id] } });
+  await settled(l);
+  const names = async (query: string) => (await l.list({ query })).items.map((i) => i.name);
+  expect([await names("juniper"), await names("Juniper plan"), await names("wren")]).toEqual([["Trip plan.pdf", "Budget.xlsx", "Juniper berries.jpg"], ["Trip plan.pdf"], ["Juniper berries.jpg"]]);
+});

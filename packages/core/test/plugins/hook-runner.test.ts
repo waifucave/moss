@@ -28,6 +28,9 @@ function runnerWritingTo(dir: string): { runner: HookRunner; writable: string } 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Time enough for the hook to have begun: what is checked is that a running one is ended. (On a Mac a hook's first line can come after more than 100 ms.) */
+const STARTED_MS = 1_000;
+
 describe("HookRunner.run", () => {
   test("(a) exit-0 script echoing stdout → ok, stdout captured", async () => {
     const runner = new HookRunner();
@@ -58,20 +61,20 @@ describe("HookRunner.run", () => {
     expect(result.reason).toBe("boom");
   });
 
-  test("(d) sleeping script + timeoutMs 100 → timeout in ~100ms, process is actually dead", async () => {
+  test("(d) a sleeping script past its timeoutMs → timeout well before it ends, process is actually dead", async () => {
     const dir = tmpDir();
     const { runner, writable } = runnerWritingTo(dir);
     const pidFile = join(writable, "pid");
     const start = Date.now();
     const result = await runner.run(
-      mkSpec({ cwd: dir, command: `echo $$ > "${pidFile}"; sleep 5`, timeoutMs: 100 }),
+      mkSpec({ cwd: dir, command: `echo $$ > "${pidFile}"; sleep 5`, timeoutMs: STARTED_MS }),
       mkPayload(),
     );
     const elapsed = Date.now() - start;
 
     expect(result.status).toBe("timeout");
     // Resolved well before the 5s sleep would have ended — proves the timer won the race. (Bounded at 4s, not near
-    // 100 ms: a loaded machine delays the timer and the spawn; only the sleep running out would mean a lost race.)
+    // the timeout: a loaded machine delays the timer and the spawn; only the sleep running out would mean a lost race.)
     expect(elapsed).toBeLessThan(4000);
 
     // Poll (bounded, short interval) that the spawned shell's own pid is no longer alive — proves
@@ -160,14 +163,14 @@ describe("HookRunner.run", () => {
   // (harmless), but `sleep 30` specifically collides with the literal `pgrep -f 'sleep 30'` orphan
   // check in test/agent/tools-bash.test.ts, so a longer-but-distinct duration avoids cross-file flakes.
   test(
-    "(j) C2: SIGTERM-ignoring hook (trap '' TERM; sleep 2) + timeoutMs ~100 → timeout resolves promptly via SIGKILL, child is dead",
+    "(j) C2: SIGTERM-ignoring hook (trap '' TERM; sleep 10) past its timeoutMs → timeout resolves promptly via SIGKILL, child is dead",
     async () => {
       const dir = tmpDir();
       const { runner, writable } = runnerWritingTo(dir);
       const pidFile = join(writable, "pid");
       const start = Date.now();
       const result = await runner.run(
-        mkSpec({ cwd: dir, command: `trap '' TERM; echo $$ > "${pidFile}"; sleep 10`, timeoutMs: 100 }),
+        mkSpec({ cwd: dir, command: `trap '' TERM; echo $$ > "${pidFile}"; sleep 10`, timeoutMs: STARTED_MS }),
         mkPayload(),
       );
       const elapsed = Date.now() - start;

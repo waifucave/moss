@@ -3,6 +3,7 @@
 // card's id, its bot and its kind; never its words, which live in the frame alone. A press on its buttons is judged
 // by MOSS's main process (press.ts), not here. No filter, opacity or transform touches the frame (they read as hidden).
 import { useEffect, useRef, useState } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge } from "../bridge";
 import type { CardRow } from "../../shared/view";
 
@@ -14,18 +15,19 @@ export const CARD_SHORT_HEIGHT = 120;
 export const CARD_SMALL_HEIGHT = 96;
 export const startHeight = (card: { small?: true; short?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : card.short === true ? CARD_SHORT_HEIGHT : CARD_DEFAULT_HEIGHT);
 
-export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
+export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands in the message box, which has become it. */ boxed?: boolean; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [painted, setPainted] = useState(false);
   const [measured, setMeasured] = useState(false);
   const [height, setHeight] = useState(props.height ?? startHeight(props.card));
   const [said, setSaid] = useState<string | undefined>(undefined);
+  const place = props.boxed === true ? "box" as const : props.bare === true ? "bell" as const : undefined;
   useEffect(() => {
     let live = true;
-    void bridge().cardFrame(props.card.id).then((url) => { if (live) setSrc(url); });
+    void bridge().cardFrame(props.card.id, place).then((url) => { if (live) setSrc(url); });
     const offPaint = bridge().onCardPaint?.(id => { if (id === props.card.id) setPainted(true); });
-    const off = bridge().onCardHeight((id, h) => {
-      if (id === props.card.id) { setHeight(h); setMeasured(true); }
+    const off = bridge().onCardHeight((id, h, at) => {
+      if (id === props.card.id && at === place) { setHeight(h); setMeasured(true); }
     });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
     const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
@@ -37,23 +39,36 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
   // clips the top of the iframe to expose the footer, so the frame cannot
   // establish that its controls are unobstructed. Keep the header outside
   // the frame and let the sealed page scroll under its sticky actions.
-  const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
-    : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - ITEM_EXTRA)));
+  const fit = place !== undefined && !props.card.own ? Math.min(height, Math.max(120, Math.floor((props.room ?? 540) - 32))) : props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
+    : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - extraOf(props.card))));
+  // Behind the bell it stands in the line it was opened from; the conversation under it stays as it is.
   return (
-    <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
+    <div className={props.boxed === true ? "box-card" : props.bare === true ? "bell-card" : "card"} data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} aria-label="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}
       {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{`${props.card.away} can't be reached now. You can answer once it is back.`}</p> : null}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
+      {props.card.session !== undefined ? <CardSession session={props.card.session} /> : null}
     </div>
   );
+}
+
+/** Under a coding agent's card: what opens the agent's session, in MOSS Code. The card itself stays as it is. */
+function CardSession({ session }: { session: string }) {
+  const [now, setNow] = useState<"opening" | "failed">();
+  return <button type="button" className="card__session" disabled={now === "opening"} onClick={() => {
+    setNow("opening");
+    void (bridge().openCodingSession?.(session) ?? Promise.resolve(false)).then((ok) => setNow(ok ? undefined : "failed"), () => setNow("failed"));
+  }}>{now === "opening" ? "Opening MOSS Code" : now === "failed" ? "Couldn’t open MOSS Code." : "Open its session"}<MossIcon name="open" size={14} /></button>;
 }
 
 /** The conversation kept in view above the strip until a card is opened (the css says the same on `.messages`: `min-height: 120px`). */
 export const CONVERSATION_FLOOR = 120;
 /** What one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
 const ITEM_EXTRA = 41;
+/** The same with the line that opens a coding agent's session (its 25 px and the 8 px over it). */
+const extraOf = (card: { session?: string }): number => ITEM_EXTRA + (card.session !== undefined ? 33 : 0);
 /** The room when the column cannot be measured (no layout): the window's height less a bar, a one-line composer, the strip's own padding and the floor. */
 const UNMEASURED_ABOVE = 64 + 88 + 22 + CONVERSATION_FLOOR;
 
@@ -79,7 +94,7 @@ export function measureRoom(strip: HTMLElement): number | undefined {
 
 /** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
  *  of the strip's room. A card whose frame has not reported is counted at the height it is drawn at (CARD_DEFAULT_HEIGHT). The keeper is always whole. */
-export function wholeCards(cards: readonly { id: string; small?: true }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
+export function wholeCards(cards: readonly { id: string; small?: true; session?: string }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
   const whole = new Set<string>();
   let used = 0;
   let full = false;
@@ -87,9 +102,9 @@ export function wholeCards(cards: readonly { id: string; small?: true }[], keepe
   for (const c of order) {
     const h = heights[c.id] ?? startHeight(c);
     // The cards after the keeper are taken in order and stop at the first that does not fit: a later card never stays whole beside a folded earlier one.
-    if (c.id === keeper || (!full && used + h + ITEM_EXTRA <= room)) {
+    if (c.id === keeper || (!full && used + h + extraOf(c) <= room)) {
       whole.add(c.id);
-      used += h + ITEM_EXTRA;
+      used += h + extraOf(c);
     } else full = true;
   }
   return whole;

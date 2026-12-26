@@ -1,18 +1,20 @@
 /* MOSS Code's transcript: its measures, laid over the conversation's own styles (styles.css). A file of its own because MOSS's window
    takes styles.css whole for its bubbles and keeps its look; nothing here reaches it. The sizes are the owner's reference of
-   2026-12-22, in points. The person's colour (`--cl-person`, set by the window) is on what moves and nowhere else. */
+   2026-12-22, in points. The person's colour (`--cl-person`, set by the window) marks activity and the reminder. */
 
 /* The column: 768 with the box. Boxes (a code block, a bubble) start 16 inside it, prose and rows 20. */
 .cl-conv__column {
   --cl-text-inset: 4px;
   max-width: 768px;
-  padding-inline: 16px;
+  /* A conversation begins 48 under the bar. */
+  padding-top: calc(var(--cl-inset-top, 0px) + 48px);
+  padding-inline: var(--cl-prose-edge, 16px);
 }
 
 @container style(--cl-dock-measured: yes) {
   .cl-conv__column {
     max-width: none;
-    padding-inline: 16px;
+    padding-inline: var(--cl-prose-edge, 16px);
   }
 }
 
@@ -21,20 +23,30 @@
   margin-top: -4px;
 }
 
-/* Under an answered card, and over the line that says it waits for the person, stands a little more room (38 and 48 to the row's middle). */
-.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) {
-  margin-top: 10px;
+/* A step's row under words stands a little lower (40 to its middle), and so do the words under steps that are open (31 to theirs). */
+.cl-conv__unit[data-unit="bot"] + .cl-conv__unit[data-unit="tools"] {
+  margin-top: 2px;
+}
+
+.cl-conv__unit[data-unit="tools"]:has(.cl-conv-tools[data-open]) + .cl-conv__unit[data-unit="bot"] {
+  margin-top: 3px;
+}
+
+/* Under an answered card, and over the line that says it waits for the person, stands a little more room (42 and 48 to the row's middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-answered) + .cl-conv__unit {
+  margin-top: 14px;
 }
 
 .cl-conv-working[data-phase="asks"] {
-  /* Amber in dark too, where the theme's own is a pale yellow. */
-  --cl-needs: light-dark(var(--moss-color-attention-text), color-mix(in oklch, var(--moss-color-attention-text) 64%, var(--moss-color-danger)));
+  --cl-needs: var(--moss-color-attention-text);
+  /* The ringed dot is a softer orange in dark than the words beside it. */
+  --cl-needs-dot: light-dark(var(--moss-color-attention-text), color-mix(in srgb, color-mix(in srgb, var(--moss-color-attention) 72%, var(--moss-color-danger)) 86%, var(--moss-color-text)));
   margin-top: 8px;
 }
 
 /* Right under its card, nearer (34 to its middle). */
 .cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-working[data-phase="asks"] {
-  margin-top: -1px;
+  margin-top: 6px;
 }
 
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
@@ -58,6 +70,10 @@
 .cl-conv__column .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
   box-sizing: border-box;
   max-width: 680px;
+}
+
+.cl-conv__column .cl-conv-md > :is(p, blockquote):not(:last-child) {
+  margin-bottom: 11px;
 }
 
 .cl-conv__column .cl-conv-md :is(strong, b, th) {
@@ -86,6 +102,11 @@
 
 .cl-conv__column .cl-conv-md > :is(ul, ol):not(:last-child) {
   margin-bottom: 22px;
+}
+
+/* The transcript's own rule for buttons gives them the page's size; these stand in small words. */
+.cl-conv__column :is(.cl-conv-user__cancel, .cl-conv-user__send, .cl-conv-started__row, .cl-conv-link-button) {
+  font-size: var(--moss-font-size-control);
 }
 
 /* The person's message. */
@@ -144,11 +165,10 @@
 
 .cl-conv__column .cl-conv-bot__actions {
   align-items: center;
-  gap: 2px;
+  gap: 0;
   height: 24px;
-  margin: 8px 0 0;
-  /* The first drawing starts where the words start. */
-  padding-left: calc(var(--cl-text-inset) - 4px);
+  /* The first drawing starts where the words start: 12 wide in the middle of its 24. */
+  margin: 8px 0 0 -2px;
 }
 
 .cl-conv__column .cl-conv-bot__time {
@@ -320,6 +340,20 @@
   cursor: default;
 }
 
+/* The small arrow after a row's words: 4 by 7, drawn as strongly as the words, 8 after them. */
+.cl-conv__column .cl-conv-chevron {
+  margin-left: -2px;
+}
+
+.cl-conv__column .cl-conv-chevron > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.cl-conv__column .cl-conv-chevron > svg[data-moss-icon][width] path {
+  stroke-width: 2.4;
+}
+
 /* A run that looked at pictures shows them at the row's end, where the boxes end. */
 .cl-conv__column .cl-conv-tools:has(> .cl-conv-tools__pictures) {
   display: flex;
@@ -472,18 +506,26 @@ button.cl-conv-working__beside:hover {
   flex: none;
   width: 15px;
   height: 15px;
-  border: 1.5px solid var(--cl-needs);
+  margin: 0 4px 0 2.5px;
+  border: 1.5px solid var(--cl-needs-dot);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--cl-needs) 0 4.5px, transparent 5px);
+  background: radial-gradient(circle, var(--cl-needs-dot) 0 4.5px, transparent 5px);
 }
 
 .cl-conv-needs {
-  margin-right: 6px;
-  padding: 1px 8px;
+  /* 115 by 22, 6 after the dot. */
+  margin: 0 6px 0 -3px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: light-dark(color-mix(in srgb, var(--cl-needs) 14%, transparent), color-mix(in srgb, var(--cl-needs) 8%, transparent));
   color: var(--cl-needs);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 16px;
+}
+
+.cl-conv-needs ~ .cl-conv-working__beside {
+  font-variant-numeric: tabular-nums;
 }
 
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. Its lines are hardly there, as in the owner's pictures
@@ -668,9 +710,11 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-danger);
 }
 
-.cl-conv-shell .cl-conv-copy {
+.cl-conv__column .cl-conv-shell .cl-conv-copy {
   flex: none;
   padding: 2px;
+  /* As strong as the words it copies. */
+  color: var(--moss-color-text);
 }
 
 .cl-conv-shell .cl-conv-copy__label {
@@ -788,9 +832,31 @@ button.cl-conv-working__beside:hover {
   padding-inline: var(--cl-text-inset);
 }
 
+/* What another agent wrote, opened: over the whole width, its lines a little further apart, its marks nearer their words (the owner's picture 140). */
+.cl-conv__column .cl-conv-folded__body .cl-conv-md {
+  line-height: 1.5;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  max-width: none;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md :is(ul, ol) {
+  padding-left: 34px;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md li {
+  padding-left: 4px;
+}
+
 .cl-conv__column .cl-conv-cut__foot .cl-conv-link-button {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-cut__foot .cl-conv-link-button {
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-caption);
 }
 
 .cl-conv__column .cl-conv-cut__foot .cl-conv-link-button:hover {
@@ -815,11 +881,11 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-danger);
 }
 
-/* A code block: hardly lifted from the page, its language in grey, no line under it. */
+/* A code block: hardly lifted from the page, a fine rim around it, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
   max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  border: none;
+  border: 0.5px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
@@ -836,8 +902,156 @@ button.cl-conv-working__beside:hover {
   line-height: 1.68;
 }
 
-.cl-conv__column .cl-conv-code:not(:hover, :focus-within) .cl-conv-copy:not([data-copied]) {
+.cl-conv__column .cl-conv-code:not(:hover, :focus-within, [data-line]) .cl-conv-copy:not([data-copied]) {
   color: transparent;
+}
+
+/* A command of one line: no name over it. The full width, the line whole (it wraps before the buttons, so nothing of what a press runs is out of sight), Run
+   and Copy always there, on its first line. */
+.cl-conv-code__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.cl-conv__column .cl-conv-code[data-line] {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  width: auto;
+}
+
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-code__bar {
+  flex: none;
+  min-height: 0;
+  padding: 9px 7.5px 0 8px;
+}
+
+.cl-conv__column .cl-conv-code[data-line] :is(.cl-conv-code__lang, .cl-conv-copy__label) {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-code__pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 11.5px 0 11.5px 16.5px;
+  font-size: var(--moss-font-size-code);
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv__column .cl-conv-code[data-line] :is(.cl-conv-copy, .cl-conv-action),
+.cl-conv-shell__under > .cl-conv-action {
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-conv-shell__under > .cl-conv-action {
+  flex: none;
+  margin: -2.5px 0;
+}
+
+.cl-conv-code__acts .cl-conv-action[data-run="running"] {
+  background: transparent;
+  cursor: default;
+}
+
+/* It turns twelve steps a second, no more: what is drawn over it is drawn anew with each. */
+.cl-conv-shell__turn {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--moss-color-hairline-raised);
+  border-top-color: var(--moss-color-text-secondary);
+  border-radius: var(--moss-radius-round);
+  animation: cl-conv-turn 1s steps(12, end) infinite;
+}
+
+@keyframes cl-conv-turn {
+  to { transform: rotate(1turn); }
+}
+
+/* What its terminal says last, close under the block, as wide and with the same rim, with the way there at its corner. */
+.cl-conv-shell__under {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
+  padding: 3.5px 7.5px 3.5px 16.5px;
+  border: 0.5px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
+}
+
+.cl-conv-shell__lines {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cl-conv-shell__screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(8 * 19px);
+  margin: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-secondary);
+  font-family: var(--moss-font-mono);
+  font-size: var(--moss-font-size-code);
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-shell__screen code {
+  font: inherit;
+}
+
+.cl-conv-shell__screen [data-style="error"] { color: var(--moss-color-danger); }
+.cl-conv-shell__screen [data-style="warning"] { color: var(--moss-color-attention-text); }
+.cl-conv-shell__screen [data-style="success"] { color: var(--moss-color-success); }
+.cl-conv-shell__screen [data-style="prompt"] { color: var(--moss-color-accent-text); }
+.cl-conv-shell__screen [data-style="dim"] { color: var(--moss-color-text-muted); }
+.cl-conv-shell__screen [data-style="bold"] { color: var(--moss-color-text); font-weight: var(--moss-font-weight-semibold); }
+.cl-conv-shell__screen [data-style="link"] { text-decoration: underline; }
+
+.cl-conv-shell__end {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  line-height: 19px;
+}
+
+.cl-conv-shell__under[data-state="failed"] .cl-conv-shell__end {
+  color: var(--moss-color-danger);
+}
+
+.cl-conv-shell__type {
+  display: block;
+  width: fit-content;
+  margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
+  padding: 0 9px;
+  min-height: 28px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+}
+
+.cl-conv-shell__type:hover {
+  background: var(--moss-color-hover);
 }
 
 .cl-conv-code [data-code="keyword"], .cl-conv-command [data-code="keyword"] { color: var(--moss-plugin-moss-code-keyword); }
@@ -846,12 +1060,66 @@ button.cl-conv-working__beside:hover {
 .cl-conv-code [data-code="call"], .cl-conv-command [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
 .cl-conv-code [data-code="type"], .cl-conv-command [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
 .cl-conv-code [data-code="comment"], .cl-conv-command [data-code="comment"] { color: var(--moss-color-text-muted); }
+.cl-conv__column .cl-conv-code [data-strong] { font-weight: 700; }
 
 /* The way back to the end: round, in the middle, over the end of the transcript. */
 .cl-conv > .cl-conv__footer {
   /* It never takes a row of its own, with or without see-through materials: no line of the transcript is cut for it. */
   height: 0;
   align-items: flex-end;
+}
+
+/* The reminder is centred on the box even when the way down is there. Leave the last line clear at rest. */
+.cl-conv__viewport:has(~ .cl-conv__footer .cl-conv-input) .cl-conv__column {
+  padding-bottom: calc(var(--cl-underlap, 0px) + 48px);
+}
+.cl-conv > .cl-conv__footer:has(.cl-conv-input) {
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.cl-conv__footer:has(.cl-conv-input) .cl-conv__jump {
+  margin-bottom: var(--moss-space-s);
+}
+.cl-conv-input {
+  flex: none;
+  display: flex;
+  margin-bottom: var(--moss-space-s);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+.cl-conv-input button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--moss-space-xl);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cl-conv-input button:hover { background: var(--moss-color-hover); }
+.cl-conv-input__go { padding: 0 var(--moss-space-xs) 0 var(--moss-space-s); }
+.cl-conv-input__dot {
+  width: var(--moss-space-s);
+  height: var(--moss-space-s);
+  border-radius: var(--moss-radius-round);
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+.cl-conv-input__dismiss {
+  width: var(--moss-space-xl);
+  padding: 0;
+  overflow: hidden;
+}
+/* Keep the press target still. The close button is always reachable by keyboard and touch. */
+@media (hover: hover) {
+  .cl-conv-input:is(:hover, :focus-within) { margin-right: calc(0px - var(--moss-space-xl)); }
+  .cl-conv-input:not(:hover, :focus-within) .cl-conv-input__dismiss { width: 0; }
 }
 
 /* The turns' marks at the left edge: nothing at rest; there while the person scrolls, the pointer is near that edge, or the keyboard is on them. */
@@ -1002,8 +1270,77 @@ button.cl-conv-working__beside:hover {
   background: var(--moss-color-hover);
 }
 
+/* A question that is over: its frame barely stands off the page, the answer in a filled row 5 inside it, 44 high for one line and 52 for two,
+   the tick in the middle of it. */
+.cl-conv__column .cl-conv-answered {
+  --cl-answer-ground: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+  padding: 11px 5px 5px;
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+  border: 1px solid light-dark(color-mix(in srgb, var(--moss-color-text) 10%, transparent), color-mix(in srgb, var(--moss-color-text) 5%, transparent));
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+}
+
+.cl-conv-answered__one {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.cl-conv-answered__one > dt {
+  padding: 0 10px 2px;
+  color: var(--moss-color-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-answered__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 16px 6px 10px;
+  border-radius: 12px;
+  background: var(--cl-answer-ground);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-answered__row[data-none],
+.cl-conv-answered__row > .cl-conv-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-answered__row > .cl-conv-icon {
+  flex: none;
+}
+
+.cl-conv-answered__words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cl-conv-answered__words p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-answered__words .cl-conv-cut__fade {
+  background: linear-gradient(to bottom, transparent, var(--cl-answer-ground));
+}
+
 /* A question: one at a time, on the composer's own ground, 480 wide. */
 .cl-conv__column .cl-conv-ask {
+  /* Quiet words are the text's colour let through, so on this lifted ground they are lighter than on the page. */
+  --moss-color-text-muted: var(--cl-quiet-lifted, color-mix(in srgb, var(--moss-color-text) 61%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1012,7 +1349,8 @@ button.cl-conv-working__beside:hover {
   padding: 11px 5px 6px;
   font-size: var(--moss-font-size-control);
   line-height: 20px;
-  border: 1px solid var(--moss-color-hairline-raised);
+  /* A step stronger than a menu's rim in dark, as measured. */
+  border: 1px solid light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-composer-background)));
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
 }
@@ -1027,6 +1365,8 @@ button.cl-conv-working__beside:hover {
 .cl-conv-ask__choices {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
 }
 
 .cl-conv__column .cl-conv-ask__option {
@@ -1035,8 +1375,8 @@ button.cl-conv-working__beside:hover {
   align-items: flex-start;
   gap: 10px;
   width: 100%;
-  min-height: 42px;
-  padding: 7px 10px;
+  min-height: 40px;
+  padding: 6px 10px;
   border: none;
   border-radius: var(--cl-option-radius, var(--moss-radius-medium));
   background: transparent;
@@ -1062,8 +1402,8 @@ button.cl-conv-working__beside:hover {
   width: 28px;
   height: 28px;
   margin-top: 3px;
-  border-radius: var(--moss-radius-small);
-  background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
+  border-radius: var(--moss-radius-medium);
+  background: color-mix(in srgb, var(--moss-color-text) 5.5%, transparent);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -1105,23 +1445,29 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-ask__tag {
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: var(--moss-radius-round);
   background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 18%, transparent);
   color: var(--cl-person-line, var(--moss-color-text));
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-plugin-moss-size-meta);
   font-weight: var(--moss-font-weight-medium);
-  line-height: 17px;
+  line-height: 18px;
 }
 
 .cl-conv-ask__detail {
+  /* Beside a letter an answer's words leave as much room at the row's end as the letter takes at its start. */
+  max-width: 382px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
   line-height: 17px;
 }
 
+.cl-conv-ask__box + .cl-conv-ask__words .cl-conv-ask__detail {
+  max-width: none;
+}
+
 .cl-conv__column .cl-conv-ask__own {
-  padding: 12px 10px;
+  padding: 11.5px 11.5px 11.5px 10px;
   cursor: text;
 }
 
@@ -1129,10 +1475,13 @@ button.cl-conv-working__beside:hover {
   margin-top: 0;
 }
 
+/* The words, and at the end of their line the microphone and the arrow; words that need the whole line have the two under them. */
 .cl-conv-ask__write {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1140,7 +1489,8 @@ button.cl-conv-working__beside:hover {
 .cl-conv-ask__input {
   box-sizing: border-box;
   field-sizing: content;
-  width: 100%;
+  flex: 1 1 auto;
+  max-width: 100%;
   min-height: 28px;
   max-height: 208px;
   padding: 4px 0;
@@ -1153,14 +1503,16 @@ button.cl-conv-working__beside:hover {
   resize: none;
 }
 
-/* The microphone and the arrow, under the words at the row's end: only while the person writes there or something stands there. */
+/* The microphone and the arrow, at the row's end: only while the person writes there or something stands there. */
 .cl-conv-ask__tools {
   display: none;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 28px;
-  margin: 4px 0 -1px;
+  margin-left: auto;
 }
 
 .cl-conv-ask__own:is(:focus-within, [data-selected]) .cl-conv-ask__tools:not(:empty) {
@@ -1226,7 +1578,7 @@ button.cl-conv-working__beside:hover {
   gap: 4px 12px;
   min-height: 28px;
   margin-top: 6px;
-  padding: 0 2px 0 8px;
+  padding: 0 2px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -1308,7 +1660,8 @@ button.cl-conv-working__beside:hover {
    stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
-  border-color: var(--moss-color-hairline);
+  /* Hardly there, as the frames of the steps are. */
+  border-color: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 7%, var(--moss-color-surface)));
   background: var(--moss-color-surface);
 }
 
@@ -1317,7 +1670,19 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__body {
-  margin-top: 3px;
+  gap: 11px;
+  margin-top: 1px;
+}
+
+/* What is asked and the box of what is run stand 16 apart to their lines, the answers 23 under the box, and 16 are left under them; the rim lies
+   around the 480, not in it. */
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
+  margin-inline: -1px;
+  padding-bottom: 16px;
+}
+
+.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__buttons:not(.cl-conv-approval__note + .cl-conv-approval__buttons) {
+  margin-top: 15px;
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
@@ -1402,7 +1767,8 @@ button.cl-conv-working__beside:hover {
 
 /* The files a stretch of steps changed: one box over the column's width, on the page's own ground (the owner's picture of 2026-12-23). */
 .cl-conv-edits {
-  border: 1px solid var(--moss-color-hairline);
+  --cl-edits-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9.5%, var(--moss-color-surface)), var(--moss-color-hairline));
+  border: 1px solid var(--cl-edits-line);
   border-radius: 12px;
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
@@ -1415,7 +1781,7 @@ button.cl-conv-working__beside:hover {
   gap: 8px;
   min-height: 38px;
   padding: 0 8px 0 17px;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: 1px solid var(--cl-edits-line);
 }
 
 .cl-conv-edits__title {
@@ -1596,4 +1962,58 @@ button.cl-conv-started__row:hover {
 
 .cl-conv-started__needs {
   color: var(--moss-color-attention-text);
+}
+
+/* A finished plan: the whole column, what it says as an answer is written, and the person's words and answers under it. */
+.cl-conv__column .cl-conv-plan {
+  max-width: none;
+}
+
+.cl-conv-plan__head {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-plan__text {
+  padding: 4px 8px 8px;
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-conv-plan__text[data-over] {
+  padding: 0 10px;
+  color: var(--moss-color-text-muted);
+}
+
+/* Written as an answer is, its headings too, over the card's whole width. */
+.cl-conv__column .cl-conv-plan__text .cl-conv-md {
+  padding-inline: 0;
+}
+
+.cl-conv__column .cl-conv-plan__text .cl-conv-md > * {
+  max-width: none;
+}
+
+.cl-conv-plan__level {
+  position: relative;
+  margin-inline-end: auto;
+}
+
+.cl-conv-plan__then {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-plan__then:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
 }
