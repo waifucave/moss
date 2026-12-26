@@ -79,24 +79,24 @@ class CommandApprovalTest {
         ), notes.map { it.sentence("Alpha") })
     }
 
-    /**
-     * The desktop window's words (`approvalNote()` in apps/moss/src/main/engine.ts), read from the repository: each of the
-     * phone's sentences must appear there, a `${...}` placeholder standing for any text. Fails when the desktop's words change.
-     */
+    /** Every outcome must still be referenced by approvalNote, with the same English and Japanese sentences. */
     @Test fun eachSentenceIsInTheDesktopsWords() {
-        var dir: File? = File(System.getProperty("user.dir")!!).absoluteFile
-        var file: File? = null
-        while (dir != null && file == null) { File(dir, "apps/moss/src/main/engine.ts").takeIf { it.isFile }?.let { file = it }; dir = dir.parentFile }
-        val whole = (file ?: error("APPROVAL engine.ts was not found above ${System.getProperty("user.dir")}")).readText()
+        val path = "apps/moss/src/main/engine.ts"
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }
+        val whole = File(root, path).readText()
+        val words = DesktopWords(root)
         // Only approvalNote()'s own body: from its `export function` line to the closing brace at the line's start.
         val from = whole.indexOf("export function approvalNote")
         val to = if (from < 0) -1 else whole.indexOf("\n}\n", from)
         assertTrue("APPROVAL approvalNote() was not found in engine.ts", from >= 0 && to > from)
         val desktop = whole.substring(from, to + 3)
         assertEquals(11, CommandApproval.Words.all.size)
-        for (template in CommandApproval.Words.all) {
-            val fragments = template.split(Regex("""\$\{[A-Za-z]+\}""")).filter { it.isNotEmpty() }
-            for (f in fragments) assertTrue("APPROVAL the desktop no longer says \"$f\" (phone sentence: $template)", desktop.contains(f))
+        val names = listOf("running", "allowed", "declined", "finished", "exit", "pause", "stopped", "timedOut", "cutOff", "notRun", "lapsed")
+        assertEquals(names.size, CommandApproval.Words.all.size)
+        for ((key, template) in names.zip(CommandApproval.Words.all)) {
+            val id = "moss.bots.report.$key"
+            assertTrue("APPROVAL $id is not in approvalNote()", desktop.contains("windowText(\"$id\""))
+            words.check(id, template)
             println("APPROVAL parity ok: $template")
         }
     }

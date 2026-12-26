@@ -1,3 +1,5 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "./window-text";
 // The plugin index browser on the runtime: the `main` entry keyed `plugins`. It reads the indexes the user added
 // (`plugin.index.list`) and searches them (`plugin.index.search`) through the core, and installs from one
 // (`plugin.install`, user-only: the `moss` layer's call is the user's, §5.5). An install starts with the plugin's
@@ -58,43 +60,43 @@ async function search(core: TypedCore, query: string) {
 
 /** Where a plugin came from, in words (the Settings page's). */
 export const SOURCES: Record<PluginSummary["source"], string> = {
-  bundled: "Bundled",
-  index: "From the plugin index",
-  npm: "From npm",
-  local: "From a folder",
-  wrapped: "Wrapped by MOSS",
-  dev: "A development folder",
+  get bundled() { return windowText("moss.plugin-index.dynamic.bundled"); },
+  get index() { return windowText("moss.plugin-index.dynamic.index"); },
+  get npm() { return windowText("moss.plugin-index.dynamic.npm"); },
+  get local() { return windowText("moss.plugin-index.dynamic.local"); },
+  get wrapped() { return windowText("moss.plugin-index.dynamic.wrapped"); },
+  get dev() { return windowText("moss.plugin-index.dynamic.dev"); },
 };
 
 /** What each capability lets a plugin do, in plain words, as its OK says (the Settings page's words). */
 const OK_WORDS: Record<string, string> = {
-  "conversation.read": "Reads your bots' conversations",
-  "conversation.post": "Posts notes and messages to bots",
-  "memory.read": "Reads your bots' memories",
-  "bots.read": "Sees your bots",
-  "routines.read": "Sees your routines",
-  "computers.read": "Sees your environments",
-  "computers.control": "Controls the screen and input of your environments",
-  approvals: "Restyles approval cards",
-  files: "Reads and writes files in your folders",
-  terminal: "Runs commands on your environments",
-  browser: "Drives the MOSS Browser",
-  "usage.read": "Reads your usage",
-  "logs.read": "Reads MOSS's logs",
-  "tools.permissions": "Shows and changes what each tool may do",
-  notify: "Sends you notifications",
-  audio: "Can hear your microphone",
-  "devices.read": "Sees your devices",
+  get "conversation.read"() { return windowText("moss.ok.plugin-index.read"); },
+  get "conversation.post"() { return windowText("moss.ok.plugin-index.post"); },
+  get "memory.read"() { return windowText("moss.ok.plugin-index.memory"); },
+  get "bots.read"() { return windowText("moss.ok.plugin-index.bots"); },
+  get "routines.read"() { return windowText("moss.ok.plugin-index.routines"); },
+  get "computers.read"() { return windowText("moss.ok.plugin-index.environments"); },
+  get "computers.control"() { return windowText("moss.ok.plugin-index.control"); },
+  get approvals() { return windowText("moss.ok.plugin-index.approvals"); },
+  get files() { return windowText("moss.ok.plugin-index.files"); },
+  get terminal() { return windowText("moss.ok.plugin-index.terminal"); },
+  get browser() { return windowText("moss.ok.plugin-index.browser"); },
+  get "usage.read"() { return windowText("moss.ok.plugin-index.usage"); },
+  get "logs.read"() { return windowText("moss.ok.plugin-index.logs"); },
+  get "tools.permissions"() { return windowText("moss.ok.plugin-index.permissions"); },
+  get notify() { return windowText("moss.ok.plugin-index.notify"); },
+  get audio() { return windowText("moss.ok.plugin-index.audio"); },
+  get "devices.read"() { return windowText("moss.ok.plugin-index.devices"); },
 };
 
 const PROVENANCE: Record<PluginDetail["provenance"]["by"], string> = {
-  "user-app": "You added it in the app.",
-  "user-terminal": "You added it in your terminal.",
-  bot: "A bot added it with its tools.",
-  migration: "It came over from the old app.",
-  found: "It was found on disk.",
-  bundled: "It ships with MOSS.",
-  plugin: "Another plugin installed it.",
+  get "user-app"() { return windowText("moss.plugin-index.dynamic.byApp"); },
+  get "user-terminal"() { return windowText("moss.plugin-index.dynamic.byTerminal"); },
+  get bot() { return windowText("moss.plugin-index.dynamic.byBot"); },
+  get migration() { return windowText("moss.plugin-index.dynamic.byMigration"); },
+  get found() { return windowText("moss.plugin-index.dynamic.byFound"); },
+  get bundled() { return windowText("moss.plugin-index.dynamic.byMoss"); },
+  get plugin() { return windowText("moss.plugin-index.dynamic.byPlugin"); },
 };
 
 /** MOSS's own tree, whose notices are the app's: never muted (a bundled bot such as `alpha` is, like any plugin). */
@@ -116,7 +118,7 @@ export function iconUrl(id: string, path: string): string | undefined {
 export const NOT_AVAILABLE_YET = "not available in this build yet";
 const isNotYet = (p: Pick<PluginSummary, "state" | "reason">) => p.state === "off" && p.reason === NOT_AVAILABLE_YET;
 
-export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icons: Readonly<Record<string, string>> = {}): InstalledPlugin[] {
+export function toInstalled(plugins: readonly PluginSummary[], lang = windowLanguage(), icons: Readonly<Record<string, string>> = {}): InstalledPlugin[] {
   const named = new Map(plugins.map((p) => [p.id, plain(p.name, lang) || p.id]));
   return plugins.filter((p) => p.parent === undefined).map((p) => {
     const url = icons[p.id] !== undefined ? iconUrl(p.id, icons[p.id]!) : undefined;
@@ -176,7 +178,7 @@ export interface SettingRow {
 
 /** A setting as the detail shows it: a key only as saved or not; a plain one's value in words, and its control when
  *  the page can change it (not a bot's: one value per bot, set in that bot's settings). */
-export function toDetailSetting(s: SettingRow, lang = "en"): DetailSetting {
+export function toDetailSetting(s: SettingRow, lang = windowLanguage()): DetailSetting {
   const title = plain(s.title as never, lang) || s.key;
   if (s.type === "secret") return { key: s.key, title, secret: true, set: s.set === true };
   const value = s.value === undefined || s.value === null ? "" : typeof s.value === "string" ? s.value : JSON.stringify(s.value);
@@ -191,7 +193,7 @@ export function toDetailSetting(s: SettingRow, lang = "en"): DetailSetting {
     }
     : undefined;
   // An enum's value in words is its choice's title.
-  const words = control?.kind === "select" ? control.options.find((o) => o.value === control.value)?.title ?? value : control?.kind === "switch" ? (control.value ? "On" : "Off") : value;
+  const words = control?.kind === "select" ? control.options.find((o) => o.value === control.value)?.title ?? value : control?.kind === "switch" ? (control.value ? windowText("moss.plugin-index.dynamic.on") : windowText("moss.plugin-index.dynamic.off")) : value;
   return { key: s.key, title, secret: false, value: words, ...(control ? { control } : {}), ...(s.asks === true ? { asks: true } : {}) };
 }
 
@@ -202,7 +204,7 @@ export function commandKeys(d: PluginDetail, listed: readonly { name: string; pl
   for (const c of cmds) {
     if (typeof c.name !== "string" || typeof c.key !== "string") continue;
     const st = listed?.find((l) => l.pluginId === d.id && l.name.endsWith(`.${c.name}`))?.keyState;
-    const note = st === undefined ? S.keyOff : st.state === "bound" ? S.keyBound : st.state === "app" ? S.keyApp(st.what ?? "the app") : st.state === "clash" ? S.keyClash(st.with ?? []) : S.keyBare;
+    const note = st === undefined ? S.keyOff : st.state === "bound" ? S.keyBound : st.state === "app" ? S.keyApp(st.what ?? windowText("moss.plugin-index.dynamic.app")) : st.state === "clash" ? S.keyClash(st.with ?? []) : S.keyBare;
     out.push({ name: c.name, key: c.key, bound: st?.state === "bound", note });
   }
   return out;
@@ -223,7 +225,7 @@ function toolGroupsOf(id: string, raw: CoreAnswers["tool.permissions"]): ToolsOf
 export function toDetail(
   d: PluginDetail,
   more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; name?: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; tools?: CoreAnswers["tool.permissions"]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
-  lang = "en",
+  lang = windowLanguage(),
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
   const [base] = toInstalled([{ ...d, parent: undefined } as PluginSummary], lang, icons);
@@ -239,16 +241,16 @@ export function toDetail(
   const oks: string[] = [];
   for (const c of d.capabilities) {
     if (c.startsWith("network:")) continue;
-    oks.push(c.startsWith("call:") ? `Runs ${c.slice(5)}'s commands` : OK_WORDS[c] ?? c);
+    oks.push(c.startsWith("call:") ? windowText("moss.ok.plugin-index.commands", { plugin: c.slice(5) }) : OK_WORDS[c] ?? c);
   }
-  for (const h of d.networkHosts) oks.push(`Reaches ${h}`);
-  if (d.provenance.wrapped?.network === "any") oks.push("Its servers reach any host on the network");
-  for (const r of d.provenance.wrapped?.reads ?? []) oks.push(`Reads ${r}`);
+  for (const h of d.networkHosts) oks.push(windowText("moss.ok.plugin-index.reaches", { host: h }));
+  if (d.provenance.wrapped?.network === "any") oks.push(windowText("moss.ok.plugin-index.anyHost"));
+  for (const r of d.provenance.wrapped?.reads ?? []) oks.push(windowText("moss.ok.plugin-index.reads", { path: r }));
   const description = base!.description ?? (plain(m.description as never, lang) || undefined);
   return {
     ...base!,
     ...(description ? { description } : {}),
-    provenance: d.provenance.wanted === undefined ? PROVENANCE[d.provenance.by] ?? "" : d.provenance.wanted.asked === true ? `${d.provenance.wanted.by} added it because you asked.` : `${d.provenance.wanted.by} asked for it.`,
+    provenance: d.provenance.wanted === undefined ? PROVENANCE[d.provenance.by] ?? "" : d.provenance.wanted.asked === true ? windowText("moss.plugin-index.dynamic.requested", { by: d.provenance.wanted.by }) : windowText("moss.plugin-index.dynamic.wanted", { by: d.provenance.wanted.by }),
     ...(d.okFrom !== undefined ? { okFrom: d.okFrom } : {}),
     oks,
     // Its own tools and its child plugins' (a child's server is a tool the bots get like any other).
@@ -282,8 +284,8 @@ export function toDetail(
 /** "12 min ago" (the Find tab's words). */
 function whenAgo(at: number, now: number): string {
   const minutes = Math.round((now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return windowText("moss.plugin-index.dynamic.justNow");
+  if (minutes < 60) return windowText("moss.plugin-index.dynamic.minutesAgo", { minutes });
   const hours = Math.round(minutes / 60);
   return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }

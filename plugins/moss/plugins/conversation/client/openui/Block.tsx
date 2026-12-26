@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // One `openui-lang` block of a reply, drawn live by OpenUI's Renderer with MOSS's library (`library.tsx`).
 //
 // * While the reply streams, the block draws what has come, as OpenUI's streaming parser allows (`isStreaming`); its
@@ -146,7 +147,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={selected === library ? UI.region : "Interactive reply"} data-live={streaming || undefined} data-accent={accent}
+      <section className="cl-conv-ui" aria-label={selected === library ? UI.region : windowText("moss.conversation.ui.interactiveReply")} data-live={streaming || undefined} data-accent={accent}
         data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
         <BlockContext.Provider value={api}>
           <Renderer.Root response={code} library={selected} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>

@@ -1,7 +1,8 @@
+import { listedWords } from "./listed-words";
 // The settings as rows of the window's search and the composer's menu (`WindowAction`): each page, each setting of this environment on the page that
 // shows it, and the switch between light and dark, which is done at the press. The shell draws the settings' entry with `onActions` for it: nothing
 // shows, and the rows are handed over, again whenever a setting changed.
-import { useCore, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { windowLanguage, useCore, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ListedSetting } from "./door";
@@ -47,7 +48,8 @@ export function settingRows(entries: readonly ListedSetting[], extra: readonly {
   const icon = (section: string) => { const Icon = (SECTION_ICONS as Partial<Record<string, () => React.ReactNode>>)[section]; return Icon === undefined ? {} : { icon: <Icon /> }; };
   const names = new Map<string, string>([...SECTIONS.map((s) => [s, S.section[s]] as const), ...extra.map((x) => [x.id, x.title] as const)]);
   const pages = [...names].map(([id, title]): WindowAction => ({ id: `setting-page:${id}`, title, about: S.title, setting: true, words: ["settings", ...((INDEX as Partial<Record<string, string[]>>)[id] ?? [])], ...icon(id), run: to(id) }));
-  const rows = entries.flatMap((e): WindowAction[] => {
+  const rows = entries.flatMap((entry): WindowAction[] => {
+    const e = listedWords(entry);
     const place = placeOf(e.id, "code");
     const title = names.get(place !== undefined && "page" in place ? place.page : "");
     if (place === undefined || !("page" in place) || title === undefined) return [];
@@ -76,7 +78,7 @@ export function SettingsRows({ navigate, onActions }: { navigate?: Go; onActions
   const darkNow = useSyncExternalStore(onSystem, systemDark);
   const latest = useRef({ navigate, onActions });
   latest.current = { navigate, onActions };
-  const key = JSON.stringify([entries, added, look, darkNow]);
+  const key = JSON.stringify([entries, added, look, darkNow, windowLanguage()]);
   useEffect(() => {
     const go: Go = (route) => latest.current.navigate?.(route);
     const dark = look === "dark" || (look !== "light" && darkNow);

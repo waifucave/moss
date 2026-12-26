@@ -33,7 +33,7 @@ private object WholeWindow : PopupPositionProvider {
 internal fun OverKeys(keyboardTop: Int, onClose: () -> Unit, card: @Composable () -> Unit) {
     Popup(WholeWindow, properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false, clippingEnabled = false)) {
         Box(Modifier.fillMaxSize().testTag("over-keys")) {
-            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClick = onClose).semantics { contentDescription = "Close" })
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClick = onClose).semantics { contentDescription = phoneText("Close") })
             Box(Modifier.layout { measurable, space ->
                 val side = 16.dp.roundToPx()
                 val top = 56.dp.roundToPx()

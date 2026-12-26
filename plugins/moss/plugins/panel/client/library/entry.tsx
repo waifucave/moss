@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 // `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
@@ -324,7 +325,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
         setProblem(undefined);
-        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
       onSession={(id) => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); }}

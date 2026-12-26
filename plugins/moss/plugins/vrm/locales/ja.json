@@ -1,0 +1,19 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.vrm.gettingReady": "{name}を準備中…",
+    "moss.vrm.cantShow": "{name}のアバターを表示できません",
+    "moss.vrm.noWebgl": "この環境では3Dアバターを表示できません。",
+    "moss.vrm.by": "作者：{author}",
+    "moss.vrm.refused.too-large": "アバターファイルが大きすぎて読み込めません。",
+    "moss.vrm.refused.not-glb": "このファイルはVRMモデルではありません。",
+    "moss.vrm.refused.malformed": "アバターファイルが破損しています。",
+    "moss.vrm.refused.not-vrm": "この3DモデルはVRMアバターではありません。",
+    "moss.vrm.refused.unsupported-extension": "このアプリで表示できない要素がモデルに含まれています。",
+    "moss.vrm.refused.external-reference": "モデルが外部のファイルを参照しています。",
+    "moss.vrm.refused.over-budget": "モデルの負荷が高すぎて表示できません。",
+    "moss.vrm.refused.unaccepted-licence": "このモデルにはVRM 1.0で必須のVRM Public License 1.0がありません。",
+    "moss.vrm.refused.unreadable": "アバターファイルを読み込めませんでした。"
+  }
+}

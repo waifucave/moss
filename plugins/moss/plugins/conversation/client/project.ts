@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
 // - the inherited stream (`packages/protocol/src/events.ts`): user_message, turn_started, assistant_delta and
@@ -466,7 +467,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "approval_resolved": {
         // Only an old session from the app MOSS replaces holds these (the archive): no sealed card exists for them, so they read as notes.
         const tool = str(e.toolName);
-        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? "Allowed" : "Denied";
+        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? windowText("moss.conversation.dynamic.allowed") : windowText("moss.conversation.dynamic.denied");
         add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
@@ -512,7 +513,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error" });
+        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error" });
         failedWhy = undefined;
         turn = { running: false };
         break;

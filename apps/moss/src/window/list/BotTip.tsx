@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The small card beside a face the pointer rests on or the keyboard stands on: the bot's name, when it last said something, what it
 // is doing, and its last line. It takes no presses. Every word a bot wrote is drawn as text.
 import { useLayoutEffect, useRef, useState } from "react";
@@ -13,7 +14,7 @@ export function BotTip(props: { id: string; bot: BotRow; waiting: boolean; botsR
     const h = box.current?.offsetHeight ?? 0;
     setTop(Math.max(8, Math.min(window.innerHeight - h - 8, props.y - h / 2)));
   });
-  const line = b.last === undefined ? undefined : `${b.last.from === "user" ? "You: " : ""}${b.last.text}`;
+  const line = b.last === undefined ? undefined : `${b.last.from === "user" ? windowText("moss.bots.named.you") : ""}${b.last.text}`;
   return (
     <div className="bot-tip" role="tooltip" id={props.id} data-bot-tip={b.id} ref={box} style={{ top }}>
       <span className="row__head">
@@ -27,5 +28,5 @@ export function BotTip(props: { id: string; bot: BotRow; waiting: boolean; botsR
 }
 
 export function pausedWords(run: BotsRunRow): string {
-  return `Paused: can't reach ${run.name ?? "your other environment"}`;
+  return run.name === undefined ? windowText("moss.bots.named.paused") : windowText("moss.bots.named.pausedOn", { name: run.name });
 }

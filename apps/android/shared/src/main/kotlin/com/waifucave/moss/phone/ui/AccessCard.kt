@@ -144,8 +144,8 @@ internal fun AccessCard(
                 }
             }
         }
-        val label = if (unlock && quiet && option.id == "no") "Don’t unlock" else Sealed.visible(option.label)
-        val said = Modifier.semantics { contentDescription = if (unlock) label else option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
+        val label = if (unlock && quiet && option.id == "no") phoneText("Don’t unlock") else Sealed.visible(option.phoneLabel)
+        val said = Modifier.semantics { contentDescription = if (unlock) label else option.phoneLabel; stateDescription = if (quiet) phoneText("Refuses this request") else phoneText("Approves this request") }
         val padding = if (unlock) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
         FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet), contentPadding = padding) { Text(label, style = MossType.chat) }
     }
@@ -159,21 +159,21 @@ internal fun AccessCard(
                 for (line in if (about.does == null) about.lines else about.open) Text(Sealed.visible(line), style = MossType.footnote, color = c.quiet)
             }
         }
-        refusal?.let { Text(it, style = MossType.footnote, color = c.quiet) }
+        refusal?.let { Text(phoneText(it), style = MossType.footnote, color = c.quiet) }
         if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(note.text, style = MossType.footnote, color = c.quiet)
+                Text(phoneText(note.text), style = MossType.footnote, color = c.quiet)
             }
-            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.quiet) }
+            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) phoneText("Try again") else phoneText("Dismiss"), color = c.quiet) }
             return@Column
         }
         CardAway(card)
         if (field != null && !LocalEntryCovered.current) key(slot) {
             val name = Sealed.visible(field.computer)
-            val label = "Password for $name"
-            val save = "Keep it on $name for next time"
+            val label = phoneText("Password for {0}", name)
+            val save = phoneText("Keep it on {0} for next time", name)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(label, style = MossType.footnote, color = c.quiet)
                 PrivateKeyField(slot, label, "", Modifier.fillMaxWidth(), showPassword = true, enabled = !busy)
@@ -181,14 +181,14 @@ internal fun AccessCard(
                     Text(save, Modifier.weight(1f), style = MossType.line, color = c.text)
                     SettingsSwitch(keep, !busy, Modifier.testTag("unlock-keep").semantics { contentDescription = save }) { keep = it }
                 }
-                entry.said?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
+                entry.said?.let { Text(Sealed.visible(phoneText(it)), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
             }
         } else if (entry != null && entry.about == null && model != null) {
-            TextButton(onClick = { scope.launch { model.readUnlock(card) } }) { Text("Couldn’t load the request. Try again.") }
+            TextButton(onClick = { scope.launch { model.readUnlock(card) } }) { Text(phoneText("Couldn’t load the request. Try again.")) }
         }
         val toggle: @Composable () -> Unit = {
-            if (rest.isNotEmpty() || (about.does != null && about.lines.isNotEmpty())) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
-                Text(if (rest.isEmpty()) "Details" else "More options", style = MossType.line, color = c.quiet)
+            if (rest.isNotEmpty() || (about.does != null && about.lines.isNotEmpty())) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) phoneText("Shown") else phoneText("Hidden") }) {
+                Text(if (rest.isEmpty()) phoneText("Details") else phoneText("More options"), style = MossType.line, color = c.quiet)
                 Spacer(Modifier.width(4.dp))
                 Icon(if (more) MossIcon.ChevronUp.vector else MossIcon.ChevronDown.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
             }

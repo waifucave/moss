@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // Settings' one way to the engine for what the pages draw from the settings list and its neighbours: the same calls in both apps,
 // over each app's own gate (MOSS Code: apps/desktop/src/main/ui/tree-calls.ts; MOSS: apps/moss/src/main/settings-calls.ts), which
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
@@ -169,12 +170,12 @@ export interface ListedPlugin {
 }
 
 const SOURCES: Record<ListedPlugin["source"], string> = {
-  bundled: "Bundled",
-  index: "From the plugin index",
-  npm: "From npm",
-  local: "From a folder",
-  wrapped: "Wrapped by MOSS",
-  dev: "A development folder",
+  get bundled() { return windowText("moss.settings.dynamic.bundled"); },
+  get index() { return windowText("moss.settings.dynamic.index"); },
+  get npm() { return windowText("moss.settings.dynamic.npm"); },
+  get local() { return windowText("moss.settings.dynamic.local"); },
+  get wrapped() { return windowText("moss.settings.dynamic.wrapped"); },
+  get dev() { return windowText("moss.settings.dynamic.dev"); },
 };
 
 /** The registry's reason for MOSS's own plugin this build can't run yet (the protocol's `NOT_AVAILABLE_YET`; the

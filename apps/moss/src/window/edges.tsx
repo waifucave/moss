@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The side panel's width, and the handle on its edge: the shell's own Divider (MOSS Code's: a circle with two chevrons at the
 // pointer's height, the whole line highlighted, arrows to move it, a double click for the default), drawn with MOSS's colours
 // (window.css). A width a drag or a key press set is kept on this computer (the window's local storage) and the window's CSS
@@ -58,7 +59,7 @@ export function useEdges(): Edges {
   const p = edgeLimits(win, LIST_WIDTH, PANEL_MIN, PANEL_MAX);
   const handles = (panelOpen: boolean) => panelOpen ? (
     <Divider
-      which="panel" className="cl-panel-resizer" label="Resize the side panel" now={panel} min={p.min} max={p.max} grows={-1}
+      which="panel" className="cl-panel-resizer" label={windowText("moss.bots.resizeTheSidePanel")} now={panel} min={p.min} max={p.max} grows={-1}
       from={() => clampWidth(panel, p.min, p.max)} onStart={() => setResizing(true)} onMove={(w) => { now.current = w; setPanel(w); }}
       onEnd={(moved) => { setResizing(false); if (moved) keep(PANEL_KEY, now.current); }}
       onReset={() => { setResizing(false); keep(PANEL_KEY, undefined); setPanel(PANEL_DEFAULT); }}

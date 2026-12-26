@@ -156,8 +156,8 @@ private fun Marked(own: String?, theirs: String?, outgoing: Boolean, modifier: M
         content()
         if (!away && (own != null || theirs != null)) Box(Modifier.matchParentSize()) {
             Row(Modifier.align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd).offset(x = if (outgoing) (-8).dp else 8.dp, y = 14.dp), horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                theirs?.let { ReactionMark(it, "Its reaction: $it") }
-                own?.let { ReactionMark(it, "Your reaction: $it", press) }
+                theirs?.let { ReactionMark(it, phoneText("Its reaction: {0}", it)) }
+                own?.let { ReactionMark(it, phoneText("Your reaction: {0}", it), press) }
             }
         }
     }
@@ -168,7 +168,7 @@ private fun Marked(own: String?, theirs: String?, outgoing: Boolean, modifier: M
 private fun ReactionMark(emoji: String, said: String, press: (() -> Unit)? = null) {
     val c = MossTheme.colors
     Box(Modifier.background(c.background, CircleShape).padding(2.dp).size(30.dp, 26.dp).clip(CircleShape).background(c.cardGround).bubbleRim(CircleShape)
-        .then(if (press != null) Modifier.clickable(role = Role.Button, onClickLabel = "Take it away", onClick = press) else Modifier).semantics { contentDescription = said }.testTag("reaction"), contentAlignment = Alignment.Center) {
+        .then(if (press != null) Modifier.clickable(role = Role.Button, onClickLabel = phoneText("Take it away"), onClick = press) else Modifier).semantics { contentDescription = said }.testTag("reaction"), contentAlignment = Alignment.Center) {
         Text(emoji, fontSize = with(LocalDensity.current) { 15.dp.toSp() }, modifier = Modifier.clearAndSetSemantics { })
     }
 }
@@ -217,7 +217,7 @@ private fun HeldOver(at: Offset, size: IntSize, room: Constraints, outgoing: Boo
             val u = up.value
             val quiet = remember { MutableInteractionSource() }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = ((if (c.dark) 0.48f else 0.28f) * u).coerceIn(0f, 1f)))
-                .clickable(quiet, null, onClick = ::close).semantics { contentDescription = "Close" })
+                .clickable(quiet, null, onClick = ::close).semantics { contentDescription = phoneText("Close") })
             Box(Modifier.offset { IntOffset(lerp(from.x, x, u).roundToInt(), lerp(from.y, y, u).roundToInt()) }
                 .graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = lerp(1f, scale, u); scaleY = scaleX; alpha = if (over) 0f else 1f }
                 // In the room it had, so that every line breaks where it did; taller than the page too.
@@ -236,14 +236,14 @@ private fun HeldOver(at: Offset, size: IntSize, room: Constraints, outgoing: Boo
                 if (link != null) {
                     val context = LocalContext.current; val web = androidx.compose.ui.platform.LocalUriHandler.current
                     FadingText(link.replace(Regex("^https?://"), ""), MossType.footnote, c.quiet, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 9.dp).testTag("held-address"))
-                    HeldAction("Open in browser", MossIcon.Browser) { MarkdownParser.safeLink(link)?.let { runCatching { web.openUri(it) } }; close() }
-                    HeldAction("Copy link", MossIcon.Copy) { copyMessage(context, link, mine = true); close() }
+                    HeldAction(phoneText("Open in browser"), MossIcon.Browser) { MarkdownParser.safeLink(link)?.let { runCatching { web.openUri(it) } }; close() }
+                    HeldAction(phoneText("Copy link"), MossIcon.Copy) { copyMessage(context, link, mine = true); close() }
                 } else {
-                    HeldAction("Reply", MossIcon.Reply) {
+                    HeldAction(phoneText("Reply"), MossIcon.Reply) {
                         reply(y - from.y)
                         if (kept) scope.launch { repeat(3) { withFrameNanos { } }; over = true; close() } else close()
                     }
-                    HeldAction("Copy", MossIcon.Copy) { copy(); close() }
+                    HeldAction(phoneText("Copy"), MossIcon.Copy) { copy(); close() }
                 }
             }
         }
@@ -269,10 +269,10 @@ private fun Reactions(more: Boolean, chosen: String?, showMore: () -> Unit, reac
     val size = with(LocalDensity.current) { 27.dp.toSp() }
     FlowRow(modifier.width(308.dp).height(if (more) 218.dp else 50.dp).shadow(10.dp, shape).background(c.cardGround, shape).bubbleRim(shape).padding(horizontal = 7.dp, vertical = 4.dp).testTag("reactions"), maxItemsInEachRow = 7) {
         for (e in if (more) known else FIRST) Box(Modifier.size(42.dp).clip(CircleShape).background(if (chosen == e) c.text.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(role = Role.Button) { react(e) }.semantics { contentDescription = "React with $e"; selected = chosen == e }, contentAlignment = Alignment.Center) {
+            .clickable(role = Role.Button) { react(e) }.semantics { contentDescription = phoneText("React with {0}", e); selected = chosen == e }, contentAlignment = Alignment.Center) {
             Text(e, fontSize = size, lineHeight = 30.sp, modifier = Modifier.clearAndSetSemantics { })
         }
-        if (!more) Box(Modifier.size(42.dp).clip(CircleShape).clickable(role = Role.Button, onClick = showMore).semantics { contentDescription = "Another reaction" }, contentAlignment = Alignment.Center) {
+        if (!more) Box(Modifier.size(42.dp).clip(CircleShape).clickable(role = Role.Button, onClick = showMore).semantics { contentDescription = phoneText("Another reaction") }, contentAlignment = Alignment.Center) {
             Icon(MossIcon.Smile.vector, null, Modifier.size(24.dp), tint = c.quiet)
         }
     }

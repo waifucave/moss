@@ -16,6 +16,43 @@ export interface StringTable {
 
 export const EMPTY_STRINGS: StringTable = { lang: "en", strings: {} };
 
+// Each layer document has one language. The boot sets it before importing the
+// components. The same document can also have non-React readers (menus, dates
+// and the helpers that build a row). Read on use, never at module evaluation.
+let current = EMPTY_STRINGS;
+
+export function setWindowStrings(table: StringTable): void {
+  current = table;
+}
+
+export function windowLanguage(): string {
+  return current.lang;
+}
+
+/** The English file also types the keys and supplies the fallback in a
+ * standalone component. Keep the original spelling of English numbers. */
+export function windowWords<K extends string>(english: Readonly<Record<K, LocaleValue>>) {
+  return (key: K, params?: Readonly<Record<string, string | number>>): string => {
+    const value = current.strings[key];
+    const lang = value === undefined ? "en" : current.fallback?.[key] ?? current.lang;
+    const entry = value ?? english[key];
+    if (params === undefined || !/^en(?:-|$)/i.test(lang)) return formatString(entry, lang, params);
+    const literal: Record<string, string> = {};
+    for (const [k, v] of Object.entries(params)) literal[k] = String(v);
+    return formatString(entry, lang, literal);
+  };
+}
+
+/** Keep an existing English list's punctuation when the window is English. */
+export function windowList(items: readonly string[], english: string): string {
+  if (/^en(?:-|$)/i.test(current.lang)) return english;
+  try {
+    return new Intl.ListFormat(current.lang).format(items);
+  } catch {
+    return english;
+  }
+}
+
 const plurals = new Map<string, Intl.PluralRules>();
 const numbers = new Map<string, Intl.NumberFormat>();
 

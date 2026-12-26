@@ -77,9 +77,9 @@ internal fun WaitingMessages(messages: List<MessageBox.Waiting>, joins: Boolean,
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 4.dp).testTag("waiting-${m.seq}"), verticalAlignment = Alignment.CenterVertically) {
                     NameText(m.words.replace('\n', ' '), MossType.line, c.text, Modifier.weight(1f))
                     val files = m.images + m.files
-                    if (files > 0) Text(if (files == 1) "1 file" else "$files files", style = MossType.footnote, color = c.secondary, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
-                    LineButton(MossIcon.ArrowUp.vector, if (joins) "Send now" else "Stop and send now") { sendNow(m) }
-                    LineButton(MossIcon.Close.vector, "Take back") { takeBack(m) }
+                    if (files > 0) Text(if (files == 1) phoneText("1 file") else phoneText("{0} files", files), style = MossType.footnote, color = c.secondary, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+                    LineButton(MossIcon.ArrowUp.vector, if (joins) phoneText("Send now") else phoneText("Stop and send now")) { sendNow(m) }
+                    LineButton(MossIcon.Close.vector, phoneText("Take back")) { takeBack(m) }
                 }
             }
         }
@@ -95,7 +95,7 @@ private fun LineButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 @Composable
 internal fun QuietStop(interrupting: Boolean, onClick: () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Stop" }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = phoneText("Stop") }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(36.dp).background(c.text.copy(alpha = 0.08f), CircleShape), contentAlignment = Alignment.Center) {
             if (interrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.text, strokeWidth = 2.dp)
             else Icon(MossIcon.Stop.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
@@ -110,15 +110,15 @@ internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, fill: androidx.c
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     Box {
-        Box(Modifier.size(44.dp).clip(CircleShape).combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = if (joins) "Queue" else null,
+        Box(Modifier.size(44.dp).clip(CircleShape).combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = if (joins) phoneText("Queue") else null,
             onLongClick = if (joins) ({ menu = true }) else null, onClick = { send(false) })
-            .semantics { contentDescription = if (joins) "Send" else "Queue" }.testTag("send-while-working"), contentAlignment = Alignment.Center) {
+            .semantics { contentDescription = if (joins) phoneText("Send") else phoneText("Queue") }.testTag("send-while-working"), contentAlignment = Alignment.Center) {
             Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
                 Icon(MossIcon.ArrowUp.vector, null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
-            DropdownMenuItem({ Text("Queue") }, { menu = false; send(true) }, leadingIcon = { Icon(MossIcon.Clock.vector, null) })
+            DropdownMenuItem({ Text(phoneText("Queue")) }, { menu = false; send(true) }, leadingIcon = { Icon(MossIcon.Clock.vector, null) })
         }
     }
 }

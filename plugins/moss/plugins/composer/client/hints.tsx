@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The grey words of a coding session's empty box: one short hint at a time, of what can be done just now. The next one comes with a moment (the
 // session is opened, a turn begins or ends, the box is empty again after a message that joined a running turn), never by itself.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -14,17 +15,17 @@ export const writtenMod = (key: string, mac = onMac()): string => `${mac ? "\u23
 
 /** What the box shows, its keys drawn as signs, and the whole sentence a screen reader says instead. */
 const hints = (mac: boolean): Readonly<Record<HintId, { shows: ReactNode; says: string }>> => ({
-  commands: { shows: <>Type / for commands</>, says: "Type a slash for commands." },
-  attach: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key><Key>U</Key> to attach files</>, says: `Press ${mac ? "Command" : "Control"} U to attach files.` },
-  rewind: { shows: <>/rewind to take files back</>, says: "Type /rewind to take the files back to how they were before a message." },
-  diff: { shows: <>/diff to see the changes</>, says: "Type /diff to see what changed in the files." },
-  "add-dir": { shows: <>/add-dir for another folder</>, says: "Type /add-dir to let the session work in another folder too." },
-  compact: { shows: <>/compact to make room</>, says: "The context is nearly full. Type /compact to summarize the conversation and make room." },
-  queue: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key>{RETURN} to queue</>, says: `The agent is working. Return sends a message in after its next step, ${mac ? "Command" : "Control"} Return queues it until the turn is over.` },
-  "queue-only": { shows: <>{RETURN} to queue</>, says: "The agent is working. Return queues a message until the turn is over." },
-  btw: { shows: <>/btw to ask on the side</>, says: "Type /btw to ask something on the side while the agent works." },
-  card: { shows: <>Answer the card to go on</>, says: "The agent waits for your answer on the card." },
-  stop: { shows: <><Key>Esc</Key> to stop</>, says: "Press Escape to stop the agent." },
+  commands: { shows: <>{windowText("moss.composer.ui.typeForCommands")}</>, says: windowText("moss.composer.hint.commands") },
+  attach: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key><Key>U</Key> {windowText("moss.composer.ui.toAttachFiles")}</>, says: windowText("moss.composer.hint.attach", { mod: mac ? "Command" : "Control" }) },
+  rewind: { shows: <>{windowText("moss.composer.ui.rewindToTakeFilesBack")}</>, says: windowText("moss.composer.hint.rewind") },
+  diff: { shows: <>{windowText("moss.composer.ui.diffToSeeTheChanges")}</>, says: windowText("moss.composer.hint.diff") },
+  "add-dir": { shows: <>{windowText("moss.composer.ui.addDirForAnotherFolder")}</>, says: windowText("moss.composer.hint.add-dir") },
+  compact: { shows: <>{windowText("moss.composer.ui.compactToMakeRoom")}</>, says: windowText("moss.composer.hint.compact") },
+  queue: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key>{RETURN} {windowText("moss.composer.ui.toQueue")}</>, says: windowText("moss.composer.hint.queue", { mod: mac ? "Command" : "Control" }) },
+  "queue-only": { shows: <>{RETURN} {windowText("moss.composer.ui.toQueue")}</>, says: windowText("moss.composer.hint.queue-only") },
+  btw: { shows: <>{windowText("moss.composer.ui.btwToAskOnTheSide")}</>, says: windowText("moss.composer.hint.btw") },
+  card: { shows: <>{windowText("moss.composer.ui.answerTheCardToGoOn")}</>, says: windowText("moss.composer.hint.card") },
+  stop: { shows: <><Key>Esc</Key> {windowText("moss.composer.ui.toStop")}</>, says: windowText("moss.composer.hint.stop") },
 });
 export const hintOf = (id: HintId, mac = onMac()): { shows: ReactNode; says: string } => hints(mac)[id];
 

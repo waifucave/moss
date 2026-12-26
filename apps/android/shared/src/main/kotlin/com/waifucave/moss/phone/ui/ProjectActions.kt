@@ -35,10 +35,10 @@ internal fun ProjectStartScreen(model: NewSessionModel, sessions: SessionsListMo
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (waiting) CircularProgressIndicator()
-        else AlertDialog(onDismissRequest = { close(null) }, title = { Text("Project created") },
-            text = { Text("The session list hasn’t refreshed yet.") },
-            confirmButton = { TextButton(onClick = { refresh++ }) { Text("Open project") } },
-            dismissButton = { TextButton(onClick = { close(null) }) { Text("Done") } })
+        else AlertDialog(onDismissRequest = { close(null) }, title = { Text(phoneText("Project created")) },
+            text = { Text(phoneText("The session list hasn’t refreshed yet.")) },
+            confirmButton = { TextButton(onClick = { refresh++ }) { Text(phoneText("Open project")) } },
+            dismissButton = { TextButton(onClick = { close(null) }) { Text(phoneText("Done")) } })
     }
 }
 
@@ -50,25 +50,25 @@ internal fun ProjectFields(model: NewSessionModel) {
     val chosen = model.backends.firstOrNull { it.id == model.backend }
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(model.projectName, { model.projectName = it }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("project-name"), label = { Text("Project name") },
+            modifier = Modifier.fillMaxWidth().testTag("project-name"), label = { Text(phoneText("Project name")) },
             isError = model.projectName.trim().length > 120,
-            supportingText = if (model.projectName.trim().length > 120) ({ Text("Use up to 120 characters.") }) else null,
+            supportingText = if (model.projectName.trim().length > 120) ({ Text(phoneText("Use up to 120 characters.")) }) else null,
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Environment", style = MossType.body, color = c.text)
+            Text(phoneText("Environment"), style = MossType.body, color = c.text)
             Spacer(Modifier.width(14.dp))
             NameText(model.hostName, MossType.name, c.secondary, Modifier.weight(1f))
         }
-        Text("To use another paired environment, switch in Settings first.", style = MossType.footnote, color = c.secondary)
+        Text(phoneText("To use another paired environment, switch in Settings first."), style = MossType.footnote, color = c.secondary)
         if (chosen == null) {
-            Text("No installed agents can lead a project here.", style = MossType.line, color = c.secondary)
+            Text(phoneText("No installed agents can lead a project here."), style = MossType.line, color = c.secondary)
         } else {
             Box {
                 Surface(onClick = { expanded = true }, color = c.softButton, shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth().testTag("project-lead")) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Main agent", style = MossType.body, color = c.text)
+                        Text(phoneText("Main agent"), style = MossType.body, color = c.text)
                         AgentMark(chosen.id, 24.dp)
                         NameText(chosen.name, MossType.name, c.text, Modifier.weight(1f))
                         Icon(MossIcon.ChevronDown.vector, null, tint = c.secondary)
@@ -93,13 +93,13 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     if (failed) {
-        AlertDialog(onDismissRequest = close, title = { Text("Couldn’t finish the project") },
-            text = { Text("Stop the main agent or wait until it is done, and check that its environment is on.") },
+        AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t finish the project")) },
+            text = { Text(phoneText("Stop the main agent or wait until it is done, and check that its environment is on.")) },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         return
     }
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("Finish project?") },
-        text = { Text("The main agent stops. Every session stays and goes on by itself.") },
+    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text(phoneText("Finish project?")) },
+        text = { Text(phoneText("The main agent stops. Every session stays and goes on by itself.")) },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 busy = true
@@ -111,7 +111,7 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
                     catch (_: Exception) { failed = true }
                     finally { busy = false }
                 }
-            }) { Text("Finish and keep sessions") }
+            }) { Text(phoneText("Finish and keep sessions")) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Cancel") } })
+        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text(phoneText("Cancel")) } })
 }

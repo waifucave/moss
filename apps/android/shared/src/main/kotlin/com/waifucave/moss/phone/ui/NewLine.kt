@@ -34,7 +34,7 @@ internal fun NewLine() {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("new-line").clearAndSetSemantics { contentDescription = "New"; heading() },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         Wave(colour, { shift.value }, Modifier.weight(1f))
-        Text("New", style = MossType.footnote, color = colour)
+        Text(phoneText("New"), style = MossType.footnote, color = colour)
         Wave(colour, { shift.value }, Modifier.weight(1f))
     }
 }

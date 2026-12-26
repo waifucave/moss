@@ -44,7 +44,7 @@ struct CodePlot: View {
                         .accessibilityLabel("Inspect point")
                 }
                 let p = points[index]
-                let value = p.y.map(VisualWords.number) ?? "Unavailable"
+                let value = p.y.map(VisualWords.number) ?? phoneText("Unavailable")
                 Text(verbatim: [p.label, (xName ?? "x") + " " + VisualWords.number(p.x), (yName ?? "y") + " " + value].compactMap { $0 }.joined(separator: " · "))
                     .monospacedDigit().font(.footnote)
                 if shown.count != points.count { Text("\(points.count - shown.count) missing").font(.caption) }
@@ -80,7 +80,7 @@ struct CWStock: View {
             if sorted.count > 5 {
                 Picker("Range", selection: $recent) { Text("All").tag(false); Text("Last five").tag(true) }.pickerStyle(.segmented)
             }
-            CodePlot(title: title, points: recent ? Array(sorted.suffix(5)) : sorted, yName: "Price", latest: true).id(recent)
+            CodePlot(title: title, points: recent ? Array(sorted.suffix(5)) : sorted, yName: phoneText("Price"), latest: true).id(recent)
             CodeSnapshot(subject: title, time: asOf, source: source)
         }
     }
@@ -111,7 +111,7 @@ struct CWBreakdown: View {
                         }
                     }.frame(height: 160)
                 } else {
-                    Button(ranked ? "Original order" : "Largest first") { ranked.toggle() }.font(.subheadline)
+                    Button(ranked ? phoneText("Original order") : phoneText("Largest first")) { ranked.toggle() }.font(.subheadline)
                 }
                 ForEach(order.indices, id: \.self) { i in
                     let part = order[i]
@@ -120,7 +120,7 @@ struct CWBreakdown: View {
                         Spacer()
                         if let amount = part.amount {
                             Text(verbatim: VisualWords.number(amount) + (pie ? String(format: " · %.1f%%", amount / total * 100) : ""))
-                        } else { Text("Unavailable") }
+                        } else { Text(phoneText("Unavailable")) }
                     }.font(.subheadline).monospacedDigit()
                     if !pie, let amount = part.amount {
                         let lo = min(0, values.min() ?? 0)
@@ -174,7 +174,7 @@ struct CWGrapher: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(0..<count, id: \.self) { i in
                 HStack {
-                    Text(verbatim: ["Solid", "Dashed", "Dotted"][i] + " · y =").font(.footnote)
+                    Text(verbatim: [phoneText("Solid"), phoneText("Dashed"), phoneText("Dotted")][i] + " · y =").font(.footnote)
                     TextField("Expression", text: Binding(get: { equation(i) }, set: { changes[i] = $0 }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
                 }
@@ -209,16 +209,16 @@ struct CWTrajectory: View {
         let distance = v * cos(a * .pi / 180) * time
         let height = rise * rise / 19.62
         VStack(alignment: .leading) {
-            Text(verbatim: "Speed · \(VisualWords.number(v)) m/s")
+            Text(verbatim: phoneText("Speed · {0} m/s", VisualWords.number(v)))
             Slider(value: Binding(get: { v }, set: { velocity = $0 }), in: 1...100, step: 1).accessibilityLabel("Speed")
-            Text(verbatim: "Angle · \(VisualWords.number(a))°")
+            Text(verbatim: phoneText("Angle · {0}°", VisualWords.number(a)))
             Slider(value: Binding(get: { a }, set: { degrees = $0 }), in: 1...89, step: 1).accessibilityLabel("Angle")
             Chart(0...80, id: \.self) { i in
                 let t = Double(i) / 80
                 LineMark(x: .value("Distance", distance * t), y: .value("Height", 4 * height * t * (1-t)))
             }.chartXScale(domain: 0...(v*v/9.81)).chartYScale(domain: 0...(v*v/19.62))
                 .foregroundStyle(Color.primary).frame(height: 170)
-            Text(verbatim: String(format: "Range %.2f m · Peak %.2f m · Flight %.2f s", distance, height, time)).font(.footnote)
+            Text(verbatim: phoneText("Range {0} m · Peak {1} m · Flight {2} s", String(format: "%.2f", distance), String(format: "%.2f", height), String(format: "%.2f", time))).font(.footnote)
         }
     }
 }

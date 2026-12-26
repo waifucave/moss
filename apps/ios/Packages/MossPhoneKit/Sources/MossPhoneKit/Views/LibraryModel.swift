@@ -89,7 +89,7 @@ final class LibraryModel {
             gone.insert(item.id)
             items.removeAll { $0.id == item.id }
             if let said = try? await client.librarySpace() { space = said }
-        } catch { errorText = "It wasn't deleted. Try again." }
+        } catch { errorText = phoneText("It wasn't deleted. Try again.") }
     }
 
     /// It can't be had now: only on an environment that is off, and not on this phone.
@@ -100,12 +100,12 @@ final class LibraryModel {
         if kept.coming[key] != nil || kept.refused[key] != nil, let said = kept.line(key, kept: !item.kept.isEmpty, size: item.size) { return said }
         // The main environment's name stands once, under the list.
         let main = space.map { $0.on.lowercased() == item.on.lowercased() } == true
-        let place = item.kept.first.map(kept.here.contains) == true ? "On this phone" : item.off ? "On \(item.on), which is off" : main ? nil : "On \(item.on)"
-        return [item.attached ? "Sent by you" : item.own ? "Yours" : item.of, place, item.size.map(KeptFiles.words)].compactMap { $0 }.joined(separator: " · ")
+        let place = item.kept.first.map(kept.here.contains) == true ? phoneText("On this phone") : item.off ? phoneText("On {0}, which is off", item.on) : main ? nil : phoneText("On {0}", item.on)
+        return [item.attached ? phoneText("Sent by you") : item.own ? phoneText("Yours") : item.of, place, item.size.map(KeptFiles.words)].compactMap { $0 }.joined(separator: " · ")
     }
     var foot: String? {
         space.map { s in
-            "\(KeptFiles.words(s.bytes)) kept on \(s.on)." + (s.waiting == 0 ? "" : s.waiting == 1 ? " 1 file is still being copied there." : " \(s.waiting) files are still being copied there.")
+            phoneText("{0} kept on {1}.", KeptFiles.words(s.bytes), s.on) + (s.waiting == 0 ? "" : s.waiting == 1 ? phoneText(" 1 file is still being copied there.") : phoneText(" {0} files are still being copied there.", s.waiting))
         }
     }
     static func icon(_ kind: String) -> MossIcon {
@@ -142,6 +142,6 @@ struct AsksBeforeLarge: ViewModifier {
         content.alert("Get it on mobile data?", isPresented: Binding(get: { kept.asks != nil }, set: { _ in }), presenting: kept.asks) { _ in
             Button("Get it") { kept.decide(true) }
             Button("Not now", role: .cancel) { kept.decide(false) }
-        } message: { Text("\($0.name) is \(KeptFiles.words($0.size)).") }
+        } message: { Text(phoneText("{0} is {1}.", $0.name, KeptFiles.words($0.size))) }
     }
 }
