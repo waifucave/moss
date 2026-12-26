@@ -219,6 +219,7 @@
     "moss.panel.library.now": "たった今",
     "moss.panel.library.minutes": "{min}分前",
     "moss.panel.library.hours": "{hours}時間前",
-    "moss.panel.library.days": "{days}日前"
+    "moss.panel.library.days": "{days}日前",
+    "moss.panel.named.missingFile": "{name}はもうありません。"
   }
 }

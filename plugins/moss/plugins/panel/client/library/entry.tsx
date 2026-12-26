@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
@@ -277,7 +278,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
         setProblem(undefined);
-        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
       onSession={(id) => props.navigate?.({ route: "agent", params: { session: id } })}

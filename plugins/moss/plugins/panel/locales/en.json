@@ -226,6 +226,7 @@
     "moss.panel.library.now": "just now",
     "moss.panel.library.minutes": "{min} min ago",
     "moss.panel.library.hours": "{hours} h ago",
-    "moss.panel.library.days": "{days} d ago"
+    "moss.panel.library.days": "{days} d ago",
+    "moss.panel.named.missingFile": "{name} isn't there any more."
   }
 }
