@@ -81,9 +81,11 @@ const repository = (name: string): string => {
 describe("reading a repository", () => {
   test("twelve that ask at once share two readings of three programs each; one asked after a commit has that commit", async () => {
     const dir = repository("asked");
-    const before = gitRuns.gitReads;
-    const all = await Promise.all(Array.from({ length: 12 }, () => repoOf(dir)));
-    expect(gitRuns.gitReads - before).toBe(6);
+    // Its own folder's alone: a session another file left behind may read its folder meanwhile.
+    let reads = 0;
+    gitRuns.gitReads.told = (d) => { if (d === dir) reads++; };
+    const all = await Promise.all(Array.from({ length: 12 }, () => repoOf(dir))).finally(() => { delete gitRuns.gitReads.told; });
+    expect(reads).toBe(6);
     expect(new Set(all.map((r) => `${r?.branch} ${r?.head}`)).size).toBe(1);
     // One is under way as the commit is made: who asks after it isn't given that one.
     const early = repoOf(dir);
