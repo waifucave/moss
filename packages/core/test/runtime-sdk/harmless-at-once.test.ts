@@ -30,6 +30,22 @@ test("a bot's and a coding session's harmless command runs at once; the reviewer
   expect((await app!.request("card.list", {})).cards).toEqual([]);
 });
 
+test.skipIf(!windows)("a Windows bot reads a shared file and its PowerShell write still goes through review at ask if risky", async () => {
+  const w = await engine();
+  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
+  w.api.verdict = "safe";
+  const share = `\\\\localhost\\${w.work[0]}$${w.work.slice(2)}`;
+  writeFileSync(join(w.work, "words.txt"), "shared words\n");
+  await w.turn(w.bot, "read-share", { call: "Read", input: { file_path: join(share, "words.txt") } });
+  expect(w.results("read-share").at(-1)).toContain("shared words");
+  const reviews = () => w.api.asked.filter((a) => (a.body.tools ?? []).length === 0 && a.text.includes('\\"verdict\\"')).length;
+  const before = reviews();
+  await w.turn(w.bot, "write-share", run(`Set-Content -LiteralPath '${join(share, "written.txt")}' -Value shared`));
+  expect(reviews() - before).toBe(1);
+  expect(readFileSync(join(w.work, "written.txt"), "utf8").trim()).toBe("shared");
+  expect((await app!.request("card.list", {})).cards).toEqual([]);
+});
+
 test.skipIf(!windows)("a Windows where the sandbox was never set up: a coding session lowered to ask is told which button to press and that raising the level goes on too; raised again it works", async () => {
   const w = await engine();
   await daemon!.mossParts.node()!.registry.setLevel("Studio", "automatic", { via: "terminal" });
