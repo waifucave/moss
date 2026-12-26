@@ -1,3 +1,4 @@
+import { windowText } from "../../window-text";
 import { useContext, useState } from "react";
 import { BlockContext } from "../block-context";
 import { type RenderProps, words } from "../components";
@@ -29,7 +30,7 @@ export function Coordinates({ title, series, connect = true, selected, select, l
   const y = (n: number) => 196 - 176 * (n - bottom) / height;
   const valid = ([a, b]: Pair) => Number.isFinite(a) && Number.isFinite(b) && b >= bottom && b <= top;
   const pair = selected === undefined ? undefined : all[selected];
-  if (!xs.length || !ys.length || !Number.isFinite(width + height)) return <>No readings available</>;
+  if (!xs.length || !ys.length || !Number.isFinite(width + height)) return <>{windowText("moss.conversation.ui.noReadingsAvailable")}</>;
   return <div className={group}>
     <strong>{title}</strong>
     <svg className="cl-code-plot" viewBox="0 0 550 226" role="img" aria-label={[title, xLabel, yLabel].filter(Boolean).join(" · ")}>
@@ -48,9 +49,9 @@ export function Coordinates({ title, series, connect = true, selected, select, l
       </g>)}
     </svg>
     {select && pair && <div className={row}>
-      <input type="range" min={0} max={all.length - 1} aria-label="Inspect point" disabled={live} value={selected} onChange={e => select(Number(e.target.value))} />
-      <output>{labels?.[selected!]} {xLabel || "x"} {words(pair[0]) || "Unavailable"} · {yLabel || "y"} {words(pair[1]) || "Unavailable"}</output>
-      {all.some(p => !valid(p)) && <small>{all.filter(p => !valid(p)).length} missing</small>}
+      <input type="range" min={0} max={all.length - 1} aria-label={windowText("moss.conversation.ui.inspectPoint")} disabled={live} value={selected} onChange={e => select(Number(e.target.value))} />
+      <output>{labels?.[selected!]} {xLabel || "x"} {words(pair[0]) || windowText("moss.conversation.ui.unavailable")} · {yLabel || "y"} {words(pair[1]) || windowText("moss.conversation.ui.unavailable")}</output>
+      {all.some(p => !valid(p)) && <small>{all.filter(p => !valid(p)).length} {windowText("moss.conversation.ui.missing")}</small>}
     </div>}
   </div>;
 }
@@ -64,12 +65,12 @@ export function Breakdown({ props }: RenderProps) {
   const pie = props.kind === "pie";
   const lo = Math.min(0,...values), hi = Math.max(0,...values);
   const pos = (v: number) => 100 * (v - lo) / (hi - lo || 1);
-  if (pie && (lo < 0 || !Number.isFinite(total) || total <= 0)) return <>No positive breakdown available</>;
+  if (pie && (lo < 0 || !Number.isFinite(total) || total <= 0)) return <>{windowText("moss.conversation.ui.noPositiveBreakdownAvailable")}</>;
   if (sort) parts.sort((a,b) => (Number.isFinite(b.n) ? b.n : -Infinity) - (Number.isFinite(a.n) ? a.n : -Infinity));
   let offset = 0;
   return <div className={group}>
     <div className={row}><strong>{words(props.title)}</strong>
-      {!pie && <button type="button" className={button} disabled={live} onClick={() => setSort(!sort)}>{sort ? "Original order" : "Largest first"}</button>}
+      {!pie && <button type="button" className={button} disabled={live} onClick={() => setSort(!sort)}>{sort ? windowText("moss.conversation.ui.originalOrder") : windowText("moss.conversation.ui.largestFirst")}</button>}
     </div>
     <div className={pie ? "cl-code-grid" : group}>
       {pie && <svg className="cl-code-ring" viewBox="0 0 110 110" role="img" aria-label={words(props.title)}>
@@ -90,7 +91,7 @@ export function Breakdown({ props }: RenderProps) {
         {!pie && <svg width="100%" height="16" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden="true">
           {Number.isFinite(n) && <rect x={Math.min(pos(n), pos(0))} width={Math.abs(pos(n) - pos(0))} y="2" height="12" rx="1" fill="currentColor" />}
         </svg>}
-        <span>{words(n) || "Unavailable"}{pie && Number.isFinite(n) && " · " + (100 * (n / total)).toFixed(1) + "%"}</span>
+        <span>{words(n) || windowText("moss.conversation.ui.unavailable")}{pie && Number.isFinite(n) && " · " + (100 * (n / total)).toFixed(1) + "%"}</span>
       </div>)}</div>
     </div>
   </div>;
@@ -105,16 +106,16 @@ export function Grapher({ props }: RenderProps) {
     {equations.map((eq, i) => <label key={i} className={row}>
       {["Solid", "Dashed", "Dotted"][i]} · y =
       <input className={input} value={eq} disabled={live} aria-invalid={!fns[i]} onChange={e => set(equations.map((s, j) => i === j ? e.target.value : s))} />
-      {!fns[i] && <small>Check expression</small>}
+      {!fns[i] && <small>{windowText("moss.conversation.ui.checkExpression")}</small>}
     </label>)}
-    <Coordinates title="Functions" radius={radius} series={fns.map(fn => Array.from({ length: 501 }, (_, i) => {
+    <Coordinates title={windowText("moss.conversation.ui.functions")} radius={radius} series={fns.map(fn => Array.from({ length: 501 }, (_, i) => {
       const x = radius * (i - 250) / 250;
       return [x, fn?.(x) ?? NaN];
     }))} />
     <div className={row}>
-      <button type="button" className={button} disabled={live || equations.length >= 3} onClick={() => set([...equations, "x"])}>Add function</button>
-      <button type="button" className={button} disabled={live || radius <= .1} onClick={() => zoom(radius/2)}>Zoom in</button>
-      <button type="button" className={button} disabled={live || radius >= 1000} onClick={() => zoom(radius*2)}>Zoom out</button>
+      <button type="button" className={button} disabled={live || equations.length >= 3} onClick={() => set([...equations, "x"])}>{windowText("moss.conversation.ui.addFunction")}</button>
+      <button type="button" className={button} disabled={live || radius <= .1} onClick={() => zoom(radius/2)}>{windowText("moss.conversation.ui.zoomIn")}</button>
+      <button type="button" className={button} disabled={live || radius >= 1000} onClick={() => zoom(radius*2)}>{windowText("moss.conversation.ui.zoomOut")}</button>
     </div>
   </div>;
 }
@@ -126,10 +127,10 @@ export function Trajectory({ props }: RenderProps) {
   const { distance, height, duration } = trajectory(speed, angle);
   return <div className={group}>
     <div className={row}>
-      <label>Speed <input type="range" disabled={live} min={1} max={100} value={speed} onChange={e => setSpeed(Number(e.target.value))} /> {speed} m/s</label>
-      <label>Angle <input type="range" disabled={live} min={1} max={89} value={angle} onChange={e => setAngle(Number(e.target.value))} /> {angle}°</label>
+      <label>{windowText("moss.conversation.ui.speed")} <input type="range" disabled={live} min={1} max={100} value={speed} onChange={e => setSpeed(Number(e.target.value))} /> {speed} m/s</label>
+      <label>{windowText("moss.conversation.ui.angle")} <input type="range" disabled={live} min={1} max={89} value={angle} onChange={e => setAngle(Number(e.target.value))} /> {angle}°</label>
     </div>
-    <Coordinates title="Height by distance (m)" bounds={[Math.max(distance, speed ** 2 / 9.81), speed ** 2 / 19.62]} series={[Array.from({ length: 101 }, (_, i) => [distance*i/100, 4*height*(i/100)*(1-i/100)])]} />
-    <output>Range {distance.toFixed(2)} m · Peak {height.toFixed(2)} m · Flight {duration.toFixed(2)} s</output>
+    <Coordinates title={windowText("moss.conversation.ui.heightByDistanceM")} bounds={[Math.max(distance, speed ** 2 / 9.81), speed ** 2 / 19.62]} series={[Array.from({ length: 101 }, (_, i) => [distance*i/100, 4*height*(i/100)*(1-i/100)])]} />
+    <output>{windowText("moss.conversation.ui.range")} {distance.toFixed(2)} {windowText("moss.conversation.ui.mPeak")} {height.toFixed(2)} {windowText("moss.conversation.ui.mFlight")} {duration.toFixed(2)} s</output>
   </div>;
 }

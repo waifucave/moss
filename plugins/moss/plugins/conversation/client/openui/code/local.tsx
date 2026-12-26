@@ -1,3 +1,4 @@
+import { windowText } from "../../window-text";
 import { useStateField } from "@openuidev/react-lang";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useId, useState } from "react";
@@ -40,9 +41,9 @@ function Checklist({ props }: RenderProps) {
   const steps = texts(props.steps);
   const [done, set] = useState(() => new Set(texts(props.done)));
   const count = steps.filter(s => done.has(s)).length;
-  if (!steps.length) return <>No steps yet</>;
+  if (!steps.length) return <>{windowText("moss.conversation.ui.noStepsYet")}</>;
   return <div className={group}>
-    <div className={row}><progress value={count} max={steps.length} aria-label="Progress" /><output>{count} of {steps.length}</output></div>
+    <div className={row}><progress value={count} max={steps.length} aria-label={windowText("moss.conversation.ui.progress")} /><output>{count} {windowText("moss.conversation.ui.of")} {steps.length}</output></div>
     {steps.map((s, i) => <label key={i} className={row}>
       <input type="checkbox" checked={done.has(s)} disabled={live} onChange={e => {
         const next = new Set(done);
@@ -64,15 +65,15 @@ function Draft({ props }: RenderProps) {
   const text = email ? "To: " + to + "\nSubject: " + title + "\n\n" + body : body;
   return <div className={group}>
     {email ? <>
-      <input className={input} aria-label="To" placeholder="To" value={to} disabled={live} onChange={e => setTo(e.target.value)} />
-      <input className={input} aria-label="Subject" placeholder="Subject" value={title} disabled={live} onChange={e => setTitle(e.target.value)} />
+      <input className={input} aria-label={windowText("moss.conversation.ui.to")} placeholder={windowText("moss.conversation.ui.to")} value={to} disabled={live} onChange={e => setTo(e.target.value)} />
+      <input className={input} aria-label={windowText("moss.conversation.ui.subject")} placeholder={windowText("moss.conversation.ui.subject")} value={title} disabled={live} onChange={e => setTitle(e.target.value)} />
     </> : <strong>{title}</strong>}
     <textarea className={input} data-code={code || undefined} rows={Math.min(14, Math.max(4, body.split("\n").length))}
-      aria-label={code ? "Code" : "Draft"} spellCheck={!code} disabled={live} value={body} onChange={e => setBody(e.target.value)} />
+      aria-label={code ? windowText("moss.conversation.ui.code") : windowText("moss.conversation.ui.draft")} spellCheck={!code} disabled={live} value={body} onChange={e => setBody(e.target.value)} />
     <div className={row}>
       <CopyText text={text} />
-      {code && <Ask label="Ask to run" message={body.trim() && "Run this code:\n" + body} />}
-      {!email && <details><summary>Preview</summary>{code ? <pre>{body}</pre> : <InlineText text={body} />}</details>}
+      {code && <Ask label={windowText("moss.conversation.ui.askToRun")} message={body.trim() && "Run this code:\n" + body} />}
+      {!email && <details><summary>{windowText("moss.conversation.ui.preview")}</summary>{code ? <pre>{body}</pre> : <InlineText text={body} />}</details>}
     </div>
   </div>;
 }
@@ -93,20 +94,20 @@ export function Explorer({ props }: RenderProps) {
     return <div key={title} className={group}>
       {grid ? <button type="button" className={button} aria-pressed={choice === title} disabled={live} onClick={() => choose(title)}>{title}</button> : <strong>{title}</strong>}
       <span>{words(i.summary)}</span>
-      {!!i.detail && <details><summary>Details</summary><InlineText text={words(i.detail)} /></details>}
+      {!!i.detail && <details><summary>{windowText("moss.conversation.ui.details")}</summary><InlineText text={words(i.detail)} /></details>}
       <Source url={i.url} />
     </div>;
   });
   return <div className={group}>
     <strong>{words(props.title)}</strong>
     {!carousel && <div className={row}>
-      <input className={input} type="search" aria-label="Search" placeholder="Search" value={query} disabled={live} onChange={e => search(e.target.value)} />
-      {groups.length > 0 && <select className={input} aria-label="Group" value={category} disabled={live} onChange={e => filter(e.target.value)}>
-        <option value="">All groups</option>{groups.map(g => <option key={g}>{g}</option>)}
+      <input className={input} type="search" aria-label={windowText("moss.conversation.ui.search")} placeholder={windowText("moss.conversation.ui.search")} value={query} disabled={live} onChange={e => search(e.target.value)} />
+      {groups.length > 0 && <select className={input} aria-label={windowText("moss.conversation.ui.group")} value={category} disabled={live} onChange={e => filter(e.target.value)}>
+        <option value="">{windowText("moss.conversation.ui.allGroups")}</option>{groups.map(g => <option key={g}>{g}</option>)}
       </select>}
     </div>}
-    {!shown.length ? "No matches" : carousel ? <Carousel slides={results} /> : <div className={grid ? "cl-code-grid" : "cl-code-list"}>{results}</div>}
-    {choice && <output>Selected · {choice}</output>}
+    {!shown.length ? windowText("moss.conversation.ui.noMatches") : carousel ? <Carousel slides={results} /> : <div className={grid ? "cl-code-grid" : "cl-code-list"}>{results}</div>}
+    {choice && <output>{windowText("moss.conversation.ui.selected")} {choice}</output>}
   </div>;
 }
 
@@ -122,16 +123,16 @@ function DataTable({ props }: RenderProps) {
   });
   const headers = texts(props.headers);
   return <div className={group}>
-    <input className={input} type="search" aria-label="Filter rows" placeholder="Filter rows" disabled={live} value={query} onChange={e => search(e.target.value)} />
+    <input className={input} type="search" aria-label={windowText("moss.conversation.ui.filterRows")} placeholder={windowText("moss.conversation.ui.filterRows")} disabled={live} value={query} onChange={e => search(e.target.value)} />
     <div className="cl-conv-ui__table"><table>
       <thead><tr>{headers.map((h, i) => <th key={i} aria-sort={order.column !== i ? "none" : order.sign > 0 ? "ascending" : "descending"}>
         <button type="button" className={button} disabled={live} onClick={() => sort({ column: i, sign: order.column === i ? -order.sign : 1 })}>
           {h}{order.column === i && <> <MossIcon className="cl-code-direction" name={order.sign > 0 ? "arrow-up" : "arrow-down"} size={14} /></>}
         </button>
       </th>)}</tr></thead>
-      <tbody>{rows.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{words(r[j]) || "Unavailable"}</td>)}</tr>)}</tbody>
+      <tbody>{rows.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{words(r[j]) || windowText("moss.conversation.ui.unavailable")}</td>)}</tr>)}</tbody>
     </table></div>
-    {!rows.length && "No matches"}
+    {!rows.length && windowText("moss.conversation.ui.noMatches")}
   </div>;
 }
 
