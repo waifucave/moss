@@ -68,8 +68,10 @@ public enum LinkItem: Sendable, Equatable {
     /// The active tool's drawing and the step it updates. A matching result retires the drawing.
     case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64])
+    case turnStarted(messages: [UInt64], at: Int64? = nil)
     case turnEnded
+    /// A failed turn is distinct from an interruption and an ordinary status update.
+    case turnFailed(ChatMessage)
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
@@ -199,6 +201,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage
     func librarySpace() async throws -> LibrarySpace
     func removeFromLibrary(_ files: [String]) async throws
     func memory(bot: String) async throws -> [BotMemoryFile]
@@ -221,6 +224,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func environmentStates() async throws -> [CodeEnvironment]
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
+    func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
     func options(session: String) async throws -> SessionOptions
     func setOption(session: String, _ change: SessionOption) async throws
@@ -298,6 +303,8 @@ public extension ConnectionLink {
     func environmentStates() async throws -> [CodeEnvironment] { [] }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
+    func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
@@ -359,6 +366,10 @@ public protocol CoreLink: AnyObject, Sendable {
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
+        guard scope == LibraryScope() else { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+        return try await library(query, cursor: cursor)
+    }
     func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func libraryPreview(_ id: String) async throws -> Data? { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func memory(bot: String) async throws -> [BotMemoryFile] { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }

@@ -97,6 +97,12 @@ export const LIBRARY_METHODS = {
     }),
     doc: "One file of the library to show beside the list: a text, or a picture, video or sound as bytes, a piece at a time. A file of another kind, or a larger one, comes without either; with `whole` it comes as bytes too.",
   }),
+  libraryCreate: defineMethod({
+    name: "library.create", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
+    params: z.strictObject({ name: utf16(255), extension: z.enum(["docx", "xlsx", "pptx", "whiteboard", "datapage", "svg"]) }),
+    result: z.object({ id: LibraryId, name: utf16(255, 1) }),
+    doc: "Make a new blank file in the person's library on this environment. Only the name and a supported format are accepted. Never replaces an existing file. Open the returned id with library.read.",
+  }),
   libraryPlace: defineMethod({
     name: "library.place", ...only, chat: NOT_A_SETTING.session,
     params: z.object({ /** What the person calls it. */ name: utf16(255), extension: z.string().regex(/^[a-z0-9]{1,16}$/) }),

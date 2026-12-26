@@ -7,14 +7,20 @@ public struct WorkStep: Hashable, Sendable {
     public let name: String?
     public var failed: Bool?
     public var mark: Mark?
-    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil) {
+    public let edited: Bool
+    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil, edited: Bool = false) {
         self.call = call; self.name = name; self.failed = failed; self.mark = mark
+        self.edited = edited
     }
     var starts: Bool { mark == .starting }
     var looksAtPicture: Bool {
         ["read", "view_image", "viewimage", "open_image", "image"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "")
     }
     var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
+    var group: String? {
+        guard failed == false, let name, mark == nil || mark == .longLabel else { return nil }
+        return command ? "commands" : name
+    }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
     var words: String {
         switch mark {
@@ -51,20 +57,38 @@ public struct WorkProposal: Hashable, Sendable {
     }
 }
 
+struct FinishedStep: Hashable, Sendable, Identifiable {
+    let id: String
+    let step: WorkStep
+    let at: Int64
+}
+
 /// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
 func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
     guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
+    let completed = Set(messages.compactMap { m -> String? in
+        guard let step = m.step, step.name == nil, let failed = step.failed, style == "standard" || failed else { return nil }
+        return step.call
+    })
+    var edits = [String](), turnStart = 0
+    func finishTurn() {
+        if !edits.isEmpty, rows.count > turnStart { rows[rows.count - 1].changedCalls = edits }
+        edits.removeAll(keepingCapacity: true)
+        turnStart = rows.count
+    }
     for m in messages {
+        if m.role == .user { finishTurn() }
         if let step = m.step {
             if step.name == nil {
+                if step.edited && !edits.contains(step.call) { edits.append(step.call) }
                 if let index = calls.removeValue(forKey: step.call) {
                     if rows[index].step?.starts == true { rows[index].step?.mark = step.mark ?? .starting }
                     rows[index].step?.failed = step.failed
                 }
                 continue
             }
-            guard style == "all" || step.starts || step.command || step.mark == .longLabel else { continue }
+            guard style == "all" || step.starts || step.command || step.mark == .longLabel || completed.contains(step.call) else { continue }
             calls[step.call] = rows.count
         } else if let proposal = m.proposal {
             if let index = offers[proposal.id] {
@@ -79,7 +103,23 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
         }
         if style != "short" || m.thinking == nil { rows.append(m) }
     }
-    return rows
+    finishTurn()
+    guard style != "all" else { return rows }
+    // Keep an unfinished step, a failure, a proposed session and a turn boundary on their own lines.
+    // The full list remains available by expanding the summary or choosing Every step.
+    var folded = [ChatMessage]()
+    for row in rows {
+        if let step = row.step, let group = step.group, let prior = folded.indices.last,
+           let previous = folded[prior].step, previous.group == group, folded[prior].changedCalls.isEmpty {
+            if folded[prior].stepsTogether.isEmpty {
+                let first = FinishedStep(id: folded[prior].id, step: previous, at: folded[prior].at)
+                folded[prior].stepsTogether.append(first)
+            }
+            folded[prior].stepsTogether.append(FinishedStep(id: row.id, step: step, at: row.at))
+            folded[prior].changedCalls = row.changedCalls
+        } else { folded.append(row) }
+    }
+    return folded
 }
 
 public struct SessionWork: Decodable, Equatable, Sendable {
@@ -111,6 +151,11 @@ public struct SessionWork: Decodable, Equatable, Sendable {
     }
     public var tasks: [Row]
     public var running, finished: Int
+    var activeCommands: Int { tasks.filter { $0.running && $0.kind == "command" }.count }
+    var ended: [Row] {
+        let rows = top.filter { !$0.running }
+        return rows.filter { $0.state == "failed" || $0.failed > 0 } + rows.filter { $0.state != "failed" && $0.failed == 0 }
+    }
     var top: [Row] {
         let groups = Set(tasks.filter { $0.many != nil }.map(\.id))
         return tasks.filter { !groups.contains($0.of ?? "") }
@@ -147,6 +192,12 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func retryFailedTurn(_ id: String) async throws -> Int64
+    func simulators(_ id: String) async throws -> SimulatorList
+    func watchSimulator(_ id: String, udid: String) async throws -> String
+    func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart
+    func stopSimulator(_ watch: String) async
+    func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges
     func nextMessages(_ id: String) async throws -> [String]
     func exportMessages(_ id: String) async throws -> [ChatMessage]
     func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures
@@ -172,6 +223,12 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func retryFailedTurn(_ id: String) async throws -> Int64 { throw SessionPanelUnavailable() }
+    func simulators(_ id: String) async throws -> SimulatorList { throw SessionPanelUnavailable() }
+    func watchSimulator(_ id: String, udid: String) async throws -> String { throw SessionPanelUnavailable() }
+    func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart { throw SessionPanelUnavailable() }
+    func stopSimulator(_ watch: String) async {}
+    func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges { throw SessionPanelUnavailable() }
     func nextMessages(_ id: String) async throws -> [String] { throw SessionPanelUnavailable() }
     func exportMessages(_ id: String) async throws -> [ChatMessage] { throw SessionPanelUnavailable() }
     func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures { throw SessionPanelUnavailable() }

@@ -515,7 +515,7 @@ public struct ConversationScreen: View {
         .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
-        .quickLookPreview($openFile)
+        .modifier(MadeFilePreview(file: $openFile, enabled: model.kind == .codingSession))
         .modifier(AsksBeforeLarge(kept: model.keptFiles))
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }

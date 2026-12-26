@@ -124,6 +124,7 @@ struct FakeHostSettings {
             guard let plugin = plugins.first(where: { $0.id == id }) else { throw Refused(words: "Unknown plugin") }
             return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": false]]))
         case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
+        case "plugin.index.add": return .card(["title": .text("Add this plugin index?"), "detail": .list([p["url"] as? String ?? ""])])
         case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))
         case "plugin.update": return .json(json(["updated": [], "offered": []]))
         case "plugin.list":

@@ -726,6 +726,7 @@ public struct MossCodeRoot: View {
     /// The page of Settings a yes on a card leads to.
     @State private var settingsAt: String?
     @State private var showSettings: Bool
+    @State private var selectedSetting: SettingsPage?
     @State private var showNew: Bool
     @State private var showNewProject = false
     /// An environment's screen, opened from Environments; it stays while the phone switches hosts.
@@ -734,6 +735,7 @@ public struct MossCodeRoot: View {
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
+    @State private var trail = SessionTrail()
     /// The session opened last on each environment.
     @State private var lastOpened: [String: String] = [:]
     /// The sessions list, revealed at the left.
@@ -819,6 +821,7 @@ public struct MossCodeRoot: View {
     private func switchToHost(_ next: PairedComputer?, removedHostID: String? = nil) {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
+        trail = SessionTrail()
         bar.stop()
         ShardLibrary.shared.tabDesign = .standard
         settings = SettingsModel(client: client, app: .code)
@@ -910,6 +913,7 @@ public struct MossCodeRoot: View {
             if archived == true { path = []; sidebarOpen = true }
         }
         .environment(\.personalShard, settings.shardDesign)
+        .environment(\.codeAppearance, CodeAppearance(entries: settings.environments.first(where: \.isSelf)?.entries ?? []))
         .task {
             guard launch.cycleDrawer else { return }
             while !Task.isCancelled {
@@ -945,6 +949,15 @@ public struct MossCodeRoot: View {
         path = [row]
         tab = .home
         sidebarOpen = false
+    }
+
+    private func revisit(_ step: Int) -> (() -> Void)? {
+        guard let spot = trail.destination(step, among: sessions.rows) else { return nil }
+        return {
+            guard let row = sessions.rows.first(where: { $0.id == spot.id && $0.archived != true }) else { return }
+            trail.go(to: spot.index)
+            openRow(row)
+        }
     }
 
     // MARK: From outside the app
@@ -1045,7 +1058,9 @@ public struct MossCodeRoot: View {
     private func sessionsList(_ paired: PairedComputer) -> some View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, current: path.last?.id,
                         onPick: openRow,
-                        onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
+                        settings: settings,
+                        onSettings: { destination in selectedSetting = destination; sidebarOpen = false; showSettings = true },
+                        onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home },
                         onNewProject: { sidebarOpen = false; showNewProject = true }, onNotices: { showNotices = true },
                         onAddEnvironment: {
@@ -1091,13 +1106,16 @@ public struct MossCodeRoot: View {
                 case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break
                 }
-            }, client: client))
+            }, client: client, back: revisit(-1), forward: revisit(1)))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
             .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) }; keepLast(p.last, on: paired) }
+            .onChange(of: path.last?.id, initial: true) { _, id in
+                if let id, sessions.rows.contains(where: { $0.id == id && $0.archived != true }) { trail.open(id) }
+            }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -1159,7 +1177,8 @@ public struct MossCodeRoot: View {
                         onDone: { showSettings = false }
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
-                    .onDisappear { settingsAt = nil }
+                    .environment(\.codeSetting, selectedSetting)
+                    .onDisappear { settingsAt = nil; selectedSetting = nil }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in

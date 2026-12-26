@@ -1012,6 +1012,41 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
     doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
   }),
+  sessionSimulators: defineMethod({
+    name: "session.simulators", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    result: z.object({ devices: z.array(z.object({ udid: utf16(36, 36), name: utf16(256, 1), runtime: utf16(128, 1) })).max(64) }),
+    doc: "The running iOS simulators which the linked Mac can show for this coding session. Nothing is installed or booted.",
+  }),
+  sessionWatchSimulator: defineMethod({
+    name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
+    result: z.object({ watch: utf16(64, 1) }),
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+  }),
+  sessionSimulatorFrames: defineMethod({
+    name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }),
+    result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
+    doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionStopSimulator: defineMethod({
+    name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }), result: Ok,
+    doc: "End this phone's preview. The simulator stays running.",
+  }),
+  sessionFindFiles: defineMethod({
+    name: "session.findFiles", owner: "D", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({
+      id: SessionId, query: utf16(200, 1), mode: z.enum(["name", "content", "both"]),
+      cursor: utf16(64, 1).optional(), limit: z.number().int().min(1).max(30).optional(),
+    }),
+    result: z.object({
+      hits: z.array(z.object({ path: utf16(4096, 1), folder: z.boolean(), line: z.number().int().positive().optional(), text: utf16(320).optional() })).max(30),
+      cut: z.boolean(), next: utf16(64, 1).optional(),
+    }),
+    doc: "Look for literal words in names or text under a session's folder, with the same access as session.files. Paths are relative and lines count from one. Continue on this connection with next as cursor. A partial search says cut.",
+  }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
     chat: "reads",
@@ -1218,7 +1253,7 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.talk,
     params: z.object({ session: SessionId }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. App role only: it is the app's \"Try again\" button; the terminal and a phone have none.",
+    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. Try again is available in the app and on the person's paired phone.",
   }),
   sessionPost: defineMethod({
     name: "session.post", owner: "D", roles: ["layer"], capability: "conversation.post",

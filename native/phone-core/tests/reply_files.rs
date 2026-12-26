@@ -157,6 +157,26 @@ impl Caller for Answers {
 }
 
 #[tokio::test]
+async fn the_library_sorts_and_filters_before_paging_and_preserves_a_valid_source() {
+    let c = Answers("library.list", Default::default(), json!({ "items": [
+        { "id": "a", "name": "a.pdf", "at": 1, "computer": "Studio", "session": "s1" },
+        { "id": "b", "name": "b.pdf", "at": 2, "computer": "Studio", "session": "bad/path" },
+    ] }));
+    let mut filter = engine::LibraryFilter {
+        session: Some("s1".into()), computer: Some("Studio".into()), kind: Some("document".into()),
+        origin: Some("sessions".into()), sort: Some("name".into()),
+    };
+    let page = engine::library_filtered(&c, "", Some("after"), &filter).await.unwrap();
+    assert_eq!(page.items[0].session.as_deref(), Some("s1"));
+    assert_eq!(page.items[1].session, None);
+    assert_eq!(c.1.lock().unwrap().as_slice(), [json!({"limit":60,"cursor":"after","session":"s1",
+        "computer":"Studio","kinds":["document"],"from":"sessions","sort":"name"})]);
+    filter.session = Some("not a session".into());
+    assert!(engine::library_filtered(&c, "", None, &filter).await.is_err());
+    assert_eq!(c.1.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn the_librarys_list_space_and_deleting() {
     let id = |c: &str| format!("file_{}", c.repeat(32));
     let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": true, "items": [

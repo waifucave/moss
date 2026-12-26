@@ -8,6 +8,10 @@ final class LibraryModel {
     @ObservationIgnored private let client: any EngineClient
     let kept: KeptFiles
     var query = ""
+    var scope: LibraryScope
+    struct Request: Equatable { let query: String; let scope: LibraryScope }
+    var request: Request { Request(query: query, scope: scope) }
+    private(set) var computers: Set<String> = []
     private(set) var items: [LibraryItem] = []
     private(set) var space: LibrarySpace?
     private(set) var loaded = false
@@ -19,12 +23,23 @@ final class LibraryModel {
     /// The list goes on further back.
     var hasMore: Bool { next != nil }
     @ObservationIgnored private var paging = false
-    init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
+    init(client: any EngineClient, session: String? = nil) {
+        self.client = client; kept = KeptFiles(client: client)
+        scope = LibraryScope(session: session)
+    }
+    func canCreate() async -> Bool { (try? await client.phoneControls())?.features.contains("libraryCreate") == true }
+    func create(_ name: String, format: String) async throws -> CreatedFile {
+        let result = try await client.createFile(name: name, format: format)
+        query = ""
+        scope = LibraryScope()
+        await load()
+        return result
+    }
 
     /// How soon it asks again: while the environment is still looking, and otherwise for what is made while the page is open.
     @ObservationIgnored var again: (asking: Duration, open: Duration) = (.seconds(1), .seconds(10))
     /// What the list shown was asked for.
-    @ObservationIgnored private var of: String?
+    @ObservationIgnored private var of: Request?
     /// Deleted here: out of the list at once, also while the environment's still has it.
     @ObservationIgnored private var gone: Set<String> = []
     private static let page = 60
@@ -39,10 +54,11 @@ final class LibraryModel {
     /// Whether the environment is still looking.
     @discardableResult
     func load() async -> Bool {
-        let asked = query
+        let asked = request
         do {
-            let page = try await client.library(asked, cursor: nil)
-            guard asked == query, !Task.isCancelled else { return false }
+            let page = try await client.library(asked.query, cursor: nil, scope: asked.scope)
+            guard asked == request, !Task.isCancelled else { return false }
+            computers.formUnion(page.items.map(\.on))
             let first = page.items.filter { !gone.contains($0.id) }
             if of != asked || items.count <= Self.page { items = first; next = page.next } else {
                 // What was scrolled to stays under them, after the last one both know.
@@ -55,7 +71,7 @@ final class LibraryModel {
             if !unknown.isEmpty { await kept.ask(unknown) }
             return page.asking
         } catch {
-            guard asked == query, !Task.isCancelled else { return false }
+            guard asked == request, !Task.isCancelled else { return false }
             if of != asked { items = []; next = nil; of = asked }
             failed = true; loaded = true
             return false
@@ -64,11 +80,13 @@ final class LibraryModel {
     /// The last one shown came into view.
     func more(after item: LibraryItem) async { if item.id == items.last?.id { await more() } }
     func more() async {
-        guard let from = next, !paging else { return }
+        guard let from = next, !paging, of == request else { return }
         paging = true
         defer { paging = false }
-        let asked = query
-        guard let page = try? await client.library(asked, cursor: from), asked == query else { return }
+        let asked = request
+        guard let page = try? await client.library(asked.query, cursor: from, scope: asked.scope),
+              asked == request, next == from, !Task.isCancelled else { return }
+        computers.formUnion(page.items.map(\.on))
         let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))
@@ -124,16 +142,40 @@ final class LibraryModel {
 struct LibraryScreen: View {
     @State private var model: LibraryModel
     @State private var open: URL?
-    init(client: any EngineClient) { _model = State(initialValue: LibraryModel(client: client)) }
+    @State private var creates = false
+    @State private var newFile = false
+    @State private var made: CreatedFile?
+    @State private var grid = false
+    @Environment(\.dynamicTypeSize) private var size
+    private let sessions: [SessionRow]
+    private let select: ((SessionRow) -> Void)?
+    init(client: any EngineClient, session: String? = nil, sessions: [SessionRow] = [], search: String = "", computer: String? = nil, select: ((SessionRow) -> Void)? = nil) {
+        let value = LibraryModel(client: client, session: session)
+        value.query = search
+        value.scope.computer = computer
+        _model = State(initialValue: value)
+        self.sessions = sessions; self.select = select
+    }
 
     var body: some View {
         PhoneList {
             if let e = model.errorText { Text(e).font(.footnote).foregroundStyle(Theme.subtle) }
-            ForEach(model.items) { item in
-                row(item)
-                    .task { await model.more(after: item) }
-                    .swipeActions(allowsFullSwipe: false) { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
-                    .contextMenu { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
+            if grid && !size.isAccessibilitySize {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 14)], spacing: 18) {
+                    ForEach(model.items) { item in
+                        row(item, tile: true).contextMenu { actions(item) }
+                    }
+                }
+            } else {
+                ForEach(model.items) { item in
+                    row(item, tile: false)
+                        .swipeActions(allowsFullSwipe: false) { actions(item) }
+                        .contextMenu { actions(item) }
+                }
+            }
+            if model.hasMore {
+                Button("Show more files") { Task { await model.more() } }
+                    .task(id: model.items.last?.id) { if !grid { await model.more() } }
             }
             if let foot = model.foot, !model.items.isEmpty { Text(foot).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("library-space") }
         }
@@ -142,6 +184,12 @@ struct LibraryScreen: View {
             else if model.items.isEmpty {
                 if model.failed { ContentUnavailableView { Label("The library can't be read now", moss: .library, size: 48) } actions: { Button("Try again") { Task { await model.load() } } } }
                 else if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) }
+                else if model.scope != LibraryScope(session: model.scope.session) {
+                    ContentUnavailableView { Label("No matching files", moss: .filter, size: 44) } actions: {
+                        Button("Clear filters") { model.scope = LibraryScope(session: model.scope.session) }
+                    }
+                }
+                else if model.scope.session != nil { Text("No files for this session") }
                 else { ContentUnavailableView { Label("What your bots and agents make shows here", moss: .library, size: 48) }.allowsHitTesting(false) }
             }
         }
@@ -150,14 +198,32 @@ struct LibraryScreen: View {
         #endif
         .safeAreaBar(edge: .top) { LibrarySearch(text: $model.query) }
         .fadesUnderTabs()
-        .task(id: model.query) {
+        .task(id: model.request) {
             if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
             await model.follow()
         }
         .refreshable { await model.load() }
-        .navigationTitle("All files").navigationBarTitleDisplayMode(.inline)
-        .quickLookPreview($open)
+        .navigationTitle(model.scope.session == nil ? "All files" : "Session files").navigationBarTitleDisplayMode(.inline)
+        .task { if model.scope.session == nil { creates = await model.canCreate() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                LibraryChoices(model: model, grid: $grid, places: Set(sessions.map(\.computer)).union(model.computers))
+            }
+            if creates {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New file", moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
+                }
+            }
+        }
+        .sheet(isPresented: $newFile, onDismiss: {
+            guard let file = made else { return }
+            made = nil
+            Task { open = await model.kept.fetch(file.id, kept: false, name: file.name, at: .library(id: file.id)) }
+        }) {
+            NewLibraryDocument(model: model) { made = $0; newFile = false }
+        }
+        .modifier(MadeFilePreview(file: $open))
         .modifier(AsksBeforeLarge(kept: model.kept))
         .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
@@ -165,25 +231,83 @@ struct LibraryScreen: View {
         } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
     }
 
-    private func row(_ item: LibraryItem) -> some View {
+    @ViewBuilder private func actions(_ item: LibraryItem) -> some View {
+        if let source = item.session, let select, let row = sessions.first(where: { $0.id == source && $0.archived != true && $0.isListed }) {
+            Button("Open session", menu: .chat) { select(row) }
+        }
+        if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } }
+    }
+
+    private func row(_ item: LibraryItem, tile: Bool) -> some View {
         let away = model.away(item), key = LibraryModel.key(item), coming = model.kept.coming[key]
         return Button {
             if coming != nil { model.kept.stop(key) } else if !away { Task { open = await model.open(item) } }
         } label: {
-            HStack(spacing: 12) {
-                MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary)
+            let layout = tile ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if tile {
+                    MossGlyph(LibraryModel.icon(item.kind), size: 32)
+                        .frame(maxWidth: .infinity, minHeight: 85)
+                        .background(.secondary.opacity(0.08), in: .rect(cornerRadius: 16))
+                } else { MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).font(.subheadline).fadesWhenLong(wrapLines: 2)
                     Text(model.line(item)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
+                if !tile { Spacer(minLength: 8) }
                 if let coming { FetchRing(coming: coming) }
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).allowsHitTesting(!away)
+        .buttonStyle(.plain).accessibilityActions { actions(item) }
         .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityRemoveTraits(away ? .isButton : [])
         .accessibilityIdentifier("library-" + item.name)
+    }
+}
+
+private struct LibraryChoices: View {
+    @Bindable var model: LibraryModel
+    @Binding var grid: Bool
+    let places: Set<String>
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        Menu {
+            if !size.isAccessibilitySize {
+                Picker("View", selection: $grid) {
+                    Label("List", moss: .list).tag(false)
+                    Label("Grid", moss: .grid).tag(true)
+                }.pickerStyle(.inline)
+            }
+            Picker("Sort", selection: $model.scope.sort) {
+                Text("Newest first").tag(String?.none)
+                Text("Oldest first").tag(String?.some("oldest"))
+                Text("Name").tag(String?.some("name"))
+            }
+            Picker("File type", selection: $model.scope.kind) {
+                Text("All types").tag(String?.none)
+                ForEach(["page", "document", "sheet", "slides", "picture", "video", "sound", "file"], id: \.self) { value in
+                    Label(value == "file" ? "Other files" : value.capitalized, moss: LibraryModel.icon(value)).tag(String?.some(value))
+                }
+            }
+            if model.scope.session == nil {
+                Picker("Source", selection: $model.scope.origin) {
+                    Text("All sources").tag(String?.none)
+                    Text("My files").tag(String?.some("own"))
+                    Text("Sessions").tag(String?.some("sessions"))
+                }
+            }
+            if places.count > 1 {
+                Picker("Environment", selection: $model.scope.computer) {
+                    Text("All environments").tag(String?.none)
+                    ForEach(places.sorted(), id: \.self) { on in Text(verbatim: Sealed.visible(on)).tag(String?.some(on)) }
+                }
+            }
+            if model.scope != LibraryScope(session: model.scope.session) {
+                Button("Clear filters") { model.scope = LibraryScope(session: model.scope.session) }
+            }
+        } label: { MossGlyph(.filterLines, size: 22).frame(minWidth: 44, minHeight: 44) }
+        .accessibilityLabel("View, sort and filter files")
     }
 }
 

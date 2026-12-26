@@ -154,6 +154,13 @@ private struct ContextParts: View {
         if let items = fill.items?["deferredMcpTools"], !items.isEmpty {
             DisclosureGroup("Tools loaded on demand") { details(items) }
         }
+        if let counts = fill.deferred, !counts.isEmpty {
+            DisclosureGroup("Available on demand") {
+                ForEach(counts.keys.sorted(), id: \.self) { key in
+                    LabeledContent(names[key] ?? Sealed.visible(key), value: (counts[key] ?? 0).formatted())
+                }
+            }
+        }
     }
     private func details(_ items: [CodeContext.Fill.Item]) -> some View {
         ForEach(items.indices, id: \.self) { index in

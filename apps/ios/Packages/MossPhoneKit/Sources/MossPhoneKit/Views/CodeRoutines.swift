@@ -43,7 +43,7 @@ struct CodeRoutines: View {
     }
 }
 
-private struct ScheduleDetail: View {
+struct ScheduleDetail: View {
     let client: EngineClient
     let sessions: SessionsListModel
     let initial: CodeSchedule

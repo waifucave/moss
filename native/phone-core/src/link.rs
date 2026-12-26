@@ -1425,6 +1425,13 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
+        if matches!(method, "talk.phoneReady" | "talk.phoneOpen" | "talk.phoneWrite" | "talk.phoneRead" | "talk.phoneEnd" |
+            "session.watchSimulator" | "session.simulatorFrames" | "session.stopSimulator") {
+            // Audio belongs to one live session. Never redial for a frame, or replay it after reconnecting.
+            let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("stream needs a live link"))?;
+            let timeout = if method == "session.watchSimulator" { 25 } else { 8 };
+            return live.request(method, params, Some(Duration::from_secs(timeout))).await;
+        }
         if method == "phone.push" || crate::engine::is_private(method, &params) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
@@ -1753,6 +1760,10 @@ impl Connection {
         typed!(self, |i| crate::engine::library_list(&*i, &query, cursor.as_deref()))
     }
 
+    pub async fn library_filtered(&self, query: String, cursor: Option<String>, filter: crate::engine::LibraryFilter) -> Result<crate::engine::LibraryPage, CoreError> {
+        typed!(self, |i| crate::engine::library_filtered(&*i, &query, cursor.as_deref(), &filter))
+    }
+
     pub async fn library_space(&self) -> Result<crate::engine::LibrarySpace, CoreError> {
         typed!(self, |i| crate::engine::library_space(&*i))
     }
@@ -2029,6 +2040,14 @@ impl Connection {
 
     pub async fn tool_previews(&self, session: String, call: String, after: i64) -> Result<Vec<crate::engine::ToolPreview>, CoreError> {
         typed!(self, |i| crate::engine::tool_previews(&*i, &session, &call, after))
+    }
+
+    pub async fn find_files(&self, session: String, query: String, mode: String, cursor: Option<String>) -> Result<crate::engine::PhoneFileMatches, CoreError> {
+        typed!(self, |i| crate::engine::find_files(&*i, &session, &query, &mode, cursor))
+    }
+
+    pub async fn create_library_file(&self, name: String, extension: String) -> Result<crate::engine::NewLibraryFile, CoreError> {
+        typed!(self, |i| crate::engine::create_library_file(&*i, &name, &extension))
     }
 
     pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {

@@ -38,9 +38,15 @@ struct WorkOverview: View {
     @State private var ready = false
     @State private var outputs: SessionOutputs?
     @State private var options: SessionOptions?
+    @State private var repository: RepositoryChanges?
     @State private var arranging = false
     @State private var folded = Set<String>()
 
+    private var repositories: [String] {
+        var names = Set<String>()
+        let main = [controls.row.repository, repository?.repository].compactMap { $0 }
+        return (main + (repository?.prs.map(\.repo) ?? [])).filter { names.insert($0).inserted }
+    }
     private var agents: [SessionRow] {
         sessions.rows.filter { ($0.parent == board.id || $0.startedBy == board.id) && $0.archived != true && $0.sideOf == nil }
     }
@@ -78,7 +84,8 @@ struct WorkOverview: View {
         .task {
             async let files = try? board.client.outputs(board.id)
             async let settings = try? board.client.options(session: board.id)
-            (outputs, options) = await (files, settings)
+            async let changes = try? board.client.repositoryChanges(board.id)
+            (outputs, options, repository) = await (files, settings, changes)
             await board.readPins()
         }
         .toolbar {
@@ -123,8 +130,25 @@ struct WorkOverview: View {
         switch key {
         case "environment":
             Text(controls.row.computer)
-            if let root = controls.row.root { Text(verbatim: root).font(.footnote).foregroundStyle(Theme.subtle) }
+            if let root = controls.row.root {
+                Menu {
+                    Button("Copy folder path", menu: .copy) { UIPasteboard.general.string = root }
+                    if board.features.contains("terminals") {
+                        Button("Terminal", menu: .terminal) { board.showing = .terminal }
+                    }
+                    Button("Changes", menu: .fileDiff) { board.showing = nil; sessions.openingChanges = board.id }
+                } label: {
+                    HStack {
+                        Text(verbatim: Sealed.visible(root)).font(.footnote).foregroundStyle(Theme.subtle)
+                        Spacer()
+                        MossGlyph(.more, size: 18)
+                    }.frame(minHeight: 44)
+                }.accessibilityLabel("Folder, " + Sealed.visible(root))
+            }
             if let branch = controls.row.branch { Text(verbatim: branch).font(.footnote).foregroundStyle(Theme.subtle) }
+            ForEach(repositories, id: \.self) { name in
+                Label(Sealed.visible(name), moss: .branch).labelStyle(.titleAndIcon).textSelection(.enabled)
+            }
         case "agents":
             ForEach(agents) { row in
                 Button { board.showing = nil; controls.openSession(row) } label: {
@@ -151,7 +175,11 @@ struct WorkOverview: View {
                         OutputLink(session: board.id, item: item, kept: kept)
                     } else { Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
                 }
-                if outputs.more > 0 { Text("\(outputs.more) more") }
+                if outputs.more > 0 {
+                    NavigationLink("Show all session files (\(outputs.more) more outputs)") {
+                        LibraryScreen(client: board.client, session: board.id)
+                    }
+                }
                 if let away = outputs.away { Text("\(Sealed.visible(away)) is offline") }
             }
         case "changes":
@@ -208,7 +236,7 @@ private struct OutputLink: View {
             }.frame(minHeight: 44)
         }
         .accessibilityLabel(Sealed.visible(item.name))
-        .quickLookPreview($file)
+        .modifier(MadeFilePreview(file: $file))
         .alert("Couldn’t open this output", isPresented: $failed) { Button("OK") {} }
     }
 }

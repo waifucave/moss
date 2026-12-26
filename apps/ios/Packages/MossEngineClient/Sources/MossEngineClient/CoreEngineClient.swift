@@ -102,6 +102,7 @@ public actor CoreEngineClient: EngineClient {
     private var subscribers: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     // Terminal bytes belong only to the open terminal, never to the chat's event stream.
     private var terminalReaders: [String: [UUID: AsyncStream<TerminalText>.Continuation]] = [:]
+    private var voiceID: String?
     private var up = false
     private var lastUp: Int64?
     private var pairings: [String: PendingPairing] = [:]
@@ -269,6 +270,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// `keeping`: a core that goes on after this, with no link open.
     private func disconnectActiveCore(keeping: CoreLink? = nil) async {
+        voiceID = nil
         finishTerminals()
         invalidatePrompts()
         conn?.disconnect()
@@ -432,10 +434,12 @@ public actor CoreEngineClient: EngineClient {
             Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
+            voiceID = nil
             finishTerminals()
             invalidatePrompts()
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
+            voiceID = nil
             finishTerminals()
             invalidatePrompts()
             // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
@@ -532,15 +536,19 @@ public actor CoreEngineClient: EngineClient {
             out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted(let seqs):
+        case .turnStarted(let seqs, let began):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+            if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
         case .replyBubble(let text, let first, let answers):
             emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
-        case .turnEnded:
+        case .turnEnded, .turnFailed:
             emit(.statusLine(subject: session, line: nil))
+            if case .turnFailed(let note) = item, bot == nil, app == .code {
+                emit(.message(subject: session, note))
+            }
             // Older hosts have no activity feed. Only use the numbered end event
             // for those conversations, never an empty status line on reconnect.
             if (bot != nil) == (app == .moss), activity[bot?.id ?? session] == nil,
@@ -614,7 +622,7 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
-            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .turnStarted(let seqs, _): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
@@ -624,6 +632,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             switch item.item {
             case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
+            case .turnFailed(let m) where !botSession && app == .code: note = m
             case .message(let m), .turnAborted(let m): note = m
             default: return nil
             }
@@ -1396,7 +1405,7 @@ public actor CoreEngineClient: EngineClient {
         if botSession { return isSaid(item, botSession: true) }
         switch item {
         case .message(let m): return !m.takenBack
-        case .turnAborted: return true
+        case .turnAborted, .turnFailed: return true
         default: return false
         }
     }
@@ -1595,6 +1604,12 @@ public actor CoreEngineClient: EngineClient {
             _ = try await boxCall("session.goBack", ["id": id, "point": point, "now": now], c)
         }
     }
+    public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        try await link().findFiles(session: session, query: query, mode: mode, cursor: cursor)
+    }
+    public func createFile(name: String, format: String) async throws -> CreatedFile {
+        try await link().createFile(name: name, format: format)
+    }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
     }
@@ -1753,6 +1768,40 @@ public actor CoreEngineClient: EngineClient {
         let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
+    public func voiceReady() async throws -> Bool {
+        struct Ready: Decodable { let on, available: Bool }
+        guard app == .code, let c = conn, c.state() == .up else { return false }
+        let r = try JSONDecoder().decode(Ready.self, from: try await boxCall("talk.phoneReady", [:], c))
+        return c === conn && r.on && r.available
+    }
+
+    public func startVoice(_ session: String) async throws -> String {
+        struct Began: Decodable { let id: String; let rate: Int }
+        guard app == .code, let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let r = try JSONDecoder().decode(Began.self, from: try await boxCall("talk.phoneOpen", ["session": session], c))
+        guard c === conn, r.rate == VoiceAudio.rate, !Task.isCancelled else {
+            _ = try? await boxCall("talk.phoneEnd", ["id": r.id], c)
+            throw CancellationError()
+        }
+        voiceID = r.id
+        return r.id
+    }
+    public func writeVoice(_ id: String, pcm: Data) async throws {
+        guard id == voiceID, let c = conn, c.state() == .up, VoiceAudio.accepts(pcm) else { throw SessionPanelUnavailable() }
+        _ = try await boxCall("talk.phoneWrite", ["id": id, "pcm": pcm.base64EncodedString()], c)
+    }
+    public func readVoice(_ id: String) async throws -> VoiceAudio {
+        guard id == voiceID, let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let frame = try JSONDecoder().decode(VoiceAudio.self, from: try await boxCall("talk.phoneRead", ["id": id], c))
+        guard c === conn, voiceID == id, frame.pcm.map(VoiceAudio.accepts) != false else { throw SessionPanelUnavailable() }
+        return frame
+    }
+    public func endVoice(_ id: String) async {
+        guard id == voiceID else { return }
+        voiceID = nil
+        if let c = conn, c.state() == .up { _ = try? await boxCall("talk.phoneEnd", ["id": id], c) }
+    }
+
     public func codeSchedules() async throws -> CodeSchedules {
         try JSONDecoder().decode(CodeSchedules.self, from: try await boxCall("coderoutines.list", [:], link()))
     }
@@ -1861,6 +1910,31 @@ public actor CoreEngineClient: EngineClient {
             before = previous
         }
     }
+    public func simulators(_ id: String) async throws -> SimulatorList {
+        try JSONDecoder().decode(SimulatorList.self, from: try await boxCall("session.simulators", ["id": id], link()))
+    }
+    public func watchSimulator(_ id: String, udid: String) async throws -> String {
+        struct Answer: Decodable { let watch: String }
+        guard let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let data = try await boxCall("session.watchSimulator", ["id": id, "udid": udid], c)
+        let watch = try JSONDecoder().decode(Answer.self, from: data).watch
+        guard c === conn, !Task.isCancelled else {
+            _ = try? await boxCall("session.stopSimulator", ["watch": watch], c)
+            throw CancellationError()
+        }
+        return watch
+    }
+    public func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart {
+        guard let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        return try JSONDecoder().decode(SimulatorStreamPart.self, from: try await boxCall("session.simulatorFrames", ["watch": watch], c))
+    }
+    public func stopSimulator(_ watch: String) async {
+        if let c = conn, c.state() == .up { _ = try? await boxCall("session.stopSimulator", ["watch": watch], c) }
+    }
+    public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
+        let c = try await link()
+        return try JSONDecoder().decode(TurnChanges.self, from: try await boxCall("session.turnChanges", ["id": id, "calls": calls], c))
+    }
     public func work(_ id: String) async throws -> SessionWork {
         try JSONDecoder().decode(SessionWork.self, from: try await boxCall("session.tasks", ["id": id], link()))
     }
@@ -1885,6 +1959,10 @@ public actor CoreEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws {
         _ = try await boxCall("session.clearTasks", ["id": id], link())
+    }
+    public func retryFailedTurn(_ id: String) async throws -> Int64 {
+        struct Sent: Decodable { let seq: Int64 }
+        return try JSONDecoder().decode(Sent.self, from: try await boxCall("session.resend", ["session": id], link())).seq
     }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
         struct Answer: Decodable { let session: String? }
@@ -2204,6 +2282,9 @@ public actor CoreEngineClient: EngineClient {
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
     public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
+    public func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
+        try await link().library(query, cursor: cursor, scope: scope)
+    }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
     public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
     public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }

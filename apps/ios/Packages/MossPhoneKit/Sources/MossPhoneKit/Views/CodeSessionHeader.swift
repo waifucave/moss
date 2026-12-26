@@ -58,8 +58,14 @@ struct CodeSessionHeader: View {
         var panels: [Entry] = []
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: "Go to message", icon: .history) { board.showing = .messages })
+            if board.voiceReady { panels.append(Entry(title: "Voice conversation", icon: .voiceWave) { board.showing = .voice }) }
+            if board.features.contains("simulator") {
+                panels.append(Entry(title: "Device preview", icon: .phone) { board.showing = .simulator })
+            }
             panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+            panels.append(Entry(title: "Panels", icon: .panel) { board.showing = .panels })
             if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }
             if !board.features.isEmpty { panels.append(Entry(title: "Browser", icon: .globe) { board.showing = .browser }) }
             if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
@@ -72,8 +78,11 @@ struct CodeSessionHeader: View {
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
         panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
         if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
+        var navigation = [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]
+        if let back = session.back { navigation.append(Entry(title: "Back", icon: .arrowLeft, act: back)) }
+        if let forward = session.forward { navigation.append(Entry(title: "Forward", icon: .arrowRight, act: forward)) }
         return [
-            .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
+            .init(id: 0, entries: navigation),
             .init(id: 1, title: name, entries: own),
             .init(id: 2, entries: panels),
         ]
@@ -137,9 +146,14 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        if let board {
+            PendingInput(board: board, row: row)
+            SessionActivity(row: row, board: board) { panel = .changes }
+        }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
-                let count = "\(many.running) running · \(many.finished) finished"
+                let commands = board?.list?.activeCommands ?? 0
+                let count = "\(many.running) running · \(many.finished) finished" + (commands > 0 ? " · \(commands) commands" : "")
                 Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
                     .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
@@ -250,6 +264,12 @@ struct CodeAnswerActions: View {
                 Button { board.pin(seq, on: !pinned) } label: {
                     MossGlyph(pinned ? .unpin : .pin, size: 19).frame(width: 44, height: 44).contentShape(.rect)
                 }.accessibilityLabel(pinned ? "Unpin answer" : "Pin answer").disabled(board.busy)
+            }
+            if let board, !message.coming {
+                let reading = board.reader.reading == message.id
+                Button { board.reader.toggle(message) } label: {
+                    MossGlyph(reading ? .stop : .volume, size: 19).frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel(reading ? "Stop reading" : "Read answer aloud")
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

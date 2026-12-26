@@ -19,7 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 ///
 /// A client never gives a screen raw JSON: it hands back the models in `Models.swift`. It signs card answers and
 /// user messages with the device's own key itself (no Face ID, Touch ID or passcode is asked for).
-public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient, RepositoryClient, CodeDirectoryClient, SessionTerminalClient, CodeProjectClient, CodeScheduleClient {
+public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient, RepositoryClient, CodeDirectoryClient, SessionTerminalClient, CodeProjectClient, CodeScheduleClient, VoiceTalkClient {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
@@ -69,6 +69,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
+    func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
     func options(session: String) async throws -> SessionOptions
     func setOption(session: String, _ change: SessionOption) async throws
@@ -136,6 +138,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage
     /// What the kept files take, and where.
     func librarySpace() async throws -> LibrarySpace
     /// Deletes files the library keeps, on every environment.
@@ -318,6 +321,8 @@ public extension EngineClient {
     func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
+    func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
@@ -377,6 +382,10 @@ public extension EngineClient {
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
+        guard scope == LibraryScope() else { throw NoEngineClient.NoEngine() }
+        return try await library(query, cursor: cursor)
+    }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {

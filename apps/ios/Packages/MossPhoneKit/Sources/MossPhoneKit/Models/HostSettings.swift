@@ -33,13 +33,16 @@ public struct HostPlugin: Identifiable, Hashable, Sendable {
     public var source: String
     /// It brings a provider's models and nothing else: there are many, and they have a page of their own.
     public var provider: Bool
+    /// Contributions listed by the environment for this plugin.
+    public var labels: [String]
     /// What the person does once, by hand, before it works.
     public var setUp: PluginSetUp?
     /// One of the person's own apps: macOS asks on the environment before it works.
     public var macAsks: Bool
 
     public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false,
-                setUp: PluginSetUp? = nil, macAsks: Bool = false) {
+                setUp: PluginSetUp? = nil, macAsks: Bool = false, labels: [String] = []) {
+        self.labels = labels
         self.setUp = setUp; self.macAsks = macAsks
         self.id = id; self.name = name; self.state = state; self.enabled = enabled; self.reason = reason; self.source = source; self.provider = provider
     }
@@ -399,7 +402,7 @@ public extension HostRequest where Answer == [HostPlugin] {
                 return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"],
                                   setUp: r.setUp.map { up in
                                       PluginSetUp(steps: up.steps.rows.map { .init(text: visible($0.text.text), page: $0.url.flatMap(page)) }, connector: up.connector, signIn: up.signIn == true)
-                                  }, macAsks: r.macAsks == true)
+                                  }, macAsks: r.macAsks == true, labels: (r.labels ?? []).map(visible))
             }
         }
     }

@@ -6,6 +6,33 @@ use serde_json::{json, Value};
 #[derive(Default)]
 struct Calls(Mutex<Vec<(&'static str, Value)>>);
 
+struct PhoneFiles;
+impl Caller for PhoneFiles {
+    async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
+        match method {
+            "session.findFiles" => {
+                assert_eq!(params, json!({"id":"s1", "query":"item", "mode":"both", "limit":30, "cursor":"page"}));
+                Ok(json!({"hits":[{"path":"src/item.swift","folder":false,"line":3,"text":"let item = 9"},{"path":"../other","folder":true}],"cut":false}))
+            }
+            "library.create" => {
+                assert_eq!(params, json!({"name":"Report","extension":"docx"}));
+                Ok(json!({"id":"p.Studio/Report.docx","name":"Report.docx"}))
+            }
+            _ => panic!("unexpected phone request"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn search_and_create_use_only_the_two_named_calls() {
+    let page = engine::find_files(&PhoneFiles, "s1", "item", "both", Some("page".into())).await.unwrap();
+    assert!(page.cut);
+    assert_eq!(page.hits.len(), 1);
+    assert_eq!(page.hits[0].line, Some(3));
+    assert_eq!(engine::create_library_file(&PhoneFiles, "Report", "docx").await.unwrap().name, "Report.docx");
+    assert!(engine::create_library_file(&PhoneFiles, "Other", "exe").await.is_err());
+}
+
 impl Caller for Calls {
     async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
         self.0.lock().unwrap().push((method, params));

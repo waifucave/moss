@@ -9174,6 +9174,80 @@
      }
     }
    ]
+  },
+  {
+   "site": "plugin-host/registry-methods.ts",
+   "card": {
+    "id": "card_engine0078",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "core-setting",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Add this plugin index?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "https://example.org/plugins.json",
+       "Installing a plugin from this index needs its own approval."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Add"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Add this plugin index?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Add a plugin index?",
+     "line": "This will save this address and check it for plugins on this environment.",
+     "acts": [
+      "detail"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Add this plugin index?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "https://example.org/plugins.json",
+       "Installing a plugin from this index needs its own approval."
+      ]
+     }
+    }
+   ]
   }
  ],
  "invented": [

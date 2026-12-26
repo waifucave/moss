@@ -1,10 +1,37 @@
 import SwiftUI
 
+struct InstalledList {
+    let labels: [String]
+    let needs, rest: [HostPlugin]
+    init(_ plugins: [HostPlugin], query: String, kind: String?, mineFirst: Bool) {
+        let counts = Dictionary(grouping: plugins.flatMap(\.labels), by: { $0 })
+        labels = counts.keys.sorted { a, b in
+            let left = counts[a]?.count ?? 0, right = counts[b]?.count ?? 0
+            return left == right ? a.localizedStandardCompare(b) == .orderedAscending : left > right
+        }
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = plugins.filter { plugin in
+            if let kind, !plugin.labels.contains(kind) { return false }
+            return words.isEmpty || plugin.name.localizedStandardContains(words) || plugin.id.localizedStandardContains(words)
+        }.sorted { a, b in
+            let own = a.source != "bundled", other = b.source != "bundled"
+            if mineFirst && own != other { return own }
+            let order = a.name.localizedStandardCompare(b.name)
+            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
+        }
+        let attention: Set<HostPlugin.State> = [.found, .refused, .invalid, .stopped]
+        needs = matches.filter { attention.contains($0.state) }
+        rest = matches.filter { !attention.contains($0.state) }
+    }
+}
+
 struct PluginCatalogueScreen: View {
     let client: EngineClient
     @State private var page = "Installed"
     @State private var query = ""
     @State private var plugins: [HostPlugin]?
+    @State private var kind: String?
+    @State private var mineFirst = true
     @State private var matches: PluginMatches?
     @State private var sources: PluginSources?
     @State private var connectors: ConnectorList?
@@ -12,6 +39,7 @@ struct PluginCatalogueScreen: View {
     @State private var source = ""
     @State private var package = ""
     @State private var address = ""
+    @State private var indexApproval = false
     @State private var working = false
     @State private var message: String?
     @State private var loading = false
@@ -49,13 +77,34 @@ struct PluginCatalogueScreen: View {
     private func matchesSearch(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
     @ViewBuilder private var installed: some View {
         if let plugins {
-            if plugins.isEmpty { Text("No plugins") }
-            ForEach(plugins.filter { matchesSearch($0.name) || matchesSearch($0.id) }) { row in
-                NavigationLink {
-                    InstalledPlugin(client: client, initial: row)
-                } label: {
-                    LabeledContent(row.name, value: row.stateWords).frame(minHeight: 44)
+            let result = InstalledList(plugins, query: query, kind: kind, mineFirst: mineFirst)
+            if !result.labels.isEmpty || kind != nil {
+                Picker("Provides", selection: $kind) {
+                    Text("All kinds").tag(String?.none)
+                    ForEach(result.labels, id: \.self) { label in Text(verbatim: label).tag(String?.some(label)) }
                 }
+            }
+            Picker("Sort", selection: $mineFirst) {
+                Text("Mine first").tag(true)
+                Text("Name").tag(false)
+            }
+            if result.needs.isEmpty && result.rest.isEmpty { Text(plugins.isEmpty ? "No plugins" : "No matching plugins") }
+            if !result.needs.isEmpty { Section("Needs you") { rows(result.needs) } }
+            if !result.rest.isEmpty { Section("Installed") { rows(result.rest) } }
+        }
+    }
+
+    private func rows(_ plugins: [HostPlugin]) -> some View {
+        ForEach(plugins) { row in
+            NavigationLink {
+                InstalledPlugin(client: client, initial: row)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(row.name, value: row.stateWords)
+                    if !row.labels.isEmpty {
+                        Text(verbatim: row.labels.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle)
+                    }
+                }.frame(minHeight: 44)
             }
         }
     }
@@ -149,9 +198,11 @@ struct PluginCatalogueScreen: View {
                 }
             }
         }
-        Section("Add a source") {
-            TextField("Index address", text: $source).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Add source") { change(.addIndex(source)) }.disabled(Self.address(source) == nil)
+        if indexApproval {
+            Section("Add a source") {
+                TextField("HTTPS index address", text: $source).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Add source") { change(.addIndex(source)) }.disabled(Self.address(source)?.scheme?.lowercased() != "https")
+            }
         }
     }
 
@@ -164,7 +215,10 @@ struct PluginCatalogueScreen: View {
         defer { if !Task.isCancelled { loading = false } }
         do {
             switch page {
-            case "Installed": plugins = try await client.host(.plugins)
+            case "Installed":
+                let rows = try await client.host(.plugins)
+                if let kind, !rows.contains(where: { $0.labels.contains(kind) }) { self.kind = nil }
+                plugins = rows
             case "Catalogue":
                 matches = nil
                 let term = String(query.prefix(256))
@@ -173,7 +227,9 @@ struct PluginCatalogueScreen: View {
                 if !Task.isCancelled { matches = result }
             case "Connectors": connectors = try await client.host(.availableConnectors)
             case "Updates": updates = try await client.host(.checkUpdates)
-            default: sources = try await client.host(.sources)
+            default:
+                indexApproval = (try? await client.phoneControls())?.features.contains("indexApproval") == true
+                sources = try await client.host(.sources)
             }
         } catch { if !Task.isCancelled { failed = true } }
     }

@@ -9,7 +9,8 @@ struct SessionsSidebar: View {
     /// The session on screen (marked in the list).
     let current: String?
     let onPick: (SessionRow) -> Void
-    let onSettings: () -> Void
+    let settings: SettingsModel
+    let onSettings: (SettingsPage?) -> Void
     let onBell: () -> Void
     let onNew: () -> Void
     let onNewProject: () -> Void
@@ -29,12 +30,14 @@ struct SessionsSidebar: View {
     @State private var archived = false
     /// The sessions whose own ones are folded away.
     @State private var folded: Set<String> = []
+    @State private var foldedFolders = Set<Project.Location>()
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
     @State private var showLibrary = false
     @State private var available = Set<String>()
     @State private var place: DirectoryPlace?
+    @State private var plans: [PlanUsage.Reading] = []
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -114,7 +117,7 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? "Search sessions" : "Search MOSS Code")
                 } else { list }
             }
                 .navigationTitle(archived ? "Archived" : "Sessions")
@@ -126,14 +129,22 @@ struct SessionsSidebar: View {
                         } label: { Label("Back", moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
+                    if !plans.isEmpty && !searching {
+                        ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", menu: .edit, action: onNew)
+                                Button("New session", menu: .edit, action: onNew).keyboardShortcut("n")
                                 Button("New project", menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", menu: .search) { searching = true }
+                            Button("Search", menu: .search) { searching = true }.keyboardShortcut("f")
+                            if !archived {
+                                Button("Actions", menu: .controls) { query = ">"; searching = true }
+                                    .keyboardShortcut("k")
+                                Button("Library", menu: .library) { showLibrary = true }
+                            }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
                                 Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
@@ -150,6 +161,25 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                Menu {
+                                    Button("Settings", menu: .gear) { onSettings(nil) }
+                                    if !available.isEmpty { Button("Usage", menu: .chart) { place = .usage } }
+                                    Button("This phone", menu: .phone) { onSettings(.phone) }
+                                    ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
+                                        Button(tab.title, menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
+                                    }
+                                    Section {
+                                        if let docs = URL(string: "https://moss.waifucave.com/docs/") {
+                                            Link(destination: docs) { Label("Help", moss: .help) }
+                                        }
+                                        if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
+                                            Link(destination: feedback) { Label("Feedback", moss: .chat) }
+                                        }
+                                        if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
+                                            Link(destination: apps) { Label("Phone apps", moss: .devices) }
+                                        }
+                                    }
+                                } label: { Label("Account", moss: .account) }
                                 if !available.isEmpty {
                                     Button("Projects", menu: .folder) { place = .projects }
                                     Button("Routines", menu: .list) { place = .routines }
@@ -166,6 +196,7 @@ struct SessionsSidebar: View {
                                 }
                                 if !available.isEmpty {
                                     Button("Usage", menu: .chart) { place = .usage }
+                                    Button("Settings as JSON", menu: .list) { place = .configuration }
                                 }
                                 Button(archived ? "Sessions" : "Archived", menu: .archive) {
                                     archived.toggle()
@@ -173,7 +204,7 @@ struct SessionsSidebar: View {
                                     query = ""
                                 }
                                 Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", menu: .gear, action: onSettings)
+                                Button("Settings", menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
                         } label: { Label("Session list actions", moss: .more, mark: .more) }
@@ -187,9 +218,42 @@ struct SessionsSidebar: View {
                     environments = (try? await client.environmentStates()) ?? []
                     if model.connection == .connected { available = Set((try? await client.phoneControls())?.features ?? []) }
                 }
+                .task(id: model.connection == .connected && !available.isEmpty ? (selected ?? "") : nil) {
+                    plans = []
+                    guard model.connection == .connected, !available.isEmpty else { return }
+                    let readings = try? await client.planUsage(on: selected).readings
+                    if !Task.isCancelled { plans = readings ?? [] }
+                }
+                .sheet(isPresented: $showLibrary) {
+                    NavigationStack {
+                        LibraryScreen(client: client, sessions: model.rows) { row in
+                            showLibrary = false
+                            onPick(row)
+                        }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
+                    }
+                }
                 .sheet(item: $place) { sheet in
                     DirectorySheet(place: sheet, client: client, sessions: model, pick: onPick)
                 }
+        }
+    }
+
+    private func run(_ action: CodeAction) {
+        switch action {
+        case .newSession: onNew()
+        case .newProject: onNewProject()
+        case .library: showLibrary = true
+        case .projects: place = .projects
+        case .routines: place = .routines
+        case .memory: place = .instructions
+        case .archive: place = .archive
+        case .outside: place = .outside
+        case .plugins: place = .plugins
+        case .usage: place = .usage
+        case .settings: onSettings(nil)
+        case .addEnvironment: onAddEnvironment()
+        case .cards: onBell()
         }
     }
 
@@ -210,7 +274,8 @@ struct SessionsSidebar: View {
 
     private var list: some View {
         let waiting = waiting
-        let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
+        let palette = !archived && CodeAction.commandsOnly(query)
+        let rows = palette ? [] : order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         // What a session started is no row of its own: it is seen under that one, or found by a search.
         let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
@@ -223,7 +288,9 @@ struct SessionsSidebar: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 filters.padding(.vertical, CodeListRhythm.chips)
                 if !query.isEmpty, !archived {
-                    MessageMatches(client: client, query: query, sessions: model, pick: onPick)
+                    CodeSearch(client: client, sessions: model, settings: settings, query: query, computer: selected,
+                               available: available, pick: onPick, openSetting: { onSettings($0) }, run: run)
+                    if !palette { MessageMatches(client: client, query: query, sessions: model, pick: onPick) }
                 }
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
@@ -232,9 +299,29 @@ struct SessionsSidebar: View {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
                 if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
-                else if rows.isEmpty {
+                else if palette {
+                    if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
+                } else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
+                } else if order == .label {
+                    let unpinned = rows.filter { $0.pinned != true }
+                    ForEach(rows.filter { $0.pinned == true }) { row in
+                        sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                    }
+                    let labels = Array(Set(unpinned.compactMap(\.label))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                    ForEach(labels, id: \.self) { label in
+                        Text(Sealed.visible(label)).font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == label }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
+                    if unpinned.contains(where: { $0.label == nil }) {
+                        Text("No label").font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == nil }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
                 } else if order != .project {
                     ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
                         sessionButton(n, waiting: waiting.contains(n.id))
@@ -247,9 +334,6 @@ struct SessionsSidebar: View {
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
                         // (The chats' heading is as tall as its button, and brings the room itself.)
                         .padding(.bottom, ordinary.first?.pinned != true && projects.isEmpty && !chats.isEmpty ? 0 : 14)
-                        .sheet(isPresented: $showLibrary) {
-                            NavigationStack { LibraryScreen(client: client).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } } }
-                        }
                     }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
@@ -290,8 +374,10 @@ struct SessionsSidebar: View {
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
-                        ForEach(nested(group.sessions, nest)) { n in
-                            sessionButton(n, waiting: waiting.contains(n.id))
+                        if !foldedFolders.contains(group.id) || !query.isEmpty {
+                            ForEach(nested(group.sessions, nest)) { n in
+                                sessionButton(n, waiting: waiting.contains(n.id))
+                            }
                         }
                     }
                     // The last row stands clear of the message field, as a conversation's end does.
@@ -325,6 +411,7 @@ struct SessionsSidebar: View {
         } label: {
             HStack {
                 SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
+                               offline: environments.first(where: { $0.name == row.computer })?.state == "offline",
                                folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
@@ -338,7 +425,15 @@ struct SessionsSidebar: View {
 
     private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
         let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
-        return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
-                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } })
+        let closed = foldedFolders.contains(group.id)
+        let attention = group.sessions.filter { waiting.contains($0.id) || $0.badge == .needsYou }.count
+        let progress = group.sessions.filter { $0.badge == .running }.count
+        let place = duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil
+        let info = [place, attention > 0 ? "\(attention) need you" : nil, progress > 0 ? "\(progress) working" : nil].compactMap { $0 }
+        return FolderHeading(name: group.project, detail: info.isEmpty ? nil : info.joined(separator: " · "),
+                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } },
+                             folded: query.isEmpty ? closed : nil, fold: {
+            if closed { foldedFolders.remove(group.id) } else { foldedFolders.insert(group.id) }
+        })
     }
 }

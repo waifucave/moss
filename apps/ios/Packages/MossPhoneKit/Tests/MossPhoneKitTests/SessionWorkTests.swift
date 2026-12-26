@@ -3,6 +3,310 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testStandardGroupsCompletedReadsAndKeepsFailuresDistinct() {
+        let rows = (1...3).flatMap { n -> [ChatMessage] in
+            var start = ChatMessage(id: "c3#\(n * 2)", role: .note, text: "", at: 2)
+            start.step = WorkStep(call: "read-\(n)", name: "Read")
+            var end = ChatMessage(id: "c3#\(n * 2 + 1)", role: .note, text: "", at: 3)
+            end.step = WorkStep(call: "read-\(n)", name: nil, failed: n == 3)
+            return [start, end]
+        }
+        XCTAssertEqual(workRows(rows).map(\.stepsTogether.count), [2, 0])
+        XCTAssertEqual(workRows(rows).last?.step?.failed, true)
+        XCTAssertEqual(workRows(rows, style: "all").count, 3)
+        XCTAssertEqual(workRows(rows, style: "short").map { $0.step?.call }, ["read-3"])
+    }
+
+    func testElapsedClockOnlyUsesALiveStartFromThisSession() {
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let chat = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .work))
+        chat.apply(.statusLine(subject: "c3", line: "Working"))
+        chat.apply(.turnClock(subject: "c2", at: 9))
+        XCTAssertNil(chat.turnClock)
+        chat.apply(.turnClock(subject: "c3", at: 10))
+        XCTAssertEqual(chat.turnClock, 10)
+        chat.apply(.statusLine(subject: "c3", line: nil))
+        XCTAssertNil(chat.turnClock)
+    }
+
+    func testRetryNamesOnlyTheLatestIdleFailedSessionOnce() async {
+        let client = FakeEngineClient(scenario: .work)
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let chat = ConversationModel(source: .session(row), client: client)
+        let board = WorkBoard("c3", client)
+        board.conversation = chat
+        var note = ChatMessage(id: "c3#12", role: .note, text: "Error", at: 2)
+        note.failedTurn = true
+        chat.apply(.message(subject: "c3", note))
+        XCTAssertFalse(board.canRetry(note))
+        board.features = ["worktree"]
+        XCTAssertTrue(board.canRetry(note))
+        chat.apply(.statusLine(subject: "c3", line: "Working"))
+        XCTAssertFalse(board.canRetry(note))
+        chat.apply(.statusLine(subject: "c3", line: nil))
+        await board.retry(note)
+        await board.retry(note)
+        let ids = await client.retries
+        XCTAssertEqual(ids, ["c3"])
+        chat.apply(.message(subject: "c3", ChatMessage(id: "c3#13", role: .user, text: "Continue", at: 3)))
+        XCTAssertFalse(board.canRetry(note))
+    }
+
+    func testPanelsFollowFeaturesAndRememberEachTabOnce() {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.showing = .files
+        board.showing = .panels
+        board.showing = .overview
+        board.showing = .file(.init(path: "notes.txt", folder: false, line: nil, text: nil))
+        XCTAssertEqual(board.tabs, [.files, .overview])
+        XCTAssertFalse(PanelChoice.simulator.offered([]))
+        XCTAssertFalse(PanelChoice.terminal.offered(["plugins"]))
+        XCTAssertTrue(PanelChoice.terminal.offered(["terminals"]))
+        XCTAssertEqual(Set(PanelChoice.allCases.map { $0.data.key }).count, PanelChoice.allCases.count)
+    }
+
+    func testFailedCommandsComeFirstWithoutChangingTheLiveCount() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        var index = try await client.work("c3")
+        var failed = try XCTUnwrap(index.ended.first)
+        let previous = index.ended.map(\.id)
+        failed.state = "failed"
+        let finished = SessionWork.Row(id: "done", kind: "command", title: "Complete", state: "done", startedAt: 1, endedAt: 2, canStop: false)
+        index.tasks = [finished, failed] + index.tasks.filter(\.running)
+        XCTAssertEqual(index.ended.map(\.id), previous + ["done"])
+        XCTAssertEqual(index.activeCommands, 1)
+    }
+
+    func testCodeAppearanceKeepsTheSourceAndSeparatesSavedPalettes() {
+        let source = "let value = 5"
+        let warm = CodeColours.coloured(source, "swift", theme: "warm")
+        let cool = CodeColours.coloured(source, "swift", theme: "cool")
+        XCTAssertNotEqual(warm, cool)
+        XCTAssertEqual(String(warm.characters), source)
+        XCTAssertEqual(CodeColours.coloured(source, "swift", theme: "plain"), AttributedString(source))
+        let appearance = CodeAppearance(entries: [
+            .init(id: "ui.codeTheme", section: "appearance", title: "Theme", kind: "choice", value: .text("strong")),
+            .init(id: "ui.codeFont", section: "appearance", title: "Font", kind: "text", value: .text("missing-phone-font"))
+        ])
+        XCTAssertEqual(appearance.theme, "strong")
+        XCTAssertNil(appearance.name)
+    }
+
+    func testTerminalRedrawsTheScreenAndReturnsToTheShell() {
+        var t = TerminalBuffer()
+        t.resize(cols: 12, rows: 4)
+        t.receive(TerminalText("prompt\u{1b}[?1049h\u{1b}[?1h\u{1b}[3"))
+        t.receive(TerminalText("1mfirst\u{1b}[0m\u{1b}[3;2Habc\u{1b}[2D!\u{1b}[K"))
+        XCTAssertTrue(t.alternate && t.applicationKeys)
+        XCTAssertEqual(t.display, "first\n\n a!")
+        XCTAssertEqual(t.spans.first?.ink.foreground, 1)
+        t.receive(TerminalText("\u{1b}[2J\u{1b}[Hnew\u{1b}]8;;hidden\u{1b}\\"))
+        XCTAssertEqual(t.display, "new")
+        t.receive(TerminalText("\u{1b}[?1l\u{1b}[?1049l"))
+        XCTAssertFalse(t.alternate || t.applicationKeys)
+        XCTAssertEqual(t.display, "prompt")
+    }
+
+    func testSplitPatchNeverPairsAcrossContextOrDropsUnmatchedLines() {
+        let rows = PatchPair.rows([
+            .init(old: 1, kind: "del", text: "one"),
+            .init(old: 2, kind: "del", text: "two"),
+            .init(new: 1, kind: "add", text: "both"),
+            .init(old: 3, new: 2, kind: "context", text: "same"),
+            .init(new: 3, kind: "add", text: "three")
+        ])
+        XCTAssertEqual(rows.map { $0.before?.text }, ["one", "two", "same", nil])
+        XCTAssertEqual(rows.map { $0.after?.text }, ["both", nil, "same", "three"])
+    }
+
+    func testActionSearchAndOlderEngineChoices() {
+        XCTAssertTrue(CodeAction.commandsOnly("  > set"))
+        XCTAssertTrue(CodeAction.commandsOnly("/usage"))
+        XCTAssertFalse(CodeAction.commandsOnly("a/b"))
+        XCTAssertEqual(CodeAction.matching("> ses new", available: []), [.newSession])
+        XCTAssertFalse(CodeAction.matching(">", available: []).contains(.plugins))
+        XCTAssertEqual(CodeAction.matching("plug", available: ["plugins"]), [.plugins])
+        XCTAssertTrue(CodeAction.matching("/archive", available: []).isEmpty)
+    }
+
+    func testPluginListShowsAttentionBeforeMineAndFiltersByContribution() {
+        let all: [HostPlugin] = [
+            .init(id: "a", name: "Alpha", labels: ["Tools"]),
+            .init(id: "b", name: "Beta", state: .invalid, labels: ["Tools"]),
+            .init(id: "g", name: "Gamma", source: "local", labels: ["Tools", "Skills"]),
+            .init(id: "t", name: "Theme", labels: ["Theme"])
+        ]
+        let mine = InstalledList(all, query: " ", kind: "Tools", mineFirst: true)
+        XCTAssertEqual(mine.needs.map(\.id), ["b"])
+        XCTAssertEqual(mine.rest.map(\.id), ["g", "a"])
+        XCTAssertEqual(mine.labels.first, "Tools")
+        XCTAssertEqual(InstalledList(all, query: "AMM", kind: "Skills", mineFirst: false).rest.map(\.id), ["g"])
+        XCTAssertEqual(InstalledList(all, query: "", kind: "Tools", mineFirst: false).rest.map(\.id), ["a", "g"])
+    }
+
+    func testReportOpensOnlyItsNamedAvailableConversation() {
+        var source = SessionRow(id: "child", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let report = ChatMessage.report(id: "p#1", title: "From another session", text: "Done", at: 1, session: "child")
+        let agent = AgentReport.message(id: "p#2", backend: nil, text: "Done", at: 2, agent: "child")
+        XCTAssertEqual(report.reportSource(in: [source], current: "p")?.id, source.id)
+        XCTAssertEqual(agent?.reportSource(in: [source], current: "p")?.id, source.id)
+        XCTAssertNil(report.reportSource(in: [source], current: "child"))
+        source.archived = true
+        XCTAssertNil(report.reportSource(in: [source], current: "p"))
+        let task = SessionRow(id: "child", kind: "side-thread", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1, backend: "fork")
+        XCTAssertNil(report.reportSource(in: [task], current: "p"))
+    }
+
+    func testLibraryFiltersAndSortsOnTheEnvironmentBeforePaging() async {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let files = (1...65).map { n in
+            LibraryItem(id: "f\(n)", name: "Note \(n)", kind: "document", at: Int64(66 - n), on: "Studio", session: "s1")
+        }
+        await client.setLibrary(files + [.init(id: "other", name: "A", kind: "document", at: 1, on: "Studio", session: "s2")])
+        let model = LibraryModel(client: client, session: "s1")
+        model.scope.sort = "oldest"
+        await model.load()
+        XCTAssertEqual(model.items.first?.id, "f65")
+        XCTAssertEqual(model.items.count, 60)
+        await model.more()
+        XCTAssertEqual(model.items.last?.id, "f1")
+        XCTAssertEqual(model.items.count, 65)
+        model.scope.kind = "picture"
+        await model.load()
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertFalse(model.hasMore)
+    }
+
+    func testCodeSettingsSnapshotExcludesSecretsUnknownControlsAndBotSettings() throws {
+        let document = try CodeConfiguration(entries: [
+            .init(id: "showLabels", section: "coding", title: "Labels", kind: "toggle", value: .bool(true)),
+            .init(id: "hidden", section: "keys", title: "Hidden", kind: "secret", set: true),
+            .init(id: "unhandled", section: "other", title: "Unknown", kind: "custom", value: .text("ignored")),
+            .init(id: "botsOnly", section: "look", title: "Bots only", apps: ["moss"], kind: "text", value: .text("ignored"))
+        ])
+        let values = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(document.text.utf8)) as? [String: Bool])
+        XCTAssertEqual(values, ["showLabels": true])
+    }
+
+    func testEffortHelpOnlyExplainsRecognisedChoices() {
+        XCTAssertNotNil(ModelEffortSheet.explanation("high"))
+        XCTAssertNil(ModelEffortSheet.explanation("provider-specific"))
+    }
+
+    func testOnlyFinishedSuccessfulCommandsFoldTogether() {
+        func step(_ n: Int, result: Bool? = nil) -> ChatMessage {
+            var message = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: Int64(n))
+            message.step = WorkStep(call: "t\(n)", name: result == nil ? "Bash" : nil, failed: result)
+            return message
+        }
+        let messages = [step(1), step(1, result: false), step(2), step(2, result: false), step(3), step(3, result: true), step(4)]
+        let rows = workRows(messages)
+        XCTAssertEqual(rows.map(\.stepsTogether.count), [2, 0, 0])
+        XCTAssertEqual(workRows(messages, style: "all").count, 4)
+        XCTAssertEqual(rows[1].step?.failed, true)
+        XCTAssertNil(rows[2].step?.failed)
+    }
+
+    func testReadOnlySimulatorPicturesHandleFragmentedDescriptionsAndFrames() throws {
+        var frames = SimulatorFrames()
+        let config: [UInt8] = [1, 100, 0, 30, 255, 225, 0, 2, 103, 1, 1, 0, 2, 104, 2]
+        XCTAssertEqual(try frames.add(Data([0, 0, 0])), [])
+        XCTAssertEqual(try frames.add(Data([16, 1] + config + [0, 0, 0, 7, 2, 0])), [])
+        let result = try frames.add(Data([0, 0, 2, 101, 3]))
+        XCTAssertEqual(result, [.picture(Data([0, 0, 0, 1, 103, 1, 0, 0, 0, 1, 104, 2, 0, 0, 0, 1, 101, 3]), key: true)])
+        XCTAssertThrowsError(try frames.add(Data([255, 255, 255, 255])))
+    }
+
+    func testLibraryPagesKeepSourceSeparateAndDrawBoardAndTableWordsAsText() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func open(_ ext: String, _ text: String) throws -> MadeContent {
+            let file = directory.appendingPathComponent("Example." + ext)
+            try Data(text.utf8).write(to: file)
+            return try MadeContent.open(file)
+        }
+        let table = try open("datapage", #"{"version":1,"columns":["Tasks"],"rows":[["<item>"],[2]]}"#)
+        XCTAssertTrue(table.preview.contains("&lt;item&gt;"))
+        XCTAssertTrue(table.text.contains("<item>"))
+        let board = try open("whiteboard", #"{"version":1,"items":[{"kind":"note","id":"a","text":"One & two","x":0,"y":0,"w":150,"h":60}],"arrows":[]}"#)
+        XCTAssertTrue(board.preview.contains("One &amp; two"))
+        XCTAssertTrue(board.preview.contains("viewBox="))
+        let page = try open("html", "<h1>A report</h1>")
+        let drawing = try open("svg", "<svg><text>Example</text></svg>")
+        XCTAssertTrue(drawing.preview.contains("data:image/svg+xml;base64,"))
+        XCTAssertFalse(drawing.preview.contains("<text>Example</text>"))
+        XCTAssertEqual(drawing.text, "<svg><text>Example</text></svg>")
+        XCTAssertTrue(page.preview.contains("default-src 'none'"))
+        XCTAssertEqual(page.text, "<h1>A report</h1>")
+        XCTAssertThrowsError(try open("whiteboard", "{}"))
+        let original = directory.appendingPathComponent("Demo.swift")
+        try Data("a🪴🎨b".utf8).write(to: original)
+        var at: Int? = 0, text = ""
+        while let offset = at {
+            let page = try CodeTextPage.read(original, at: offset, limit: 4)
+            text += page.text
+            at = page.next
+        }
+        XCTAssertEqual(text, "a🪴🎨b")
+    }
+
+    func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
+        var trail = SessionTrail()
+        var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }
+        trail.open("a"); trail.open("b"); trail.open("c")
+        rows[1].archived = true
+        let earlier = try XCTUnwrap(trail.destination(-1, among: rows))
+        XCTAssertEqual(earlier.id, "a")
+        trail.go(to: earlier.index); trail.open(earlier.id)
+        XCTAssertEqual(trail.destination(1, among: rows)?.id, "c")
+        trail.open("d")
+        XCTAssertNil(trail.destination(1, among: rows))
+    }
+
+    func testActivityRemembersACompletedTaskWithoutFetchingItsOutput() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let board = WorkBoard("c3", client)
+        await board.refresh()
+        XCTAssertNil(board.finished)
+        _ = try await client.stopTask("c3", task: "tests")
+        await board.refresh()
+        XCTAssertEqual(board.finished?.id, "tests")
+        let count = await client.outputReads
+        XCTAssertEqual(count, 0)
+        board.finished = nil
+        await board.refresh()
+        XCTAssertNil(board.finished)
+    }
+
+    func testTurnEditsStayWithAnAnswerAndRequestedFilesStayInTheSession() {
+        let first = ChatMessage(id: "c3#1", role: .user, text: "Check it.", at: 1)
+        var result = ChatMessage(id: "c3#2", role: .note, text: "", at: 2)
+        result.step = WorkStep(call: "write", name: nil, failed: false, edited: true)
+        let reply = ChatMessage(id: "c3#3", role: .agent, text: "Changed.", at: 3)
+        let next = ChatMessage(id: "c3#4", role: .user, text: "Next.", at: 4)
+        let rows = workRows([first, result, reply, next])
+        XCTAssertEqual(rows.map(\.changedCalls), [[], ["write"], []])
+        let request = SessionRequest(n: 1, what: "file", path: "home/Studio/shop/lib/index.ts", url: nil, tab: nil)
+        XCTAssertEqual(request.file(in: "home/Studio/shop")?.target.folder, "lib")
+        XCTAssertNil(request.file(in: "home/Studio/other"))
+        var row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        row.pulls = [.init(number: 7, repo: "team/shop", state: "open", checks: "passed")]
+        XCTAssertEqual(row.pullSummary, "PR #7 · Open · Checks passed")
+    }
+
+    func testSessionFileSearchAndCreatingABlankFromLibrary() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.findFiles(session: "c3", query: "delay", mode: "content", cursor: nil)
+        let first = try XCTUnwrap(result.hits.first)
+        XCTAssertEqual(first.target.folder, "Sources")
+        XCTAssertEqual(first.target.file, "Retry.swift")
+        XCTAssertEqual(first.line, 1)
+        let model = LibraryModel(client: client)
+        let newFile = try await model.create("Roadmap", format: "pptx")
+        XCTAssertTrue(model.items.contains { $0.id == newFile.id && $0.name == "Roadmap.pptx" && $0.own })
+    }
+
     func testPluginRequestsIncludeTheExactSourceAndConfirmation() throws {
         let install = HostRequest<CatalogueInstall>.install(.index("notes", url: "https://example.com/index", version: "1.1.0"))
         let p = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(install.params.utf8)) as? [String: [String: String]])

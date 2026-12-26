@@ -147,6 +147,17 @@ describe("the simulators", () => {
 });
 
 describe("the stream", () => {
+  test("a paired viewer opens only an already booted device, on its own stream, without an input process", async () => {
+    const owner = "phone-00000000-0000-0000-0000-000000000001";
+    let input = false;
+    const t = make({ source: fakeStream([]), input: async () => { input = true; throw new Error("no input"); } });
+    expect(await t.host.phoneOpen({ udid: SE, owner })).toMatchObject({ kind: "failed" });
+    expect(t.started).toEqual([]);
+    expect(await t.host.phoneOpen({ udid: UDID, owner })).toEqual({ kind: "streaming", udid: UDID });
+    expect(t.streams.opened).toEqual([{ name: FRAMES_STREAM + "/" + owner, meta: { udid: UDID } }]);
+    expect(input).toBe(false);
+    await t.host.close({ owner });
+  });
   test("open starts baguette's stream for the device, as AVCC at 30 frames a second, and opens the frames stream to the panel", async () => {
     const t = make({ source: fakeStream([]) });
     expect(await t.host.open({ udid: UDID })).toEqual({ kind: "streaming", udid: UDID });

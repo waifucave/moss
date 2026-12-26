@@ -204,6 +204,19 @@ isn't revoked. No plugin, bot, web page or other environment reads or edits one 
 The engine answers `session.phoneFeatures` on a paired phone. Read it again on reconnect. An older engine that does not answer
 gets no new controls. This describes the engine, independently of which phone build has a screen for a call.
 
+With `talk`, check `talk.phoneReady` before offering a conversation. A press on an available session opens it with `talk.phoneOpen`.
+Only the opening connection may use `talk.phoneWrite`, `talk.phoneRead` and `talk.phoneEnd` with that ID. Each direction carries at
+most half a second of 24 kHz mono signed 16-bit little-endian PCM per call. Reads may wait two seconds for sound. A cut tells the
+phone to clear waiting playback before playing the next samples. Closing the view, backgrounding the phone or losing the connection
+ends the conversation. The ordinary plugin stream and send-as-user calls remain unavailable to the phone.
+
+With `simulator`, `session.simulators` lists the already running devices that Device Preview can show on the linked Mac running
+the coding session. `session.watchSimulator` takes the session ID and device UDID. Only its connection reads the bounded AVCC
+pieces from `session.simulatorFrames` or ends the watch with `session.stopSimulator`. There is no remote input or installation
+operation. The phone releases the watch when it leaves the picture.
+
+- A press on Try again calls `session.resend` with the session ID alone. The environment checks that the latest turn failed,
+  that it began with the person's own message and that no new message or turn followed. The original turn can be retried once.
 - `agent.startPrivate` starts a private chat on the linked environment. Never substitute an ordinary start. Only that phone's private IDs
   come back with its features. `session.closePrivate` names one of them. The last connection holding those chats may be away for one minute.
 - `terminal.open` takes the session, its environment and the size. The engine supplies the working folder. `terminal.join` follows an agent tab.
@@ -212,12 +225,19 @@ gets no new controls. This describes the engine, independently of which phone bu
   A paste keeps the normal paste handling. `terminal.runLine` checks the line at its place in the saved reply.
 - `session.toolPreview` returns up to eight already recorded JPEG previews for a call after its step. The ordinary stream still omits pictures.
   Read session outputs through `library.read` using `o.<session>.<name>`, `whole: true` and bounded pieces. Messages use `session.replyFile`.
+- With `fileSearch`, `session.findFiles` takes the session ID, literal query and mode `name`, `content` or `both`. It searches the
+  session folder through the same protected reads as browsing. Lines are one-based. Pass `next` back as `cursor` on the same connection.
+  The search skips binary content and marks a partial search when text exceeds 8 MiB or a folder could not be read.
+- With `libraryCreate`, `library.create` takes a name and a format (`docx`, `xlsx`, `pptx`, `whiteboard`, `datapage` or `svg`).
+  Only the environment supplies the bytes. A new name in its Library prevents replacement. Open the returned ID with `library.read`.
 - `archive.list` and `archive.history` page over older conversations. The phone receives only message words and pagination, never raw model
   reasoning. Restore current archived sessions through `session.organize`. `agent.listOutside` and `agent.adoptOutside` use the linked
   environment's agent and its opaque choice.
 - `plugin.get` omits manifest contents, findings and log lines. `plugin.settings.get` returns the visible plain fields and the panel's
   non-secret section order. Preserve unknown names when writing the order through `plugin.settings.set` with `noSecret: true`.
-  `plugin.connector.list` and `plugin.index.list/search/add/remove` provide the catalogue. `plugin.install` takes an index, package,
+  `plugin.connector.list` and `plugin.index.list/search/add/remove` provide the catalogue. Adding an index from a paired phone asks the
+  person to approve its HTTPS address before the environment saves it or contacts it. Removal asks when installed plugins rely on it.
+  `plugin.install` takes an index, package,
   built-in part or connector URL. The existing installation card still decides. `plugin.update` lists or asks on a card. Removing an index
   and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setComputers` and `plugin.setOptedOut`
   are named changes. `session.connectorSignIn` starts the environment's own connector flow.

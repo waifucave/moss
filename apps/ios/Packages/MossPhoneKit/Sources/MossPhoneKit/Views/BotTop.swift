@@ -31,6 +31,8 @@ struct SessionControls {
     var opens: (ConversationModel.BoxPanel) -> Void = { _ in }
     /// Moves the session to another environment.
     var client: EngineClient?
+    var back: (() -> Void)? = nil
+    var forward: (() -> Void)? = nil
 }
 
 extension EnvironmentValues {

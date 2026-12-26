@@ -309,8 +309,10 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if let step = m.step, let board {
-                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id))
+                    if !m.stepsTogether.isEmpty, let board {
+                        CommandSummary(board: board, steps: m.stepsTogether)
+                    } else if let step = m.step, let board {
+                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id), at: m.at)
                     } else if let proposal = m.proposal, let board {
                         ProposalLine(board: board, proposal: proposal)
                     } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
@@ -339,8 +341,22 @@ struct ConversationRows: View, Equatable {
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
+                if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
+                if m.failedTurn, let board, board.canRetry(m) {
+                    if board.retryFailed == m.id {
+                        Text("The environment didn’t confirm the retry. Check the conversation before sending again.")
+                            .font(.footnote).foregroundStyle(Theme.subtle)
+                    } else if board.retried != m.id {
+                        Button("Try again", moss: .refresh) { Task { await board.retry(m) } }
+                            .buttonStyle(.plain).frame(minHeight: 44).disabled(board.retrying != nil)
+                    }
+                }
                 if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
                     CommandChoices(message: m, board: board)
+                }
+                if !m.changedCalls.isEmpty, let board, !board.features.isEmpty {
+                    Button("Changes in this turn", moss: .fileDiff) { board.showing = .edits(m.changedCalls) }
+                        .frame(minHeight: 44).buttonStyle(.plain)
                 }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }

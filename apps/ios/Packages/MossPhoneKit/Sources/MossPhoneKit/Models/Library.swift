@@ -1,5 +1,12 @@
 import Foundation
 
+public struct LibraryScope: Hashable, Sendable {
+    public var session, computer, kind, origin, sort: String?
+    public init(session: String? = nil, computer: String? = nil, kind: String? = nil, origin: String? = nil, sort: String? = nil) {
+        self.session = session; self.computer = computer; self.kind = kind; self.origin = origin; self.sort = sort
+    }
+}
+
 /// One file of the library's list (`library.list`): what the person's sessions made and what was sent, over all their environments.
 public struct LibraryItem: Identifiable, Hashable, Sendable {
     public var id: String
@@ -13,11 +20,13 @@ public struct LibraryItem: Identifiable, Hashable, Sendable {
     public var off: Bool
     /// What it is of: a session's title or a bot's name.
     public var of: String?
+    public var session: String?
     public var attached: Bool
     public var own: Bool
     /// Its ids among the files the library keeps: only such a one is deleted here.
     public var kept: [String]
-    public init(id: String, name: String, kind: String = "file", at: Int64, size: Int64? = nil, on: String, off: Bool = false, of: String? = nil, attached: Bool = false, own: Bool = false, kept: [String] = []) {
+    public init(id: String, name: String, kind: String = "file", at: Int64, size: Int64? = nil, on: String, off: Bool = false, of: String? = nil, attached: Bool = false, own: Bool = false, kept: [String] = [], session: String? = nil) {
+        self.session = session
         self.id = id; self.name = name; self.kind = kind; self.at = at; self.size = size; self.on = on; self.off = off; self.of = of; self.attached = attached; self.own = own; self.kept = kept
     }
 }

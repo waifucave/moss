@@ -355,7 +355,19 @@ pub struct SessionRow {
     #[uniffi(default = None)]
     pub terminals: Option<Vec<SessionTerminal>>,
     #[uniffi(default = None)]
+    pub repository: Option<String>,
+    #[uniffi(default = None)]
     pub shows: Option<SessionPanelRequest>,
+    #[uniffi(default = None)]
+    pub pulls: Option<Vec<PhonePull>>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhonePull {
+    pub number: i64,
+    pub repo: String,
+    pub state: String,
+    pub checks: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -496,6 +508,11 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         effort: value(v, "effort", 32),
         root: value(v, "root", 4096),
         branch: text(v, "branch", 256),
+        repository: text(v, "repository", 200),
+        pulls: get(v, "prs").and_then(Value::as_array).map(|rows| rows.iter().take(100).filter_map(|row| Some(PhonePull {
+            number: int(row, "number").filter(|n| *n > 0)?, repo: text(row, "repo", 200)?,
+            state: value(row, "state", 32)?, checks: value(row, "checks", 32),
+        })).collect()),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
@@ -868,6 +885,8 @@ pub struct LibraryItem {
     pub off: bool,
     /// What it is of: a session's title or a bot's name.
     pub of: Option<String>,
+    /// Only a validated session id is offered as a navigation target.
+    pub session: Option<String>,
     /// The person sent it; the person made it in the library.
     pub attached: bool,
     pub own: bool,
@@ -890,7 +909,45 @@ pub struct LibrarySpace {
 }
 
 pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
+    library_filtered(c, query, cursor, &LibraryFilter::default()).await
+}
+
+/// Apply these before paging. A filter on the first page alone could hide every match.
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct LibraryFilter {
+    pub session: Option<String>,
+    pub computer: Option<String>,
+    pub kind: Option<String>,
+    pub origin: Option<String>,
+    pub sort: Option<String>,
+}
+
+pub async fn library_filtered(c: &impl Caller, query: &str, cursor: Option<&str>, filter: &LibraryFilter) -> Result<LibraryPage, CoreError> {
     let mut p = json!({ "limit": 60 });
+    if let Some(id) = &filter.session {
+        if !is_session_id(id) { return Err(CoreError::protocol("invalid library session")); }
+        p["session"] = json!(id);
+    }
+    if let Some(name) = &filter.computer {
+        if name.len() > 63 || !name.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            return Err(CoreError::protocol("invalid library computer"));
+        }
+        p["computer"] = json!(name);
+    }
+    if let Some(kind) = filter.kind.as_deref() {
+        if !matches!(kind, "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file") {
+            return Err(CoreError::protocol("invalid library kind"));
+        }
+        p["kinds"] = json!([kind]);
+    }
+    if let Some(origin) = filter.origin.as_deref() {
+        if !matches!(origin, "own" | "sessions") { return Err(CoreError::protocol("invalid library origin")); }
+        p["from"] = json!(origin);
+    }
+    if let Some(sort) = filter.sort.as_deref() {
+        if !matches!(sort, "newest" | "oldest" | "name") { return Err(CoreError::protocol("invalid library sort")); }
+        p["sort"] = json!(sort);
+    }
     let words: String = query.trim().chars().take(100).collect();
     if !words.is_empty() { p["query"] = json!(words); }
     if let Some(at) = cursor { p["cursor"] = json!(at); }
@@ -907,6 +964,7 @@ pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) ->
             on: text(i, "computer", 64)?,
             off: boolean(i, "off") == Some(true),
             of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
+            session: raw_str(i, "session").filter(|s| is_session_id(s)).map(str::to_string),
             attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
             own: get(i, "own").is_some(),
             kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),
@@ -1187,6 +1245,9 @@ pub struct ToolAction {
     /// What this call is, or what its result confirms. No command, prompt or result text travels with it.
     #[uniffi(default = None)]
     pub work: Option<WorkMark>,
+    /// Only the fact that the engine recorded edits. Their text stays behind session.turnChanges.
+    #[uniffi(default = false)]
+    pub edited: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -1240,7 +1301,8 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
     let work = work_mark(v, name.as_deref(), failed);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work })
+    let edited = kind == "tool_result" && !arr(v, "edits").is_empty();
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited })
 }
 
 /// One event of a session's log.
@@ -2270,6 +2332,56 @@ pub async fn close_private(c: &impl Caller, session: &str) -> Result<(), CoreErr
     need_session(session)?;
     let r = c.call_json("session.closePrivate", json!({ "id": session })).await?;
     if boolean(&r, "ok") == Some(true) { Ok(()) } else { Err(CoreError::protocol("private chat close not confirmed")) }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileHit {
+    pub path: String,
+    pub folder: bool,
+    pub line: Option<i64>,
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileMatches {
+    pub hits: Vec<PhoneFileHit>,
+    pub next: Option<String>,
+    pub cut: bool,
+}
+
+pub async fn find_files(c: &impl Caller, session: &str, query: &str, mode: &str, cursor: Option<String>) -> Result<PhoneFileMatches, CoreError> {
+    need_session(session)?;
+    if query.is_empty() || query.encode_utf16().count() > 200 || !matches!(mode, "name" | "content" | "both") {
+        return Err(CoreError::invalid("invalid file search"));
+    }
+    let mut p = json!({"id":session,"query":query,"mode":mode,"limit":30});
+    if let Some(cursor) = cursor { p["cursor"] = json!(cursor); }
+    let r = c.call_json("session.findFiles", p).await?;
+    let mut hits = Vec::new();
+    let mut cut = boolean(&r, "cut").ok_or_else(|| CoreError::protocol("invalid search reply"))?;
+    for row in arr(&r, "hits").iter().take(30) {
+        let Some(path) = value(row, "path", 4096).filter(|p| p.split('/').all(|s| !matches!(s, "" | "." | "..") && !s.contains('\\'))) else { cut = true; continue; };
+        let Some(folder) = boolean(row, "folder") else { cut = true; continue; };
+        hits.push(PhoneFileHit { path, folder, line: int(row, "line").filter(|n| *n > 0), text: text(row, "text", 320) });
+    }
+    Ok(PhoneFileMatches { hits, next: value(&r, "next", 64), cut })
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NewLibraryFile {
+    pub id: String,
+    pub name: String,
+}
+
+pub async fn create_library_file(c: &impl Caller, name: &str, extension: &str) -> Result<NewLibraryFile, CoreError> {
+    if name.encode_utf16().count() > 255 || !matches!(extension, "docx" | "xlsx" | "pptx" | "whiteboard" | "datapage" | "svg") {
+        return Err(CoreError::invalid("invalid new file"));
+    }
+    let r = c.call_json("library.create", json!({"name":name,"extension":extension})).await?;
+    let id = value(&r, "id", 700).filter(|s| s.starts_with("p.")).ok_or_else(|| CoreError::protocol("missing library file id"))?;
+    let name = value(&r, "name", 255).filter(|s| !s.contains('/') && !s.contains('\\') && id.ends_with(&format!("/{s}")))
+        .ok_or_else(|| CoreError::protocol("invalid library file name"))?;
+    Ok(NewLibraryFile { id, name })
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

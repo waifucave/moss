@@ -4,10 +4,20 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, detail(SessionWork.Row)
+        case edits([String]), file(FolderMatches.Hit)
+        case simulator, messages, panels, files, changes, library
+        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
+            case .panels: "panels"
+            case .files: "files"
+            case .changes: "changes"
+            case .library: "library"
+            case .simulator: "simulator"
+            case .messages: "messages"
+            case .edits: "edits"
+            case .file(let hit): "file-" + hit.id
             case .tasks: "tasks"
             case .controls: "controls"
             case .browser: "browser"
@@ -18,19 +28,51 @@ final class WorkBoard {
             case .memory: "memory"
             case .plugins: "plugins"
             case .connectors: "connectors"
+            case .voice: "voice"
             case .detail(let row): "job-" + row.id
             }
         }
     }
     let id: String
     let client: EngineClient
+    let reader = AnswerReader()
     weak var conversation: ConversationModel?
     var features: [String] = []
+    var voiceReady = false
+    var suggestedPage: String?
+    var finished: SessionWork.Row?
+    private var runningIDs = Set<String>()
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
     var pins: [AnswerPins.Pin]?
-    var showing: Place?
+    var showing: Place? {
+        didSet {
+            guard let page = showing.flatMap(PanelChoice.init) else { return }
+            if !tabs.contains(page) { tabs.append(page) }
+        }
+    }
+    var tabs: [PanelChoice] = []
+    private(set) var retrying: String?
+    private(set) var retried: String?
+    private(set) var retryFailed: String?
+
+    func canRetry(_ message: ChatMessage) -> Bool {
+        guard message.failedTurn, !features.isEmpty, let conversation, !conversation.isRunning,
+              !conversation.reconnecting, conversation.messages.last?.id == message.id,
+              let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) else { return false }
+        return true
+    }
+
+    func retry(_ message: ChatMessage) async {
+        guard canRetry(message), retrying == nil, retried != message.id else { return }
+        retrying = message.id; retryFailed = nil
+        defer { retrying = nil }
+        do {
+            _ = try await client.retryFailedTurn(id)
+            retried = message.id
+        } catch { retryFailed = message.id }
+    }
     var jump: Int64?
     var failed = false
     var busy = false
@@ -43,6 +85,12 @@ final class WorkBoard {
         let now = reading
         let reply = try? await client.work(id)
         guard !Task.isCancelled, reading == now else { return }
+        if let reply {
+            if let ended = reply.top.first(where: { runningIDs.contains($0.id) && !$0.running && ["done", "failed"].contains($0.state) }) {
+                finished = ended
+            }
+            runningIDs = Set(reply.top.filter(\.running).map(\.id))
+        }
         if reply != list { list = reply }
     }
     func readPins() async {
@@ -96,6 +144,9 @@ struct ShowsWork: ViewModifier {
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
             content.environment(\.workBoard, here)
+                .onDisappear { here?.reader.stop() }
+                .onChange(of: scene) { _, state in if state != .active { here?.reader.stop() } }
+                .onChange(of: here?.showing?.id) { _, id in if id != nil { here?.reader.stop() } }
                 .onChange(of: sessions?.match?.session == row.id, initial: true) { _, yes in
                     if yes, let hit = sessions?.match {
                         model.pinnedTarget = "\(row.id)#\(hit.seq)"
@@ -139,11 +190,24 @@ struct ShowsWork: ViewModifier {
                     if !Task.isCancelled { await current.refresh() }
                     if !Task.isCancelled { model.offersWork = current.list != nil }
                 }
+                .task(id: scene == .active && !model.reconnecting && here?.showing == nil && (here?.list?.running ?? 0) > 0 ? here?.id : nil) {
+                    guard let here, scene == .active, !model.reconnecting, here.showing == nil else { return }
+                    while (here.list?.running ?? 0) > 0 {
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        if !Task.isCancelled { await here.refresh() }
+                    }
+                }
                 .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
                     guard let here, scene == .active, !model.reconnecting else { return }
                     let features = (try? await client.phoneControls())?.features ?? []
                     guard !Task.isCancelled else { return }
                     here.features = features
+                    here.voiceReady = false
+                    if features.contains("talk") {
+                        let available = (try? await client.voiceReady()) == true
+                        guard !Task.isCancelled else { return }
+                        here.voiceReady = available
+                    }
                     model.offersTerminal = features.contains("terminals")
                     model.offersPlugins = features.contains("plugins")
                     model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
@@ -198,10 +262,38 @@ struct WorkName: View {
     }
 }
 
+struct CommandSummary: View {
+    let board: WorkBoard
+    let steps: [FinishedStep]
+    @State private var expanded = false
+    var body: some View {
+        let live = steps.filter { board.list?.live($0.step.call) != nil }
+        VStack(alignment: .leading, spacing: 4) {
+            DisclosureGroup(isExpanded: $expanded) {
+                ForEach(steps) { row in
+                    WorkLine(board: board, step: row.step, seq: EarlierShown.seq(ofMessage: row.id), at: row.at)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } label: {
+                let action = steps.first?.step
+                Text(action?.command == true ? "\(steps.count) commands" : "\(Sealed.visible(action?.words ?? "Steps")) × \(steps.count)")
+                    .font(.subheadline).frame(minHeight: 44)
+            }
+            if !expanded {
+                ForEach(live) { row in
+                    WorkLine(board: board, step: row.step, seq: EarlierShown.seq(ofMessage: row.id), at: row.at)
+                }
+            }
+        }.tint(.primary)
+    }
+}
+
 struct WorkLine: View {
     let board: WorkBoard
     let step: WorkStep
     var seq: Int64?
+    var at: Int64?
+    @Environment(\.nowMs) private var fixed
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.sessionControls) private var controls
 
@@ -214,6 +306,15 @@ struct WorkLine: View {
                     WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
                 } else { Text(verbatim: Sealed.visible(step.words)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
+                if step.failed == true && !step.command && step.mark == nil {
+                    Label("Failed", moss: .warning).font(.footnote)
+                }
+                if step.failed == nil, let at, board.conversation?.isRunning == true {
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        let time = fixed ?? Int64(clock.date.timeIntervalSince1970 * 1000)
+                        Text(ThinkingBlock.duration(max(0, time - max(0, at)))).font(.caption.monospacedDigit())
+                    }
+                }
             }
             .font(.subheadline).foregroundStyle(Theme.subtle).frame(minHeight: 28)
             if let seq, !EarlierShown.isShown(seq), step.looksAtPicture, board.features.contains("toolPreview") {
@@ -286,8 +387,10 @@ struct ProposalLine: View {
     }
     @ViewBuilder private var answers: some View {
         Button("Not now") { answer(false) }.frame(minHeight: 44).accessibilityIdentifier("proposal-dismiss")
-        Button(answering && starting ? "Starting" : "Start") { answer(true) }
-            .buttonStyle(.borderedProminent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
+        Button { answer(true) } label: {
+            Text(answering && starting ? "Starting" : "Start").foregroundStyle(Color(uiColor: .systemBackground))
+        }
+        .buttonStyle(.borderedProminent).tint(Theme.accent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
     }
 }
 
@@ -301,11 +404,22 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .panels: PanelPicker(board: board, controls: controls)
+                case .changes: SessionChangesList(session: board.id).navigationTitle("Changes")
+                case .files: SessionFolder(session: board.id, path: "").navigationTitle("Files")
+                case .library: LibraryScreen(client: board.client)
+                case .messages: TurnList(board: board)
+                case .simulator: DevicePreviewScreen(board: board, environment: controls.row.computer)
+                case .edits(let calls): TurnChangesView(board: board, calls: calls)
+                case .file(let hit):
+                    SessionFolder(session: board.id, path: hit.target.folder, openOnLoad: hit.target.file)
+                        .navigationTitle(Sealed.visible(hit.target.file ?? hit.path))
                 case .controls: WorkSettings(board: board, controls: controls)
                 case .commands: CodeCommands(board: board)
                 case .memory: CodingInstructions(client: board.client)
                 case .plugins: PluginCatalogueScreen(client: board.client)
                 case .connectors: PluginCatalogueScreen(client: board.client, connectors: true)
+                case .voice: VoiceConversation(client: board.client, row: controls.row)
                 case .folders: EmptyView()
                 case .export: SessionExport(board: board, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)
@@ -314,7 +428,14 @@ private struct WorkPanel: View {
                 case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
                 }
             }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if place.id != "panels" {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Panels", moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .tint(.primary)
         .modifier(WorkFileConfirmation(board: board))
@@ -385,7 +506,7 @@ struct WorkList: View {
         List {
             if let list = board.list {
                 if list.tasks.isEmpty { Text("No background tasks").foregroundStyle(Theme.subtle) }
-                let active = list.top.filter(\.running), ended = list.top.filter { !$0.running }
+                let active = list.top.filter(\.running), ended = list.ended
                 if !active.isEmpty {
                     Section("Running · \(list.running)") {
                         ForEach(active) { TaskLink(board: board, controls: controls, row: $0) }

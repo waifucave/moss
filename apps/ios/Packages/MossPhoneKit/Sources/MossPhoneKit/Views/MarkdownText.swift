@@ -105,6 +105,7 @@ enum AnswerRhythm {
 
 /// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
 struct MarkdownBlockView: View {
+    @Environment(\.codeAppearance) private var codeAppearance
     @Environment(\.replyStyle) private var style
     @Environment(\.personalShard) private var design
     /// A list's column across the page: its numbers end where it does, and a point's disc stands in it.
@@ -117,8 +118,9 @@ struct MarkdownBlockView: View {
         switch block.style {
         case .code(let language):
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(verbatim: String(block.text.characters))
-                    .font(.system(.footnote, design: .monospaced))
+                let source = String(block.text.characters)
+                Text(codeAppearance.map { CodeColours.coloured(source, language, theme: $0.theme) } ?? AttributedString(source))
+                    .font(codeAppearance?.font(.footnote) ?? .system(.footnote, design: .monospaced))
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(.horizontal, 16).padding(.vertical, 11)
             }

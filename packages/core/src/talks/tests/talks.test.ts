@@ -6,6 +6,8 @@ import { promptOf } from "../../agents/manager";
 import type { ApiCallContext } from "../../plugin-host/api/router";
 import type { MossConn } from "../../ipc/moss";
 import { talkApi, talkMethods } from "../doors";
+import { StreamHub } from "../../streams/hub";
+import { phoneTalkMethods } from "../phone";
 import { placeOf, Talks } from "../service";
 import { spokenLine } from "../spoken-line";
 
@@ -27,6 +29,52 @@ function world(o: { on?: boolean; maxMs?: number; awayMs?: number } = {}) {
   const open = (s: string, more: { environment?: string; window?: string; conn?: number; plugin?: string } = {}) => talks.open({ session: s, plugin: VOICE, window: "7", conn: 1, device: "dev-1", ...more });
   return Object.assign(w, { talks, open });
 }
+
+test("phone talks use only the opening connection's audio and stop on disconnect", async () => {
+  const w = world(), hub = new StreamHub(), methods = phoneTalkMethods(w.talks, () => hub, () => [VOICE]);
+  const host = { pluginId: VOICE, side: "moss" as const };
+  const phone = (id: number) => ({ connId: id, role: "remote", caller: { kind: "user", client: "ios", device: "phone" + id }, follows: new Map() }) as unknown as MossConn;
+  const first = phone(1), other = phone(2);
+  expect(await methods["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: false });
+  const heard: number[] = [];
+  const off = hub.accept(host, "phone-mic", (event) => {
+    if (event.type === "chunk") { heard.push(...event.data); hub.ack(event.id, host, event.data.length); }
+  });
+  try {
+    expect(await methods["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    const second = "moss/second";
+    const otherProvider = hub.accept({ ...host, pluginId: second }, "phone-mic", () => {});
+    const choose = phoneTalkMethods(w.talks, () => hub, () => [second, VOICE]);
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    w.may.add(second);
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: false });
+    otherProvider(); w.may.delete(second);
+    const talk = await methods["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string; rate: number };
+    const { id } = talk;
+    expect(talk.rate).toBe(24000);
+    expect(w.talks.list()[0]).toMatchObject({ phone: true, session: "s1", plugin: VOICE });
+    const pcm = Buffer.from([1, 2, 3, 4]).toString("base64");
+    await expect(Promise.resolve(methods["talk.phoneRead"]!(other, { id }))).rejects.toThrow("ended");
+    await expect(Promise.resolve(methods["talk.phoneWrite"]!(other, { id, pcm }))).rejects.toThrow("ended");
+    await expect(Promise.resolve(methods["talk.phoneEnd"]!(other, { id }))).rejects.toThrow("ended");
+    await expect(Promise.resolve(methods["talk.phoneWrite"]!(first, { id, pcm: "AQ==" }))).rejects.toThrow("PCM");
+    expect(await methods["talk.phoneWrite"]!(first, { id, pcm })).toEqual({ ok: true });
+    let output = "";
+    hub.open(host, "phone-speaker", { talk: id }, (event) => { if (event.type === "open") output = event.id; });
+    expect(heard).toEqual([1, 2, 3, 4]);
+    await hub.write(output, host, new Uint8Array([1, 4, 0]));
+    await hub.write(output, host, new Uint8Array([0, 0, 1, 2, 3, 4]));
+    expect(await methods["talk.phoneRead"]!(first, { id })).toEqual({ pcm });
+    await hub.write(output, host, new Uint8Array([1, 2, 0, 0, 0, 1, 2, 2, 0, 0, 0, 0]));
+    expect(await methods["talk.phoneRead"]!(first, { id })).toEqual({ cut: true });
+    const pending = methods["talk.phoneRead"]!(first, { id });
+    for (const stop of first.follows.values()) stop();
+    expect(await pending).toEqual({ ended: true });
+    expect(w.talks.list()).toEqual([]);
+    w.on = false;
+    await expect(Promise.resolve(methods["talk.phoneOpen"]!(first, { session: "s1" }))).rejects.toThrow("unavailable");
+  } finally { off(); w.talks.dispose(); }
+});
 
 describe("a talk", () => {
   test("a press opens one: a chat, a coding session or a bot; what is said goes there and nowhere else, as the person's own", async () => {

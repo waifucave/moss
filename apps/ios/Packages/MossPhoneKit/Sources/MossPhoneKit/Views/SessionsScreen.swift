@@ -7,6 +7,7 @@ struct SessionListRow: View {
     let grouped: Bool
     /// How many steps under the session that started it.
     var depth = 0
+    var offline = false
     /// It started sessions of its own: whether they show. Nil when it has none.
     var folds: Bool? = nil
     var onFold: () -> Void = {}
@@ -15,7 +16,13 @@ struct SessionListRow: View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
         let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? session.untitled)
         HStack(spacing: 8) {
-            Text(title).font(.body).fadesWhenLong(alwaysFade: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).fadesWhenLong(alwaysFade: true)
+                if let pull = session.pullSummary {
+                    Text(verbatim: pull).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                }
+                if offline { Text("Offline").font(.caption).foregroundStyle(Theme.subtle) }
+            }
             if let label = session.label { Text(label).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong() }
             if session.unread == true { Circle().frame(width: 8, height: 8) }
             if let folds {
@@ -46,7 +53,7 @@ struct SessionListRow: View {
         // 180 px to the title, 156 px between baselines at 3×.
         .padding(.leading, (grouped ? 36 : 0) + CGFloat(min(depth, 4)) * 24).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, session.label ?? "", session.unread == true ? "Unread" : "", state.rawValue, session.computer,
+        .accessibilityLabel([title, session.pullSummary ?? "", offline ? "Offline" : "", session.label ?? "", session.unread == true ? "Unread" : "", state.rawValue, session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .modifier(Folding(folds: folds, onFold: onFold))

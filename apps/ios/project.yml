@@ -86,7 +86,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MOSS Code finds your own environments on your local network.
         NSCameraUsageDescription: MOSS Code uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
-        NSMicrophoneUsageDescription: MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
+        NSMicrophoneUsageDescription: MOSS Code uses the microphone for on-device dictation or, when you start a voice conversation, to send your voice through the linked environment to the voice provider you chose.
         NSSpeechRecognitionUsageDescription: MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
     settings:
       base:

@@ -1291,7 +1291,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
@@ -1394,6 +1394,17 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     private(set) var outputReads = 0
+    private(set) var retries = [String]()
+    public func retryFailedTurn(_ id: String) async throws -> Int64 {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        retries.append(id)
+        return 13
+    }
+    public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let diff = try await changes(session: id)
+        return TurnChanges(edits: diff.files.map { .init(call: calls.first ?? "", path: $0.path, hunks: $0.hunks) }, dropped: false)
+    }
     public func work(_ id: String) async throws -> SessionWork {
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let rows = id == "c3" ? jobs : []
@@ -1482,6 +1493,21 @@ public actor FakeEngineClient: EngineClient {
         let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
         return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
                                              hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        var hits: [FolderMatches.Hit] = []
+        let path = "Sources/Retry.swift"
+        if mode != "content", path.localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: nil, text: nil)) }
+        if mode != "name", "let delay = 4".localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: 1, text: "let delay = 4")) }
+        return FolderMatches(hits: hits, next: nil, cut: false)
+    }
+    public func createFile(name: String, format: String) async throws -> CreatedFile {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let file = (name.isEmpty ? "Untitled" : name) + "." + format
+        let id = "p.Studio/" + file
+        libraryItems.insert(LibraryItem(id: id, name: file, at: SampleData.now, on: "Studio", own: true), at: 0)
+        return CreatedFile(id: id, name: file)
     }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
@@ -1833,10 +1859,22 @@ public actor FakeEngineClient: EngineClient {
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+        try await library(query, cursor: cursor, scope: .init())
+    }
+    public func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
         try await maybeFail()
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = query.lowercased().split(separator: " ")
-        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        var all = libraryItems.filter { i in
+            if let session = scope.session, i.session != session { return false }
+            if let on = scope.computer, i.on != on { return false }
+            if let kind = scope.kind, i.kind != kind { return false }
+            if let origin = scope.origin, (origin == "own") != i.own { return false }
+            return words.allSatisfy { i.name.lowercased().contains($0) }
+        }
+        if scope.sort == "oldest" { all.sort { $0.at < $1.at } }
+        if scope.sort == "name" { all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
     public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }

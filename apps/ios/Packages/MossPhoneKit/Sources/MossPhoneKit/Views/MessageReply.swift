@@ -54,6 +54,10 @@ extension VerticalAlignment {
 struct MessageActions: ViewModifier {
     @Environment(\.workBoard) private var board
     @ViewBuilder private var pinAction: some View {
+        if let board, !message.coming, !message.text.isEmpty, message.role == .agent || message.role == .bot {
+            let reading = board.reader.reading == message.id
+            Button(reading ? "Stop reading" : "Read answer aloud", moss: reading ? .stop : .volume) { board.reader.toggle(message) }
+        }
         if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
             let pinned = pins.contains { $0.seq == seq }
             Button(pinned ? "Unpin answer" : "Pin answer", moss: pinned ? .unpin : .pin) { board.pin(seq, on: !pinned) }.disabled(board.busy)

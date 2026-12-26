@@ -163,6 +163,9 @@ enum Records {
                                        inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
         row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
         row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
+        row.repository = r.repository
+        row.pulls = r.pulls?.map { SessionPullLine(number: $0.number, repo: $0.repo, state: $0.state, checks: $0.checks) }
+        row.shows = r.shows.map { SessionRequest(n: $0.n, what: $0.what, path: $0.path, url: $0.url, tab: $0.tab) }
         row.many = r.manyAgents.map { AgentGroup(running: $0.running, finished: $0.finished, tokens: $0.tokens) }
         row.terminals = r.terminals?.map { SessionTab(id: $0.id, title: $0.title, running: $0.running, away: $0.away) }
         return row
@@ -192,7 +195,7 @@ enum Records {
             case .unsent: mark = .unsent
             case nil: mark = nil
             }
-            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark)
+            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited)
             var row = ChatMessage(id: i.id, role: .note, text: "", at: i.at)
             row.step = step
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) }, row: row)
@@ -223,7 +226,7 @@ enum Records {
         case .fromBot(let bot, let text):
             return .message(.report(id: i.id, title: bot.map { "From bot \($0)" } ?? "From another bot", text: text, at: i.at))
         case .fromSession(let session, let text):
-            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
+            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at, session: session))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text), .turnError(let text): return m(.note, text)
@@ -232,9 +235,14 @@ enum Records {
             guard let a = approval else { return m(.note, text) }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
+            if reason == "error" {
+                var note = ChatMessage(id: i.id, role: .note, text: "The turn ended with an error.", at: i.at)
+                note.failedTurn = true
+                return .turnFailed(note)
+            }
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
-        case .turnStarted(let messages): return .turnStarted(messages: messages)
+        case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
@@ -494,10 +502,14 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+        try await library(query, cursor: cursor, scope: .init())
+    }
+    func library(_ query: String, cursor: String?, scope: MossPhoneKit.LibraryScope) async throws -> MossPhoneKit.LibraryPage {
         try await mapped {
-            let page = try await c.libraryList(query: query, cursor: cursor)
+            let filter = MossPhoneCore.LibraryFilter(session: scope.session, computer: scope.computer, kind: scope.kind, origin: scope.origin, sort: scope.sort)
+            let page = try await c.libraryFiltered(query: query, cursor: cursor, filter: filter)
             return MossPhoneKit.LibraryPage(items: page.items.map { i in
-                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept, session: i.session)
             }, next: page.next, asking: page.asking)
         }
     }
@@ -629,6 +641,15 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "session.diff", paramsJson: params) }
         return try JSONDecoder().decode(SessionChanges.self, from: Data(json.utf8))
+    }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        let result = try await mapped { try await c.findFiles(session: session, query: query, mode: mode, cursor: cursor) }
+        let hits = result.hits.map { FolderMatches.Hit(path: $0.path, folder: $0.folder, line: $0.line, text: $0.text) }
+        return FolderMatches(hits: hits, next: result.next, cut: result.cut)
+    }
+    func createFile(name: String, format: String) async throws -> CreatedFile {
+        let made = try await mapped { try await c.createLibraryFile(name: name, extension: format) }
+        return CreatedFile(id: made.id, name: made.name)
     }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         struct Request: Encodable { let id: String; let path: String; let offset: Int }
