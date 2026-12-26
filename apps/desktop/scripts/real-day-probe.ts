@@ -86,7 +86,7 @@ export async function run(ctx: Day): Promise<void> {
     { phrase: plan, rounds: [{ calls: [{ tool: "EnterPlanMode", input: {} }] }, { calls: [{ tool: "ExitPlanMode", input: { plan: "Pack two boxes. Carry them to the shed." } }] }, { text: "Starting with two boxes." }] },
     { phrase: "Ask a helper", rounds: [{ calls: [{ tool: "Agent", input: { description: "Inspect pears", prompt: "Check for windfalls", subagent_type: "general-purpose" } }] }, { text: "Inspection over." }] },
     { phrase: "Check for windfalls", rounds: [{ wait: 5_000, text: "None on the ground." }] },
-    { phrase: "Run the timer", rounds: [{ calls: [{ tool: "Bash", input: { command: "sleep 30", description: "Time the packing", run_in_background: true } }] }, { text: "Timing the packing." }] },
+    { phrase: "Run the timer", rounds: [{ calls: [{ tool: "Bash", input: { command: "echo Packing && sleep 30 && echo Packed", description: "Time the packing", run_in_background: true } }] }, { text: "Timing the packing." }] },
     { phrase: note, rounds: () => refuse ? { refuse: { status: 400, type: "invalid_request_error", message: "The harvest list is unavailable" } } : { text: "The green pears are ripe." } },
     { phrase: again, rounds: [{ text: "Ready for picking." }] },
     { phrase: "Check the storehouse", rounds: [{ text: "The door is open." }] },
@@ -321,6 +321,7 @@ export async function run(ctx: Day): Promise<void> {
       const needsAnswer = await until("timer or its card", async () => (await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? "card" : await shown(answer, "Timing the packing.") ? "answered" : undefined, 60_000);
       if (needsAnswer === "card") await allow();
       await see(answer, "Timing the packing."); await see(".cl-conv-tools__live", "View live output");
+      await press(".cl-conv-tools__live"); await see(".cl-tasks__card[data-open] .cl-tasks__output", "Packing");
     });
   }
 
@@ -402,6 +403,7 @@ export async function run(ctx: Day): Promise<void> {
     });
     await key("Escape", 27);
     await row("window", "Open the other session in its own window", "Two app windows, with the other reply in the new one", async () => {
+      const had = new Set((await cdp.documents()).map((d) => d.session));
       const c = await cdp.sessionRowCenter(doc, b);
       if (!c) throw new Error("Missing session row");
       for (const type of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "right", clickCount: 1 }, doc);
@@ -409,7 +411,14 @@ export async function run(ctx: Day): Promise<void> {
       await until("second window and reply", async () => {
         const docs = await cdp.documents();
         if (docs.filter((d) => d.url === "moss-core://app/").length < 2) return false;
-        for (const d of docs) if (d.session !== doc && await cdp.evaluate(d.session, `document.querySelector('.cl-conv')?.innerText.includes(${J(secondReply)})`).catch(() => false)) return true;
+        // The sixty-paragraph answer now fills this window. The short answer above it may be outside the rendered rows.
+        for (const d of docs) if (!had.has(d.session) && await cdp.evaluate(d.session, "document.querySelector('.cl-conv')?.innerText.includes('Barrel 60 is ready')").catch(() => false)) {
+          const win = docs.find((d) => !had.has(d.session) && d.url === "moss-core://app/");
+          if (!win) return false;
+          const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 87 }, win.session);
+          writeFileSync(join(output, "workspace-second.jpg"), Buffer.from(shot.data, "base64"));
+          return true;
+        }
       }, 45_000);
       await holds(box, draft);
     });

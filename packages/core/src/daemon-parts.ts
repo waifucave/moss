@@ -938,10 +938,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 ...(s.served ? {} : {
                   wake: ({ text }: { text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", text, by: { kind: "core" } }),
                   tasks: {
-                    started: (id: string, label?: string) => d.host.taskStarted(s.sessionId, id, {
-                      kind: "command", title: label ?? "Background command", stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
-                    }),
-                    ended: (id: string) => d.host.taskEnded(s.sessionId, id),
+                    started: (id, label, source) => {
+                      d.host.taskStarted(s.sessionId, id, {
+                        kind: "command", title: label, step: source.step, command: source.command,
+                        stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
+                      });
+                      d.host.tasks.outputAt(s.sessionId, id, source.log);
+                    },
+                    ended: (id, failed) => d.host.taskEnded(s.sessionId, id, failed),
                   },
                 }),
               }),
