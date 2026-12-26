@@ -59,8 +59,8 @@ shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
 // A reply's interface at its widest (a story): an eight-column table over a line chart, in MOSS Code's reading column.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--visual-answer-wide.png`, path: join(out, "png", theme, "conversation--visual-answer-wide.png") })).filter((f) => existsSync(f.path)));
-// The overview's sections (screens): the grip under the pointer, one on its way, and an order of the person's.
-shown.push(...["grip", "held", "own"].flatMap((state) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--sections-${state}-1512.png`, path: join(out, "png", theme, `screen--sections-${state}-1512.png`) }))).filter((f) => existsSync(f.path)));
+// The overview's sections (screens): the grip under the pointer, and an order of the person's.
+shown.push(...["grip", "own"].flatMap((state) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--sections-${state}-1512.png`, path: join(out, "png", theme, `screen--sections-${state}-1512.png`) }))).filter((f) => existsSync(f.path)));
 // A plugin's choice setting on the Plugins page's detail (a story with many options, one current), under the name the owner's pictures use;
 // a picture that was not rendered is said, never dropped.
 for (const theme of ["light", "dark"]) {
