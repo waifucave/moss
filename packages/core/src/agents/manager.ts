@@ -706,6 +706,7 @@ export class AgentManager {
   #facts(e: Entry): AgentSessionFacts {
     const off = this.#o.host.pluginsOff?.(e.id) ?? [], model = this.#modelOf(e);
     return {
+      ...(e.backend.id === MOSS_CODE_ID ? { descriptionLevel: this.#levelOf(e) } : {}),
       ...(model === undefined ? {} : { model }),
       ...(off.length === 0 ? {} : { off }), ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
@@ -3757,7 +3758,7 @@ export class AgentManager {
         const e = this.#entries.get(id);
         if (e !== undefined) e.bridgeLink = link;
       },
-      call: async (id, c) => {
+      call: async (id, c, descriptionShown) => {
         let e: Entry;
         try {
           e = await this.#holdForBridge(id);
@@ -3890,6 +3891,7 @@ export class AgentManager {
           return { content: r.content, isError: r.isError };
         }
         const r = await source.call(id, c, {
+          ...(descriptionShown === undefined ? {} : { descriptionShown }),
           ...(e.background ? { background: e.background } : {}),
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),

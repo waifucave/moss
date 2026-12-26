@@ -24,7 +24,8 @@ import { skillItem } from "@waifucave/moss-plugin-sdk";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
-import type { Caller, TurnOrigin } from "@waifucave/moss-protocol";
+import type { Caller, Level, TurnOrigin } from "@waifucave/moss-protocol";
+import { descriptionDigest } from "../runtime-sdk/turn-loop/description-by-level";
 import type { BotSessionContext } from "../bots/service";
 import type { HereJudgeOp } from "../tree/here-judge";
 import { ContractError } from "../contracts/common";
@@ -91,7 +92,7 @@ export interface AgentToolJudged {
 export interface AgentPluginReachDeps {
   /** This computer's PluginMcp: the servers a session of `kind` on `backend`, delegated by `bot` (none: the user's own),
    *  gets (scope, `onlyBackends`, placement). */
-  servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean }): readonly BotMcpServer[];
+  servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean; level?: Level }): readonly BotMcpServer[];
   /** The person's environments, for an attached session (`tree/run-tool.ts`, the owner's decision of 2026-12-18): its tools are
    *  one home's list whatever it attaches to, a built-in that acts on a machine's screen runs where it is attached, and a tool only
    *  another environment has is found by `Glossary` and run with `run_tool`. Absent: no session here is attached. */
@@ -138,7 +139,7 @@ export interface AgentEnvironments {
 /** The servers a session's bridge offers: one home's list for an attached session (`PluginMcp.servers`' `oneHome`). */
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
-  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
+  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}), ...(s.descriptionLevel === undefined ? {} : { level: s.descriptionLevel }) });
   const on = s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
   return s.held === undefined ? on : on.map((x) => ({ ...x, tools: x.tools.filter((t) => mayHave(s.held, `${x.server}__${t.name}`, true)) })).filter((x) => x.tools.length > 0);
 }
@@ -338,7 +339,12 @@ function pipeline(d: AgentPluginReachDeps) {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const run = (signal: AbortSignal | undefined) => d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true, ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}) });
+    const run = (signal: AbortSignal | undefined) => d.runner.run(found.server.server, found.tool.name, g.input, {
+      session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true,
+      ...(found.tool.descriptionLevel === undefined ? {} : { sessionLevel: found.tool.descriptionLevel }),
+      ...(ctx.descriptionShown === undefined ? {} : { descriptionShown: ctx.descriptionShown }),
+      ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}),
+    });
     const ended = ctx.pause === undefined || !actsOnScreen(found.server) ? { result: await run(signal) } : await endedByPause(ctx.pause.gate, signal, run, () => ctx.pause!.lifted());
     if ("paused" in ended) throw new ContractError("cancelled", ended.paused);
     const { result, computer } = ended.result;
@@ -554,6 +560,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         // A description stands on its own (some agents never show a server's instructions): it names its plugin.
         description: bridgeToolDescription(t),
         inputSchema: t.tool.inputSchema as Record<string, unknown>,
+        ...(t.tool.load === "preload" && t.tool.description && t.tool.descriptionLevel !== undefined ? { descriptionDigest: descriptionDigest(t.tool.descriptionLevel, t.tool.description) } : {}),
         ...(t.tool.load === "preload" ? { preload: true } : {}),
         ...(t.tool.title === undefined ? {} : { displayTitle: t.tool.title }),
         ...(t.name === t.full ? {} : { full: t.full }),
