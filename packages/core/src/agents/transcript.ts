@@ -27,7 +27,7 @@
 // must then be the one that is really at `<dir>/<file>` (same device and inode), with every folder on the way still
 // real, and must have one link only, so a hard link to a file elsewhere isn't written either. A step that fails stops
 // the transcript, never the agent.
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, writeSync } from "node:fs";
+import { close, closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isAnyPluginId, pluginIdToSegment } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -65,6 +65,13 @@ function transcriptSteps(home: string, sessionId: string, bot?: string): { dir: 
 /** `O_NOFOLLOW` where the system has it. Windows has no such flag; there the folder and file checks below still
  *  refuse a link or a junction (lstat reports both). */
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+
+// On macOS closing a just-written transcript took 15 seconds across a burst of
+// a thousand lines. Only the close goes to the pool. Every line still opens and
+// verifies its own file and is written in sequence before the next call.
+// Bound outstanding descriptors even for a writer that never yields.
+let closing = 0;
+const CLOSES_IN_FLIGHT = 128;
 
 /** True when `path` is a real folder, not a link to one. */
 function realFolder(path: string): boolean {
@@ -336,7 +343,13 @@ export class AgentTranscript {
       // A full disk loses transcript lines, never the agent; the session's own log still has its events.
       this.#broken = true;
     } finally {
-      closeSync(fd);
+      if (process.platform !== "darwin" || closing >= CLOSES_IN_FLIGHT) closeSync(fd);
+      else {
+        closing++;
+        try {
+          close(fd, err => { closing--; if (err) this.#broken = true; });
+        } catch { closing--; closeSync(fd); }
+      }
     }
   }
 }
