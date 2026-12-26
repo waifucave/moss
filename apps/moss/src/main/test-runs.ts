@@ -4,7 +4,7 @@
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
@@ -12,6 +12,26 @@ import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window"
 import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The hosted Mac's visible-window run. Keep its usual capture first, then ask macOS for its own
+ * full-screen transition. No debugging port on a visible window. */
+export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
+  if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+  const mark = (name: string) => join(home, "native-" + name);
+  if (!await until(() => existsSync(mark("start")), 120_000)) return;
+  const entered = new Promise<void>(resolve => win.once("enter-full-screen", () => resolve()));
+  win.setFullScreen(true);
+  await entered;
+  for (const [name, scale] of [["full", 1], ["large", 1.5]] as const) {
+    win.webContents.setZoomFactor(scale);
+    const fits = await until(async () => win.isFullScreen() && await win.webContents.executeJavaScript(`(() => {
+      const fits = sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; };
+      return document.documentElement.scrollWidth <= innerWidth + 1 && ['[data-bot-row]', '[data-composer] textarea', '[data-talk]', '[data-find-open]', '.bell > button'].every(fits);
+    })()`), 10_000);
+    writeFileSync(mark(name), fits ? "fits" : "overflow");
+    if (!await until(() => existsSync(mark(name + "-taken")), 30_000)) return;
+  }
+}
 
 async function until(what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> {
   const end = Date.now() + ms;

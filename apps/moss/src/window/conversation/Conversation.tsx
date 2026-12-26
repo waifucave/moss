@@ -50,6 +50,7 @@ import { shortName } from "../fileName";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, OpenedReplyFile, QuestionState, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
 import { BubblePace } from "./bubblePace";
@@ -440,13 +441,31 @@ export function Conversation(props: { /** While the window is small: where the m
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
   // What of it isn't loaded here is read from the environment.
-  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[] }>();
+  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[]; before?: number; reading?: boolean; failed?: boolean }>();
   useEffect(() => {
     let live = true;
-    if (thread !== undefined) void bridge().replyThread?.(id, thread).then((r) => { if (live && r !== undefined) setWhole({ of: thread, messages: r.messages.filter(isShown) }); }, () => undefined);
+    setWhole(undefined);
+    if (thread !== undefined) void bridge().replyThread?.(id, thread).then((r) => {
+      if (live && r !== undefined) setWhole({ of: thread, messages: r.messages.filter(isShown), before: r.more ? r.messages[1]?.seq : undefined });
+    }, () => undefined);
     return () => { live = false; };
   }, [id, thread]);
   const loaded = thread === undefined || props.compact === true || props.away === true ? [] : threadOf(rootOf(thread, all), all);
+  // session.thread returns the root and newest replies. Fill its gap from ordinary history on demand.
+  const earlier = async () => {
+    if (!whole || whole.reading || whole.before === undefined || whole.of !== thread) return;
+    const before = whole.before, request = { ...whole, reading: true };
+    setWhole(request);
+    const page = await bridge().conversation(id, before).catch(() => undefined);
+    setWhole(now => {
+      if (now !== request) return now;
+      if (!page || "waiting" in page) return { ...whole, failed: true };
+      const root = whole.messages[0]!;
+      const found = threadOf(root.id, page.messages.filter(isShown));
+      const more = page.hasMore && page.before !== undefined && page.before < before && page.before > (root.seq ?? 0);
+      return { of: whole.of, messages: wholeThread(whole.messages, found), before: more ? page.before : undefined };
+    });
+  };
   const inThread = loaded.length === 0 ? undefined : wholeThread(loaded, whole?.of === thread ? whole!.messages : []);
   const held = answering?.on === undefined ? undefined : { message: all.find((m) => m.id === answering.id)?.message ?? "", piece: answering.on.piece };
   /** The environment keeps what answers what (an older one doesn't). */
@@ -519,7 +538,7 @@ export function Conversation(props: { /** While the window is small: where the m
         </div>
       </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
@@ -540,7 +559,8 @@ export function Conversation(props: { /** While the window is small: where the m
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
       {inThread !== undefined ? <ThreadOver messages={inThread} {...(held !== undefined ? { held } : {})} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
-        onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); }} /> : null}
+        earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? "Reading earlier replies" : whole.failed ? "Couldn’t load earlier replies. Try again" : "Show earlier replies"}</button> : null}
+        onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); dock.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
         onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
       <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
@@ -632,7 +652,7 @@ function ReplyLine({ of, children }: { of: string; children: string }) {
 
 /** One thread over the conversation, its messages back to back over the message box, which answers in it. They come from where they stand in the
  *  chat and go back there (threadMotion.ts). A press beside them, Escape, or a message of the bot's outside the thread closes it. */
-function ThreadOver({ messages, held, asker, askerName, accent, line, lift, leave, onClose }: { messages: readonly Shown[]; /** The bubble that is being answered. */ held?: { message: string; piece: string }; asker: string; askerName: string; accent: ReplyAccent | undefined; /** What the bot does now, under them. */ line: ReactNode; /** The held message, and how far it was moved. */ lift?: { id: string; by: number }; leave: boolean; onClose: () => void }) {
+function ThreadOver({ messages, held, asker, askerName, accent, line, earlier, lift, leave, onClose }: { messages: readonly Shown[]; /** The bubble that is being answered. */ held?: { message: string; piece: string }; asker: string; askerName: string; accent: ReplyAccent | undefined; /** What the bot does now, under them. */ line: ReactNode; earlier: ReactNode; /** The held message, and how far it was moved. */ lift?: { id: string; by: number }; leave: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null), motion = useRef<ThreadMotion>(undefined), done = useRef(onClose);
   done.current = onClose;
   const ids = messages.map((m) => m.id);
@@ -655,8 +675,8 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, lift, leav
     motion.current.open(ids, lift);
     return () => motion.current?.end();
   }, []);
-  // Whatever it holds now: what was there moves up, what is new comes in.
-  useLayoutEffect(() => { rest(); motion.current?.settle(ids); });
+  const following = useRef(true);
+  useLayoutEffect(() => { if (following.current || held) rest(); motion.current?.settle(ids); });
   // The bubble that is answered stands as it is, the others of its message pale. (Their words are laid out a moment after they are drawn.)
   useLayoutEffect(() => {
     const el = box.current!, answered = answeredIn(messages, held);
@@ -683,16 +703,25 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, lift, leav
   return (
     <div className="thread" role="dialog" aria-label="Thread" onClick={(e) => { if (e.target instanceof Element && e.target.closest(".bubble, .bubble-gone, .ask, .attachment, .basic-reply, .held, button, a") === null) close(); }}>
       <div className="thread__ground" ref={ground} />
-      <div className="messages thread__messages" ref={box}>
+      <div className="messages thread__messages" ref={box} role="log" aria-label="Replies" tabIndex={0} onScroll={e => {
+        const el = e.currentTarget;
+        following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
+      }}>
         <div className="messages__block">
           <p className="messages__time">{dividerTime(messages[0]!.at)}</p>
-          {messages.map((m) => { const { quotes: _q, ...plain } = m; return <Bubble key={m.id} m={plain} asker={asker} askerName={askerName} live={false} onAction={() => {}} {...(accent !== undefined ? { accent } : {})} />; })}
+          {messages.map((m, i) => <ThreadRow key={m.id} message={m} asker={asker} askerName={askerName} accent={accent} after={i === 0 ? earlier : null} />)}
           {line}
         </div>
       </div>
     </div>
   );
 }
+
+const ThreadRow = memo(function ThreadRow({ message, asker, askerName, accent, after }: { message: Shown; asker: string; askerName: string; accent: ReplyAccent | undefined; after: ReactNode }) {
+  const { quotes: _q, ...plain } = message;
+  return <><Bubble m={plain} asker={asker} askerName={askerName} live={false} onAction={() => {}} accent={accent} />{after}</>;
+});
+
 /** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
  *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
  *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
@@ -1189,7 +1218,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       setFiles((now) => now.filter((f) => !files.includes(f)));
     } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
   };
-  // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
+  // What the window keeps (names and ids): a message carries at most 8 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
   const held = useRef({ images, files });
   held.current = { images, files };
@@ -1206,15 +1235,17 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const now = held.current;
     const pics = got.filter((g) => g.kind === "image");
     const docs = got.filter((g) => g.kind === "file");
-    const keepPics = pics.slice(0, Math.max(0, 4 - now.images.length));
+    const keepPics = pics.slice(0, Math.max(0, USER_SEND_PICTURES_MAX - now.images.length));
     const keepDocs = docs.slice(0, Math.max(0, 10 - now.files.length));
     const extra = [...pics.slice(keepPics.length), ...docs.slice(keepDocs.length)];
     if (extra.length > 0) bridge().releaseAttachments(extra.map((x) => x.id));
-    setImages((was) => [...was, ...keepPics]);
-    setFiles((was) => [...was, ...keepDocs]);
+    // Two drops can finish in one render. Reserve their places before the next answer arrives.
+    held.current = { images: [...now.images, ...keepPics], files: [...now.files, ...keepDocs] };
+    setImages(held.current.images);
+    setFiles(held.current.files);
     const said: string[] = [];
     if (docs.length > keepDocs.length) said.push(`A message can carry at most 10 files: ${docs.length - keepDocs.length} not attached.`);
-    if (pics.length > keepPics.length) said.push(`A message can carry at most 4 pictures: ${pics.length - keepPics.length} not attached.`);
+    if (pics.length > keepPics.length) said.push(`A message can carry at most ${USER_SEND_PICTURES_MAX} pictures: ${pics.length - keepPics.length} not attached.`);
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };

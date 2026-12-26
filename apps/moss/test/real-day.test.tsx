@@ -14,6 +14,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
 const { Finder } = await import("../src/window/list/Finder");
+const { dragOf } = await import("../src/window/drags");
 afterEach(cleanup);
 
 const kite: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
@@ -93,12 +94,48 @@ test("a preview arriving after the message replaces its placeholder in place", a
   expect(c.r.container.querySelectorAll("[data-attachment=image]")).toHaveLength(1);
 });
 
+test("pictures picked, pasted, dropped and handed over share eight places, including two arrivals in one render", async () => {
+  const c = await chat();
+  const pic = (n: number) => ({ id: String(n), name: n + ".png", kind: "image" as const });
+  const released: string[] = [], sent: string[][] = [];
+  c.api.releaseAttachments = ids => { released.push(...ids); };
+  c.api.pickAttachments = async () => [pic(1), pic(2)];
+  c.api.dropAttachments = async files => files.map(f => pic(Number(f.name)));
+  c.api.send = async (_, __, images) => { sent.push([...(images ?? [])]); return { ok: true }; };
+  await act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  const files = (...ids: number[]) => ids.map(i => new File(["image"], String(i), { type: "image/png" }));
+  await act(async () => {
+    fireEvent.paste(c.box(), { clipboardData: { files: files(3, 4) } });
+    fireEvent.drop(c.r.container.querySelector("[data-composer]")!, { dataTransfer: { files: files(5, 6), types: ["Files"] } });
+  });
+  await act(async () => c.r.rerender(<Conversation bot={kite} panelOpen={false} onPanel={() => {}} cards={[]} brought={{ items: [pic(7), pic(8), pic(9)] }} />));
+  expect(c.r.container.querySelectorAll(".staged__item")).toHaveLength(8);
+  expect(c.r.container.querySelector(".composer__why")?.textContent).toContain("8 pictures");
+  expect(released).toEqual(["9"]);
+  await act(async () => { c.enter(); });
+  expect(sent).toEqual([["1", "2", "3", "4", "5", "6", "7", "8"]]);
+});
+
 test("a link typed only part way does not take down the search sheet or hide the valid link beside it", async () => {
   window.moss = { conversation: async () => ({ hasMore: false, messages: [{ ...sent, text: "https://: and https://example.com/train" }] }) } as unknown as MossBridge;
   const r = render(<Finder bots={[kite]} empty="" opener={() => null} onOpen={() => {}} onClose={() => {}} />);
   await act(async () => { fireEvent.click(r.getByText("Links")); });
   expect(r.container.querySelectorAll("[data-find]")).toHaveLength(1);
   expect(r.container.textContent).toContain("example.com");
+});
+
+test("a library file prepared on pointer down starts the system drag with the same file", async () => {
+  const calls: unknown[] = [];
+  window.moss = {
+    handFile: async () => {},
+    dragOut: async (file: unknown, start: boolean) => { calls.push([file, start]); return true; },
+  } as unknown as MossBridge;
+  const file = { bot: "kite", kind: "file" as const, name: "Travel.txt", library: "k.1" };
+  const r = render(<button {...dragOf(file)}>Travel</button>);
+  const button = r.getByText("Travel");
+  await act(async () => { fireEvent.pointerDown(button); });
+  fireEvent.dragStart(button, { dataTransfer: { setData: () => { throw new Error("only an internal drag"); } } });
+  expect(calls).toEqual([[file, false], [file, true]]);
 });
 
 function source() {

@@ -1480,17 +1480,17 @@ describe("the composer entry", () => {
       expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
-    test("a fifth picture is refused in a line; four ride", async () => {
+    test("a ninth picture is refused in a line and eight go to the bot", async () => {
       const { sends } = await mount();
       const box = screen.getByRole("textbox", { name: "Message to Alpha" });
-      fireEvent.paste(box, { clipboardData: { files: [png("1.png"), png("2.png"), png("3.png"), png("4.png"), png("5.png")], types: ["Files"], getData: () => "" } });
+      fireEvent.paste(box, { clipboardData: { files: Array.from({ length: 9 }, (_, i) => png(`${i + 1}.png`)), types: ["Files"], getData: () => "" } });
       await act(() => settle());
-      expect(screen.queryByRole("button", { name: "Remove 5.png" })).toBeNull();
-      expect(screen.getByRole("alert").textContent).toContain("A message can carry at most 4 pictures.");
-      fireEvent.change(box, { target: { value: "four" } });
+      expect(screen.queryByRole("button", { name: "Remove 9.png" })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("A message can carry at most 8 pictures.");
+      fireEvent.change(box, { target: { value: "eight" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
-      expect((sends[0]!.message as { images: unknown[] }).images.length).toBe(4);
+      expect((sends[0]!.message as { images: unknown[] }).images.length).toBe(8);
     });
 
     test("a refused send keeps the picture; removing its chip lets it go", async () => {
