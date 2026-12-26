@@ -1004,7 +1004,7 @@ public actor FakeEngineClient: EngineClient {
     }
     private func logPage(_ session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
         let said = { (m: ChatMessage?) in m.map { [.user, .bot, .agent].contains($0.role) && !$0.takenBack } ?? false }
-        let read = try await PageReach.read(from: before == nil ? nil : from, back: back, said: said) { at in
+        let read = try await PageReach.read(from: before == nil ? nil : from, back: back, said: said, drawn: { $0 != nil }) { at in
             try await maybeFail()
             logReads.append(at)
             let rows = logs[session] ?? [], end = min(at.map { Int($0) } ?? rows.count, rows.count), start = max(0, end - limit)

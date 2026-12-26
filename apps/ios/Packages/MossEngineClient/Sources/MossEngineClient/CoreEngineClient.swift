@@ -1287,7 +1287,7 @@ public actor CoreEngineClient: EngineClient {
         let n = UInt32(max(1, min(limit, 500)))
         var sid = session
         func read() async throws -> PageReach.Read<LinkItem> {
-            try await PageReach.read(from: beforeSeq, back: back, said: { Self.isSaid($0, botSession: botSession) }) { at in
+            try await PageReach.read(from: beforeSeq, back: back, said: { Self.isSaid($0, botSession: botSession) }, drawn: { Self.isDrawn($0, botSession: botSession) }) { at in
                 let p = try await (bot != nil ? c.conversation(bot: bot!, beforeSeq: at, limit: n) : c.history(session: session, beforeSeq: at, limit: n))
                 sid = p.session
                 return .init(items: p.items, hasMore: p.hasMore)
@@ -1314,6 +1314,15 @@ public actor CoreEngineClient: EngineClient {
         }
         for i in messages.indices { messages[i] = answered(messages[i]) }
         return MessagePage(session: sid, messages: messages, hasMore: p.hasMore, low: got.low, high: got.high)
+    }
+    /// A coding session shows its reasoning and notes as well; a bot's conversation has nothing to look at without a message.
+    private static func isDrawn(_ item: LinkItem, botSession: Bool) -> Bool {
+        if botSession { return isSaid(item, botSession: true) }
+        switch item {
+        case .message(let m): return !m.takenBack
+        case .turnAborted: return true
+        default: return false
+        }
     }
     /// The person's words and files, or their bot's or agent's: what a page is read back to.
     private static func isSaid(_ item: LinkItem, botSession: Bool) -> Bool {

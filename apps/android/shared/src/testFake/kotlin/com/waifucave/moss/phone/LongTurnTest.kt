@@ -19,6 +19,7 @@ import com.waifucave.moss.phone.model.ConnectionState
 import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.model.ToolAction
 import com.waifucave.moss.phone.ui.ConversationScreen
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
@@ -51,7 +52,7 @@ class LongTurnTest {
         private suspend fun read(before: Long?, limit: Int, from: Long?, back: Long?): MessagePage {
             val seq = { r: Pair<Long, ChatMessage?> -> r.first }
             val said = { r: Pair<Long, ChatMessage?> -> r.second?.role in setOf(MessageRole.user, MessageRole.bot, MessageRole.agent) }
-            val p = PageReach.read(if (before == null) null else from, back, seq, said) { at ->
+            val p = PageReach.read(if (before == null) null else from, back, seq, said, { it.second != null }) { at ->
                 if (down) throw FakeEngineClient.Failure("down")
                 reads += at
                 val end = minOf(at?.toInt() ?: rows.size, rows.size)
@@ -153,6 +154,58 @@ class LongTurnTest {
         log.rows += calls(100)
         m.apply(EngineEvent.EventsMissed)
         assertEquals(names(0..19), texts(m))
+    }
+
+    /** A coding session's calls as Android draws them, one row each; a message now and then ([every], 0: none). */
+    private fun worked(from: Int, n: Int, every: Int) = (from until from + n).map { i ->
+        if (every > 0 && i % every == 0) row(i, session = "c1", bot = MessageRole.agent)
+        else ChatMessage("c1#$i", MessageRole.note, "", SampleData.now - (5_000 - i) * 1_000L, action = ToolAction("call_$i", null, "Bash", null))
+    }
+    private fun places(m: ConversationModel) = m.messages.map { it.id.substringAfter('#').toInt() }
+
+    @Test fun afterThousandsOfMissedEventsTheNewestStandAloneAndTheButtonGoesOnFromThem() = runTest {
+        val log = Log((0 until 20).map { row(it, session = "c1", bot = MessageRole.agent) }, "c1")
+        val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c1" }), log)
+        m.load()
+        assertEquals((0..19).toList(), places(m))
+        log.rows += worked(20, 3_000, every = 30)
+        log.reads.clear()
+        m.apply(EngineEvent.EventsMissed)
+        // Five pages, and not one more: the newest 300, with nothing of the old conversation right above them.
+        assertEquals(5, log.reads.size)
+        assertEquals((2_720..3_019).toList(), places(m))
+        assertTrue(m.hasEarlier)
+        // On from there, every event once, down to what was shown before.
+        repeat(60) { if (m.hasEarlier) m.loadEarlier() }
+        assertEquals((0..3_019).toList(), places(m))
+    }
+
+    @Test fun aSessionThatOnlyWorkedShowsThatFirstAndItsMessagesWhereTheyAreInReach() = runTest {
+        // 300 calls: the message before them comes in above. 3,000: the newest stand, after fifteen pages at most.
+        for ((n, reads) in listOf(840 to 15, 9_000 to 15)) {
+            val log = Log((0 until 20).map { row(it, session = "c1", bot = MessageRole.agent) } + worked(20, n, every = 0), "c1")
+            val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c1" }), log)
+            m.load()
+            assertTrue("$n: ${log.reads.size}", log.reads.size <= reads)
+            assertEquals("$n", (n + 19), places(m).last())
+            assertEquals("$n: no gap", places(m).first()..places(m).last(), places(m).let { it.first()..(it.first() + it.size - 1) })
+            assertEquals("$n", n == 840, m.messages.any { it.role == MessageRole.agent })
+        }
+    }
+
+    /** A bot's messages are never let go for its work, however much of it there was: an older engine gives nothing else. */
+    @Test fun aBotsMessagesStayBehindThousandsOfMissedCalls() = runTest {
+        val log = Log(rows(130))
+        val m = ConversationModel(alpha, log)
+        m.load()
+        log.rows += calls(1_000)
+        m.apply(EngineEvent.EventsMissed)
+        assertEquals(names(70..129), texts(m))
+        // But for more messages than five pages hold, the newest of them.
+        log.rows += (3_130 until 4_130).map { row(it) }
+        m.apply(EngineEvent.EventsMissed)
+        assertEquals(names(3_830..4_129), texts(m))
+        assertTrue(m.hasEarlier)
     }
 
     /** On the screen: the last message in sight, when it opens and after it is read again; the button brings the ones before; never the line of the start. */

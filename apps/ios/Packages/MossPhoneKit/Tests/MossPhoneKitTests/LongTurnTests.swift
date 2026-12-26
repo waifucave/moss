@@ -105,4 +105,58 @@ final class LongTurnTests: XCTestCase {
         XCTAssertEqual(texts(m), names(0..<20))
         XCTAssertFalse(m.hasEarlier)
     }
+
+    /// A coding session's events: what it thought as a row of its own, a message now and then (`every`, 0: none).
+    private func worked(_ r: Range<Int>, every: Int) -> [ChatMessage?] {
+        r.map { every > 0 && $0 % every == 0 ? code($0) : ChatMessage(id: "c1#\($0)", role: .note, text: "note \($0)", at: Int64($0) * 1000) }
+    }
+    private func code(_ seq: Int) -> ChatMessage { ChatMessage(id: "c1#\(seq)", role: seq % 2 == 0 ? .user : .agent, text: "m\(seq)", at: Int64(seq) * 1000) }
+    private func places(_ m: ConversationModel) -> [Int] { m.messages.compactMap { Int($0.id.dropFirst(3)) } }
+    private func openCode(_ rows: [ChatMessage?]) async -> (FakeEngineClient, ConversationModel) {
+        let c = FakeEngineClient(scenario: .quiet)
+        await c.setLog("c1", rows)
+        let m = ConversationModel(source: .session(SampleData.baseSessions[0]), client: c)
+        await m.load()
+        return (c, m)
+    }
+
+    func testAfterThousandsOfMissedEventsTheNewestStandAloneAndTheButtonGoesOnFromThem() async {
+        let (c, m) = await openCode((0..<20).map { code($0) })
+        XCTAssertEqual(places(m), Array(0..<20))
+        await c.appendLog("c1", worked(20..<3_020, every: 30))
+        await c.clearLogReads()
+        await again(m)
+        // Five pages, and not one more: the newest 300, with nothing of the old conversation right above them.
+        let reads = await c.logReads.count
+        XCTAssertEqual(reads, 5)
+        XCTAssertEqual(places(m), Array(2_720..<3_020))
+        XCTAssertTrue(m.hasEarlier)
+        // On from there, every event once, down to what was shown before.
+        for _ in 0..<60 where m.hasEarlier { await m.loadEarlier() }
+        XCTAssertEqual(places(m), Array(0..<3_020))
+    }
+
+    func testASessionThatOnlyWorkedShowsThatFirstAndItsMessagesWhereTheyAreInReach() async {
+        // 300 calls: the message before them comes in above. 3,000: the newest stand, after fifteen pages at most.
+        for n in [840, 9_000] {
+            let (c, m) = await openCode((0..<20).map { code($0) } + worked(20..<(20 + n), every: 0))
+            let reads = await c.logReads.count, there = places(m)
+            XCTAssertLessThanOrEqual(reads, 15, "\(n)")
+            XCTAssertEqual(there, Array((20 + n - there.count)..<(20 + n)), "\(n): no gap")
+            XCTAssertEqual(m.messages.contains { $0.role == .agent }, n == 840)
+        }
+    }
+
+    /// A bot's messages are never let go for its work, however much of it there was: an older engine gives nothing else.
+    func testABotsMessagesStayBehindThousandsOfMissedCalls() async {
+        let (c, m) = await open((0..<130).map { row($0) })
+        await c.appendLog("s_alpha", FakeEngineClient.calls(1_000))
+        await again(m)
+        XCTAssertEqual(texts(m), names(70..<130))
+        // But for more messages than five pages hold, the newest of them.
+        await c.appendLog("s_alpha", (3_130..<4_130).map { row($0) })
+        await again(m)
+        XCTAssertEqual(texts(m), names(3_830..<4_130))
+        XCTAssertTrue(m.hasEarlier)
+    }
 }

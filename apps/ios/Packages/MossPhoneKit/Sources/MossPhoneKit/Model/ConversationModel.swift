@@ -219,6 +219,13 @@ public final class ConversationModel {
         }
         if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         loaded = true
+        await fill()
+    }
+
+    /// A coding session that has worked long shows its newest reasoning first; the messages before it come in above, as far as 300 calls back.
+    /// (A bot's page holds a message, or the conversation has none.)
+    private func fill() async {
+        for _ in 0..<2 where kind != .bot && hasEarlier && !held.contains(where: { [.user, .agent].contains($0.role) }) { await loadEarlier() }
     }
 
     /// Fetches a file of a message, to open it: one a reply listed (by the message's own `seq` and the entry's `n`), or one the person attached
@@ -590,7 +597,8 @@ public final class ConversationModel {
         }
     }
     /// The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here
-    /// as well. What lies before it stays, but only where the page reaches it (`back`): never two pieces with something missing between them, and
+    /// as well. What lies before it stays, but only where the page reaches it (`back`): never two pieces with something missing between them (where
+    /// too much was missed the page stands alone, and "Show earlier messages" goes on from it), and
     /// nothing of a log that is no longer that long. `coming`: the bubbles of an answer being written stay after it.
     private func join(_ page: MessagePage, back: Int64?, coming: Bool) {
         let heard = withHeard(page.messages), fresh = coming ? withComing(heard) : heard
@@ -632,6 +640,7 @@ public final class ConversationModel {
         } while rereadAgain
         heardWhileRereading = []
         rereading = false
+        await fill()
     }
 
     private func markGone() {

@@ -659,7 +659,9 @@ class CoreEngineClient(
     private suspend fun reach(from: Long?, back: Long?, bot: Boolean, page: suspend (Long?) -> com.waifucave.moss.phonecore.MessagePage): com.waifucave.moss.phonecore.MessagePage {
         var session = ""
         val seq = { i: SessionItem -> i.seq.toLong() }
-        val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
+        // A coding session shows its calls and reasoning as well; a bot's conversation has nothing to look at without a message.
+        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null } != null }
+        val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }, drawn) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
         return com.waifucave.moss.phonecore.MessagePage(session, read.items, read.hasMore)
     }
 

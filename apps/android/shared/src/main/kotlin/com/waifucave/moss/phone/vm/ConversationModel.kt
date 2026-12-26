@@ -234,7 +234,8 @@ class ConversationModel(
 
     /**
      * The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here as
-     * well. What lies before it stays, but only where the page reaches it ([back]): never two pieces with something missing between them, and nothing
+     * well. What lies before it stays, but only where the page reaches it ([back]): never two pieces with something missing between them (where too much was
+     * missed the page stands alone, and "Show earlier messages" goes on from it), and nothing
      * of a log that is no longer that long. [coming]: the bubbles of an answer being written stay after it.
      */
     private fun join(p: com.waifucave.moss.phone.client.MessagePage, back: Long?, coming: Boolean) {
@@ -262,7 +263,15 @@ class ConversationModel(
     val initialLoadFailed get() = kept.isEmpty() && errorText == UNREACHABLE_TEXT
 
     /** Reads the newest page. What is heard while it is on its way waits its turn, so the page never takes its place. */
-    suspend fun load() = turn.withLock { read() }
+    suspend fun load() { turn.withLock { read() }; fill() }
+
+    /**
+     * A coding session that has worked long shows its newest calls and reasoning first; the messages before them come in above, as far as 300 calls
+     * back. (A bot's page holds a message, or the conversation has none.)
+     */
+    private suspend fun fill() {
+        repeat(2) { if (source is Source.OfSession && hasEarlier && kept.none { it.role == MessageRole.user || it.role == MessageRole.agent }) loadEarlier() }
+    }
 
     private suspend fun read() {
         try {
@@ -287,6 +296,7 @@ class ConversationModel(
         try {
             join(page(null, back = back), back, coming = true)
             setBack = null
+            fill()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // Kept as it is: something is missing in it until it is read again, at the latest when the link is back.
             behind = true
