@@ -214,7 +214,7 @@
     "moss.composer.copied": "Copied.",
     "moss.composer.compacting": "Summarizing the conversation…",
     "moss.composer.compacted": "The conversation is summarized.",
-    "moss.composer.helpers": "Splits a big task among up to {count} of its helpers at once. Uses your plan up fast.",
+    "moss.composer.helpers": "On Windows this asks the agent to use up to {count} helpers at once because scripted tasks aren't available. Uses your plan up fast.",
     "moss.composer.manyLine": "Splits a big task among many agents, {count} at once. Uses your plan up fast.",
     "moss.composer.eachAsks": "Each of them asks before every action.",
     "moss.composer.refusal": "{sentence} Your message is still here.",
