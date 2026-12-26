@@ -157,7 +157,9 @@ const saysWho = (f: CardWordsInput["card"]["fields"]): string[] =>
 /** A plugin's or a server's tool by its two names, in words ("add note from notes"); undefined where either isn't plain. */
 function wireTool(what: string | undefined): string | undefined {
   const m = /^mcp__(.+?)__(.+)$/.exec(what ?? "");
-  const [server, tool] = [m?.[1], m?.[2]].map((x) => nameInLine(x?.replace(/[_-]+/g, " ")));
+  const server = nameInLine(m?.[1]?.replace(/[_-]+/g, " "));
+  // The actual served name, never a plugin's claim about it. ReviewHarvestNotes reads as Review harvest notes.
+  const tool = nameInLine(m?.[2]?.replace(/[_-]+/g, " ").replace(/([a-z0-9])([A-Z])(?=[a-z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`));
   return server === undefined || tool === undefined ? undefined : `${tool} from ${server}`;
 }
 

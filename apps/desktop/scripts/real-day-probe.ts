@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
+import { mcpAppFixture } from "../../../scripts/acceptance/mcp-app-fixture";
 import { startWalkModel, type Turn } from "./walk-model";
 
 interface WindowClients { cdp: Cdp; rpc: MossClient }
@@ -241,7 +242,8 @@ export async function run(ctx: Day): Promise<void> {
     const auth = await until("provider", () => rpc.request<{ auth: { method: string; index: number }[] }>("plugin.auth.list", { id }).catch(() => undefined), 90_000);
     await rpc.request("plugin.auth.signIn", { id, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     await findWindow();
-    if (part === "turns") await messages();
+    if (part === "labels") await labels();
+    else if (part === "turns") await messages();
     else if (part === "workspace") await workspace();
     else if (part === "organize") await organize();
     else if (part === "recovery") await recovery();
@@ -250,6 +252,47 @@ export async function run(ctx: Day): Promise<void> {
     console.log(`DAY ${part}: ${passed}/${total} held`);
     if (passed !== total) throw new Error(`${total - passed} workday checks failed`);
   } finally { model.stop(); }
+
+  async function labels() {
+    const connector = mcpAppFixture({ name: "Orchard", tools: "labels" });
+    const phrase = "Have Orchard check the notes", title = "Check the harvest";
+    turns.push({ phrase, rounds: [
+      { calls: [{ tool: "Glossary", input: { load: "orchard" } }] },
+      { calls: [{ tool: "ReviewHarvestNotes", input: {} }] },
+      { text: "The harvest is recorded." },
+    ] });
+    try {
+      const added = await rpc.request<{ id: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: connector.url } }, 60_000);
+      await allow();
+      await until("Orchard on", async () => ["running", "enabled"].includes((await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: added.id })).plugin?.state ?? ""), 60_000);
+      await until("Orchard tools", async () => connector.seen.includes("tools/list"));
+      const id = await start(first);
+      await open(id); await done(firstReply);
+      await rpc.request("session.setLevel", { id, level: "ask" });
+      await ask(phrase);
+      await row("ask", "Request a connector step with a long name", "The card spells out the actual tool name", async () => {
+        await see(".cl-conv-approval[data-state=pending]:not([data-arriving])", "", 60_000);
+        await until("the served tool on the permission card", async () => {
+          for (const d of await cdp.documents()) if (d.url.startsWith("moss-sealed://card/") && await cdp.evaluate(d.session, 'document.body.innerText.includes("Review harvest notes") && !document.body.innerText.includes("Check the harvest")').catch(() => false)) return true;
+          return false;
+        });
+      });
+      await allow();
+      const clean = async (selector: string) => {
+        await see(selector, title);
+        const text = await page<string>(`[...document.querySelectorAll(${J(selector)})].map(e=>[e.innerText,e.title].join(" ")).join(" ")`);
+        if (/[_ ][a-f0-9]{6,16}\b/.test(text)) throw new Error("The internal ending is visible");
+      };
+      await row("step", "Allow the step", "The original tool ran and the row names the work", async () => {
+        await done("The harvest is recorded.");
+        if (!connector.seen.includes("tools/call:ReviewHarvestNotes")) throw new Error("The connector did not receive the call");
+        await clean(".cl-conv-tools__sentence");
+      });
+      await row("open", "Open the step", "The title is in the open result", async () => {
+        await press(".cl-conv-tools__summary", title); await clean(".cl-conv-call__name");
+      });
+    } finally { connector.stop(); }
+  }
 
   async function messages() {
     await row("new", "Open a folder in New session", "Orchard is selected", async () => {

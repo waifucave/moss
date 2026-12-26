@@ -7,14 +7,29 @@ import type { SessionRecord, TurnControl } from "../../contracts/session-host";
 import { projectRecords } from "../../sessions/wire";
 import type { BotMcpServer } from "../../runtime-sdk/turn-loop/servers";
 import { AgentDriver } from "../driver";
-import { agentPluginTools } from "../plugin-reach";
-import { AgentToolDisplays, AGENT_DISPLAYS_MAX } from "../tool-shows";
+import { agentPluginTools, bridgeShortName } from "../plugin-reach";
+import { AgentToolDisplays, AGENT_DISPLAYS_MAX, noticeTools } from "../tool-shows";
 import { McpAppsService } from "../../mcp-apps/service";
 
 const PIN = { kind: "note", label: "Pinned", value: "milk, eggs", swatch: "#ffcc00" };
 const BRIDGE = "mcp__moss_0123456789abcdef__notes__pin";
 
 describe("AgentToolDisplays", () => {
+  test("a shortened tool's display comes from its listing even when the name alone no longer fits", () => {
+    const s = new AgentToolDisplays();
+    const server = "whiteboard-whiteboard", name = bridgeShortName(server, "WhiteboardEdit");
+    const long = "find_the_answer_in_the_last_twenty_reports", short = bridgeShortName("papers", long, 8);
+    const tools = [{ name, full: server + "__WhiteboardEdit", displayTitle: "Edit whiteboard" }, { name: short, full: "papers__" + long }];
+    s.listed(tools);
+    const call = (n: string) => "mcp__moss_0123456789abcdef__" + n;
+    expect(s.title(call(name))).toBe("Edit whiteboard");
+    expect(s.title(call(short))).toBe("papers: find the answer in the last twenty reports");
+    expect([...noticeTools(tools).values()]).toEqual(["Edit whiteboard from whiteboard-whiteboard", "find the answer in the last twenty reports from papers"]);
+    s.put(short, {}, PIN);
+    expect(s.take(call(short), {})).toEqual(PIN);
+    s.listed([{ name }]);
+    expect(s.title(call(name))).toBe("WhiteboardEdit " + name.slice(-6));
+  });
   test("a title by the call's bridge name; a display taken once, the same input first", () => {
     const s = new AgentToolDisplays();
     s.listed([{ name: "notes__pin", displayTitle: "Pin a note" }, { name: "notes__list" }]);

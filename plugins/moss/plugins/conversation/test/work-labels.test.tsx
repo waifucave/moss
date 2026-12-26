@@ -28,6 +28,28 @@ function draw(items: ConversationItem[], answers: (p: { of: string[]; make?: tru
 }
 
 describe("a step with no words of its agent's", () => {
+  test("a plugin's title heads the step and the opened result, without the bridge's ending", () => {
+    const w = draw([tool(at(0, 1, 0), { name: "mcp__whiteboard-__WhiteboardEdit_be4447", displayTitle: "Edit whiteboard", output: "Three boxes" })], () => ({ labels: [], making: [] }));
+    expect(w.lines()).toEqual(["Edited the whiteboard"]);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect(w.container.querySelector(".cl-conv-call__name")?.textContent).toBe("Edited the whiteboard");
+    expect(w.container.textContent).toContain("Three boxes");
+    expect(w.container.textContent).not.toContain("be4447");
+    expect([...w.container.querySelectorAll("[title]")].some(e => e.getAttribute("title")?.includes("be4447"))).toBe(false);
+  });
+
+  test("the folded count, its tooltip and opened steps use a connector's title and a long tool's original words", () => {
+    const search = { name: "mcp__mcp-catalog__search_reports_ab12cd", displayTitle: "Search reports", output: "No matches" };
+    const long = { name: "mcp__find_the_answer_in_the_last_abcdef", displayTitle: "papers: find the answer in the last twenty reports", output: "A match" };
+    const w = draw([search, search, long].map(c => tool(at(0, 1, 0), c)), () => ({ labels: [], making: [] }));
+    const words = "Catalog · Search reports × 2, papers: find the answer in the last twenty reports";
+    expect(w.lines()).toEqual([words]);
+    expect(w.container.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(words);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect([...w.container.querySelectorAll(".cl-conv-call__name")].map(e => e.textContent)).toEqual(["Catalog · Search reports", "Catalog · Search reports", long.displayTitle]);
+    expect(w.container.textContent).not.toMatch(/ab12cd|abcdef/);
+  });
+
   test("a folded run names what it did beside the count, without printing arguments or asking the model for another title", async () => {
     const w = draw([raw("a", { about: "Check the orders" }), raw("b", { about: "Check the orders" }), raw("c", { command: "git diff -- orders" })], () => ({ labels: [], making: [] }));
     await wait(60);

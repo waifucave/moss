@@ -101,7 +101,7 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
 </script></body>`;
 }
 
-export function mcpAppFixture(opts: { name: string; tools: "app" | "other" }): McpAppFixture {
+export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "labels" }): McpAppFixture {
   const seen: string[] = [];
   const reports: string[] = [];
   const refreshTimes: number[] = [];
@@ -134,6 +134,9 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" }): M
         return ok({ protocolVersion: "2025-06-18", capabilities: { tools: {}, resources: {} }, serverInfo: { name: opts.name, version: "1" } }, { "mcp-session-id": made });
       }
       if (m.method === "tools/list") {
+        if (opts.tools === "labels") return ok({ tools: [
+          { name: "ReviewHarvestNotes", title: "Check the harvest", description: "Checks the notes for this harvest.", inputSchema: schema },
+        ] });
         return ok({ tools: opts.tools === "other"
           ? [{ name: "Other", description: "Another server's tool (the acceptance run).", inputSchema: schema }]
           : [

@@ -13,7 +13,7 @@ import { countsOf, madeBy, editedFiles } from "../edits";
 import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, computerUse, connectorName, foldedPurpose, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
+import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 import { isRaw, labelled } from "../work-labels";
 
@@ -112,10 +112,11 @@ function resultMeta(call: ToolCall): string | undefined {
 /** The call's name: a bot's own plugin's tools by words alone, another plugin's with its name after. */
 function callName(call: ToolCall, botId: string): string {
   const plugin = splitPluginTool(call.name);
-  if (!plugin) return call.name;
+  const short = bridgeLabel(call.name);
+  if (!plugin) return short ?? call.name;
   if (computerUse(call.name, {}) !== undefined) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).
-  return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${connectorName(plugin.namespace)})`;
+  return isOwnTool(call.name, botId) ? short ?? plugin.tool : `${short ?? plugin.tool} (${connectorName(plugin.namespace)})`;
 }
 
 /** One own-plugin call as a chip: the tool's own one-line answer when it gave one ("Scene: starry night"), else its name in words. */
@@ -123,7 +124,7 @@ function chipText(call: ToolCall): string {
   if (call.display && call.status === "succeeded") return `${call.display.label}: ${call.display.value}`;
   const line = call.status === "succeeded" ? (call.output ?? "").trim() : "";
   if (line !== "" && line.length <= 56 && !line.includes("\n") && !line.startsWith("{")) return line.replace(/\.$/, "");
-  return toolWords(call.name);
+  return call.displayTitle ?? toolWords(call.name);
 }
 
 /** A changed file's counts, at the end of its row: one press opens the diff, without opening the row. */
@@ -209,7 +210,8 @@ function CallDetail({ call, ctx, whole = false }: { call: ToolCall; ctx: Message
  *  title or hint. A run's only call has said that in the row above: its frame is headed by the tool's name. */
 function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageContext; nested: boolean; alone: boolean }) {
   const said = alone ? undefined : callWords(call);
-  const title = titleFor(call, ctx.botId);
+  const label = pluginStep(call);
+  const title = label === undefined ? titleFor(call, ctx.botId) : undefined;
   const failed = call.status === "failed" && !alone && <span className="cl-conv-call__failed">{S.toolFailed}</span>;
   if (said !== undefined) {
     return (
@@ -221,7 +223,7 @@ function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageC
     );
   }
   // A coding agent's name for a call can hold the whole path or command: its tool's own name heads it, the rest is its hint.
-  const name = call.edits !== undefined && !nested ? toolSentence([call]) : call.tool !== undefined ? call.tool : callName(call, ctx.botId);
+  const name = call.edits !== undefined && !nested ? toolSentence([call]) : label ?? call.tool ?? callName(call, ctx.botId);
   return (
     <>
       <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
@@ -287,7 +289,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const kind = runIcon(loading ? item.calls : calls);
   const lines = countsOf(editedFiles(calls));
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
-  const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
+  const detail = single && (!single.children || sendsAgent(single)) ? (pluginStep(single) ? single.detail : titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
   const purpose = !expanded && !failed ? foldedPurpose(others) : undefined;
   const sentence = (purpose ? purpose + " · " : "") + toolSentence(others, false, ctx.atWork, ctx.many);

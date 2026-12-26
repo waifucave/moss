@@ -67,7 +67,7 @@ on:
       workday:
         description: "With walk_only, check outcomes in the window and after restarts (off keeps the original walk)"
         type: choice
-        options: ["off", all, turns, workspace, organize, recovery, restarts, app, engine]
+        options: ["off", all, turns, workspace, organize, recovery, restarts, app, engine, labels]
         default: "off"
       walk_on:
         description: "The walk's system"
