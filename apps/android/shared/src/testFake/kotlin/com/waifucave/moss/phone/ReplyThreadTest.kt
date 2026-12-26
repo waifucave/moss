@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
@@ -141,6 +142,20 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         assertEquals("the pull opens the thread", "report-2", model.openThread)
         assertEquals("to answer that message", "report-2", model.answering)
         assertEquals("and that bubble of it", "1", model.answeringOn?.piece)
+    }
+
+    /** A report longer than the page: its first bubble, held to be answered, is in sight in the thread; once the answer is there, the thread is at its end. */
+    @Test fun theHeldBubbleOfALongReportStaysInSight() {
+        fake.setConversation("s_ember", listOf(ChatMessage("long", MessageRole.bot, (1..24).joinToString("\n\n") { "Part $it of it." }, SampleData.now - 60_000)))
+        open()
+        fun inThread(words: String) = compose.onNode(hasText(words) and hasAnyAncestor(hasTestTag("reply-thread")), useUnmergedTree = true)
+        runBlocking { model.openThread("long", answer = true, on = HeldBubble("0", "Part 1 of it.")) }
+        settle()
+        inThread("Part 1 of it.").assertIsDisplayed()
+        inThread("Part 24 of it.").assertIsNotDisplayed()
+        runBlocking { model.draft = "That one."; assertTrue(model.send()) }
+        settle()
+        inThread("Part 24 of it.").assertIsDisplayed()
     }
 
     /** The bubble that is held is the one that is answered: the line says its words, and an older reply how the message begins. */

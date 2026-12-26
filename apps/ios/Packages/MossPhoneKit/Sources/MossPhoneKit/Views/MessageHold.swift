@@ -53,6 +53,7 @@ struct Holds<Content: View>: View {
     @Environment(\.holdsIn) private var model
     @Environment(\.heldPlaces) private var places
     @Environment(\.answeredPieces) private var answered
+    @Environment(\.threadMessage) private var threadMessage
     @Environment(\.self) private var values
     @State private var place = ViewPlace()
     @State private var held: CGRect?
@@ -97,10 +98,13 @@ struct Holds<Content: View>: View {
                         }
                     }
                 }
+        } else if let piece, let threadMessage {
+            // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat. By its name it is brought into sight.
+            content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, piece.own == nil && piece.theirs == nil ? 0 : 16)
+                .opacity(beside ? Self.pale : 1).id(ThreadOver.place(of: piece.name, in: threadMessage))
         } else if let piece, piece.own != nil || piece.theirs != nil {
-            // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat.
-            content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16).opacity(beside ? Self.pale : 1)
-        } else { content.opacity(beside ? Self.pale : 1) }
+            content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16)
+        } else { content }
     }
 
     private static var pale: Double { 0.55 }

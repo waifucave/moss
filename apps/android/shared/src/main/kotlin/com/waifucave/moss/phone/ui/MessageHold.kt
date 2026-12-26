@@ -105,7 +105,8 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
         // The reactions it has stand there too, as they do in the chat; nothing in the thread is pressed.
         val answered = LocalAnswered.current?.takeIf { name !in it.pieces }
         val stands = if (answered == null) modifier else modifier.graphicsLayer { alpha = 1f - PALER * answered.there(); compositingStrategy = CompositingStrategy.ModulateAlpha }
-        Marked(message.reactions[name], theirs, outgoing, stands) { Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth()).pointerInput(Unit) { detectTapGestures { } }) { content() } }
+        val seen = LocalHeldPlaces.current
+        Marked(message.reactions[name], theirs, outgoing, stands) { Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth()).onGloballyPositioned { seen?.all?.set(name, HeldPlace(words, null, it)) }.pointerInput(Unit) { detectTapGestures { } }) { content() } }
         return
     }
     if (holding == null || !can || words.isBlank()) { if (modifier === Modifier) content() else Box(modifier) { content() }; return }

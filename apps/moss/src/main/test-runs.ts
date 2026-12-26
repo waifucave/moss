@@ -804,13 +804,17 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
   { name: "ma2-replies-held", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; const b = [...document.querySelectorAll('.messages .bubble--bot')].find((e) => e.textContent.startsWith('Both are now')); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); await until('.held__menu'); await new Promise((r) => setTimeout(r, 800)); })()` },
   // A report in several bubbles, one with line breaks and one with a list, another message after it, a reply to it and a reaction on its second bubble;
-  // that bubble held, and the thread its reply opens (MOSS_RENDER_SCENES=ma2-report). The phones' own pictures show the same.
-  ...(["", "-held", "-thread"] as const).map((what): Scene => ({ name: `ma2-report${what}`, replies: "report", go: { bot: "cobalt", panel: false }, run: `(async () => {
+  // that bubble held, the thread its reply opens, and its first bubble answered where there is no room for all of it (MOSS_RENDER_SCENES=ma2-report). The phones' own pictures show the same.
+  ...(["", "-held", "-thread", "-answer"] as const).map((what): Scene => ({ name: `ma2-report${what}`, replies: "report", go: { bot: "cobalt", panel: false }, run: `(async () => {
     const until = async (f) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + f); };
     const second = await until(() => [...document.querySelectorAll(".messages .bubble--bot")].find((e) => e.textContent.includes("the guestbook")));
     if (second.parentElement.querySelectorAll("[data-bubble=bot]").length !== 4) throw new Error("the report is not its four bubbles");
     ${what === "-held" ? `const r = second.getBoundingClientRect(); second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); await until(() => document.querySelector(".held__menu"));` : ""}
     ${what === "-thread" ? `(await until(() => document.querySelector(".said-quote:not([disabled])"))).click(); await until(() => document.querySelector(".thread .bubble"));` : ""}
+    ${what === "-answer" ? `document.querySelector(".conversation").style.maxHeight = "400px"; await new Promise((r) => setTimeout(r, 300));
+    const first = [...document.querySelectorAll(".messages .bubble--bot")].find((e) => e.textContent.startsWith("Your site runs")); first.scrollIntoView({ block: "center" }); const f = first.getBoundingClientRect();
+    first.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: f.left + 20, clientY: f.top + 10 })); await until(() => document.querySelector(".held__menu"));
+    [...document.querySelectorAll(".held__menu button")].find((b) => b.textContent === "Reply").click(); await until(() => document.querySelector(".thread .bubble"));` : ""}
     await new Promise((r) => setTimeout(r, 1200));
   })()` })),
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },

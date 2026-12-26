@@ -23,6 +23,7 @@ export const TALKING_NAMES: Readonly<Record<string, string>> = {
 
 /** A bot's conversation with its person, as the host keeps it. */
 export interface PersonMessages {
+  /** `replyTo`: as `replyIdOf` gives it. */
   say(session: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
   /** What was shown of a message that isn't sent after all goes. */
   unsaid(session: string): void;
@@ -59,8 +60,12 @@ const fields = (input: unknown): Record<string, unknown> => (typeof input === "o
 const said = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 /** Beside the thread the person writes in: a message of the conversation itself. */
 const BESIDE = "chat";
-/** The message a `reply_to` names; undefined for one beside the thread, and for what names none. */
-export const replyIdOf = (given: string): string | undefined => idIn(given);
+/** The message a `reply_to` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
+ *  what names none. */
+export function replyIdOf(given: string): string | undefined {
+  const [, id, words] = /^\[?(?:message\s+)?(m\d{1,15}-[0-9a-z]{5})\]?(?:[\s:,]+(.*))?$/is.exec(given.trim()) ?? [], said = words?.replace(/^["'\u201C]+|["'\u201D]+$/g, "").trim() ?? "";
+  return id === undefined || !MessageId.safeParse(id).success ? undefined : said === "" ? id : `${id} ${said}`;
+}
 const idIn = (v: unknown): string | undefined => { const id = said(v)?.replace(/^\[?(?:message\s+)?/i, "").replace(/\]$/, ""); return id !== undefined && MessageId.safeParse(id).success ? id : undefined; };
 const ID_HELP = "Ids look like m412-k3f9z: they stand beside each message of the person's, in what this tool answered, and in SearchConversation.";
 const whole = (v: unknown, least: number, most: number, otherwise: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.floor(v))) : otherwise);
@@ -96,7 +101,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        reply_to: { type: "string", description: `The id of an earlier message this one answers, yours or theirs. Only when it isn't plain what you are answering. When the person wrote to you in a thread of replies, what you send goes into that thread by itself; "${BESIDE}" puts it in the conversation beside it.` },
+        reply_to: { type: "string", description: `The id of an earlier message you answer, and after it the words you mean where it says several things ("m412-k3f9z about Friday"). Only when it isn't plain what you answer. In a thread of replies what you send goes there by itself; "${BESIDE}" puts it beside it.` },
         text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },

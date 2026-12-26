@@ -634,22 +634,37 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, lift, leav
   const box = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null), motion = useRef<ThreadMotion>(undefined), done = useRef(onClose);
   done.current = onClose;
   const ids = messages.map((m) => m.id);
+  /** Every bubble of a message, by its name, with the engine's id of the message. */
+  const pieces = () => {
+    const of = new Map(messages.map((m) => [m.id, m.message ?? ""]));
+    return [...box.current!.querySelectorAll<HTMLElement>("[data-message]")].flatMap((row) => piecesOf(row).map(([name, piece]) => ({ message: of.get(row.dataset.message!) ?? "", name, piece, row })));
+  };
+  /** At its end; a bubble that is held to be answered stays in sight, however long its message is. */
+  const rest = (): void => {
+    const el = box.current!;
+    el.scrollTop = el.scrollHeight;
+    const on = held === undefined ? undefined : pieces().find((p) => p.message === held.message && p.name === held.piece)?.piece;
+    if (on !== undefined) el.scrollTop -= Math.max(0, el.getBoundingClientRect().top + 24 - on.getBoundingClientRect().top);
+  };
   useLayoutEffect(() => {
     const el = box.current!, chat = el.closest(".conversation")!.querySelector<HTMLElement>(":scope > .messages")!;
-    el.scrollTop = el.scrollHeight;
+    rest();
     motion.current = new ThreadMotion(chat, el, ground.current!);
     motion.current.open(ids, lift);
     return () => motion.current?.end();
   }, []);
   // Whatever it holds now: what was there moves up, what is new comes in.
-  useLayoutEffect(() => { const el = box.current!; el.scrollTop = el.scrollHeight; motion.current?.settle(ids); });
+  useLayoutEffect(() => { rest(); motion.current?.settle(ids); });
   // The bubble that is answered stands as it is, the others of its message pale. (Their words are laid out a moment after they are drawn.)
   useLayoutEffect(() => {
-    const el = box.current!, answered = answeredIn(messages, held), of = new Map(messages.map((m) => [m.id, m.message ?? ""]));
+    const el = box.current!, answered = answeredIn(messages, held);
     const mark = (): void => {
-      const pieces = [...el.querySelectorAll<HTMLElement>("[data-message]")].flatMap((row) => { const message = of.get(row.dataset.message!) ?? ""; return [...piecesOf(row), ...[...row.querySelectorAll<HTMLElement>("[data-of]")].map((r) => [r.dataset.of!, r] as const)].map(([name, piece]) => ({ message, name, piece })); });
-      const there = new Set(pieces.flatMap((p) => (answered.get(p.message)?.has(p.name) === true ? [p.message] : [])));
-      for (const p of pieces) p.piece.toggleAttribute("data-beside", there.has(p.message) && answered.get(p.message)?.has(p.name) !== true);
+      const all = pieces(), there = new Set(all.flatMap((p) => (answered.get(p.message)?.has(p.name) === true ? [p.message] : [])));
+      for (const p of all) {
+        const beside = there.has(p.message) && answered.get(p.message)?.has(p.name) !== true;
+        // Its reaction goes with it.
+        for (const e of [p.piece, p.row.querySelector(`[data-of="${p.name}"]`)]) e?.toggleAttribute("data-beside", beside);
+      }
     };
     mark();
     const watch = new MutationObserver(mark);

@@ -98,9 +98,11 @@ struct LeavesForThread: ViewModifier {
     func body(content: Content) -> some View { content.opacity((line ? flight.linesAway : flight.inThread).contains(id) ? 0 : 1) }
 }
 
+private struct ThreadMessageKey: EnvironmentKey { static let defaultValue: String? = nil }
 private struct AnsweredPiecesKey: EnvironmentKey { static let defaultValue: Set<String>? = nil }
 extension EnvironmentValues {
-    /// In the open thread: the bubbles of this message that are answered there. They stand as they are, its others are paler.
+    /// In the open thread: the message a bubble is of (its `id`), and the bubbles of this message that are answered there. They stand as they are, its others are paler.
+    var threadMessage: String? { get { self[ThreadMessageKey.self] } set { self[ThreadMessageKey.self] = newValue } }
     var answeredPieces: Set<String>? { get { self[AnsweredPiecesKey.self] } set { self[AnsweredPiecesKey.self] = newValue } }
 }
 
@@ -123,11 +125,14 @@ struct ThreadOver: View {
     /// Nothing moves: only then its own soft edges are there, which would lie over the chat's name and bell and go at once.
     @State private var settled = false
     @State private var seats = ThreadFlight()
+    /// It was moved for the bubble that is answered.
+    @State private var moved = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let answered = model.answered
         GeometryReader { g in
+            ScrollViewReader { page in
             ScrollView {
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let first = messages.first {
@@ -142,7 +147,7 @@ struct ThreadOver: View {
                                 else { MessageRow(message: m, botName: speaker, mark: nil).equatable() }
                             }
                             .modifier(SeatOf(id: m.id, flight: seats))
-                            .environment(\.answeredPieces, ground ? answered[m.id] : nil)
+                            .environment(\.answeredPieces, ground ? answered[m.id] : nil).environment(\.threadMessage, m.id)
                             if m.edited, !m.takenBack { EditedMark() }
                         }
                         // All its lines, whatever stands under it.
@@ -174,10 +179,18 @@ struct ThreadOver: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollEdgeEffectHidden(!settled)
+            .task { await open(page) }
+            // The keys took a part of the page.
+            .onChange(of: g.size.height) { if here { withAnimation(still ? nil : .smooth(duration: 0.25)) { sight(page) } } }
+            .onChange(of: messages.last?.id) { _, last in
+                guard moved, let last else { return }
+                moved = false
+                withAnimation(still ? nil : .smooth(duration: 0.32)) { page.scrollTo(last, anchor: .bottom) }
+            }
+            }
         }
         .environment(\.replyInterface, context).environment(\.replyStyle, .bubbles)
         .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
-        .task { await open() }
         .onAppear { AttachedKeyboard.shared.threads = model }
         .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
         .onChange(of: model.saidBeside) { _, beside in if beside != nil { model.closeThread() } }
@@ -200,10 +213,18 @@ struct ThreadOver: View {
             return (m.id, min(max(from, above), below) - to.minY)
         })
     }
-    private func open() async {
+    static func place(of piece: String, in message: String) -> String { message + "/" + piece }
+    /// The bubble that is held to be answered stays in sight, however long its message is.
+    private func sight(_ page: ScrollViewProxy) {
+        guard let to = model.answering, let on = model.answeringOn else { return }
+        page.scrollTo(Self.place(of: on.piece, in: to))
+        moved = true
+    }
+    private func open(_ page: ScrollViewProxy) async {
         guard !here else { return }
         // Laid out, not yet seen.
         await FrameClock.presented()
+        if model.answeringOn != nil { sight(page); await FrameClock.presented() }
         if !still { ways = waysBack(); if let way = ways[model.flight.lifted.id] { ways[model.flight.lifted.id] = way + model.flight.lifted.by } }
         model.flight.lifted = ("", 0)
         here = true

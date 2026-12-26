@@ -197,7 +197,8 @@ export function saidOf(m: BotMessage | undefined): Pick<MessageReply, "said"> {
   return { said: { by: m.by, text: m.text.slice(0, 300).toWellFormed(), ...(m.files.length === 0 ? {} : { files: m.files.slice(0, 20).map((f) => f.slice(0, 260).toWellFormed()) }) } }
 }
 
-const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+/** What a text says, without its marks: its letters and figures. */
+export const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 /** The bubble a reply answers, while it stands: not of a message that was taken back, nor one whose words went when the message was corrected. */
 export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined): Pick<MessageReply, "on"> {
   const gone = on === undefined || m !== undefined && (m.takenBack === true || m.edited !== undefined && !on.piece.startsWith("f") && !letters(m.text).includes(letters(on.words ?? "")));

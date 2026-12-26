@@ -346,6 +346,27 @@ describe("replies", () => {
     await t.close();
   });
 
+  test("the bot can answer one part of the person's message, by its words after the id", async () => {
+    const t = await talk({ follow: true });
+    const asks = "Did the parcel come?\n\nAnd what about Friday, are we going?";
+    await t.tell(asks);
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const message = idOf(t, asks), on = { piece: "0", words: "what about Friday" };
+    const part = { text: "Yes, at nine.\n\nBring a jacket.", reply_to: `${message} "what about Friday"` };
+    const call = t.model.begins("MessagePerson", JSON.stringify({ reply_to: part.reply_to, text: part.text }));
+    await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    expect(t.live.find((e) => e.type === "reply_bubble")!["replyTo"]).toMatchObject({ message, on });
+    await t.model.call("MessagePerson", part, call);
+    // Words that aren't in it name no part of it; the message is answered as a whole.
+    await t.model.call("MessagePerson", { text: "It did.", reply_to: `${message} the letter` });
+    t.model.ends();
+    await t.turnOver(1);
+    const to = (text: string) => t.page().find((e) => e["text"] === text)!["replyTo"];
+    expect(to(part.text)).toEqual({ message, thread: message, said: { by: "person", text: asks }, on });
+    expect(to("It did.")).toEqual({ message, thread: message, said: { by: "person", text: asks } });
+    await t.close();
+  });
+
   test("a reply to a message that isn't there still goes, as one of its own", async () => {
     const t = await talk();
     await t.tell("hello", "m999-abcde");

@@ -100,6 +100,17 @@ final class WidePictures: XCTestCase {
             XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
             XCTAssertTrue(identified("reply-thread").descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Your reaction: '")).firstMatch.waitForExistence(timeout: 5))
             try shot("report-thread")
+            // Its first bubble answered: over the keys there is no room for the whole report, and that bubble is in sight.
+            app.launch()
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your site runs' AND NOT label CONTAINS 'password'")).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 2)
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85)).press(forDuration: 1)
+            XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
+            app.buttons["Reply"].tap()
+            XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 2)
+            try shot("report-answer")
         }
     }
 }
