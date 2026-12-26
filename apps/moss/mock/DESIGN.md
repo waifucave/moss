@@ -377,7 +377,7 @@ What the Library is (the owner's earlier words, by the controlling session's not
 - A film plays at once; at its foot a glass bar: play or pause, the system's slider, the time gone and the time left. The system's whole player was tried: it brings a second cross.
 - A film with a still stands in the conversation and the Library as that picture with a play sign (52, 36 in the grid); without one it is a file card and grows out of the card.
 - The iPad no longer opens pictures and films in the right sidebar. The Mac keeps its tabs in the top bar. MOSS Code on the phones shares the conversation, so it opens them this way as well.
-- To build: a still for films in `preview` (the engine makes one for pictures alone). Not made: swiping from one photo to the next, moving GIFs, AirPlay.
+- The engine makes the still where the system can (a card else); Android does the same in its own manner (`ui/FileZoom.kt`). Not made: swiping from one photo to the next, moving GIFs, AirPlay.
 
 ## Settings (all devices, the owner's word, 2026-12-26)
 

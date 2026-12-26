@@ -181,7 +181,8 @@ export const PICTURE_PREVIEW_B64_MAX_LENGTH = Math.ceil(PICTURE_PREVIEW_MAX_BYTE
  *  `written` is the path as it was given: text only, never used to open anything; a phone's view leaves it out
  *  (it carries neither path). `treePath` is the folder-tree path the engine resolved it to (`home/<Computer>/…`).
  *  `preview` is base64 JPEG (`REPLY_PREVIEW_MAX_BYTES`
- *  bytes at most), for a picture shown inline; absent for a card, a non-picture, or a picture past the preview cap.
+ *  bytes at most), for a picture shown inline, and for a film (a `file` by its kind) a still of it where the environment that has it can
+ *  make one; absent for any other card, or a picture past the preview cap.
  *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
  *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
