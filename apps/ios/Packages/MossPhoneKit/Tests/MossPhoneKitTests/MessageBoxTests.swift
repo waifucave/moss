@@ -4,6 +4,20 @@ import XCTest
 /// A coding session's message box on the phone: the commands of a typed `/`, the messages that wait, the side chat, and the hints.
 @MainActor
 final class MessageBoxTests: XCTestCase {
+    func testShortenDoesNotResendOrReplaceTheDraft() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        var note = ChatMessage(id: "c3#1", role: .note, text: "Chat", at: 1)
+        note.shortenChat = true
+        await client.setConversation("c3", [note])
+        let m = await model("c3", client)
+        m.draft = "keep this"
+        for id in ["old", note.id, note.id] { await m.shortenChat(after: id) }
+        let acts = await client.acts, sent = await client.sent
+        XCTAssertEqual(acts, [.compact])
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(m.draft, "keep this")
+        XCTAssertEqual(m.shortenedAfter, note.id)
+    }
     private func model(_ id: String = "c1", _ client: FakeEngineClient) async -> ConversationModel {
         let model = ConversationModel(source: .session(SampleData.sessions.first { $0.id == id }!), client: client)
         await model.load()

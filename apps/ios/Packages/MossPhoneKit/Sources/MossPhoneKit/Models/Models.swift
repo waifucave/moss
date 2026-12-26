@@ -242,6 +242,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
+    /// Only a classified failure of this conversation can offer the action.
+    public var shortenChat = false
     /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?
     /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.

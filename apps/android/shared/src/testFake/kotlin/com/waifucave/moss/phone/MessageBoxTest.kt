@@ -28,6 +28,18 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's message box: the commands of a typed `/`, the messages that wait, the side chat, and the hints. The iPhone's `MessageBoxTests`, case for case. */
 class MessageBoxTest {
+    @Test fun shortenDoesNotResendOrReplaceTheDraft() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val note = ChatMessage("c3#1", MessageRole.note, "Chat", 1, shortenChat = true)
+        client.setConversation("c3", listOf(note))
+        val m = model("c3", client)
+        m.draft = "keep this"
+        for (id in listOf("old", note.id, note.id)) m.shortenChat(id)
+        assertEquals(listOf<BoxAct>(BoxAct.Compact), client.acts.toList())
+        assertTrue(client.sent.isEmpty())
+        assertEquals("keep this", m.draft)
+        assertEquals(note.id, m.shortenedAfter)
+    }
     private suspend fun model(id: String, client: FakeEngineClient) =
         ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == id }), client).also { it.load(); it.loadComposer() }
 

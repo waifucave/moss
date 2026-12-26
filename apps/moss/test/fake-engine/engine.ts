@@ -734,6 +734,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };
+      case "session.compact":
       case "session.interrupt":
         return { ok: true };
       case "session.attach": {

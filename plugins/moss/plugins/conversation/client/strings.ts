@@ -254,6 +254,10 @@ export const S = {
   noteHookFrom: "Hook from",
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
+  shortenChat: "Shorten chat",
+  shorteningChat: "Shortening chat",
+  shortenedChat: "Chat shortened. Send a message to continue.",
+  shortenFailed: "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
   /** The person's own message in a chat, written anew in its place; each time makes another version, with what followed it. */
   editMessage: "Edit",
   editCancel: "Cancel",

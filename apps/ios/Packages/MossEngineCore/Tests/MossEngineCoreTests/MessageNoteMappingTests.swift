@@ -6,6 +6,13 @@ import XCTest
 
 /// What a message of a bot's conversation is besides its words (`SessionItem.note`), as the conversation has it.
 final class MessageNoteMappingTests: XCTestCase {
+    func testOnlyAHistoryFailureOffersShortening() {
+        for shorten in [true, false] {
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten)) else { return XCTFail() }
+            XCTAssertEqual(m.shortenChat, shorten)
+            XCTAssertEqual(m.role, .note)
+        }
+    }
     private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))
     }

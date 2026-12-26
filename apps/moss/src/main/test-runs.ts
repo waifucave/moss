@@ -16,6 +16,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
   if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
   const mark = (name: string) => join(home, "native-" + name);
+  if (process.env.MOSS_PROVIDER_PICTURE === "1") {
+    win.setBounds({ x: 0, y: 33, width: 1512, height: 949 });
+    if (!await until(() => win.webContents.executeJavaScript("Boolean(window.__mossTest)").catch(() => false), 30_000)) return;
+    await win.webContents.executeJavaScript('window.__mossTest.go({ bot: "luna", panel: false })');
+    if (!await until(() => win.webContents.executeJavaScript('!!document.querySelector("[data-shorten]") && document.body.innerText.includes("monthly spending limit") && devicePixelRatio === 2'), 20_000)) return;
+    await sleep(1000);
+    writeFileSync(mark("words"), JSON.stringify(win.getBounds()));
+    return;
+  }
   if (!await until(() => existsSync(mark("start")), 120_000)) return;
   const entered = new Promise<void>(resolve => win.once("enter-full-screen", () => resolve()));
   win.setFullScreen(true);

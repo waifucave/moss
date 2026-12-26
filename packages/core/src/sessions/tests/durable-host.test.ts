@@ -568,6 +568,31 @@ describe("DurableSessionHost on disk", () => {
     await again.close();
   });
 
+  test("a second malformed history in this conversation gives a different way on, including after reopening", async () => {
+    const { home, clock, host } = durable();
+    const meta = { id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" } as const;
+    let press = 0;
+    const fail = async (h: DurableSessionHost, d: FakeSessionDriver) => {
+      await h.sendUser(meta.id, user("go", 1, "press-" + ++press));
+      await flush();
+      d.emit({ type: "agent_error", code: "malformed_request", message: "Shorten this chat." });
+      d.end({ reason: "failed", failure: "error" });
+      await flush();
+      return h.history(meta.id).flatMap((r) => r.type === "driver" && r.event.type === "agent_error" ? [r.event] : []).at(-1);
+    };
+    const first = new FakeSessionDriver();
+    host.open(meta, first);
+    expect(await fail(host, first)).toMatchObject({ code: "malformed_request" });
+    await host.close();
+    const again = new DurableSessionHost({ home, clock }), second = new FakeSessionDriver();
+    again.open(meta, second);
+    expect(await fail(again, second)).toMatchObject({ code: "history_still_invalid", message: expect.stringContaining("still") });
+    await again.sendUser(meta.id, user("ok"));
+    await flush(); second.end(); await flush();
+    expect(await fail(again, second)).toMatchObject({ code: "malformed_request" });
+    await again.close();
+  });
+
   test("a failed turn doesn't end a bot's conversation: it is recorded, what waits runs, and it reopens after a restart", async () => {
     const { home, clock, host } = durable();
     // A driver that can't fold, so the bot's message waits for a turn of its own.

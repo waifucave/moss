@@ -209,6 +209,16 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
+                    if let last = messages.last, last.shortenChat, !model.isRunning, !model.gone {
+                        if model.shortenedAfter == last.id {
+                            Text("Chat shortened. Send a message to continue.").font(.footnote).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        } else {
+                            Button("Shorten chat") { Task { await model.shortenChat(after: last.id) } }
+                                .buttonStyle(.bordered).tint(.primary).disabled(!model.canPress)
+                                .frame(maxWidth: .infinity, alignment: .center).accessibilityIdentifier("shorten-chat")
+                        }
+                    }
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
                         HStack { answering(q); Spacer(minLength: 0) }
@@ -1065,7 +1075,7 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:

@@ -12,7 +12,7 @@ export function oneFailureLine<M extends Line>(messages: M[]): M[] {
     const why = out.at(-1);
     if (m.failed !== true || why?.why !== true) { out.push(m); continue; }
     const was = made.get(m);
-    const line = was?.why === why ? was.line : { ...m, text: why.text, key: why.key ?? why.id };
+    const line = was?.why === why ? was.line : { ...m, text: why.text, key: why.key ?? why.id, ...(why.recovery ? { recovery: why.recovery } : {}) };
     if (was?.why !== why) made.set(m, { why, line });
     out[out.length - 1] = line as M;
   }

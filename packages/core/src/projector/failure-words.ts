@@ -40,7 +40,6 @@ export function providerOfModel(model: string): string | undefined {
   return at > 0 ? model.slice(0, at) : undefined;
 }
 
-const STOPPED = "Something went wrong and the answer stopped. Try again.";
 const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
 
 const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
@@ -52,16 +51,20 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   auth: (p) => `${p.name} didn't accept your key or sign-in. Check it in Settings, then try again.`,
   no_key: (p) => `MOSS has no working key or sign-in for ${p.name}. Add one in Settings, then try again.`,
   billing: (p) => `Your account with ${p.name} has no credit left or has reached its spending limit. Add credit there, or choose another model.`,
-  model_not_found: (p) => `This model isn't available to your account with ${p.name} any more. Choose another model.`,
-  context_overflow: () => "This is too long for the model. Send a shorter message, or choose a model that can read more.",
-  bad_request: (p) => `${p.name} refused this message. Try again, or choose another model.`,
+  model_not_found: (p) => `${p.name} couldn't find this model. Choose an available model.`,
+  access_denied: (p) => `${p.name} denied access. Check which models your account can use.`,
+  context_overflow: () => "This chat is too long for the model. Shorten it to make room.",
+  malformed_request: () => "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.",
+  image_limit: () => "The pictures exceed the model's limit. Send fewer or smaller pictures.",
+  request_conflict: (p) => `${p.name} couldn't take this request just now. Try again in a moment.`,
+  bad_request: (p) => `${p.name} couldn't accept the request from MOSS. Check the model settings.`,
   not_sent: () => "MOSS couldn't send this to the model as it is set. Choose another model or effort.",
   max_output_tokens: () => "The answer reached the longest this model can write. Ask it to go on.",
   max_turns: () => "It stopped after too many steps. Send a message to go on.",
   max_budget: () => "It reached its spending limit and stopped. Send a message to go on.",
-  structured_output_exhausted: () => STOPPED,
-  tool_failure: () => STOPPED,
-  unknown_error: () => STOPPED,
+  structured_output_exhausted: () => "The model couldn't produce the required format. Ask for a simpler result.",
+  tool_failure: () => "A tool stopped with an error. Check what it finished before continuing.",
+  unknown_error: () => "The answer stopped unexpectedly. Check what finished before continuing.",
   refusal: () => "The model declined to answer this. Ask in another way, or choose another model.",
   pause_turn_limit: () => "The model kept pausing, so MOSS stopped it. Send a message to go on.",
   data_retention: () => "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.",
@@ -69,12 +72,12 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   process_death: () => AGENT_GONE,
   protocol_decode: () => AGENT_GONE,
   connection_closed: () => AGENT_GONE,
-  store_error: () => "MOSS couldn't read or save this conversation. Try again.",
+  store_error: () => "MOSS couldn't read or save this chat. Check available space and folder access.",
   store_lease: () => "This conversation is open in another MOSS on this environment. Close it there, then try again.",
 };
 
 /** What the provider itself sent an answer about, so its own message can stand after the sentence. */
-const FROM_PROVIDER: ReadonlySet<Kind> = new Set(["rate_limit", "server", "auth", "billing", "model_not_found", "bad_request"]);
+const FROM_PROVIDER: ReadonlySet<Kind> = new Set(["rate_limit", "server", "auth", "billing", "model_not_found"]);
 
 const PLAN_USED_UP = /usage limit reached/i;
 const NOT_SENT = "provider request failed (capability)";
@@ -84,6 +87,7 @@ function kindOf(code: AgentErrorCode, raw: unknown): Kind {
   if (code === "data_retention") return code;
   if (text.includes(NOT_SENT)) return "not_sent";
   const named = runtimeFailureClass(text);
+  if (code === "bad_request" && /credit balance is too low|insufficient[_ ]quota|payment required/i.test(text)) return "billing";
   if (named === "billing" || named === "rate_limit") return named === "rate_limit" && PLAN_USED_UP.test(text) ? "plan_used_up" : named;
   // Nothing was asked: no status, and no word of the provider's.
   if (code === "auth" && named !== undefined && vendorFrameMessage(text) === undefined && !/error frame|HTTP \d{3}/.test(text)) return "no_key";

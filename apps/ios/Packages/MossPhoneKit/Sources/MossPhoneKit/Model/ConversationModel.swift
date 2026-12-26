@@ -207,6 +207,20 @@ public final class ConversationModel {
     /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
+    public private(set) var shortenedAfter: String?
+    public func shortenChat(after id: String) async {
+        guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.act(session: sessionID, .compact)
+            shortenedAfter = id
+            errorText = nil
+            refreshBox()
+        } catch {
+            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+        }
+    }
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.

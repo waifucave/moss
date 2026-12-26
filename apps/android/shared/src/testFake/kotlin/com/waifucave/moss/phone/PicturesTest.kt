@@ -93,6 +93,7 @@ private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenar
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("provider-words", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
@@ -601,6 +602,14 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name == "moss-provider-words") {
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("s_alpha", listOf(
+                                    ChatMessage("s_alpha#1", MessageRole.user, "Check the receipts for April.", now - 90000),
+                                    ChatMessage("s_alpha#2", MessageRole.note, "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.", now - 80000),
+                                    ChatMessage("s_alpha#3", MessageRole.user, "Which ones are still missing?", now - 20000),
+                                    ChatMessage("s_alpha#4", MessageRole.note, "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.", now - 10000, shortenChat = true)))
+                            }
                             if (listOf("chat-", "kind-", "place-", "library").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
                             if (picture.name == "moss-ink-chat") {

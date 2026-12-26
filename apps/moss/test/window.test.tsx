@@ -760,6 +760,25 @@ describe("MOSS's window", () => {
     } finally { r.unmount(); }
   });
 
+  test("the latest history error can shorten once, and a repeated refusal never resends", async () => {
+    const why = { id: "why", from: "note" as const, text: "MOSS couldn't send this chat.", at: Date.now(), why: true as const };
+    const end = { id: "end", from: "note" as const, text: "Failed", at: Date.now(), failed: true as const };
+    for (const recovery of ["shorten", "none"] as const) {
+      const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ ...why, recovery }, end] });
+      const actions: unknown[] = [];
+      (window as unknown as { moss: MossBridge }).moss.retry = async (bot, action) => { actions.push([bot, action]); return { ok: true }; };
+      expect(r.container.querySelector("[data-try-again]")).toBeNull();
+      const button = r.container.querySelector<HTMLButtonElement>("[data-shorten]");
+      if (recovery === "shorten") {
+        expect(button?.textContent).toBe("Shorten chat");
+        await act(async () => { button!.click(); });
+        expect(actions).toEqual([["juniper", "shorten"]]);
+        expect(r.container.textContent).toContain("Chat shortened");
+      } else expect(button).toBeNull();
+      r.unmount();
+    }
+  });
+
   test("a failed turn shows Try again while it is the last thing; one press asks for it once, and an older failure offers none", async () => {
     retried = [];
     const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };

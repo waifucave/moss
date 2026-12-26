@@ -17,6 +17,18 @@ let seq = 0;
 const ev = (type: string, extra: Record<string, unknown> = {}): CoreEvent => ({ type, seq: ++seq, ts: 1_000 + seq, ...extra });
 
 describe("project", () => {
+  test("the latest history failure offers shortening instead of sending again", () => {
+    const round = (code: string) => [ev("turn_started"), ev("agent_error", { code, message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    for (const code of ["malformed_request", "context_overflow"]) {
+      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", shorten: true }]);
+      expect(project(round(code)).items[0]).not.toHaveProperty("retry");
+    }
+    for (const note of project([...round("malformed_request"), ...round("history_still_invalid")]).items) {
+      expect(note).not.toHaveProperty("retry");
+      expect(note).not.toHaveProperty("shorten");
+    }
+    expect(project(round("network")).items[0]).toMatchObject({ retry: true });
+  });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
     expect(lines([ev("user_message", { text: "go" }), ev("turn_started"), ev("hook_notice", { text: "The provider said: credit balance too low", level: "notice" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The provider said: credit balance too low"]);

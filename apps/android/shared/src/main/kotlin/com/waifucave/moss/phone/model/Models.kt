@@ -225,6 +225,7 @@ data class ChatMessage(
     val backend: String? = null,
     /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
     val approval: CommandApproval? = null,
+    val shortenChat: Boolean = false,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */

@@ -8,6 +8,14 @@ use std::path::PathBuf;
 use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
 use serde_json::{json, Value};
 
+#[test]
+fn history_recovery_is_a_property_of_the_error_code_only() {
+    for (code, shorten) in [("malformed_request", true), ("context_overflow", true), ("history_still_invalid", false), ("billing", false), ("network", false)] {
+        let event = json!({"type": "agent_error", "sessionId": "s_alpha", "seq": 5, "code": code, "message": "Shorten chat", "detail": "not for display"});
+        assert_eq!(engine::session_item(&event).unwrap().kind, ItemKind::TurnError { text: "Shorten chat".into(), shorten });
+    }
+}
+
 fn fixture(name: &str) -> Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/protocol/generated/moss/fixtures").join(format!("{name}.json"));
     serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()

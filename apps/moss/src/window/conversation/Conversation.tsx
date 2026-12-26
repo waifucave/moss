@@ -878,7 +878,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
-  if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
+  if (m.from === "note" && props.bot !== undefined && m.recovery !== "none") return <FailedNote text={m.text} bot={props.bot} shorten={m.recovery === "shorten"} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -1069,18 +1069,21 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
 /** A failed turn's note with Try again: one press sends the same words once more; the button goes once they are sent
  *  (the next message is no longer this note). */
-function FailedNote(props: { text: string; bot: string }) {
-  const [state, setState] = useState<"ready" | "sending" | { why: string }>("ready");
+function FailedNote(props: { text: string; bot: string; shorten: boolean }) {
+  const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");
   const again = async (): Promise<void> => {
+    if (state !== "ready") return;
     setState("sending");
-    const r = await bridge().retry(props.bot);
-    setState(r.ok ? "sending" : { why: r.why });
+    try {
+      const r = await bridge().retry(props.bot, props.shorten ? "shorten" : undefined);
+      setState(r.ok ? (props.shorten ? "shortened" : "sending") : { why: r.why });
+    } catch { setState({ why: "MOSS lost the connection. Check the chat before continuing." }); }
   };
   return (
     <div className="note note--failed" data-bubble="note" data-failed>
-      <span>{props.text}</span>
-      {state === "ready" ? <button type="button" className="text-button" data-try-again onClick={() => void again()}>Try again</button> : null}
-      {state === "sending" ? <span className="muted" data-try-again-sending>Sending…</span> : null}
+      <span>{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
+      {state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : "Try again"}</button> : null}
+      {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? "Shortening chat" : "Sending…"}</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>
   );

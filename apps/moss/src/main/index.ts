@@ -1526,7 +1526,7 @@ function wireBridge(): void {
     const bot = str(a.bot, 64);
     if (bot === undefined) return { ok: false, why: "No bot." };
     if (!personPressed(w)) return { ok: false, why: "Try again goes only right after your own click." };
-    return engine.retry(bot);
+    return engine.retry(bot, a.action === "shorten" ? "shorten" : undefined);
   });
   // A bot's waiting question is answered only right after the person's own press (a click on Send answer, or Enter in its box),
   // as a send is; the answers are text keyed by the question's own text, sized here before the engine sees them.

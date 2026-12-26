@@ -368,6 +368,7 @@ export interface NoteItem extends ItemBase {
   variant?: "line" | "divider";
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
+  shorten?: true;
   delivery?: Delivery;
 }
 
@@ -495,7 +496,7 @@ export interface ConversationActions {
   onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
-  onTryAgain?: () => Promise<unknown>;
+  onTryAgain?: (action?: "shorten") => Promise<unknown>;
 }
 
 /** Formatting the host pins (tests and the gallery pin both, so output is stable). */

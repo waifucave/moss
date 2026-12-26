@@ -1596,6 +1596,17 @@ describe("events and notes", () => {
     for (const bubble of container.querySelectorAll(".cl-conv-user")) expect(bubble.textContent).not.toContain("pinned");
   });
 
+  test("Shorten chat asks for compaction once and leaves the stored prompt alone", async () => {
+    const calls: unknown[] = [];
+    renderView({ items: [{ kind: "note", id: "n-history", at: at(0, 1, 0), text: "History", tone: "error", shorten: true }],
+      onTryAgain: async (action) => { calls.push(action); } });
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Shorten chat" })); });
+    expect(calls).toEqual(["shorten"]);
+    expect(screen.queryByRole("button", { name: "Shorten chat" })).toBeNull();
+    expect(screen.getByText("Chat shortened. Send a message to continue.")).toBeTruthy();
+  });
+
   test("Try again: a button on the latest failed turn's note, one click calls the host once, a refusal shows its reason, and none without the host's callback", async () => {
     const failed = { kind: "note", id: "n-fail", at: at(0, 1, 0), text: "The turn ended with an error.", tone: "error", retry: true } as const;
     const calls: number[] = [];

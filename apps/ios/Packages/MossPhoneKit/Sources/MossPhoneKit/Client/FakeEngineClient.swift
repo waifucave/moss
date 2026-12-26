@@ -364,6 +364,16 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if replyPage == "provider-words" {
+                var failure = ChatMessage(id: "s_alpha#4", role: .note, text: "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.", at: SampleData.ago(10))
+                failure.shortenChat = true
+                conversations["s_alpha"] = [
+                    ChatMessage(id: "s_alpha#1", role: .user, text: "Check the receipts for April.", at: SampleData.ago(90)),
+                    ChatMessage(id: "s_alpha#2", role: .note, text: "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.", at: SampleData.ago(80)),
+                    ChatMessage(id: "s_alpha#3", role: .user, text: "Which ones are still missing?", at: SampleData.ago(20)),
+                    failure,
+                ]
+            }
             if let replyPage, replyPage.hasPrefix("widgets-") {
                 let key = String(replyPage.dropFirst("widgets-".count))
                 if let example = CodeReplySamples.pages[key] {

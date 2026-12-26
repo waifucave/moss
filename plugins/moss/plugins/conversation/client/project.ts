@@ -206,6 +206,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  let failureCode: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
   /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
@@ -280,6 +281,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
+        failureCode = undefined;
         turn = { running: true, phase: "thinking" };
         startedAt = num(e.ts);
         break;
@@ -523,6 +525,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
+      case "agent_error": {
+        const words = str(e.message)?.trim();
+        if (!words) break;
+        failureCode = str(e.code);
+        if (failedNote !== undefined && items.at(-1) === failedNote) failedNote.text = words;
+        else failedWhy = words;
+        break;
+      }
       case "hook_notice": {
         // The engine's word on why a turn failed (`agent_notice` in a code session's agent log) says it in the failed turn's own
         // line, never as a second one; it comes just before the turn's end, or just after it. Other notices aren't shown here.
@@ -639,7 +649,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     }
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
-  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
+  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) {
+    if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
+  }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
   const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);

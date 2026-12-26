@@ -229,6 +229,21 @@ class ConversationModel(
         private set
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
+    var shortenedAfter by mutableStateOf<String?>(null)
+        private set
+    suspend fun shortenChat(after: String) {
+        val last = messages.lastOrNull() ?: return
+        if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return
+        pressInFlight = true
+        try {
+            client.act(sessionID, BoxAct.Compact)
+            shortenedAfter = after
+            errorText = null
+            readBox()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+        } finally { pressInFlight = false }
+    }
     val placeholder: String get() = when (source) {
         is Source.OfBot -> if (openThread != null) "Reply" else "Message ${source.bot.name}"
         is Source.OfSession -> if (source.session.chat) "Reply" else "Message"

@@ -762,7 +762,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
-        onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        onTryAgain={archived || !core ? undefined : (action) => action === "shorten"
+          ? core.call("session.compact", { id: props.session })
+          : core.call("session.resend", { session: props.session })}
         {...(archived || send === undefined
           ? {}
           : {
