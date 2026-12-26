@@ -314,7 +314,7 @@ export interface AppAccessOptions {
   /** The app may be used: the environment is made ready for it, or the line the act is refused with (screen-lock.ts). */
   ready?: (q: AccessQuestion, who: AccessAsker) => Promise<string | undefined>;
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
-  acted?: (q: AccessQuestion, who: AccessAsker) => void;
+  acted?: (q: AccessQuestion, who: AccessAsker) => void | Promise<void>;
   ended?: (session: string) => void;
   /** The person took the answer for their screen, mouse and keyboard back. */
   screenBack?: () => void;
@@ -389,7 +389,8 @@ export class AppAccess {
     if (answer !== "accept") return answer;
     const refused = await this.#o.ready?.(q, who);
     if (refused !== undefined) return { refused };
-    this.#o.acted?.(q, who);
+    // Only an act that is let through makes room for itself (the small window), and that takes its moment with the display on.
+    await this.#o.acted?.(q, who);
     return answer;
   }
 

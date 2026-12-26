@@ -168,6 +168,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     answer: (bot, callId, answers, notes) => ipcRenderer.invoke("moss:answer", { bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }),
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
+    stopScreenWork: (bot) => ipcRenderer.invoke("moss:stop-screen-work", { bot }),
+    enlarge: () => ipcRenderer.send("moss:enlarge", {}),
     codingSessions: ids => ipcRenderer.invoke("moss:coding-sessions", { ids }),
     botAgents: bot => ipcRenderer.invoke("moss:bot-agents", { bot }),
     openCodingSession: id => ipcRenderer.invoke("moss:open-coding-session", { id }),

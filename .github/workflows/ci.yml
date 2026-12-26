@@ -2930,9 +2930,10 @@ jobs:
         if: matrix.unit == 'plugin-app'
         run: bun scripts/ci/stage-source-builds.ts plugins/mochi-maker
 
-      # An ordinary app, and what MOSS's own packages recommend for OpenSky to work Linux's apps with (scripts/acceptance/app-access-step.ts).
+      # An ordinary app, and what MOSS's own packages recommend for OpenSky to work Linux's apps with (scripts/acceptance/app-access-step.ts;
+      # MOSS's own small window in moss-step.ts: without them OpenSky says that apps can't be used here, and nobody is asked about the screen).
       - name: An ordinary app, and the desktop's accessibility interface
-        if: matrix.unit == 'browser'
+        if: matrix.unit == 'browser' || matrix.unit == 'moss'
         run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 xdotool xclip mousepad
 
       - name: Acceptance on Linux · ${{ matrix.unit }}

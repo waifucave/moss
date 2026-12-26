@@ -249,6 +249,8 @@ export type LayerMessage =
   /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
    *  (`cannot`), and why the last press came to nothing (`problem`). */
   | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
+  /** The window's shell only: the window is small in a corner now, while an agent works with the screen, or itself again. */
+  | { type: "small"; on: boolean }
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
@@ -282,7 +284,8 @@ export interface KeptHere { window?: unknown; boxes: Record<string, { words: str
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
  *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
- *  shows live: float it in a small window above the other apps, or end that. */
+ *  shows live: float it in a small window above the other apps, or end that. `enlarge`: this window is small while an agent works with the screen, and
+ *  the person wants it at its size again. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
   | { op: "drop"; session: string; outside?: boolean }
@@ -291,6 +294,7 @@ export type SessionWindowAsk =
   | { op: "main"; session?: string }
   | { op: "float"; session: string; of: PanelFloat }
   | { op: "unfloat" }
+  | { op: "enlarge" }
   | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */

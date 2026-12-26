@@ -173,7 +173,8 @@ jobs:
         env:
           MOSS_RENDER_SCENES: ${{ inputs.scenes }}
           MOSS_RENDER_PART: ${{ matrix.part }}
-        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+        # The small window at twice the pixels, as a person's own screen draws it: it is laid beside a whole screen.
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss" ${{ startsWith(inputs.scenes, 'small-window') && '--2x' || '' }}
 
       - name: Render the README's pictures (light, 1280x820)
         id: readme

@@ -57,6 +57,7 @@ import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrows
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
+import { ASIDE_TAKES, AsideQuestion, asideAnswer, ScreenUseList, screenUseMethods } from "./approvals/screen-use";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { startDisplayHelper } from "./screen/binary";
@@ -4306,6 +4307,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Who uses an app or the screen here now, for the menu bar's sign (approvals/at-work.ts). */
   const atWork = new AtWorkList({ now: () => Date.now(), changed: (list) => void mossServer?.coreEvent({ type: "computers_at_work_changed", list }) });
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
+  /** Who works with the whole screen here now, for the window that goes small meanwhile (approvals/screen-use.ts). */
+  const screenUse = new ScreenUseList({ now: () => Date.now(), small: () => settings?.smallWindow !== false, changed: (now) => void mossServer?.coreEvent({ type: "computers_screen_use_changed", ...now }) });
+  Object.assign(mossLaneHandlers, screenUseMethods(screenUse));
   const accessComputer = (): string => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment";
   /** The display on while an app or the screen here is used (screen/display.ts), and what happens where the screen is locked (approvals/screen-lock.ts). */
   let guideWatched = false;
@@ -4326,13 +4330,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const side = daemonParts?.bots, view = side?.host.get(id);
       const bot = who.bot !== undefined && side?.bots.has(who.bot) === true ? plainText(side.bots.effective(who.bot).name) : undefined;
       const on = peer === undefined ? undefined : daemonParts?.node?.registry.byDevice(peer.device)?.name ?? "Another environment";
-      atWork.acted({
-        session: who.session, id, kind: who.bot === undefined ? "sessions" : "bots", ...(on === undefined ? {} : { on }),
-        name: (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200), action: q.action, about: q,
-      });
+      const kind = who.bot === undefined ? "sessions" as const : "bots" as const;
+      const name = (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200);
+      atWork.acted({ session: who.session, id, kind, ...(on === undefined ? {} : { on }), name, action: q.action, about: q });
+      if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
     // Its turn, the person's stop and its own end, here and of a conversation on another environment (app-access-link.ts).
-    ended: (session) => { atWork.ended(session); display.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
+    ended: (session) => { atWork.ended(session); display.ended(session); screenUse.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
     screenBack: () => { for (const session of pluginMcp?.screenSessions() ?? []) pluginMcp?.screenEnded(session); },
     store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: accessComputer,
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
@@ -4484,6 +4488,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
     talks: () => settings?.talks?.enabled === true, setTalks,
+    // (On Wayland no agent has the screen, so there is nothing to switch.)
+    smallWindow: () => (waylandHere() ? undefined : settings?.smallWindow !== false),
+    setSmallWindow: async (on) => { writeSettings((s) => ({ ...s, smallWindow: on })); screenUse.told(); settingsListWire.settingsChanged(); },
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -6053,14 +6060,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
-        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
+        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
         notice: (said, ask) => {
           const free = FreeNotice.safeParse(said);
           if (free.success) return browserChoice.free(free.data);
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); },
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); screenUse.gone(sessions); },
         // The screen itself is looked at before it is asked about: the display is on, and the screen not locked, before the call begins.
         before: async ({ as, session, input }) => {
           if (!namesScreen((input as { code?: unknown } | undefined)?.code) || appAccess.refused(APP_ACCESS_FOREGROUND) || attachedPhone(session) !== undefined) return undefined;
@@ -6071,8 +6078,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
           atWork.callOver(key);
           display.callOver(key);
+          screenUse.callOver(key);
         },
         answer: async (question, { as, session, icon }) => {
+          const aside = AsideQuestion.safeParse(question);
+          if (aside.success) return asideAnswer(aside.data, (mossServer?.connections() ?? []).filter((c) => c.role === "app").map((c) => (method, params, ms) => mossServer!.ask(c, method, params, ms)));
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
           if (blocked.success || busy?.success === true) {

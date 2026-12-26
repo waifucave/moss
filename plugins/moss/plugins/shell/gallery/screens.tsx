@@ -294,6 +294,8 @@ interface ScreenConfig {
   bell?: { id: string; title: string; minutes: number; side?: true }[];
   /** What of the panel floats in a small window, as the app tells the shell. */
   floating?: FloatingNow;
+  /** The window is small in a corner while an agent works with the screen. */
+  small?: boolean;
 }
 
 const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
@@ -420,7 +422,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
   return (
     <div ref={holder} style={{ display: "contents" }} {...(opens !== undefined ? { "data-opens": opens.length } : {})} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
-        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}) }} />
+        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}), ...(config.small === true ? { small: true, onWindow: () => {} } : {}) }} />
       </TestLayer>
     </div>
   );
@@ -1242,6 +1244,22 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
+/** The small window while an agent works with the person's screen: the end of a conversation as it runs, and one with a draft in the box. */
+const SCREEN_STEP = (minute: number, title: string, status: "succeeded" | "running" = "succeeded") => tool(at(0, 16, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", status });
+const SCREEN_WORK: ConversationItem[] = [
+  user(at(0, 16, 24), "Lay out the invitation in Keynote like the old one, then export it as a PDF."),
+  bot(at(0, 16, 24), "The old one has the date in large type over the harbour picture, with the three lines of text below it. I'll build the new slide the same way."),
+  SCREEN_STEP(25, "open Keynote and the old invitation"),
+  SCREEN_STEP(25, "put the harbour picture on the slide"),
+  SCREEN_STEP(26, "set the date in the title"),
+  bot(at(0, 16, 29), "The picture and the date are in place. Now the three lines: Keynote only lets me drag the text box, so I'm using your mouse for a moment."),
+  SCREEN_STEP(29, "drag the text box under the date", "running"),
+];
+const SMALL: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+  { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+];
+
 /** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
 export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
 
@@ -1304,6 +1322,16 @@ export const screenStories: Story[] = [
   ...[...NEW_SESSION, ...CHAT_SCREENS].map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...SEARCH.map((s) => ({ id: `screen/${s.id}`, title: s.title, notes: s.notes, width: s.width ?? 1280, height: s.height ?? 800, desktop: true, subject: s.id === "places-hidden" ? ".cl-window__places" : s.id === "search-none" ? ".cl-search__none" : s.id === "search-row" ? ".cl-search__dots" : s.id === "search-beside" ? ".cl-search__beside img" : s.id === "search-files" ? ".cl-search__tile img" : s.id === "search-compose" ? ".cl-search .cv-start__box" : ".cl-search__row", render: () => <Screen config={s.config} /> })),
+  ...SMALL.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (380 × 520)`, notes: s.notes, width: 380, height: 520, desktop: true, subject: [".cl-small__stop", ".cl-conv__viewport"], render: () => <Screen config={s.config} /> })),
+  { id: "screen/small-window-place", title: "Where the small window stands (1512 × 982)", notes: "Bottom right of the screen the agent works on, clear of the Dock and the menu bar, over the app it works in (a stand-in).", width: 1512, height: 982, subject: [".cl-small__stop", ".cl-conv__viewport"],
+    render: () => (
+      <div className="g-desk">
+        <div className="g-desk__menus" />
+        <div className="g-desk__app"><div className="g-desk__slides"><i /><i /><i /></div><div className="g-desk__slide"><b>14 May</b><span>Harbour evening</span><span>Doors at six</span><span>Bring a lamp</span></div></div>
+        <div className="g-desk__small"><Screen config={SMALL[0]!.config} /><span className="g-frame__controls" aria-hidden="true"><span /><span /><span /></span></div>
+        <div className="g-desk__dock">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</div>
+      </div>
+    ) },
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 
