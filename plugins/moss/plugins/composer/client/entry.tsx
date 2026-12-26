@@ -317,9 +317,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useEffect(() => {
     let on = true;
     void Promise.resolve(api.sessions?.list?.()).then((all) => { if (!on || !Array.isArray(all)) return; for (const v of all) views.current.listed.set(v.id, v); seen(); }, () => undefined);
-    const stop = api.sessions?.watch?.((v: SessionView) => { views.current.live.set(v.id, v); if (v.id === shown.current) seen(); });
-    return () => { on = false; stop?.(); };
-  }, [api]);
+    const heard = (v: SessionView) => { views.current.live.set(v.id, v); if (v.id === shown.current) seen(); };
+    const stop = api.sessions?.watch?.(heard);
+    // A private chat is in no list and no watch: the app tells the window's own parts of it alone.
+    const own = core?.on("session_changed", (e) => { const v = (e as { session?: SessionView }).session; if (v?.private === true) heard(v); });
+    return () => { on = false; stop?.(); own?.(); };
+  }, [api, core]);
   const session = views.current.live.get(id) ?? loadedSession ?? views.current.listed.get(id);
   const kind = session?.kind ?? props.sessionKind;
   // Read again as one of them comes, goes or changes.

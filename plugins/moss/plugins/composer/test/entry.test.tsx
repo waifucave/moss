@@ -237,6 +237,14 @@ describe("the composer entry", () => {
     expect(core.calls.some((c) => c.method === "session.interrupt")).toBe(false);
   });
 
+  test("a private chat, which no watch tells of, stops showing Stop when its answer is over", async () => {
+    const own = session({ status: "prompting", chat: {}, private: true });
+    const { core } = await mount(own);
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeNull();
+    act(() => core.emit("session_changed", { session: { ...own, status: "idle" } }));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   test("over a background agent's transcript in the tasks the box stands alone: it asks for a message to this agent, and says nothing of where it runs", async () => {
     const agent = session({ id: "agent-1", kind: "agent", parent: "s_alpha", backend: "Codex", root: "home/Studio/projects/moss" });
     await mount(agent, { task: true });

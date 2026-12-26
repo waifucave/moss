@@ -368,8 +368,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await type("what do the herons eat in the cold months?");
     await press("Send", ".cv-start button[aria-label^=Send], .cv-start__send");
     await until("its answer", 60_000, () => doc(".cl-conv-bot"));
-    const state = () => page<string>("document.querySelector('.cl-agent-tab[data-place=main]')?.dataset.status + ' ' + document.querySelectorAll('.cl-conv-bot__actions').length");
-    for (const s of [2, 5, 10, 15]) { await sleep(s * 1_000); say(`the private chat, ${s} s on: ${await state()}`); if ((await state()).startsWith("idle")) break; }
+    await until("the end of its turn", 30_000, async () => (await doc("[data-place=main] button[aria-label^=Stop]") === undefined ? true : undefined));
     await sleep(2_500);
     await shoot("private-chat", end);
   });
