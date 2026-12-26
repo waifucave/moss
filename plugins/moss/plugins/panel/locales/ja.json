@@ -224,6 +224,9 @@
     "moss.panel.entry.session-column.title": "セッション",
     "moss.panel.entry.session-tasks.title": "バックグラウンドタスク",
     "moss.panel.entry.project-sessions.title": "セッション",
-    "moss.panel.entry.project-context.title": "コンテキスト"
+    "moss.panel.entry.project-context.title": "コンテキスト",
+    "moss.panel.library.bots": "すべてのボット",
+    "moss.panel.library.from.bots": "ボットから",
+    "moss.panel.library.from.bySessions": "セッションから"
   }
 }

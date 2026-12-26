@@ -1001,19 +1001,19 @@ export class MossEngine {
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
   async noticesSeen(id?: string): Promise<boolean> {
-    const r = await this.act("notices.seen", id === undefined ? {} : { id }, "Marking a notice seen");
+    const r = await this.act("notices.seen", id === undefined ? {} : { id }, windowText("moss.bots.actions.noticeRead"));
     return r.ok;
   }
 
   /** Removes one notice, or every one: the person's click in the window. */
   async noticesDismiss(id?: string): Promise<boolean> {
-    const r = await this.act("notices.dismiss", id === undefined ? {} : { id }, "Dismissing a notice");
+    const r = await this.act("notices.dismiss", id === undefined ? {} : { id }, windowText("moss.bots.actions.noticeDismiss"));
     return r.ok;
   }
 
   async reviewFolder(id: string): Promise<boolean> {
     if (!this.notices.get(id)?.reviewFolder) return false;
-    const r = await this.act("computer.peerFolders.review", { id }, "Checking this folder", UNATTENDED_CARD_TIMEOUT_MS + 10_000);
+    const r = await this.act("computer.peerFolders.review", { id }, windowText("moss.bots.actions.checkFolder"), UNATTENDED_CARD_TIMEOUT_MS + 10_000);
     // Not now is a successful answer too. Only the engine's gone event removes the notice.
     return r.ok;
   }
@@ -1496,7 +1496,7 @@ export class MossEngine {
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
-      if (replyTo !== undefined && answers === undefined) return { ok: false, why: "That message isn’t here anymore. Open the thread again to reply." };
+      if (replyTo !== undefined && answers === undefined) return { ok: false, why: windowText("moss.bots.actions.missingThread") };
       const params = { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(files.length > 0 ? { files } : {}) };
       if (images.length) {
         // Each picture has to fit when staged, and all of them travel in one request. Count the
@@ -1600,27 +1600,27 @@ export class MossEngine {
   }
 
   async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string }>("routine.get", { bot, id }, "Reading a routine");
+    const r = await this.act<{ instructions: string }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
     return r.ok ? { text: r.value.instructions } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
-    const r = await this.act("routine.runNow", { id }, "Running a routine now", 30_000);
+    const r = await this.act("routine.runNow", { id }, windowText("moss.bots.actions.routineRun"), 30_000);
     return r.ok ? { ok: true } : r;
   }
 
   async createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, "Making a routine here", 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, windowText("moss.bots.actions.routineCreate"), 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, "Changing a routine", 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
   async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
-    const r = await this.act("routine.remove", { bot, id }, "Removing a routine", 15_000);
+    const r = await this.act("routine.remove", { bot, id }, windowText("moss.bots.actions.routineRemove"), 15_000);
     return r.ok ? { ok: true } : r;
   }
 
@@ -1632,12 +1632,12 @@ export class MossEngine {
 
   async botLooks(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }> {
     const id = this.records.get(bot)?.mainSession;
-    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, "Reading what a bot did by itself");
+    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, windowText("moss.bots.actions.ownActions"));
     return r?.ok === true ? r.value : { waiting: true };
   }
 
   async memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }> {
-    const r = await this.act<{ text: string }>("memory.read", { bot, path }, "Reading a memory file");
+    const r = await this.act<{ text: string }>("memory.read", { bot, path }, windowText("moss.bots.actions.memoryRead"));
     return r.ok ? { text: r.value.text } : r;
   }
 
@@ -1649,9 +1649,9 @@ export class MossEngine {
     try {
       return { ok: true, value: await client.request<T>(method, params, ms) };
     } catch (err) {
-      if (notServed(err)) return { ok: false, why: `${what} isn't served by this engine yet.` };
+      if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       const message = err instanceof Error ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").slice(0, 300) : "";
-      return { ok: false, why: message === "" ? `${what} didn't work.` : `The engine said: ${message}` };
+      return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message }) };
     }
   }
 
@@ -1783,7 +1783,7 @@ export class MossEngine {
     const mine = (listed?.computers ?? []).find((c) => c.self === true) ?? (listed?.computers ?? [])[0];
     const entry = mine?.entries?.find((x) => x.id === "computers.mode");
     if (mine === undefined || entry === undefined || !(entry.choices ?? []).some((c) => String(c.value) === mode)) return false;
-    const r = await this.act("settings.set", { computer: mine.computer, id: "computers.mode", value: mode }, "How agents reach other environments");
+    const r = await this.act("settings.set", { computer: mine.computer, id: "computers.mode", value: mode }, windowText("moss.bots.actions.reach"));
     return r.ok;
   }
 
@@ -1845,7 +1845,7 @@ export class MossEngine {
   // there is no call that confirms), and so is removing one: the router places each in this window.
   async pairBegin(bot?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const startedAt = Date.now();
-    const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
+    const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, windowText("moss.bots.actions.pair"), 15_000);
     if (!r.ok) return r;
     if (bot) this.chatPairResult = undefined;
     this.pairingNow = { id: r.value.pairingId, row: { ...(bot ? { bot, startedAt } : {}), ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
@@ -1854,7 +1854,7 @@ export class MossEngine {
   }
 
   async pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }> {
-    const r = await this.act<{ pairingId: string; peerName?: string; words?: string[] }>("device.pair.join", { code: code.trim() }, "Pairing", 45_000);
+    const r = await this.act<{ pairingId: string; peerName?: string; words?: string[] }>("device.pair.join", { code: code.trim() }, windowText("moss.bots.actions.pair"), 45_000);
     if (!r.ok) return r;
     this.pairingNow = { id: r.value.pairingId, row: { checking: true, joining: true, ...(r.value.peerName ? { peerName: r.value.peerName } : {}), ...(r.value.words ? { words: r.value.words } : {}) } };
     this.changed();
@@ -1881,7 +1881,7 @@ export class MossEngine {
   }
 
   async setRelay(choice: RelayRow): Promise<{ ok: true; relay: RelayRow } | { ok: false; why: string }> {
-    const r = await this.act<RelayRow>("device.relay.set", { mode: choice.mode, ...(choice.mode === "custom" && choice.url !== undefined ? { url: choice.url } : {}) }, "Choosing the relay", 15_000);
+    const r = await this.act<RelayRow>("device.relay.set", { mode: choice.mode, ...(choice.mode === "custom" && choice.url !== undefined ? { url: choice.url } : {}) }, windowText("moss.bots.actions.relay"), 15_000);
     return r.ok ? { ok: true, relay: { mode: r.value.mode, ...(r.value.url !== undefined ? { url: r.value.url } : {}) } } : r;
   }
 
@@ -1927,7 +1927,7 @@ export class MossEngine {
   /** The notifier's switches (the `moss/notifications` plugin's own fields, which MOSS Code's Settings edits too). A field the
    *  engine doesn't list is on, as the plugin's defaults are. Waiting when the engine has no answer or no such plugin. */
   async notifications(): Promise<NotificationSwitches | { waiting: true }> {
-    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, "Reading the notifications");
+    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, windowText("moss.bots.actions.noticeList"));
     if (!r.ok) return { waiting: true };
     const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
     return { needsYou: value("needsYou"), agentDone: value("agentDone"), routineFailed: value("routineFailed"), sounds: value("sounds") };
@@ -1939,23 +1939,23 @@ export class MossEngine {
       const listed = await this.ask<ListedSettings>("settings.list", {});
       const mine = listed?.computers?.find(c => c.self);
       if (!mine?.entries?.some(e => e.id === key && e.change === "yes" && typeof e.value === "boolean")) return { ok: false, why: windowText("moss.bots.engine.noNotifications") };
-      const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, "Saving phone notifications");
+      const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, windowText("moss.bots.actions.mobile"));
       return saved.ok && saved.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.notificationFailed") };
     }
-    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, "Saving the notification setting");
+    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, windowText("moss.bots.actions.notificationChange"));
     if (!r.ok) return r;
     return r.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.confirm") };
   }
 
   /** The look the person chose (`ui.settings`' appearance); none set is the system's. */
   async appearance(): Promise<{ theme: "light" | "dark" | "system" } | { waiting: true }> {
-    const r = await this.act<{ appearance?: "light" | "dark" | "system" }>("ui.settings", {}, "Reading the look");
+    const r = await this.act<{ appearance?: "light" | "dark" | "system" }>("ui.settings", {}, windowText("moss.bots.actions.lookRead"));
     return r.ok ? { theme: r.value.appearance ?? "system" } : { waiting: true };
   }
 
   /** Keeps the person's pick of the look (`ui.set`, the app's own: no card). */
   async setAppearance(theme: "light" | "dark" | "system"): Promise<boolean> {
-    return (await this.act("ui.set", { patch: { appearance: theme } }, "Saving the look")).ok;
+    return (await this.act("ui.set", { patch: { appearance: theme } }, windowText("moss.bots.actions.lookChange"))).ok;
   }
 
   async setLevel(computer: string, level: string): Promise<boolean> {
@@ -2011,7 +2011,7 @@ export class MossEngine {
   async setBotToolType(bot: string, value: string): Promise<boolean> {
     const row = await this.botToolType(bot);
     if (!row || row.entry.change !== "yes" || !row.entry.choices.some((c) => c.value === value)) return false;
-    return (await this.act("settings.set", { computer: row.computer, id: row.id, value }, "Changing tool type")).ok;
+    return (await this.act("settings.set", { computer: row.computer, id: row.id, value }, windowText("moss.bots.actions.toolChange"))).ok;
   }
 
   /** One bot's record for its Settings page: the engine's answer when it comes, else the record the events keep. The
@@ -2084,10 +2084,10 @@ export class MossEngine {
     try {
       return { ok: true, value: await client.request<T>(method, params, ms) };
     } catch (err) {
-      if (notServed(err)) return { ok: false, why: `${what} isn't served by this engine yet.` };
+      if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       if (!(err instanceof RpcCallError) || err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED) return { ok: false, why: windowText("moss.bots.engine.noAnswer") };
       const said = err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300);
-      return { ok: false, why: said === "" ? `${what} didn't work.` : said };
+      return { ok: false, why: said === "" ? windowText("moss.bots.actions.failed", { what }) : said };
     }
   }
 
@@ -2199,19 +2199,19 @@ export class MossEngine {
   /** Where a file the window shows is on this disk (`bot.file`); `near`: only when no other environment has to be asked for it. */
   async placeOf(bot: string, file: FileName, near = false): Promise<{ path?: string; why?: string }> {
     // (One on another environment is got from there first.)
-    const r = await this.act<{ path?: string; why?: string }>("bot.file", { bot, file, action: near ? "near" : "place" }, "Getting a file", near ? 5_000 : 30 * 60_000);
+    const r = await this.act<{ path?: string; why?: string }>("bot.file", { bot, file, action: near ? "near" : "place" }, windowText("moss.bots.actions.fileGet"), near ? 5_000 : 30 * 60_000);
     return r.ok ? r.value : { why: r.why };
   }
 
   /** Opens a file the window shows in its usual app, or shows it in its folder. */
   async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
-    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000), why = r.ok ? r.value.why : r.why;
+    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, windowText("moss.bots.actions.fileOpen"), 30 * 60_000), why = r.ok ? r.value.why : r.why;
     return why === undefined ? { ok: true } : { ok: false, why };
   }
 
   /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */
   async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
-    const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
+    const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, windowText("moss.bots.actions.fileRead"), 30_000);
     return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;
   }
 

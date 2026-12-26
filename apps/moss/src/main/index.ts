@@ -391,8 +391,8 @@ function showConnection(s: ConnectionState): void {
   if (releaseNow !== undefined) {
     const b = releaseBanner(releaseNow);
     engine.setConnection(b.kind, b.reason);
-  } else if (s.kind === "ahead") engine.setConnection("connecting", `This MOSS (release ${release}) is newer than the engine; asking the engine to switch to it…`);
-  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? `MOSS needs release ${s.needs} to talk to this engine.` : undefined);
+  } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }));
+  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? windowText("moss.bots.pages.behind", { version: s.needs }) : undefined);
 }
 
 /** The person's choice a release notice offers ("Switch now", "Try again"): a sheet on MOSS's window. Never in a headless run. */
@@ -447,11 +447,11 @@ function placeOpened(): void {
   const { files, folders } = sorted(openedWaiting.splice(0));
   if (files.length === 0 && folders.length === 0) return;
   handTo(lastBot, files.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
-    folders.length > 0 ? "A folder can't go into a message. Its files can." : undefined);
+    folders.length > 0 ? windowText("moss.bots.pages.folder") : undefined);
 }
 /** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
 const iconMenu = new IconMenu({
-  platform: process.platform, createWords: "New bot", flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  platform: process.platform, get createWords() { return windowText("moss.bots.newBot"); }, flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
   setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
   setTasks: (tasks) => { app.setUserTasks(tasks); },
   go: (ask) => showInWindow(askedPlace(ask)),
@@ -1018,7 +1018,7 @@ const talk = new Talk(async (held, bot) => {
       if (words === "") { engine.talkSaid(undefined); return true; }
       const sent = await engine.send(bot, words, randomUUID());
       // What he said is never lost: it stands in that bot's message box, for him to send.
-      engine.talkSaid(sent.ok ? undefined : { bot, why: `${sent.why} Your words are in the box.`, words });
+      engine.talkSaid(sent.ok ? undefined : { bot, why: windowText("moss.bots.pages.wordsInBox", { why: sent.why }), words });
       return sent.ok;
     }
   } catch {
@@ -1103,7 +1103,7 @@ function wireBridge(): void {
   handle("moss:send", async (w, a) => {
     const bot = str(a.bot, 64);
     const text = typeof a.text === "string" ? a.text.slice(0, 100_000).trim() : "";
-    if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: `A message can carry at most ${USER_SEND_PICTURES_MAX} pictures.` };
+    if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: windowText("moss.bots.pages.pictureLimit", { limit: USER_SEND_PICTURES_MAX }) };
     const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string") : [];
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
     const fileIds = Array.isArray(a.files) ? a.files.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
@@ -1117,10 +1117,10 @@ function wireBridge(): void {
     let alongside: string | undefined;
     if (about !== undefined) {
       const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
-      if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
+      if (along === undefined) return { ok: false, about: false, why: windowText("moss.bots.pages.imageRetry", { name: about.name }) };
       if (along.kind === "image" && images.length === USER_SEND_PICTURES_MAX) {
         attachments.release([along.id]);
-        return { ok: false, about: false, why: `There are already ${USER_SEND_PICTURES_MAX} pictures. Press Send again without the open picture.` };
+        return { ok: false, about: false, why: windowText("moss.bots.pages.imageFull", { limit: USER_SEND_PICTURES_MAX }) };
       }
       alongside = along.id;
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
@@ -1150,7 +1150,7 @@ function wireBridge(): void {
     const bot = str(a.bot, 64), f = fileNameOf(a.file);
     if (bot === undefined || f === undefined) return;
     const at = await engine.placeOf(f.bot, f.file), item = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
-    handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
+    handTo(bot, item === undefined ? [] : [item], item === undefined ? windowText("moss.bots.pages.attachFailed", { name: f.name, why: at.why ?? "" }).trim() : undefined);
   });
   handle("moss:open-shown", (w, a) => {
     const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, f = fileNameOf(a.file);
@@ -1231,8 +1231,8 @@ function wireBridge(): void {
   });
   handle("moss:create-routine", (w, a) => {
     const bot = str(a.bot, 64), routine = routineNewOf(a.routine);
-    if (bot === undefined || routine === undefined) return { ok: false, why: "A routine needs a name, when it runs and what it does." };
-    if (!personPressed(w)) return { ok: false, why: "A routine is made only right after your own key press or click." };
+    if (bot === undefined || routine === undefined) return { ok: false, why: windowText("moss.bots.pages.routineNeeds") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.pages.routinePress") };
     return engine.createRoutine(bot, routine);
   });
   handle("moss:edit-routine", (w, a) => {
@@ -1650,7 +1650,7 @@ function wireBridge(): void {
     if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
-      const n = notices.keep(new Notification({ title: `${who} needs you`, body: windowText("moss.bots.engine.openToAnswer"), silent: true }));
+      const n = notices.keep(new Notification({ title: windowText("moss.bots.dynamic.needsYou", { name: who }), body: windowText("moss.bots.engine.openToAnswer"), silent: true }));
       n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
@@ -1810,11 +1810,11 @@ function wireSealed(): void {
       device: () => device,
       answer: async (x) => {
         const client = connection.client;
-        if (client === undefined) return { accepted: false, reason: "MOSS isn't connected to its engine" };
+        if (client === undefined) return { accepted: false, reason: windowText("moss.bots.pages.notConnected") };
         // The password goes first, by its own door: only a right one lets the answer go.
         if (given !== undefined) {
-          const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: x.id, ...given }, 40_000).catch(() => ({ ok: false, say: "The password couldn't be sent. Try again." }));
-          if (!taken.ok) return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+          const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: x.id, ...given }, 40_000).catch(() => ({ ok: false, say: windowText("moss.bots.pages.passwordSend") }));
+          if (!taken.ok) return { accepted: false, say: taken.say ?? windowText("moss.bots.pages.passwordRetry") };
         }
         return client.request<{ accepted: boolean; reason?: string }>("card.answer", x, 15_000);
       },
@@ -2030,7 +2030,7 @@ if (!app.requestSingleInstanceLock()) {
       void startUpdater({
         packaged: true, home, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          new Notification({ title: windowText("moss.bots.engine.update"), body: `MOSS ${version} installs as soon as your bots are between tasks, and MOSS opens again.` }).show();
+          new Notification({ title: windowText("moss.bots.engine.update"), body: windowText("moss.bots.pages.update", { version }) }).show();
           void installs.downloaded(version);
         },
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));

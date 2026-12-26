@@ -1,5 +1,3 @@
-import { scheduleWords as routineInterval } from "@waifucave/moss-plugin-sdk/ui";
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
 // png, jpeg or webp), with the publisher's name beside it. Nothing in it takes a pointer, a key or the focus: no button,
@@ -167,10 +165,10 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
       </section>
   );
   const types = [
-    { id: "screen", title: `${name}'s screen`, icon: <IconGlobe /> },
-    { id: "routines", title: "Routines", icon: <IconClock /> },
-    { id: "memory", title: "Memory", icon: <IconMemory /> },
-    ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: "Screen", icon: <IconScreen /> }] : []),
+    { id: "screen", title: windowText("moss.bots.named.screenOf", { name }), icon: <IconGlobe /> },
+    { id: "routines", title: windowText("moss.bots.routines"), icon: <IconClock /> },
+    { id: "memory", title: windowText("moss.bots.memory"), icon: <IconMemory /> },
+    ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: windowText("moss.bots.screen"), icon: <IconScreen /> }] : []),
     ...available.map(p => ({ id: pageKey(p), title: titles[p.id] ?? p.publisherName ?? p.publisher, icon: <IconGlobe /> })),
     ...files.map(f => ({ id: fileKey(f), title: f.name, icon: fileSign(f.name) })),
   ];
@@ -184,7 +182,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
       : t.kind === ENVIRONMENT_SCREEN ? (props.environment !== undefined && <HostSlot host={props.environment.host} />)
       : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
-      : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">File unavailable</p>;
+      : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">{windowText("moss.bots.fileUnavailable")}</p>;
     return { id: t.id, title: look(t).title, content };
   });
   return (
@@ -246,8 +244,8 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** Its schedule in words, and where it runs when that is another environment. */
 const whenWords = (r: RoutineRow): string => [
-  r.once === true ? `Once${r.nextRunAt === undefined ? "" : `, ${onceAt(r.nextRunAt)}`}` : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
-  r.waitsForInternet === true ? "waiting for the internet" : "", r.on === undefined ? "" : `on ${r.on}`, r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
+  r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
+  r.waitsForInternet === true ? windowText("moss.bots.pages.internet") : "", r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
 ].filter(Boolean).join(" · ");
 
 /** One bot's routines as a card: its face and name, a plus for a new one, and each routine with an edit sign that opens it under its row. A change
@@ -289,12 +287,12 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     setReload((n) => n + 1);
   };
   if (routines === undefined) return <i hidden data-loading />;
-  if (routines === "waiting") return <p className="routines__note" data-waiting>Waiting for the engine's routines.</p>;
+  if (routines === "waiting") return <p className="routines__note" data-waiting>{windowText("moss.bots.waitingForTheEngineSRoutines")}</p>;
   const q = props.query ?? "", rows = routines.filter((r) => q === "" || editing === r.id || r.name.toLowerCase().includes(q) || whenWords(r).toLowerCase().includes(q));
   if (q !== "" && rows.length === 0 && !making) return null;
-  return <section className="agents" aria-label={`${name}'s routines`}>
+  return <section className="agents" aria-label={windowText("moss.bots.named.routinesFor", { name })}>
     <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
-      <button type="button" className="agents__dots" data-routine-new aria-label={`New routine for ${name}`} title="New routine" aria-expanded={making} onClick={() => { setEditing(undefined); setMaking((m) => !m); }}><MossIcon name="plus" size={20} /></button></h3>
+      <button type="button" className="agents__dots" data-routine-new aria-label={windowText("moss.bots.pages.newFor", { name })} title={windowText("moss.bots.pages.newRoutine")} aria-expanded={making} onClick={() => { setEditing(undefined); setMaking((m) => !m); }}><MossIcon name="plus" size={20} /></button></h3>
     {making ? <RoutineForm bot={id} onDone={(saved) => {
       if (saved) setRoutines((all) => Array.isArray(all) ? [...all.filter((row) => row.id !== saved.id), saved] : all);
       setMaking(false); setReload((n) => n + 1);
@@ -305,13 +303,13 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
       const shut = (): void => setEditing((was) => was === r.id ? undefined : was);
       return <li key={r.id} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
         <div className="agents__row">
-          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: `Next ${shortTime(r.nextRunAt)}` } : {})} onClick={edit}>
+          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: shortTime(r.nextRunAt) }) } : {})} onClick={edit}>
             <span className="agents__mark"><MossIcon name={r.state === "paused" ? "pause" : "clock"} size={20} /></span>
             <span className="side__words"><span className="routine__name">{r.name}</span><small className="routine__when">{whenWords(r)}</small>
-              {r.own !== undefined ? <small data-routine-own>{name}'s idea: {r.own}{r.lately === undefined ? "" : ` · ${r.lately.brought} of ${r.lately.runs} runs brought something`}</small> : null}
+              {r.own !== undefined ? <small data-routine-own>{windowText("moss.bots.pages.idea", { name, idea: r.own })}{r.lately === undefined ? "" : windowText("moss.bots.named.runsBrought", { brought: r.lately.brought, runs: r.lately.runs })}</small> : null}
               {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
           </button>
-          {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={`Edit ${r.name}`} title="Edit" aria-expanded={open} onClick={edit}><MossIcon name="edit" size={20} /></button>}
+          {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={windowText("moss.bots.pages.editName", { name: r.name })} title={windowText("moss.bots.edit")} aria-expanded={open} onClick={edit}><MossIcon name="edit" size={20} /></button>}
         </div>
         {open ? <RoutineForm bot={id} routine={r} busy={busy === r.id}
           {...(r.state === "active" ? { onRun: () => { shut(); void run(r); } } : {})} onPause={(paused) => { shut(); void pause(r, paused); }}
@@ -319,11 +317,11 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
           onDone={(saved) => {
             // It can be opened again before the list is there: what the engine answered stands in it meanwhile.
             if (saved) setRoutines((all) => Array.isArray(all) ? all.map((row) => row.id === saved.id ? { ...saved, ...(row.on === undefined ? {} : { on: row.on }) } : row) : all);
-            shut(); setSaid(saved ? { id: r.id, words: "Saved." } : undefined); setReload((n) => n + 1);
+            shut(); setSaid(saved ? { id: r.id, words: windowText("moss.bots.dynamic.saved") } : undefined); setReload((n) => n + 1);
           }} /> : null}
       </li>;
     })}</ul>
-    {away.map((where) => <p key={where} className="agents__note" role="status" data-routines-away>{where} can't be reached now, so its routines may be missing or out of date.</p>)}
+    {away.map((where) => <p key={where} className="agents__note" role="status" data-routines-away>{windowText("moss.bots.pages.routinesAway", { where })}</p>)}
   </section>;
 }
 
@@ -337,16 +335,16 @@ function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => v
   const set = (w: When): void => { setWhen(w); onSpec(specOf(w)); };
   const pick = (form: string): void => set(form === when.form ? when
     : form === "at" ? { form, hour: 9, minute: 0, days: [0, 1, 2, 3, 4, 5, 6] } : form === "every" ? { form, count: 1, unit: "h" } : { form: "written", line: specOf(when) });
-  return <div className="routine__when-field" role="group" aria-label="When it runs">
-    <span>When</span>
+  return <div className="routine__when-field" role="group" aria-label={windowText("moss.bots.pages.whenRuns")}>
+    <span>{windowText("moss.bots.pages.when")}</span>
     <div className="routine__when-row">
-      <select data-routine-often aria-label="How often" value={when.form} onChange={(e) => pick(e.target.value)}>
-        <option value="at">At a time</option><option value="every">Every</option><option value="written">Written</option>
+      <select data-routine-often aria-label={windowText("moss.bots.pages.frequency")} value={when.form} onChange={(e) => pick(e.target.value)}>
+        <option value="at">{windowText("moss.bots.pages.atTime")}</option><option value="every">{windowText("moss.bots.pages.every")}</option><option value="written">{windowText("moss.bots.pages.written")}</option>
       </select>
-      {when.form === "at" ? <input type="time" data-routine-time aria-label="Time" value={clockOf(when)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (h !== undefined && m !== undefined && !Number.isNaN(h + m)) set({ ...when, hour: h, minute: m }); }} />
-        : when.form === "every" ? <><input type="number" data-routine-count aria-label="How many" min={1} max={999} value={when.count} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1 && n <= 999) set({ ...when, count: n }); }} />
-          <select data-routine-unit aria-label="Unit" value={when.unit} onChange={(e) => set({ ...when, unit: e.target.value as "m" | "h" | "d" })}><option value="m">Minutes</option><option value="h">Hours</option><option value="d">Days</option></select></>
-        : <input data-routine-schedule aria-label="Schedule" value={when.line} maxLength={200} placeholder="every 6h, 0 8 * * 1-5, or at 2027-01-31 09:00" onChange={(e) => set({ form: "written", line: e.target.value })} />}
+      {when.form === "at" ? <input type="time" data-routine-time aria-label={windowText("moss.bots.pages.time")} value={clockOf(when)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (h !== undefined && m !== undefined && !Number.isNaN(h + m)) set({ ...when, hour: h, minute: m }); }} />
+        : when.form === "every" ? <><input type="number" data-routine-count aria-label={windowText("moss.bots.pages.amount")} min={1} max={999} value={when.count} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1 && n <= 999) set({ ...when, count: n }); }} />
+          <select data-routine-unit aria-label={windowText("moss.bots.pages.unit")} value={when.unit} onChange={(e) => set({ ...when, unit: e.target.value as "m" | "h" | "d" })}><option value="m">{windowText("moss.bots.pages.minutes")}</option><option value="h">{windowText("moss.bots.pages.hours")}</option><option value="d">{windowText("moss.bots.pages.days")}</option></select></>
+        : <input data-routine-schedule aria-label={windowText("moss.bots.schedule")} value={when.line} maxLength={200} placeholder={windowText("moss.bots.every6h0815Or")} onChange={(e) => set({ form: "written", line: e.target.value })} />}
     </div>
     {when.form === "at" ? <div className="routine__days">{WEEK.map((d) => <button key={d} type="button" aria-pressed={when.days.includes(d)} aria-label={dayName(d, "long")} title={dayName(d, "long")}
       onClick={() => set({ ...when, days: when.days.includes(d) ? when.days.filter((x) => x !== d) : [...when.days, d].sort() })}>{dayName(d, "narrow")}</button>)}</div> : null}
@@ -431,13 +429,13 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
   };
   return (
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <label>Name<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
+      <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh || r.scheduleSpec !== undefined ? <WhenField spec={schedule} onSpec={setSchedule} /> : null}
-      <label>What it does
-        {instructions === undefined ? <span className="muted">{why === undefined ? "Reading…" : ""}</span>
+      <label>{windowText("moss.bots.whatItDoes")}
+        {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
-      <label>Model
+      <label>{windowText("moss.bots.model")}
         <select data-routine-model value={model === "" ? "" : baseOf(model)} onChange={(e) => setModel(e.target.value)}>
           <option value="">{windowText("moss.bots.theBotSOwnModel")}</option>
           {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
@@ -473,9 +471,9 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
       </label>
       {why !== undefined ? <span className="routine__said" role="status" data-routine-said>{why}</span> : null}
       {props.onPause !== undefined ? <span className="routine__now">
-        {props.onRun !== undefined ? <button type="button" data-routine-run disabled={held} onClick={props.onRun}><MossIcon name="play" size={16} />Run now</button> : null}
-        {r.state === "paused" ? <button type="button" data-routine-resume disabled={held} onClick={() => props.onPause!(false)}><MossIcon name="play" size={16} />Resume</button>
-          : <button type="button" data-routine-pause disabled={held} onClick={() => props.onPause!(true)}><MossIcon name="pause" size={16} />Pause</button>}
+        {props.onRun !== undefined ? <button type="button" data-routine-run disabled={held} onClick={props.onRun}><MossIcon name="play" size={16} />{windowText("moss.bots.runNow")}</button> : null}
+        {r.state === "paused" ? <button type="button" data-routine-resume disabled={held} onClick={() => props.onPause!(false)}><MossIcon name="play" size={16} />{windowText("moss.bots.resume")}</button>
+          : <button type="button" data-routine-pause disabled={held} onClick={() => props.onPause!(true)}><MossIcon name="pause" size={16} />{windowText("moss.bots.pause")}</button>}
       </span> : null}
       {going ? (
         <span className="routine__actions" role="group" aria-label={windowText("moss.bots.named.removeAsk", { name: r.name })}>
@@ -484,9 +482,9 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
           <button type="button" className="text-button" data-routine-keep autoFocus onClick={() => setGoing(false)}>{windowText("moss.bots.keep")}</button>
         </span>
       ) : <span className="routine__actions">
-        <button type="submit" className="text-button" data-routine-save disabled={saving || !whole}>{fresh ? "Create" : "Save"}</button>
-        <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>Cancel</button>
-        {props.onGone !== undefined && bridge().removeRoutine !== undefined ? <button type="button" className="text-button routine__remove" data-routine-remove disabled={saving} onClick={() => setGoing(true)}>Remove</button> : null}
+        <button type="submit" className="text-button" data-routine-save disabled={saving || !whole}>{fresh ? windowText("moss.bots.pages.create") : windowText("moss.bots.save")}</button>
+        <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>{windowText("moss.bots.cancel")}</button>
+        {props.onGone !== undefined && bridge().removeRoutine !== undefined ? <button type="button" className="text-button routine__remove" data-routine-remove disabled={saving} onClick={() => setGoing(true)}>{windowText("moss.bots.remove")}</button> : null}
       </span>}
     </form>
   );

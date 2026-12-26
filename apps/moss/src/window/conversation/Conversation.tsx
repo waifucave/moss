@@ -540,15 +540,15 @@ export function Conversation(props: { /** While the window is small: where the m
       </UltraThinMaterial>}
       {props.strip}
       <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
-        {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
-        {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
-        {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
+        {older === "loading" ? <p className="messages__note" data-older-loading>{windowText("moss.bots.readingEarlierMessages")}</p> : null}
+        {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>{windowText("moss.bots.firstMessage", { name: props.bot.name })}</p> : null}
+        {state === "waiting" ? <p role="status" className="messages__note">{windowText("moss.bots.waitingConversation", { name: props.bot.name })}</p> : null}
         {state === "ready" && props.onNeedModel && props.localModel !== undefined ? (messages.length === 0 ? <p className="messages__note" data-setup-local>
           {props.localModel} {windowText("moss.bots.onThisEnvironmentAnswersUntilYou")} <button className="text-button" type="button" onClick={props.onNeedModel}>{windowText("moss.bots.chooseAProvider")}</button>
         </p> : null) : state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           {windowText("moss.bots.iNeedAModelToReply")} <button className="text-button" type="button" onClick={props.onNeedModel}>{windowText("moss.bots.chooseAProviderOther")}</button>
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
-        </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
+        </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">{windowText("moss.bots.pages.hello", { name: props.bot.name })}</p> : null}
         <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><Before take={take}>{timeline}</Before></RepeatedSessions.Provider></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
@@ -560,7 +560,7 @@ export function Conversation(props: { /** While the window is small: where the m
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
       {inThread !== undefined ? <ThreadOver messages={inThread} {...(held !== undefined ? { held } : {})} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
-        earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? "Reading earlier replies" : whole.failed ? "Couldn’t load earlier replies. Try again" : "Show earlier replies"}</button> : null}
+        earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? windowText("moss.bots.pages.loadingReplies") : whole.failed ? windowText("moss.bots.pages.repliesFailed") : windowText("moss.bots.pages.earlierReplies")}</button> : null}
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); dock.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
         onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
@@ -704,7 +704,7 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, earlier, l
   return (
     <div className="thread" role="dialog" aria-label={windowText("moss.bots.thread")} onClick={(e) => { if (e.target instanceof Element && e.target.closest(".bubble, .bubble-gone, .ask, .attachment, .basic-reply, .held, button, a") === null) close(); }}>
       <div className="thread__ground" ref={ground} />
-      <div className="messages thread__messages" ref={box} role="log" aria-label="Replies" tabIndex={0} onScroll={e => {
+      <div className="messages thread__messages" ref={box} role="log" aria-label={windowText("moss.bots.pages.replies")} tabIndex={0} onScroll={e => {
         const el = e.currentTarget;
         following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
       }}>
@@ -781,7 +781,7 @@ export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message
           const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused" || state === "deleted";
           const elsewhere = !isGone && state === undefined && on !== undefined;
           const word = state === "deleted" ? windowText("moss.bots.dynamic.deleted") : isGone ? windowText("moss.bots.dynamic.missing") : state === "away" && on !== undefined ? windowText("moss.bots.dynamic.away", { on }) : elsewhere && f.n !== undefined && getting.has(f.n) ? windowText("moss.bots.dynamic.getting") : undefined;
-          const does = elsewhere ? windowText("moss.bots.dynamic.getFile", { file: f.name, on }) : `Open ${f.name}`;
+          const does = elsewhere ? windowText("moss.bots.dynamic.getFile", { file: f.name, on }) : windowText("moss.bots.named.openNamed", { name: f.name });
           const label = (
             <>
               <span className="attachment__icon" aria-hidden="true">
@@ -850,7 +850,7 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
   const picture = item.kind === "image" && item.preview !== undefined, open = useContext(FilePreview);
   return (
     <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
-      <button type="button" className="staged__open" aria-label={`Show ${item.name}`} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
+      <button type="button" className="staged__open" aria-label={windowText("moss.bots.named.showNamed", { name: item.name })} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
         {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{fileSign(item.name, 26)}</span>}
       </button>
       <button type="button" className="staged__remove" aria-label={windowText("moss.bots.named.removeItem", { name: item.name })} title={windowText("moss.bots.remove")} onClick={onRemove}><MossIcon name="close" size={14} /></button>
@@ -1176,7 +1176,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const stop = async (): Promise<void> => {
     // Small, the window shows whoever has the screen for this bot, which can be an agent of its: that one's turn ends.
     const there = props.smallStop === undefined ? undefined : bridge().stopScreenWork;
-    const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: "The turn could not be stopped. Press Stop again." }));
+    const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: windowText("moss.bots.dynamic.stopFailed") }));
     if (draftBot.current === props.bot.id) setWhy(r.ok ? undefined : r.why);
   };
   // The small window's Stop, at its top, is this one: a refusal shows here all the same.
@@ -1189,7 +1189,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const send = async (): Promise<void> => {
     const bot = props.bot.id;
     if (pending.current.has(bot)) return;
-    if (receiving.current > 0) { setWhy("The attachment is still loading. Send again when it appears."); return; }
+    if (receiving.current > 0) { setWhy(windowText("moss.bots.theAttachmentIsStillLoadingSendAgain")); return; }
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
     // A refusal (the press check's, the engine's) keeps the words and the pictures here and says why; a call that fails outright says
@@ -1205,7 +1205,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const about = bridge().handFile !== undefined && props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
-      .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
+      .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
     pending.current.delete(bot);
     if (r.ok && !receipt.edited) bridge().menuAction?.({ bot, draft: "", sent: text });
     if (draftBot.current !== bot) return;
@@ -1245,8 +1245,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setImages(held.current.images);
     setFiles(held.current.files);
     const said: string[] = [];
-    if (docs.length > keepDocs.length) said.push(`A message can carry at most 10 files: ${docs.length - keepDocs.length} not attached.`);
-    if (pics.length > keepPics.length) said.push(`A message can carry at most ${USER_SEND_PICTURES_MAX} pictures: ${pics.length - keepPics.length} not attached.`);
+    if (docs.length > keepDocs.length) said.push(windowText("moss.bots.dynamic.tooManyFiles", { count: docs.length - keepDocs.length }));
+    if (pics.length > keepPics.length) said.push(windowText("moss.bots.pages.picturesLeft", { limit: USER_SEND_PICTURES_MAX, count: pics.length - keepPics.length }));
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };
@@ -1300,7 +1300,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       const items = await bridge().pickAttachments();
       if (draftBot.current !== props.bot.id) bridge().releaseAttachments(items.map(item => item.id));
       else take(items);
-    } catch { if (draftBot.current === props.bot.id) setWhy("MOSS couldn’t attach that. Try again."); }
+    } catch { if (draftBot.current === props.bot.id) setWhy(windowText("moss.bots.pages.attachmentFailed")); }
     finally { receiving.current--; }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -1408,7 +1408,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
-        <button type="button" disabled={sending || holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
+        <button type="button" disabled={sending || holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label={windowText("moss.bots.send")} onClick={() => void send()}>
           {/* Return sends, and the button wears its sign. */}
           {props.compact ? <MossIcon name="arrow-up" size={16} /> : <ReturnSign size={22} />}
         </button>

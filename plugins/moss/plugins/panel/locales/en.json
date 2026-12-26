@@ -231,6 +231,9 @@
     "moss.panel.entry.session-column.title": "Session",
     "moss.panel.entry.session-tasks.title": "Background tasks",
     "moss.panel.entry.project-sessions.title": "Sessions",
-    "moss.panel.entry.project-context.title": "Context"
+    "moss.panel.entry.project-context.title": "Context",
+    "moss.panel.library.bots": "All bots",
+    "moss.panel.library.from.bots": "From your bots",
+    "moss.panel.library.from.bySessions": "From sessions"
   }
 }

@@ -63,8 +63,8 @@ export function SideStrip(now: {
       {shown !== undefined ? (
         <section className="side__page" data-page={shown.id === "files" && file === undefined ? "library" : undefined}>
           {/* The Library is a page of its own, with its own title: here only the way back to the chat. */}
-          {shown.id === "files" && file === undefined ? <header className="side__head side__head--over"><button type="button" className="rail-button" aria-label="Close the library" title="Back to the chat" onClick={() => props.onAt(undefined)}><MossIcon name="close" size={22} /></button></header> : <header className="side__head">
-            {file !== undefined ? <button type="button" className="rail-button" aria-label="All files" title="All files" onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
+          {shown.id === "files" && file === undefined ? <header className="side__head side__head--over"><button type="button" className="rail-button" aria-label={windowText("moss.bots.pages.closeLibrary")} title={windowText("moss.bots.pages.backChat")} onClick={() => props.onAt(undefined)}><MossIcon name="close" size={22} /></button></header> : <header className="side__head">
+            {file !== undefined ? <button type="button" className="rail-button" aria-label={windowText("moss.bots.allFiles")} title={windowText("moss.bots.allFiles")} onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
             <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
             <button type="button" className="rail-button" aria-label={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} title={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
@@ -144,10 +144,10 @@ function EveryRoutine({ bots, cardsKey, readAgain }: { bots: readonly BotRow[]; 
   return <div className="side__searched">
     <div className="side__cards" data-routines>
       {bots.map((b) => <Routines key={b.id} front bot={b} query={b.name.toLowerCase().includes(q) ? "" : q} {...(cardsKey !== undefined ? { cardsKey } : {})} {...(readAgain !== undefined ? { readAgain } : {})} />)}
-      <None>{q !== "" ? "Nothing found." : "Ask a bot to do something every day or every week."}</None>
+      <None>{q !== "" ? windowText("moss.bots.nothingFound") : windowText("moss.bots.pages.routineExample")}</None>
     </div>
     <div className="library__foot">
-      <label><MossIcon name="search" size={18} /><input type="search" aria-label="Search routines" placeholder="Search routines" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
+      <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.pages.searchRoutines")} placeholder={windowText("moss.bots.pages.searchRoutines")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
     </div>
   </div>;
 }
@@ -180,13 +180,13 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
     const bot = bots.find((b) => b.id === id);
     return bot === undefined ? [] : [{ bot, own: [...own.filter(going), ...own.filter((a) => !going(a))] }];
   });
-  if (groups.length === 0) return <None>When a bot hands work to a coding agent, you can follow it here.</None>;
+  if (groups.length === 0) return <None>{windowText("moss.bots.whenABotHandsWorkToA")}</None>;
   return <div className="side__cards" data-agents>{groups.map(({ bot, own }) => {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
     return <section key={bot.id} className="agent-blocks">
       <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
-      <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (a.task ? "A copy of it" : typeof a.agent?.name === "string" ? a.agent.name : "Agent") }} /></li>)}</ul>
-      {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button>}
+      <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (a.task ? windowText("moss.bots.session.fork") : typeof a.agent?.name === "string" ? a.agent.name : windowText("moss.bots.session.agent")) }} /></li>)}</ul>
+      {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>{windowText("moss.bots.showAdditional", { count: own.length - shown.length })}</button>}
     </section>;
   })}</div>;
 }

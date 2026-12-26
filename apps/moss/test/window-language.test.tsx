@@ -8,7 +8,25 @@ const { act, render, fireEvent } = await import("@testing-library/react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { showLanguage, windowText } = await import("../src/window/window-text");
 const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
+const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
+const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
+
+test("the shared Library and routine editor change language without rewriting a schedule", () => {
+  try {
+    showLanguage("ja-JP");
+    expect([L.bots, L.from["by.bots"], L.from["by.sessions"]]).toEqual(["すべてのボット", "ボットから", "セッションから"]);
+    expect(scheduleWords("every 1h")).toBe("1時間ごと");
+    expect(scheduleWords("every 12h")).toBe("12時間ごと");
+    expect(scheduleWords("30 16 * * 1-5")).toContain("平日");
+    expect(scheduleWords("0 9 1 * *")).toBe("0 9 1 * *");
+    expect(specOf(whenOf("30 16 * * 1-5"))).toBe("30 16 * * 1-5");
+    expect(windowText("moss.bots.pages.hello", { name: "Settings" })).toBe("Settingsに挨拶してみましょう。");
+  } finally { showLanguage("en-US"); }
+  expect([L.bots, L.from["by.bots"], L.from["by.sessions"]]).toEqual(["All bots", "From your bots", "From sessions"]);
+  expect(scheduleWords("every 1h")).toBe("Every hour");
+  expect(scheduleWords("every 12h")).toBe("Every 12 hours");
+});
 
 test("MOSS chooses a language through the environment's settings and redraws its open page", async () => {
   const engine = new MossEngine(new SealedFrames("moss"));

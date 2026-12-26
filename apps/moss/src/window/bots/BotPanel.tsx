@@ -116,9 +116,9 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       className="cl-settings ma2-bot-panel"
       root={{ "data-bot-panel": id, tabIndex: -1 }}
       rootRef={box}
-      title={`${props.bot.name}'s settings`}
-      closeLabel="Back to app"
-      backLabel="Back to app"
+      title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
+      closeLabel={windowText("moss.bots.pages.backApp")}
+      backLabel={windowText("moss.bots.pages.backApp")}
       navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
@@ -364,7 +364,7 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
 }
 
 export function sizeWords(bytes: number): string {
-  return bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return bytes < 1024 ? windowText("moss.bots.pages.bytes", { bytes }) : `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
 }
 
 const SHAPE_WORDS: Record<Shape, string> = { get ball() { return windowText("moss.bots.shape_words.ball"); }, get drop() { return windowText("moss.bots.shape_words.drop"); }, get dome() { return windowText("moss.bots.shape_words.dome"); }, get bowl() { return windowText("moss.bots.shape_words.bowl"); }, get pill() { return windowText("moss.bots.shape_words.pill"); }, get loaf() { return windowText("moss.bots.shape_words.loaf"); }, get tile() { return windowText("moss.bots.shape_words.tile"); }, get peak() { return windowText("moss.bots.shape_words.peak"); }, get gem() { return windowText("moss.bots.shape_words.gem"); }, get cup() { return windowText("moss.bots.shape_words.cup"); } };
