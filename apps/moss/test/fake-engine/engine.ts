@@ -22,7 +22,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
-import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
+import { MAC_PARTS, connectorList } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
 import type { LocalFiles } from "../../src/main/render-marker";
@@ -834,7 +834,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "main.get":
         return { lease: leaseNow() };
       case "plugin.connector.list":
-        return { connectors: [], ...(connecting === undefined ? {} : { parts: setUpServices(connecting === "connected") }) };
+        return connecting === undefined ? { connectors: [] } : { connectors: connectorList([]), parts: setUpServices(connecting === "connected") };
       case "plugin.get": {
         const own = setUpServices(connecting === "connected").find((p) => p.plugin === params.id);
         return own === undefined ? {} : { plugin: { id: own.plugin, name: own.name, enabled: own.on, manifest: manifestOf(own.id) } };

@@ -73,6 +73,7 @@ public actor FakeEngineClient: EngineClient {
         case connectHistory
         case connectService
         case connectSetUp
+        case connectSetUpCanva
         /// GitHub proposed, which isn't set up yet: its token is entered on the computer.
         case connectToken
         /// The same with a token already kept.
@@ -471,8 +472,8 @@ public actor FakeEngineClient: EngineClient {
             settingsEnvironments[0].entries += FakeHostSettings.setUpFields(token: scenario == .connectTokenKept, at: settingsEnvironments[0].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.setUpTokenCard]
-        case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
-            cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : 3]]
+        case .connect, .connectHistory, .connectService, .connectSetUp, .connectSetUpCanva, .connectAll:
+            cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : scenario == .connectSetUp ? 3 : 4]]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards

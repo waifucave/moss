@@ -892,6 +892,7 @@ export const SCENES: readonly Scene[] = [
   // A service the person sets up by hand: the card with a letter and with its maker's logo, its place in Settings, its page before and after it is on.
   { name: "connect-set-up-google", cards: "connect", go: { bot: "maple", panel: false, strip: false } },
   { name: "connect-set-up-github", cards: "connect", go: { bot: "onyx", panel: false, strip: false } },
+  { name: "connect-set-up-canva", cards: "connect", go: { bot: "fern", panel: false, strip: false } },
   { name: "connect-settings-list", cards: "connect", go: { page: "settings", section: "plugins", strip: false } },
   { name: "connect-settings-steps", cards: "connect", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false } },
   { name: "connect-settings-signed", cards: "connected", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); [...document.querySelectorAll("[data-set-up-sign-in]")].at(-1)?.scrollIntoView({ block: "end" }); })()` },
