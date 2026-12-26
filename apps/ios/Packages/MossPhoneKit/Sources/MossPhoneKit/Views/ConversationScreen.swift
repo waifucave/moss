@@ -844,7 +844,8 @@ struct MessageRow: View, Equatable {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
+                                 speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
                 .replyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text)))
             }
