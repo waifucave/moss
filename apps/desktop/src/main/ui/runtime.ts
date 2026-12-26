@@ -119,8 +119,6 @@ interface Mount {
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
   /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
   held?: true;
-  /** Somebody is typing in it (the SDK's typing.ts). */
-  typing?: true;
   /** A part of a layer installed after it was served waits to be placed: the document is kept meanwhile (`keepsDocument`). */
   layersWait?: true;
   /** A window's document loading again, whose root keeps the old one on the screen until this one has drawn (`awaitDrawn`): the wait's own mark. */
@@ -316,7 +314,7 @@ export class UiRuntime {
         continue;
       }
       if (micChanged) {
-        if (this.heldDeep(m) || this.typingDeep(m)) continue;
+        if (this.heldDeep(m)) continue;
         m.plugin = now;
         m.servedModule = this.assets({ ...m, plugin: now }).module;
         this.refreshDocument(m, "its plugin's hold on the microphone changed");
@@ -325,14 +323,13 @@ export class UiRuntime {
       const module = this.assets({ ...m, plugin: now }).module;
       if (module === m.servedModule) {
         // What it followed ended with the engine it had (`engineBack`): a draft comes back by itself, unsaved work waits.
-        if (m.outlived === true && !this.asksDeep(m) && !this.typingDeep(m)) this.refreshDocument(m, "the engine it had is gone, another one is here");
+        if (m.outlived === true && !this.asksDeep(m)) this.refreshDocument(m, "the engine it had is gone, another one is here");
         continue;
       }
       if (this.heldDeep(m)) {
         this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
         continue;
       }
-      if (this.typingDeep(m)) continue;
       const first = m.servedModule === undefined;
       m.plugin = now;
       m.servedModule = module;
@@ -1029,7 +1026,7 @@ export class UiRuntime {
     const isNew = (p: UiPlugin) => p.layer !== doc.layer && doc.allowedLayers?.includes(p.layer) === false;
     const waits = found?.shown.find((c) => c.entry.kind !== "web" && isNew(c.plugin));
     if (waits !== undefined && this.keepsDocument(doc)) {
-      if (doc.layersWait !== true) this.log(`layers: ${doc.id} ${doc.held === true || this.asksDeep(doc) ? "holds unsaved work or an open dialog" : "is being typed in"}: ${waits.plugin.id} is placed once it lets go`);
+      if (doc.layersWait !== true) this.log(`layers: ${doc.id} holds unsaved work or an open dialog: ${waits.plugin.id} is placed once it lets go`);
       doc.layersWait = true;
       found = among(this.plugins.filter((p) => !isNew(p)));
     }
@@ -1236,7 +1233,6 @@ export class UiRuntime {
     this.opts.onGone?.(m.id);
     delete m.layersWait;
     delete m.outlived;
-    delete m.typing;
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
     // A new document holds nothing yet.
@@ -1296,27 +1292,10 @@ export class UiRuntime {
     return false;
   }
 
-  /** Whether somebody is typing in a frame's document, or in one under it: those go with it. */
-  private typingDeep(m: Mount): boolean {
-    return m.typing === true || [...m.children.values()].some((id) => { const child = this.mounts.get(id); return child !== undefined && this.typingDeep(child); });
-  }
-
-  /** Whether a document isn't to be loaded again for a new layer now: it holds itself (Settings is open in it, or something typed), a
-   *  frame under it holds work that would be lost with it, or somebody is typing in either. */
+  /** Whether a document isn't to be loaded again for a new layer now: it holds itself (Settings is open in it, or something typed), or a
+   *  frame under it holds work that would be lost with it. */
   private keepsDocument(doc: Mount): boolean {
-    return doc.held === true || this.asksDeep(doc) || this.typingDeep(doc);
-  }
-
-  /** Somebody types in this frame's document, or no more: what waited for that is done now. */
-  typing(frame: FrameRef, on: boolean): void {
-    const doc = this.requireDoc(frame);
-    if (doc.kind !== "frame" || (doc.typing === true) === on) return;
-    if (on) doc.typing = true;
-    else {
-      delete doc.typing;
-      this.refreshHolds(doc);
-      this.syncFrames();
-    }
+    return doc.held === true || this.asksDeep(doc);
   }
 
   /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`): `survivesQuit` when every
@@ -1887,7 +1866,6 @@ export class UiRuntime {
       gone.push(m.id);
       this.opts.onGone?.(m.id);
       m.tokenState = "gone";
-      delete m.typing;
       this.byFrame.delete(m.frame.key);
       for (const id of [...m.children.values()]) this.drop(id);
       m.children.clear();

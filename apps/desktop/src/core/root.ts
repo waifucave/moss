@@ -217,15 +217,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     frame.inert = false;
     frame.style.pointerEvents = "none";
     const taken = (e?: MessageEvent) => {
-      if (e !== undefined && e.source !== frame.contentWindow) return;
-      if (e?.data === "moss:wait" || e?.data === "moss:now") {
-        clearTimeout(limit);
-        limit = setTimeout(() => taken(), 1_000);
-        // From here, never by the document itself: hand-over.ts says why.
-        if (e.data === "moss:now" && frame.isConnected) { frame.focus(); frame.contentWindow?.postMessage("moss:yours", "*"); }
-        return;
-      }
-      if (e !== undefined && e.data !== "moss:taken") return;
+      if (e !== undefined && (e.source !== frame.contentWindow || e.data !== "moss:taken")) return;
       window.removeEventListener("message", taken);
       clearTimeout(limit);
       // Loaded again meanwhile: the one after it has its own change.
@@ -233,7 +225,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
       if (document.activeElement !== frame) frame.focus();
       change();
     };
-    let limit = setTimeout(() => taken(), 1_000);
+    const limit = setTimeout(() => taken(), 1_000);
     window.addEventListener("message", taken);
     frame.contentWindow?.postMessage("moss:keyboard", "*");
   };

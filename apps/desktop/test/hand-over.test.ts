@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
-const { follow, GIVEN_UP_MS, HERE, KEYBOARD, leave, leavingDoc, NOW, TAKEN, WAIT, YOURS } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
+const { follow, GIVEN_UP_MS, HERE, KEYBOARD, leave, leavingDoc, TAKEN } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 afterAll(async () => {
   if (realParent !== undefined) Object.defineProperty(window, "parent", realParent);
@@ -23,8 +23,6 @@ const type = (text: string) => { const f = box(), at = f.selectionStart; f.value
 const beside = (...docs: object[]) => { Object.defineProperty(window, "parent", { configurable: true, value: Object.assign({ length: docs.length, postMessage: (m: unknown) => answers.push(m) }, docs) }); };
 /** What the new document answers the root. */
 let answers: unknown[] = [];
-/** Without the ones that only say it isn't time yet. */
-const said = () => answers.filter((a) => a !== WAIT);
 const word = (data: string, source: unknown = window.parent) => { const e = new Event("message"); Object.assign(e, { data, source }); window.dispatchEvent(e); };
 /** The new document in the old one's place: its part read the words before the last ones came. */
 const anew = () => { document.body.innerHTML = PAGE("Half a sen"); return box(); };
@@ -51,20 +49,16 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   const f = follow((el) => focused.push(el));
   expect(f.ready()).toBe(true);
   expect([now.value, now.selectionStart, now.selectionEnd, document.activeElement === now]).toEqual(["Half1🙂é2 a sen", 9, 9, false]);
-  // Asked to take the keyboard in the middle of the typing: the words are drawn as they come, but the change waits for a pause.
+  // Asked to take the keyboard in the middle of the typing: not between two letters, one may be on its way to the old field, but just after the next.
   word(KEYBOARD, {});
   word(KEYBOARD);
+  await Bun.sleep(60);
+  expect([document.activeElement === now, answers]).toEqual([false, []]);
   sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value: "Half1🙂é23 a sen", start: 10, end: 10, at: Date.now() }));
   await Bun.sleep(60);
-  expect([now.value, document.activeElement === now, answers]).toEqual(["Half1🙂é23 a sen", false, [WAIT]]);
-  await Bun.sleep(650);
-  // It takes nothing by itself: the root is told, moves the focus here, and what came to the old field until then comes with it.
-  expect([document.activeElement === now, said()]).toEqual([false, [NOW]]);
-  sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value: "Half1🙂é234 a sen", start: 11, end: 11, at: Date.now() }));
-  word(YOURS);
-  expect(said()).toEqual([NOW, TAKEN]);
-  expect([now.value, now.selectionStart, document.activeElement === now, focused.at(-1) === now, note()]).toEqual(["Half1🙂é234 a sen", 11, true, true, null]);
-  expect(heard).toEqual(["Half1🙂é2 a sen", "Half1🙂é23 a sen", "Half1🙂é234 a sen"]);
+  expect(answers).toEqual([TAKEN]);
+  expect([now.value, now.selectionStart, document.activeElement === now, focused.at(-1) === now, note()]).toEqual(["Half1🙂é23 a sen", 10, true, true, null]);
+  expect(heard).toEqual(["Half1🙂é2 a sen", "Half1🙂é23 a sen"]);
   // Nothing comes a second time.
   now.value = "";
   word(KEYBOARD);
@@ -86,38 +80,7 @@ test("a letter being put together ends with the focus, too; and once the new doc
   expect(note()).toBeNull();
 });
 
-test.each([[5, 40, 3_000], [40, 15, 6_000]])("somebody who types on without a pause, the box drawn in %i ms and a letter every %i: the change comes all the same, after %i ms", async (draws, every, after) => {
-  box().focus();
-  leave(from);
-  const now = anew();
-  follow(() => undefined);
-  let value = "Half a sen", over = false;
-  now.addEventListener("input", () => Bun.sleepSync(draws));
-  const typist = (async () => { while (!over) { value += "x"; sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value, start: value.length, end: value.length, at: Date.now() })); await Bun.sleep(every); } })();
-  const began = Date.now();
-  word(KEYBOARD);
-  while (said().length === 0 && Date.now() - began < 9_000) await Bun.sleep(5);
-  over = true;
-  await typist;
-  expect([said(), Date.now() - began >= after, answers.filter((a) => a === WAIT).length > 5]).toEqual([[NOW], true, true]);
-  word(YOURS);
-  expect([now.value, said().at(-1)]).toEqual([value, TAKEN]);
-}, 15_000);
-
-test("a letter half put together when the document is let go: the change waits for its end", async () => {
-  follow(() => undefined).arrived(false);
-  box().focus();
-  box().dispatchEvent(new Event("compositionstart", { bubbles: true }));
-  leave(from);
-  const f = follow(() => undefined);
-  expect(f.ready()).toBe(false);
-  type("é");
-  box().dispatchEvent(new Event("compositionend", { bubbles: true }));
-  expect([f.ready(), note()?.value]).toEqual([true, "Half a sené"]);
-  f.arrived(false);
-});
-
-test("the keyboard is asked for at once in a pause, and never while a letter is being put together", async () => {
+test("the keyboard is taken at once in a pause, and never while a letter is being put together", async () => {
   box().focus();
   leave(from);
   const now = anew();
@@ -126,12 +89,10 @@ test("the keyboard is asked for at once in a pause, and never while a letter is 
   put({ composing: true, value: "Half a sen´", at: Date.now() - 5_000 });
   word(KEYBOARD);
   await Bun.sleep(60);
-  expect([now.value, said()]).toEqual(["Half a sen", []]);
+  expect([now.value, answers]).toEqual(["Half a sen", []]);
   put({ composing: undefined, value: "Half a sené" });
   await Bun.sleep(60);
-  expect([now.value, said()]).toEqual(["Half a sené", [NOW]]);
-  word(YOURS);
-  expect([document.activeElement === now, said(), note()]).toEqual([true, [NOW, TAKEN], null]);
+  expect([now.value, document.activeElement === now, answers, note()]).toEqual(["Half a sené", true, [TAKEN], null]);
 });
 
 test("with nobody typing there is nothing to take: the root hears so at once", () => {

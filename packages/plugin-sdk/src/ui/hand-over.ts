@@ -1,27 +1,18 @@
 // A window's document that loads again (a plugin put in, switched on or off) stands on the screen until the new one has drawn all of itself. Whoever is typing
 // goes on typing meanwhile: the field they are in, if it is one of those that go on (`data-moss-types-on`, its name: the message box, the start page's box),
 // stays alive in the old document, and only that; each change of it is written as a note in the window's session storage: the words, where the cursor stands and
-// what is selected. The new document puts them into its own field again and again while the old one still has the keyboard. Before the change the root gives it
-// the word, and it says when: the very same words stand in both, nothing is left to draw, no letter is half put together, and the person has paused (or, when
-// they don't, one letter has just been drawn). Then the ROOT moves the focus to it, and only when it says it has it is the change made.
-//
-// Never does the new document take the focus by itself: the two are one process, so the old field would have lost it before the browser knows, and what the
-// browser sent there meanwhile, all that was typed while the new one drew the words, would be dropped with no word to either. Moved from the root, another
-// process, the browser knows first: all that came before reaches the old field, and its note; all that comes after goes to the new document.
+// what is selected. Before the change the root gives the new document the word, and it takes the note over into its own field and the focus with it, in one go:
+// just after a letter or in a pause, so none is on its way to the old field then. Only when it says it has them does the root make the change.
 //
 // The note never outlives the change: the new document removes it as it becomes the window, with the keyboard or without; the old one does if the change doesn't
 // come about; and one whose document isn't beside this one any more counts for nothing and is removed where it is found. For the app's own parts only.
 
 const NOTE = "moss.typing";
 /** Between the window's root (apps/desktop/src/core/root.ts) and the new frame. The root: the change is made, the keyboard stays elsewhere; or: take the keyboard,
- *  the change waits for you. The frame: not yet (a person types on, or a letter is being put together); now, give it to me; I have it (or there is no field to
- *  give it to). The root again: it is yours. */
-export const HERE = "moss:here", KEYBOARD = "moss:keyboard", WAIT = "moss:wait", NOW = "moss:now", YOURS = "moss:yours", TAKEN = "moss:taken";
+ *  the change waits for you. The frame: I have it (or there is no field to give it to). */
+export const HERE = "moss:here", KEYBOARD = "moss:keyboard", TAKEN = "moss:taken";
 /** No letter for this long is a pause. */
 const PAUSE_MS = 600;
-/** Somebody who types on without one: after this long the change is made just after a letter was drawn, and after twice as long also where the letters come
- *  faster than they are drawn. */
-const NO_PAUSE_MS = 3_000;
 /** The old document has waited this long: the change doesn't come about (main's own limit is 5 s). */
 export const GIVEN_UP_MS = 30_000;
 /** The name of a field that goes on. Only for one whose words the window keeps anyway (`useKept`): a field that may hold a secret never has it. */
@@ -47,9 +38,6 @@ interface Typing {
 interface Leaving { __mossLeaving?: string; __mossCarried?: Map<string, () => unknown> }
 const here = globalThis as Leaving;
 
-/** Whether this document is being replaced: the core hears it no more. */
-export const isLeaving = (): boolean => here.__mossLeaving !== undefined;
-
 /** The document that this one replaces, while it still stands beside it. */
 export function leavingDoc(): Leaving | undefined {
   const around = globalThis.window?.parent as unknown as { length: number; [i: number]: Leaving } | undefined;
@@ -62,8 +50,6 @@ export function leavingDoc(): Leaving | undefined {
   return undefined;
 }
 
-/** Whether the words typed in this field go over to the document that replaces its own. */
-export const goesOnTyping = (el: Element): boolean => goesOn(el);
 const goesOn = (el: Element | null): el is HTMLTextAreaElement => el?.tagName === "TEXTAREA" && el.hasAttribute(TYPES_ON);
 const named = (name: string): HTMLTextAreaElement | undefined => [...document.querySelectorAll(`textarea[${TYPES_ON}]`)].filter(goesOn).find((el) => el.getAttribute(TYPES_ON) === name);
 
@@ -75,9 +61,6 @@ function noteOf(doc: string | undefined): Typing | undefined {
     return undefined;
   }
 }
-/** The field a letter is being put together in: a document that is let go in the middle of one has to know. */
-let putting: EventTarget | null = null;
-
 const dropNote = (): void => { try { globalThis.sessionStorage?.removeItem(NOTE); } catch { /* no storage */ } };
 
 /** This document is being replaced: the core has let it go already, so nothing in it can be pressed. The field the person types in goes on. `last` is the one
@@ -95,7 +78,7 @@ export function leave(self: string, last?: Element | null): void {
     for (const other of el.parentElement.children) if (other !== el) (other as HTMLElement).inert = true;
   }
   const name = field.getAttribute(TYPES_ON) ?? "";
-  let composing = putting === field, over = false, begun = false, at = 0;
+  let composing = false, over = false, begun = false, at = 0;
   const write = (): void => {
     // Gone: the new document has it all.
     if (over || (begun && noteOf(self) === undefined)) return;
@@ -127,24 +110,15 @@ export function leave(self: string, last?: Element | null): void {
   // Pressed beside it: the person has left the field.
   window.addEventListener("mousedown", (e) => { if (e.target !== field) end(); }, true);
   // The change didn't come about: no note is left behind, and the field takes no more words that nobody would keep.
-  const giveUp = (): void => {
-    if (composing || Date.now() - at < PAUSE_MS) return void setTimeout(giveUp, 1_000);
-    end();
-    document.body.inert = true;
-  };
-  setTimeout(giveUp, GIVEN_UP_MS);
+  setTimeout(() => { end(); document.body.inert = true; }, GIVEN_UP_MS);
   if (active !== field && document.hasFocus()) field.focus({ preventScroll: true });
   write();
 }
 
 /** The new document's side: `focus` is told the field that is to have the focus once this document has the keyboard. */
 export function follow(focus: (el: HTMLElement) => void): { /** False while the person puts letters together in the old document. */ ready(): boolean; /** This is the window now. */ arrived(keyboard: boolean): void } {
-  document.addEventListener("compositionstart", (e) => { putting = e.target; }, true);
-  document.addEventListener("compositionend", () => { putting = null; }, true);
   let from = leavingDoc()?.__mossLeaving;
   let over = false;
-  /** The root was told to move the focus here. */
-  let coming = false;
   if (noteOf(from) === undefined) dropNote();
   /** Puts what the old document's field holds now into the same field here. */
   const take = (): HTMLTextAreaElement | undefined => {
@@ -162,39 +136,36 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     focus(el);
     return el;
   };
-  const say = (word: string) => window.parent.postMessage(word, "*");
   const arrived = (keyboard: boolean): void => {
     if (over) return;
-    const n = noteOf(from);
-    // The focus first: what comes while the last letter is drawn goes to a field that has it.
-    if (keyboard && n !== undefined) named(n.name)?.focus({ preventScroll: true });
     const el = take();
     over = true;
     if (noteOf(from) !== undefined) dropNote();
     if (keyboard) el?.focus({ preventScroll: true });
-    if (coming) say(TAKEN);
   };
-  /** Asked to take the keyboard: again and again until the moment is right (the root gives up when it hears nothing for a second). */
-  const takeOver = (since = Date.now(), told = 0): void => {
-    if (over || coming) return;
+  /** Asked to take the keyboard: again and again until the moment is right and the field has the focus (the root gives up waiting after a second). */
+  const takeOver = (before?: number): void => {
+    if (over) return;
     from ??= leavingDoc()?.__mossLeaving;
-    const n = noteOf(from), there = n === undefined ? undefined : named(n.name);
-    if (n === undefined || there === undefined) { arrived(false); return say(TAKEN); }
-    if (n.composing !== true) {
-      const drawn = there.value === n.value || Date.now() - since > 2 * NO_PAUSE_MS;
-      take();
-      const now = Date.now();
-      // (Drawn just now, it took its time, and what was typed meanwhile has yet to be heard of: another look first.)
-      if (drawn && (now - n.at > PAUSE_MS || now - since > NO_PAUSE_MS)) { coming = true; return say(NOW); }
+    const n = noteOf(from);
+    const answer = () => window.parent.postMessage(TAKEN, "*");
+    if (n === undefined || named(n.name) === undefined) { arrived(false); return answer(); }
+    const seen = before ?? n.at;
+    if (n.composing !== true && (n.at !== seen || Date.now() - n.at > PAUSE_MS)) {
+      const el = take();
+      el?.focus({ preventScroll: true });
+      if (el !== undefined && document.activeElement === el) {
+        over = true;
+        dropNote();
+        return answer();
+      }
     }
-    if (Date.now() - told > 200) { told = Date.now(); say(WAIT); }
-    setTimeout(() => takeOver(since, told), 4);
+    setTimeout(() => takeOver(seen), 4);
   };
   window.addEventListener("message", (e) => {
     if (e.source !== globalThis.window?.parent) return;
     if (e.data === HERE) arrived(false);
     if (e.data === KEYBOARD) takeOver();
-    if (e.data === YOURS) arrived(true);
   });
   // While letters are being put together over there, nothing is moved here.
   return { ready: () => { from ??= leavingDoc()?.__mossLeaving; if (over || noteOf(from)?.composing === true) return over; take(); return true; }, arrived };

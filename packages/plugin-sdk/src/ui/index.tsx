@@ -6,8 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
-import { follow, isLeaving, leave } from "./hand-over";
-import { watchTyping } from "./typing";
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -193,7 +192,6 @@ function trackFocus(): void {
     queueMicrotask(restoreFocus);
   });
   typing = follow((el) => { lastFocused = el; });
-  watchTyping((on) => { if (!isLeaving()) rt().bridge.typing?.(on); });
 }
 let typing: ReturnType<typeof follow> | undefined;
 /** What had the keyboard is taken away (a sealed card answered with a press in it): this document has it again, at the element it last had. Nobody left, yet

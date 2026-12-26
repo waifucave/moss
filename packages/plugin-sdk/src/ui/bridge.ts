@@ -407,8 +407,6 @@ export interface LayerBridge {
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
   holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
-  /** Somebody is typing in this document, or isn't any more (typing.ts): the window isn't loaded anew under them. */
-  typing?(on: boolean): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
   /** A fresh URL for a stopped child. For the calling frame itself only its parent gets the URL. */

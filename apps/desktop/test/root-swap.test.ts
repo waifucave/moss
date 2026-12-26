@@ -41,7 +41,7 @@ test("the old document stays until the new one has drawn, a second load takes th
   const coming = () => {
     const f = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!, inner = { postMessage: (m: unknown) => said.push(m) };
     Object.defineProperty(f, "contentWindow", { configurable: true, value: inner });
-    return { frame: f, has: (source: unknown = inner, data = "moss:taken") => { const e = new Event("message"); Object.assign(e, { data, source }); window.dispatchEvent(e); } };
+    return { frame: f, has: (source: unknown = inner) => { const e = new Event("message"); Object.assign(e, { data: "moss:taken", source }); window.dispatchEvent(e); } };
   };
   // It takes the keyboard before the old one goes: only at its own word, or after a second without it.
   const third = coming();
@@ -49,11 +49,6 @@ test("the old document stays until the new one has drawn, a second load takes th
   expect([frames(), said, third.frame.style.pointerEvents]).toEqual([["first inert", "third unseen"], ["moss:keyboard"], "none"]);
   third.has({});
   expect(frames()).toEqual(["first inert", "third unseen"]);
-  // Not yet, for longer than a second: it waits as long as it hears so. Then the root moves the focus, and says so.
-  for (let i = 0; i < 6; i++) { third.has(undefined, "moss:wait"); await new Promise((r) => setTimeout(r, 200)); }
-  expect([frames(), said, document.activeElement === third.frame]).toEqual([["first inert", "third unseen"], ["moss:keyboard"], false]);
-  third.has(undefined, "moss:now");
-  expect([frames(), said, document.activeElement === third.frame]).toEqual([["first inert", "third unseen"], ["moss:keyboard", "moss:yours"], true]);
   third.has();
   expect([frames(), third.frame.style.pointerEvents, document.activeElement === third.frame]).toEqual([["third"], "", true]);
   // Overdue: not before it has loaded (it would be a blank page). (The one with the keyboard makes itself inert, all but a field being typed in: its own document does.)
