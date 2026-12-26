@@ -1089,7 +1089,7 @@ private struct FootSearch: ViewModifier {
         if own {
             content
                 .safeAreaBar(edge: .bottom, spacing: 0) {
-                    PageSearch(words: $words, prompt: "Find a setting", id: "settings-search", typing: $typing)
+                    PageSearch(words: $words, prompt: phoneText("Find a setting"), id: "settings-search", typing: $typing)
                         .padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width)
                 }
                 .scrollDismissesKeyboard(.interactively)

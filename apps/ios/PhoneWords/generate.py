@@ -15,6 +15,7 @@ words = apps / 'ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words'
 slot = re.compile(r'\{(\d+)\}')
 # Native Apple control literals are localized by SwiftUI. Compose controls need an
 # explicit lookup. Scan only their title argument, never IDs or strings sent to a bot.
+page_prompt = re.compile(r'\bPageSearch\(words:[^,]+,\s*prompt:\s*"([^"\\$\n]+)"')
 control = re.compile(
     r'\b(phoneText|Text|Label|Toggle|Picker|FormHeader|FadingText|TextField|SecureField|Button|'
     r'ProgressView|Section|NameText|GroupBox|navigationTitle|accessibilityLabel|accessibilityHint|'
@@ -32,6 +33,8 @@ def check_controls(table):
             if path.stem in ('KeyboardTrace', 'FrameTimes', 'MossIcon'):
                 continue
             text = path.read_text(encoding='utf-8')
+            for match in page_prompt.finditer(text):
+                problems.append(f'{path.name} PageSearch({match[1]!r})')
             for match in control.finditer(text):
                 fn, key = match.groups()
                 if key in literal_examples or not re.search('[a-zA-Z]{2,}', key):
