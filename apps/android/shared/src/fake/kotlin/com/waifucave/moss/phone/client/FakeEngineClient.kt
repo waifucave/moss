@@ -22,6 +22,7 @@ class FakeEngineClient(
 ) : EngineClient {
     override val code = FakeCodeTools().also { tools ->
         tools.readLibrary = { query, cursor -> library(query, cursor) }
+        tools.createInLibrary = ::makeLibraryFile
         tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
         tools.privateClose = { id -> removePrivate(id) }
     }
@@ -1302,6 +1303,11 @@ class FakeEngineClient(
         return com.waifucave.moss.phone.model.FilePiece(saidSize ?: data.size.toLong(), data.copyOfRange(from, to), to.toLong().takeIf { to < data.size })
     }
     var libraryItems = KeptFileSamples.library
+    private fun makeLibraryFile(name: String, kind: NewLibraryFile): CreatedFile {
+        val file = CreatedFile("own-${libraryItems.size}", "${name.ifBlank { kind.title }}.${kind.extension}")
+        libraryItems = listOf(LibraryItem(file.id, file.name, at = clock(), on = SampleData.computerName, own = true)) + libraryItems
+        return file
+    }
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0

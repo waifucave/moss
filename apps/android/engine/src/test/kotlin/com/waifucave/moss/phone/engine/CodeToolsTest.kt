@@ -146,6 +146,48 @@ class CodeToolsTest {
         assertNull(calls.answerProposal("c3", "p1", false))
     }
 
+    @Test fun newFileSearchAndCreationUseNamedCallsOnAnOfferingEngine() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.findFiles" -> {
+                    assertEquals("c3", p["id"].str())
+                    assertEquals("both", p["mode"].str())
+                    assertEquals("page", p["cursor"].str())
+                    assertEquals(30L, p["limit"].long())
+                    Decode.parse("""{"hits":[{"path":"src/File.kt","folder":false,"line":7,"text":"Ready"}],"cut":true,"next":"two"}""")
+                }
+                "library.create" -> {
+                    assertEquals("""{"name":"Notes","extension":"docx"}""", p.toString())
+                    Decode.parse("""{"id":"made","name":"Notes.docx"}""")
+                }
+                else -> error(method)
+            }
+        }) { "shown $it" }
+        calls.controls.value = PhoneControls(setOf("fileSearch", "libraryCreate"))
+        val page = calls.findFiles("c3", "Ready", FileSearchMode.Both, "page")
+        assertTrue(page.cut)
+        assertEquals("two", page.next)
+        assertEquals(FolderHit("src/File.kt", false, 7, "shown Ready"), page.hits.single())
+        assertEquals(CreatedFile("made", "shown Notes.docx"), calls.createFile("Notes", NewLibraryFile.Document))
+    }
+
+    @Test fun addingAnIndexWaitsForAnEngineThatAsksFirst() = runBlocking {
+        var requests = 0
+        val calls = EngineCalls({ method, _ ->
+            requests++
+            assertEquals("plugin.index.add", method)
+            Decode.parse("""{"applied":false,"card":"pending"}""")
+        }) { it }
+        val address = "https://example.invalid/catalogue"
+        assertTrue(runCatching { calls.addIndex(address) }.isFailure)
+        calls.controls.value = PhoneControls(setOf("indexApproval"))
+        assertTrue(runCatching { calls.addIndex("http://example.invalid/catalogue") }.isFailure)
+        assertTrue(runCatching { calls.addIndex("https://person@example.invalid/catalogue") }.isFailure)
+        assertEquals(0, requests)
+        assertEquals(PluginResult.Card, calls.addIndex(address))
+        assertEquals(1, requests)
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

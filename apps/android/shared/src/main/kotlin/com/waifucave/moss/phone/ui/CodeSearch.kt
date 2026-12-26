@@ -17,7 +17,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun SearchAcross(model: SessionsListModel, query: String, environment: String?, open: (SessionRow, Long?) -> Unit,
-                          page: (CodePage) -> Unit, library: () -> Unit, settings: () -> Unit, create: () -> Unit) {
+                          page: (CodePage) -> Unit, library: () -> Unit, settings: () -> Unit, create: () -> Unit, openRoutine: (CodingRoutine) -> Unit) {
     val code = model.client.code
     var revision by remember(query) { mutableIntStateOf(0) }
     val op = rememberSheetOperation()
@@ -55,7 +55,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
             }
             AsksBeforeLarge(kept)
             if (routines.isNotEmpty()) WorkHeading("Routines")
-            routines.forEach { r -> SheetRow(r.name, r.computer, false, "routine-hit") { page(CodePage.Routines) } }
+            routines.forEach { r -> SheetRow(r.name, r.computer, false, "routine-hit", enabled = !r.offline) { openRoutine(r) } }
         }
     }
 }

@@ -16,7 +16,7 @@ import java.util.UUID
 
 @Composable
 internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: SessionRow?, open: (String) -> Unit,
-                           suggest: ((String) -> Unit)?, close: () -> Unit) {
+                           suggest: ((String) -> Unit)?, initialRoutine: CodingRoutine? = null, close: () -> Unit) {
     val code = sessions.client.code
     val op = rememberSheetOperation()
     op.Status()
@@ -30,7 +30,7 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
         CodePage.Usage -> UsagePanel(sessions)
         CodePage.Older -> OlderConversations(code)
         CodePage.Import -> ImportConversation(code, op, ::show)
-        CodePage.Routines -> CodingSchedules(sessions, row, op, ::show)
+        CodePage.Routines -> CodingSchedules(sessions, row, op, initialRoutine, ::show)
         CodePage.Projects, CodePage.MoveProject -> {
             var selected by remember { mutableStateOf(row?.codingProject?.id.takeIf { page == CodePage.Projects }) }
             val id = selected
@@ -163,10 +163,10 @@ private fun Notes(code: CodeTools, op: SheetOperation) {
 }
 
 @Composable
-private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, op: SheetOperation, open: suspend (String) -> Unit) {
+private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, op: SheetOperation, initial: CodingRoutine?, open: suspend (String) -> Unit) {
     val code = sessions.client.code
     var revision by remember { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf<CodingRoutine?>(null) }
+    var selected by remember(initial) { mutableStateOf(initial) }
     fun reload() { selected = null; revision++ }
     val chosen = selected
     if (chosen == null) {

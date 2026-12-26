@@ -52,13 +52,20 @@ internal fun LibraryScreen(client: EngineClient, hosts: List<String> = emptyList
     val scope = rememberCoroutineScope()
     var grid by remember { mutableStateOf(false) }
     val model = remember(client) { LibraryModel(client, code = true).also { it.kept.onThisPhone(context) } }
+    val canCreate = "libraryCreate" in client.code.controls.collectAsState().value.features
+    var creating by remember(client) { mutableStateOf(false) }
+    var page by remember(client) { mutableStateOf<java.io.File?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    if (creating && canCreate) NewLibraryItem(client, model) { creating = false }
+    page?.let { MadePage(it) { page = null } }
     BackHandler(onBack = onBack)
     if (inFront()) LaunchedEffect(model, model.query, model.computer, model.sort) {
         if (model.loaded) delay(250)
         model.follow()
     }
     Scaffold(containerColor = c.background, topBar = {
-        TopAppBar(title = { NameText("All files", MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) })
+        TopAppBar(title = { NameText("All files", MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
+            actions = { if (canCreate) RoundButton(MossIcon.Plus.vector, "New file") { creating = true } })
     }, bottomBar = { Box(Modifier.navigationBarsPadding().imePadding()) { BottomSearch(model.query, "Search files") { model.query = it } } }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).testTag("library"), contentPadding = PaddingValues(vertical = 8.dp)) {
             item {
@@ -67,6 +74,7 @@ internal fun LibraryScreen(client: EngineClient, hosts: List<String> = emptyList
                 if (hosts.isNotEmpty()) AdvancedChoice("Environment", listOf("All") + hosts, hosts.indexOf(model.computer) + 1) { model.computer = hosts.getOrNull(it - 1) }
                 TextButton({ grid = !grid }) { Text(if (grid) "List" else "Grid") }
             }
+            problem?.let { item { CodeNote(it) } }
             model.error?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.destructive, style = MossType.footnote) } }
             if (!model.loaded) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) }
             else if (model.items.isEmpty()) item {
@@ -81,7 +89,17 @@ internal fun LibraryScreen(client: EngineClient, hosts: List<String> = emptyList
                     group.forEach { item ->
                         Column(Modifier.weight(1f)) {
                             LaunchedEffect(item.id, model.items.size) { model.more(item) }
-                            LibraryRow(model, item, source) { scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
+                            LibraryRow(model, item, source) {
+                                scope.launch {
+                                    problem = null
+                                    val file = workReply { model.open(item) }
+                                    when {
+                                        file == null -> problem = model.kept.refused[model.key(item)] ?: "Couldn’t open this file."
+                                        item.kind == "page" && renderablePage(file.name) -> page = file
+                                        else -> view(context, file, item.kind == "picture")
+                                    }
+                                }
+                            }
                         }
                     }
                     if (group.size < columns) Spacer(Modifier.weight(1f))

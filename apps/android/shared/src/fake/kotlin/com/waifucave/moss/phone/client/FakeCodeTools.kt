@@ -3,11 +3,26 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    var createInLibrary: (String, NewLibraryFile) -> CreatedFile = { _, _ -> error("Library unavailable") }
+    override suspend fun createFile(name: String, kind: NewLibraryFile) = createInLibrary(name, kind)
+    override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {
+        val files = mapOf("src/theme.kt" to "val padding = 16", "notes.md" to "Ready for review")
+        return FileSearchPage(files.mapNotNull { (path, text) ->
+            when {
+                mode != FileSearchMode.Name && text.contains(query, true) -> FolderHit(path, false, 1, text)
+                mode != FileSearchMode.Content && path.contains(query, true) -> FolderHit(path, false)
+                else -> null
+            }
+        })
+    }
     override suspend fun catalog(query: String) = listOf(PluginListing("Notebook", "Project notes", PluginSourceChoice.Package("notes"))).filter { it.title.contains(query, true) }
     override suspend fun connectors() = listOf(PluginListing("Calendar", "Read events", null, "calendar"))
     override suspend fun plugin(id: String) = PluginInfo("1.0", "Project notes", "agents", false, emptyList(), emptyMap())
     override suspend fun indexes() = emptyList<PluginIndex>()
-    override suspend fun addIndex(url: String) = PluginResult.Applied
+    override suspend fun addIndex(url: String): PluginResult {
+        check("indexApproval" in controls.value.features && validIndexAddress(url))
+        return PluginResult.Card
+    }
     override suspend fun removeIndex(url: String) = PluginResult.Card
     override suspend fun install(source: PluginSourceChoice) = PluginResult.Card
     override suspend fun upgrades() = listOf(PluginUpgrade("notes", "2.0", "New version"))
@@ -73,7 +88,7 @@ class FakeCodeTools : CodeTools {
     override suspend fun stopRoutine(row: CodingRoutine) = saveRoutine(row.copy(running = null))
     override suspend fun deleteRoutine(row: CodingRoutine) { schedules.remove(row.id) }
 
-    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview")))
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {

@@ -55,8 +55,12 @@ internal fun PluginCatalogue(code: CodeTools, close: () -> Unit, installed: (Str
                     }
                 }
                 3 -> {
-                    CodeField("Index address", query, "index-address") { query = it }
-                    TextButton(enabled = !op.busy && query.isNotBlank(), onClick = { val url = query.trim(); change { code.addIndex(url) } }) { Text("Add index") }
+                    if ("indexApproval" in code.controls.collectAsState().value.features) {
+                        CodeField("HTTPS index address", query, "index-address") { query = it }
+                        val address = query.trim()
+                        if (address.isNotEmpty() && !validIndexAddress(address)) CodeNote("Use an HTTPS address without credentials.")
+                        TextButton(enabled = !op.busy && validIndexAddress(address), onClick = { change { code.addIndex(address) } }) { Text("Add index") }
+                    }
                     CodeRead(revision, { code.indexes() }) { indexes ->
                         indexes.forEach { index ->
                             CodeNote(index.name)

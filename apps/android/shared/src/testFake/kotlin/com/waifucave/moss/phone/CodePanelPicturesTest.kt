@@ -15,6 +15,10 @@ import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.WorkProposal
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.MadePage
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.FolderResults
+import com.waifucave.moss.phone.ui.FolderSearch
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +44,49 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun largeCard() = picture("phone-card", true)
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun largeCardTablet() = picture("tablet-card", true)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneOutput() = output("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletOutput() = output("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun output(device: String) {
+        val file = java.io.File(compose.activity.cacheDir, "Notes.md")
+        file.writeText("# Garden notes\n\n## Spring\n\n- Plant the herbs.\n- Check the soil before watering.\n\n**Next visit**\n\nSaturday morning")
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossTheme(dark) { MadePage(file) {} } }
+            }
+        }
+        val suffix = if (dark) "dark" else "light"
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("page-preview").fetchSemanticsNodes().isNotEmpty() }
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-preview-$suffix.png")
+        compose.onNodeWithText("Source").performClick()
+        compose.onNodeWithTag("page-source").assertIsDisplayed()
+        compose.onNodeWithText("# Garden notes", substring = true).assertExists()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-source-$suffix.png")
+        compose.onNodeWithText("Preview").performClick()
+        compose.onNodeWithTag("page-preview").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun searchOpensTheMatchedFileAndLine() {
+        val client = com.waifucave.moss.phone.client.FakeEngineClient()
+        val state = FolderSearch().apply { query = "padding" }
+        var picked: com.waifucave.moss.phone.model.FolderHit? = null
+        compose.setContent {
+            Themed(dark, 1f) { MossTheme(dark) {
+                androidx.compose.foundation.layout.Column { FolderResults("c3", client.code, state) { picked = it } }
+            } }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("file-result").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("file-result").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals("src/theme.kt", picked?.path)
+            org.junit.Assert.assertEquals(1, picked?.line)
+        }
+    }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneProposal() = proposal("phone", true)

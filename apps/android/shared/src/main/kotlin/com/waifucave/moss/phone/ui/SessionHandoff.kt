@@ -114,12 +114,18 @@ internal fun OutputRow(client: EngineClient, session: String, item: SessionOutpu
     val op = rememberSheetOperation()
     val key = libraryId ?: "o.$session.${item.id}"
     var file by remember(key) { mutableStateOf<File?>(null) }
+    var showing by remember(key) { mutableStateOf(false) }
+    if (showing) file?.let { MadePage(it) { showing = false } }
     val coming = kept.coming[key]
     Column {
         SheetRow(item.name, if (coming == null) null else "Stop download", false, "open-output") {
             if (coming != null) kept.stop(key) else op.run("Couldn’t open this output.") {
                 val got = kept.fetch(key, false, item.name, FileAt.Library(key))
-                if (got != null) { file = got; view(context, got, item.kind == "image") }
+                if (got != null) {
+                    file = got
+                    if (item.kind == "page" && renderablePage(item.name)) showing = true
+                    else view(context, got, item.kind == "image")
+                }
                 else op.notice = kept.refused[key] ?: "The file didn’t download."
             }
         }

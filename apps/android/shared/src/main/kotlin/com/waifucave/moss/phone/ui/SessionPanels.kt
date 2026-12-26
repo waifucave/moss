@@ -70,6 +70,10 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
 private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, close: () -> Unit) {
     var path by remember { mutableStateOf(initialPath.orEmpty()) }
     var file by remember { mutableStateOf(initialPath != null) }
+    var search by remember(id) { mutableStateOf(false) }
+    var hit by remember(id) { mutableStateOf<FolderHit?>(null) }
+    val searchState = remember(id) { FolderSearch() }
+    val canSearch = "fileSearch" in sessions.client.code.controls.collectAsState().value.features
     var patch by remember { mutableStateOf<FileChange?>(null) }
     var base by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<String?>(null) }
@@ -82,6 +86,8 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     val c = MossTheme.colors
     fun back() {
         when {
+            hit != null -> hit = null
+            search -> search = false
             preview != null -> preview = null
             patch != null -> patch = null
             path.isNotEmpty() -> { path = path.substringBeforeLast('/', ""); file = false }
@@ -90,15 +96,23 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.background) {
-        BackHandler(path.isNotEmpty() || patch != null) { back() }
+        BackHandler(search || path.isNotEmpty() || patch != null) { back() }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, "Back") }
-                NameText(preview ?: patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
+                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, "Back") }
+                NameText(hit?.path ?: (if (search) "Search all files" else null) ?: preview ?: patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
+                if (action == CodeAction.Files && !search && canSearch) {
+                    TextButton({ search = true }, Modifier.testTag("find-files")) { Text("Search all") }
+                }
                 TextButton(onClick = close) { Text("Done") }
             }
             val shown = patch
             when {
+                search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
+                    if (picked.folder) { search = false; path = picked.path; file = false }
+                    else hit = picked
+                } else CodeNote("Search is unavailable on this connection.")
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
                         val tabs = sessions.recentFiles(id)
@@ -284,13 +298,13 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
 }
 
 private sealed interface Preview {
-    class TextFile(val lines: List<String>) : Preview
+    class TextFile(val lines: List<String>, val selected: Int?) : Preview
     class Picture(val bitmap: Bitmap, val pages: Int = 1) : Preview
     data object Unsupported : Preview
 }
 
 // PdfRenderer needs a seekable descriptor. Unlink the private file before writing any bytes.
-private fun render(bytes: ByteArray, cache: File, page: Int): Preview {
+private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Preview {
     if (bytes.size >= 5 && String(bytes, 0, 5, Charsets.US_ASCII) == "%PDF-") {
         val temp = File.createTempFile("page", null, cache)
         return RandomAccessFile(temp, "rw").use { handle ->
@@ -320,11 +334,12 @@ private fun render(bytes: ByteArray, cache: File, page: Int): Preview {
     }
     if (bytes.any { it == 0.toByte() }) return Preview.Unsupported
     val text = try { bytes.decodeToString(throwOnInvalidSequence = true) } catch (_: Exception) { return Preview.Unsupported }
-    return Preview.TextFile(text.chunked(8192))
+    val (chunks, target) = textChunks(text, line)
+    return Preview.TextFile(chunks, target)
 }
 
 @Composable
-private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
+private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null) {
     val cache = LocalContext.current.cacheDir
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var page by remember { mutableIntStateOf(0) }
@@ -337,7 +352,7 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
         try {
             val data = bytes ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { bytes = it }
             sessions.viewed(id, path)
-            result = withContext(Dispatchers.IO) { render(data, cache, page) }
+            result = withContext(Dispatchers.IO) { render(data, cache, page, line) }
         } catch (e: CancellationException) { throw e }
         catch (_: PreviewTooLarge) { tooLarge = true }
         catch (_: Exception) { error = true }
@@ -350,10 +365,20 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
             var query by remember { mutableStateOf("") }
             CodeField("Find in file", query, "content-search") { query = it }
             val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
+            val state = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(query, preview) {
+                val at = if (query.isEmpty()) preview.selected ?: 0 else 0
+                if (at in lines.indices) state.scrollToItem(at)
+            }
+            if (line != null && preview.selected == null) CodeNote("The matching line is no longer in this file.")
             SelectionContainer {
-                LazyColumn {
+                LazyColumn(state = state) {
                     if (lines.isEmpty()) item { Text(if (query.isBlank()) "Empty file" else "No matches") }
-                    items(lines) { Text((if (query.isEmpty()) "" else "${it.index + 1}  ") + it.value, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
+                    items(lines) { chunk ->
+                        val target = chunk.index == preview.selected
+                        Text((if (target) "$line  " else "") + chunk.value, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.fillMaxWidth().background(if (target) MossTheme.colors.softButton else Color.Transparent))
+                    }
                 }
             }
         }

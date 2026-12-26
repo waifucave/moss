@@ -89,13 +89,31 @@ sealed interface PluginSourceChoice {
 data class PluginListing(val title: String, val about: String, val source: PluginSourceChoice?, val installed: String? = null)
 data class PluginInfo(val version: String, val description: String, val scope: String, val pinned: Boolean, val tools: List<String>,
     val computers: Map<String, List<String>>)
+fun validIndexAddress(url: String): Boolean = runCatching {
+    val parsed = java.net.URI(url)
+    parsed.scheme.equals("https", true) && !parsed.host.isNullOrEmpty() && parsed.rawUserInfo == null
+}.getOrDefault(false)
+
 data class PluginIndex(val name: String, val url: String, val error: String?)
 data class PluginUpgrade(val id: String, val version: String, val note: String)
 enum class PluginResult(val words: String) {
     Applied("Updated."), Card("Review the request in Needs you."), Waiting("Check the plugin on your environment.")
 }
 
+enum class FileSearchMode(val wire: String, val label: String) {
+    Both("both", "Names and contents"), Name("name", "Names"), Content("content", "Contents")
+}
+data class FolderHit(val path: String, val folder: Boolean, val line: Int? = null, val text: String? = null)
+data class FileSearchPage(val hits: List<FolderHit>, val cut: Boolean = false, val next: String? = null)
+enum class NewLibraryFile(val extension: String, val title: String) {
+    Document("docx", "Document"), Sheet("xlsx", "Sheet"), Slides("pptx", "Presentation"),
+    Board("whiteboard", "Whiteboard"), Data("datapage", "Data page"), Vector("svg", "Vector drawing")
+}
+data class CreatedFile(val id: String, val name: String)
+
 interface CodeTools {
+    suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage
+    suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile
     suspend fun catalog(query: String): List<PluginListing>
     suspend fun connectors(): List<PluginListing>
     suspend fun plugin(id: String): PluginInfo

@@ -88,7 +88,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 WorkspacePage(page, sessions, row, { model.opens = BoxPanel.Version(it, null, null); close() }, { words ->
                     if (model.draft.isEmpty()) model.draft = words else model.draft += "\n" + words
                     close()
-                }, ::close)
+                }, close = ::close)
             CodePage.Terminal -> if (model.terminalOffered) SessionTerminal(model, row, action) else CodeNote("The terminal isn’t available on this connection.")
             CodePage.Export -> ExportPanel(model.engine, row)
             CodePage.Turns -> {

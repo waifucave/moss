@@ -121,6 +121,50 @@ class CodeFoldersTest {
         assertFalse(receipt.after(first).conversation)
     }
 
+    @Test fun contentMatchesUseOneBasedLinesEvenBeyondAnEightKilobyteChunk() {
+        val text = "a".repeat(9000) + "\r\nnext\nlast"
+        val (chunks, target) = com.waifucave.moss.phone.ui.textChunks(text, 2)
+        assertEquals("next", chunks[requireNotNull(target)])
+        assertNull(com.waifucave.moss.phone.ui.textChunks(text, 4).second)
+        assertTrue(com.waifucave.moss.phone.ui.renderablePage("Output.HTML"))
+        assertTrue(com.waifucave.moss.phone.ui.renderablePage("report.md"))
+        assertFalse(com.waifucave.moss.phone.ui.renderablePage("bill.pdf"))
+    }
+
+    @Test fun wholeFolderSearchKeepsMatchesAndTheEngineCursor() = kotlinx.coroutines.test.runTest {
+        val sent = mutableListOf<String?>()
+        val code = object : CodeTools by FakeEngineClient().code {
+            override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {
+                sent += cursor
+                return if (cursor == null) FileSearchPage(listOf(FolderHit("src/one.md", false)), next = "second")
+                    else FileSearchPage(listOf(FolderHit("src/two.md", false, 5, "a match")), cut = true)
+            }
+        }
+        val search = com.waifucave.moss.phone.ui.FolderSearch()
+        search.query = "match"
+        search.read(code, "c1")
+        search.read(code, "c1", more = true)
+        assertEquals(listOf(null, "second"), sent)
+        assertEquals(2, search.hits.size)
+        assertTrue(search.cut)
+        assertNull(search.next)
+        search.mode = FileSearchMode.Name
+        search.read(code, "c1")
+        assertEquals(1, search.hits.size)
+        assertFalse(search.cut)
+    }
+
+    @Test fun theNewFileIsInTheLibraryAndCanBeReadByItsReturnedId() = runBlocking {
+        val client = FakeEngineClient()
+        assertEquals(listOf("docx", "xlsx", "pptx", "whiteboard", "datapage", "svg"), NewLibraryFile.entries.map { it.extension })
+        for (kind in NewLibraryFile.entries) {
+            val file = client.code.createFile("New", kind)
+            assertEquals("New." + kind.extension, file.name)
+            assertEquals(file.id, client.library("", null).items.first().id)
+            assertTrue(client.filePiece(FileAt.Library(file.id), 0).bytes.isNotEmpty())
+        }
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

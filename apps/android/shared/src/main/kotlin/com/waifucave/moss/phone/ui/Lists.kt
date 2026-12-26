@@ -690,6 +690,7 @@ fun SessionsScreen(
     var restoring by remember { mutableStateOf(false) }
     var library by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<CodePage?>(null) }
+    var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val context = androidx.compose.ui.platform.LocalContext.current
         LibraryScreen(client, hosts.map { it.name }, source = { id ->
@@ -724,14 +725,15 @@ fun SessionsScreen(
 
     val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     workspace?.let { destination ->
-        BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null }) {
+        BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null; selectedRoutine = null }) {
             WorkspacePage(destination, model, null, { id ->
                 model.rows.firstOrNull { it.id == id }?.let { row ->
                     workspace = null
+                    selectedRoutine = null
                     scope.launch { drawer.close() }
                     onOpen(row)
                 }
-            }, null) { workspace = null }
+            }, null, selectedRoutine) { workspace = null; selectedRoutine = null }
         }
     }
     LaunchedEffect(drawer.isOpen, client, model.connection) {
@@ -813,7 +815,10 @@ fun SessionsScreen(
                                     scope.launch { drawer.close() }
                                     if (seq != null) bar?.conversation(s)?.targetSeq = seq
                                     onOpen(s)
-                                }, { workspace = it }, { library = true }, onSettings, onNew)
+                                }, { selectedRoutine = null; workspace = it }, { library = true }, onSettings, onNew) {
+                                    selectedRoutine = it
+                                    workspace = CodePage.Routines
+                                }
                             }
                             if (restoreFailed) item { Text("Couldn’t restore the session. Try again.", color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {

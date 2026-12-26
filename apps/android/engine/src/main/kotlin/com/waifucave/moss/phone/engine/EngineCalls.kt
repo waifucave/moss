@@ -449,7 +449,10 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val url = it["url"].str() ?: return@mapNotNull null
         PluginIndex(clean(it["name"].str() ?: java.net.URI(url).host.orEmpty()), url, it["error"].str()?.let(clean))
     }
-    override suspend fun addIndex(url: String) = pluginResult(call("plugin.index.add", p("url" to url)))
+    override suspend fun addIndex(url: String): PluginResult {
+        check("indexApproval" in controls.value.features && validIndexAddress(url))
+        return pluginResult(call("plugin.index.add", p("url" to url)))
+    }
     override suspend fun removeIndex(url: String) = pluginResult(call("plugin.index.remove", p("url" to url, "card" to true)))
     override suspend fun install(source: PluginSourceChoice): PluginResult {
         val from = when (source) {
@@ -481,6 +484,22 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         pluginResult(call("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
     override suspend fun connectorSignIn(id: String, plugin: String) {
         check(call("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
+    }
+    override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {
+        check("fileSearch" in controls.value.features)
+        val o = call("session.findFiles", p("id" to id, "query" to query, "mode" to mode.wire, "cursor" to cursor, "limit" to 30))
+        val hits = requireNotNull(o["hits"] as? JsonArray).mapNotNull { item ->
+            val path = item["path"].str() ?: return@mapNotNull null
+            if (path.length > 4096 || path.split('/').any { runCatching { childPath("", it) }.isFailure }) return@mapNotNull null
+            FolderHit(path, item["folder"].bool() == true, item["line"].long()?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt(),
+                item["text"].str()?.let(clean))
+        }
+        return FileSearchPage(hits, o["cut"].bool() == true, o["next"].str())
+    }
+    override suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile {
+        check("libraryCreate" in controls.value.features)
+        val o = call("library.create", p("name" to name, "extension" to kind.extension))
+        return CreatedFile(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())))
     }
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
