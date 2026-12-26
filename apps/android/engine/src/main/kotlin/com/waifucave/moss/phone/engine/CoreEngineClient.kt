@@ -1571,9 +1571,9 @@ class CoreEngineClient(
             is FileAt.Library -> c().libraryPiece(at.id, from)
         }.let { FilePiece(it.size.toLong(), it.bytes, it.next?.toLong()) }
     }
-    override suspend fun library(query: String, cursor: String?): LibraryPage = io {
-        val page = c().libraryList(query, cursor)
-        LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.attached, it.own, it.kept) }, page.next, page.asking)
+    override suspend fun library(ask: LibraryAsk, cursor: String?): LibraryPage = io {
+        val page = c().libraryList(com.waifucave.moss.phonecore.LibraryAsk(ask.words, ask.kinds, ask.by?.name, ask.bot, ask.sort.name.takeIf { ask.sort != LibraryAsk.Sort.newest }), cursor)
+        LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.session, it.chat, it.bot, it.attached, it.own, it.kept) }, page.next, page.asking)
     }
     override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }
     override suspend fun removeFromLibrary(files: List<String>): Unit = io { c().libraryRemove(files) }

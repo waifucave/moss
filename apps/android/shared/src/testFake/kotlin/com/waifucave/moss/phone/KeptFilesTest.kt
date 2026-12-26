@@ -313,5 +313,11 @@ class KeptFilesTest {
         model.query = "budget"
         model.load()
         assertEquals(listOf("Budget 2027.xlsx"), model.items.map { it.name })
+        // Whose, a kind, one bot's and the order are asked of the environment.
+        suspend fun names(ask: com.waifucave.moss.phone.model.LibraryAsk): List<String> { model.ask = ask; model.load(); return model.items.map { it.name } }
+        val by = com.waifucave.moss.phone.model.LibraryAsk.By.entries.associateWith { names(com.waifucave.moss.phone.model.LibraryAsk(by = it)) }
+        assertEquals(listOf(listOf("Photos.zip"), listOf("Budget 2027.xlsx", "Walkthrough.mp4", "Notes from the call.md"), listOf("Harbour.jpg")), by.values.toList())
+        assertEquals(listOf("Budget 2027.xlsx"), names(com.waifucave.moss.phone.model.LibraryAsk(kinds = listOf("sheet"))))
+        assertEquals(listOf("Harbour.jpg", "Photos.zip"), names(com.waifucave.moss.phone.model.LibraryAsk(bot = "alpha", sort = com.waifucave.moss.phone.model.LibraryAsk.Sort.name)))
     }
 }
