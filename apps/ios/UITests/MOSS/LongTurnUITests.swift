@@ -28,9 +28,11 @@ final class LongTurnUITests: XCTestCase {
         XCTAssertTrue(message(129).isHittable, "still in sight after it was read again")
         XCTAssertFalse(start.exists)
 
-        let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"]
-        for _ in 0..<15 where !(button.exists && button.isHittable) { page.swipeDown(velocity: .fast) }
-        XCTAssertTrue(button.isHittable, "the button is at the top")
+        let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"], top = app.descendants(matching: .any)["bot-top"].firstMatch
+        // Clear of the bar with the bot's name, which takes the press while the button is still behind it (as in LongConversationUITests).
+        func clear() -> Bool { button.exists && button.frame.midY - 8 > top.frame.maxY + 14 }
+        for _ in 0..<15 where !clear() { page.swipeDown(velocity: .fast) }
+        XCTAssertTrue(clear(), "the button is at the top: \(button.frame) under \(top.frame)")
         XCTAssertTrue(message(70).exists, "the page begins here")
         XCTAssertFalse(message(69).exists)
         button.tap()
