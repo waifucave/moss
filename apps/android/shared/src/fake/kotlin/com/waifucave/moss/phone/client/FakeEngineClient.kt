@@ -999,7 +999,7 @@ class FakeEngineClient(
 
     // Sending
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = send(session, text, clientMessageId, images, files, null)
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = send(session, text, clientMessageId, images, files, null, null)
     /** (The sample's messages are named by their own `id`.) */
     private fun at(session: String, message: String) = conversations[session]?.firstOrNull { it.message == message || it.id == message }
     val reacted = mutableListOf<List<String?>>()

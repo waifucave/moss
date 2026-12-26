@@ -257,7 +257,8 @@ final class DeliveryTests: XCTestCase {
         let went = await m.send()
         XCTAssertTrue(went)
         XCTAssertNil(m.answeringOn)
-        var answer = try XCTUnwrap(try await c.thread(session: s, message: "r1").messages.last)
+        let sent = try await c.thread(session: s, message: "r1").messages.last
+        var answer = try XCTUnwrap(sent)
         XCTAssertEqual(answer.repliedOn, on)
         answer.message = answer.id
         m.apply(.message(subject: s, answer))
