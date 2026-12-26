@@ -37,15 +37,14 @@ describe("a terminal in the person's own shell", () => {
   });
 
   for (const level of ["ask-risky", "accept-edits"] as const) {
-    // (Where bots keep their sandbox at this level, it is told that this is outside of it.)
-    for (const [os, told, said] of [["macos", { open: true }, "in a terminal tab the user sees"], ["windows", { unsandboxed: true }, "outside the sandbox"]] as const) {
+    for (const os of ["macos", "windows"] as const) {
       test(`${level} on ${os}: the reviewer's yes runs it, and it was told of the terminal tab`, async () => {
         const j = at(level, "safe", FACTS, os);
         expect((await j.open()).allowed).toBe(true);
         expect(await j.card).toBeUndefined();
         const input = reviewInputOf(j.reviewed[0]!);
-        expect(input).toMatchObject({ class: "bash", command: LINE, ...told, cwd: "/work/shop" });
-        expect((input as { justification: string }).justification).toContain(said);
+        expect(input).toMatchObject({ class: "bash", command: LINE, open: true, cwd: "/work/shop" });
+        expect((input as { justification: string }).justification).toContain("in a terminal tab the user sees");
       });
     }
     for (const verdict of ["risky", "unavailable"] as const) {

@@ -47,6 +47,9 @@ function server(era: "older" | "current", pages = true) {
             written.push(String(params.name));
             return say({ result: { content: [{ type: "text", text: "created #1" }] } });
           }
+          // (Asked for what a page needs, when the page says nothing of it itself.)
+          if (m.method === "resources/list") return say({ result: { resources: ui && pages ? [{ uri: "ui://issues/write", name: "Issue form" }] : [] } });
+          if (m.id !== undefined) return say({ error: { code: -32601, message: "Method not found" } });
         },
         onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
         close() { if (!closed) open--; closed = true; },

@@ -2,6 +2,8 @@
 // story at 1512 points whose name matches is opened alone at 1512 x 949 (a 14-inch MacBook's window under its menu bar), dark and light, and gives
 //   <out>/<theme>/<story>.png   at double pixels
 //   <out>/<theme>/<story>.json  every drawn element: where it stands (points from the window's corner) and the styles that differ from its parent's or a plain box's
+//   <out>/cut/<theme>/<story>.png  with MEASURE_CUT="x,y,width,height" (points from the window's corner; a y under 0 counts from its foot): that part of the
+//                               same window, still at double pixels, to lie beside a cut of the owner's at one scale
 // so a size is read from the page and not guessed from a picture. It checks nothing itself: what a size has to be is in the styles' tests.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -15,6 +17,8 @@ const [site, out, asked = "^screen/.*-1512$"] = process.argv.slice(2);
 // `800x640 ^screen/search$`: the same at another size, for how a window looks when it is small.
 const [, WIDTH, HEIGHT, pattern] = (/^(\d{3,4})x(\d{3,4}) (.*)$/.exec(asked) ?? ["", 1512, 949, asked]).map((x, i) => i === 1 || i === 2 ? Number(x) : x);
 const wanted = new RegExp(pattern);
+const cut = process.env.MEASURE_CUT ? process.env.MEASURE_CUT.split(",").map(Number) : undefined;
+if (cut && (cut.length !== 4 || cut.some((n) => !Number.isFinite(n)))) throw new Error(`measure.mjs: MEASURE_CUT is x,y,width,height, not ${process.env.MEASURE_CUT}`);
 
 /** Runs in the page: every element of the story that draws something, in the order of the document. */
 function read(id) {
@@ -110,6 +114,10 @@ for (const theme of ["dark", "light"]) {
       const name = id.replaceAll("/", "--");
       writeFileSync(join(out, theme, `${name}.json`), JSON.stringify(await page.evaluate(read, id)));
       await page.screenshot({ path: join(out, theme, `${name}.png`), clip: await frame.boundingBox(), caret: "hide", animations: "disabled" });
+      if (cut) {
+        const [x, y, width, height] = cut, at = await frame.boundingBox();
+        await page.screenshot({ path: join(out, "cut", theme, `${name}.png`), clip: { x: at.x + x, y: at.y + (y < 0 ? HEIGHT + y : y), width, height }, caret: "hide", animations: "disabled" });
+      }
       await done?.release?.();
     } catch (e) {
       problems.push(`${theme}/${id}: ${String(e).split("\n")[0]}`);

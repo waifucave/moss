@@ -5,8 +5,11 @@ public struct MessagePage: Hashable, Sendable {
     public var session: String
     public var messages: [ChatMessage]
     public var hasMore: Bool
-    public init(session: String, messages: [ChatMessage], hasMore: Bool = false) {
-        self.session = session; self.messages = messages; self.hasMore = hasMore
+    /// The stretch of the log it covers, its first and last place; `nil` where the client doesn't say.
+    public var low: Int64?
+    public var high: Int64?
+    public init(session: String, messages: [ChatMessage], hasMore: Bool = false, low: Int64? = nil, high: Int64? = nil) {
+        self.session = session; self.messages = messages; self.hasMore = hasMore; self.low = low; self.high = high
     }
 }
 
@@ -42,6 +45,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     /// `bot.conversation`: a page of the bot's one conversation, newest last.
     func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// The same, before the place `from` in the log (a page's `low`) where one is known, and read on back until it reaches the place `back`;
+    /// with none, until it holds a message, or the beginning.
+    func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage
     /// Read history for search without changing a transcript's live subscription or position.
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
@@ -69,6 +75,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func memberActivity(session: String) async throws -> String?
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// As `conversation`'s.
+    func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage
 
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
@@ -277,6 +285,8 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage { try await conversation(bot: bot, before: before, limit: limit) }
+    func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage { try await history(session: session, before: before, limit: limit) }
     var keepsReplies: Bool { false }
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {

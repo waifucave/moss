@@ -1041,7 +1041,7 @@ class FakeEngineClient(
     override suspend fun messageBox(session: String): MessageBox {
         val row = sessionList.firstOrNull { it.id == session }
         val box = boxSays ?: throw MessageBoxNotOffered()
-        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
+        return box.copy(sideChats = box.sideChats && row?.sideOf == null && (scenario != Scenario.branches || SampleData.backends.firstOrNull { it.id == row?.backend }?.sideChats == true), waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
     }
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
         if (boxSays == null || statusLines[session] == null) return send(session, text, clientMessageId, images, files)
@@ -1077,6 +1077,7 @@ class FakeEngineClient(
                 null
             }
             BoxAct.SideChat -> {
+                startRefusal?.let { throw EnvironmentRefused(it) }
                 val row = sessionList.first { it.id == session }
                 val chat = row.copy(id = "side${++nextSeq}", title = null, status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(), needsYou = null, level = "read-only", sideOf = session)
                 sessionList.add(chat)

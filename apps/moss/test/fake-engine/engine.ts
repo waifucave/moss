@@ -110,7 +110,7 @@ export interface FakeEngineOptions {
   longCard?: boolean;
   /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
   names?: Record<string, string>;
-  longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  longTalk?: { bot: string; messages: number; /** The calls of a turn since the last message, each a `tool_call` and its `tool_result`. */ calls?: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** While this file exists `models.list` answers `LONG_MODELS` (the renders' long-model scene: the page's own process writes it). */
   longModelsWhileFile?: string;
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
@@ -337,6 +337,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         events.push(i % 2 === 0
           ? { type: "user_message", seq: i + 1, sessionId: session, ts, threadId: "main", text: o.longTalk.text?.(i) ?? `Long message ${i + 1}`, clientName: "MOSS" }
           : { type: "assistant_message", seq: i + 1, sessionId: session, ts, threadId: "main", text: o.longTalk.text?.(i) ?? `Long message ${i + 1}` });
+      }
+      for (let i = 0; i < (o.longTalk.calls ?? 0); i++) {
+        const at = { sessionId: session, ts: Date.now(), threadId: "main", callId: `long_${i}` };
+        events.push({ type: "tool_call", seq: n + 2 * i + 1, ...at, name: "computer", argsJson: "{}" }, { type: "tool_result", seq: n + 2 * i + 2, ...at, output: "ok", isError: false });
       }
     }
     talk.set(v.id, events);

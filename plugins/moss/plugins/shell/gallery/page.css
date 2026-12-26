@@ -6,6 +6,9 @@ body {
   background: var(--gallery-page);
   color: var(--gallery-ink);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  /* As the app's base sheet draws letters (base-theme/theme.css): without it a Mac's stood heavier here than in the app. */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .g-page {

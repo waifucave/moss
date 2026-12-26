@@ -83,6 +83,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       chats-folders) test=testFolders ;;
       branch-list|branch-slash|branch-slash-off) ;;
       branch-*) test=testBranch ;;
+      side-ask-slash-off) ;;
+      side-ask-*) test=testSideAsk ;;
       nest-menu|nest-under|nest-put) test=testNest ;;
       nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
@@ -320,6 +322,10 @@ for AP in light dark; do
     for part in answer menu where made held refused; do shoot $AP code $CODE branch-$part; done
     shoot $AP code $CODE branch-slash -screen session -open c2 -scenario branches -draft /fo -focus
     shoot $AP code $CODE branch-slash-off -screen session -open c5 -scenario branches -draft /fo -focus
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testSideAsk(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for part in menu first held about begun list; do shoot $AP code $CODE side-ask-$part; done
+    shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then

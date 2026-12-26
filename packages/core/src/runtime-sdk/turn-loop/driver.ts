@@ -2111,7 +2111,7 @@ export class BotSessionDriver implements SessionDriver {
     // answers a harmless command at once and has the reviewer read any other.
     if (r.ask === undefined && this.#openNow() && this.#judgesNow()) {
       const at = (raw as { tool_cwd?: unknown }).tool_cwd;
-      if (name === "Bash" || name === "Monitor") {
+      if (name === "Bash" || name === "PowerShell" || name === "Monitor") {
         if (callId !== "" && typeof at === "string") { if (this.#commandCwd.size > 500) this.#commandCwd.clear(); this.#commandCwd.set(callId, at); }
         r = { ...r, ask: "MOSS looks at a command before it runs." };
       } else if (this.#fileFence !== undefined && fileToolFenceRefusal(name, writtenInput, this.#fileFence, this.#ctx.paths.scratch) !== undefined) {
