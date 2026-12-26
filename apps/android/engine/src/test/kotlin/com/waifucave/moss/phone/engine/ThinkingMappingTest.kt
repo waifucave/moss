@@ -28,6 +28,17 @@ class ThinkingMappingTest {
         }
     }
 
+    /** What a page is read back to: words and files, not a turn's work, a note or what only the bot is told. */
+    @Test fun aPageIsReadBackToWhatWasSaid() {
+        val user = ItemKind.User("Go on", null, null, null, emptyList())
+        assertEquals(true, Typed.isSaid(item(1, user), true))
+        assertEquals(true, Typed.isSaid(item(2, ItemKind.Assistant("Done.", emptyList())), true))
+        assertEquals(false, Typed.isSaid(item(3, ItemKind.Assistant(" ", emptyList())), true))
+        assertEquals("a routine's report is the person's to read", true, Typed.isSaid(item(3, ItemKind.Routine("Morning brief", "Ready", false)), true))
+        for (kind in listOf(ItemKind.Other("tool_call"), ItemKind.Other("tool_result"), thinking(false, "Looked"), ItemKind.TurnEnded("aborted"), ItemKind.MessageGone(true),
+            ItemKind.FromBot("luna", "For you"))) for (bot in listOf(true, false)) if (bot || kind !is ItemKind.FromBot) assertEquals("$kind", false, Typed.isSaid(item(4, kind), bot))
+    }
+
     @Test fun aLiveBlockAndItsCloseAreOneRow() {
         val live = Typed.message(item(7, thinking(true, "Reading the files")), false) { null }!!
         val closed = Typed.message(item(9, thinking(false, "Reading the files", "Let me read them.", truncated = true, durationMs = 6_200)), false) { null }!!

@@ -22,5 +22,60 @@ final class SideChatUITests: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 10))
         all.tap()
         XCTAssertTrue(app.buttons["side-chat-side1"].waitForExistence(timeout: 10))
+        // And has the box to begin another one.
+        XCTAssertTrue(app.descendants(matching: .any)["side-ask-field"].firstMatch.exists)
+    }
+
+    private func launch(_ session: String, draft: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", session, "-scenario", "branches", "-stillMotion"] + (draft.map { ["-draft", $0, "-focus"] } ?? [])
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["session-title"].firstMatch.waitForExistence(timeout: 30))
+        return app
+    }
+    private func ask(_ words: String, _ app: XCUIApplication) {
+        let field = app.descendants(matching: .any)["side-ask-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(words)
+        app.buttons["side-ask-send"].tap()
+    }
+
+    func testTheFirstOneIsBegunFromTheMenu() {
+        let app = launch("c2")
+        app.buttons["session-more"].tap()
+        let entry = app.buttons["Side chats"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        XCTAssertTrue(app.staticTexts["side-chat-hint"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["side-ask-send"].isEnabled)
+        ask("How long does it take?", app)
+        XCTAssertTrue(app.descendants(matching: .any)["You: How long does it take?"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["side-chats-back"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'side-chat-side'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testAnAnswerIsHeldAndAskedAbout() {
+        let app = launch("c2")
+        let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 20))
+        answer.press(forDuration: 1)
+        let about = app.buttons["Ask about this in a side chat"].firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 10))
+        about.tap()
+        let quoted = app.staticTexts["side-ask-about"]
+        XCTAssertTrue(quoted.waitForExistence(timeout: 10))
+        XCTAssertTrue(quoted.label.hasPrefix("Starting with profile."), quoted.label)
+        ask("Why that one?", app)
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: ' AND label CONTAINS 'Starting with profile.' AND label CONTAINS 'Why that one?'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    func testAnAgentThatCantHoldOneSaysSo() {
+        let app = launch("c5", draft: "/bt")
+        let row = app.buttons["command-btw"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertFalse(row.isEnabled)
+        XCTAssertEqual(row.value as? String, "Gemini can't hold a side chat yet.")
     }
 }

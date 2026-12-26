@@ -1027,13 +1027,19 @@
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
 }
 
 .cl-sidebar__account-names > .cl-sidebar-icon {
-  margin-left: auto;
+  align-self: center;
+  margin: 0 2px 0 auto;
   color: var(--moss-color-text-muted);
+}
+
+/* Small, with a pen of one point: the least a sign in the window has. */
+.cl-sidebar__account-names > .cl-sidebar-icon path {
+  stroke-width: 2.3;
 }
 
 .cl-sidebar__account-names > .cl-sidebar__title {
@@ -1049,6 +1055,13 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   white-space: nowrap;
+  word-spacing: 1px;
+}
+
+/* The plan's word stays whole: in a narrow sidebar the person's name fades before it. */
+.cl-sidebar__account-plan {
+  flex: none;
+  max-width: 100%;
 }
 
 /* What is used of the plan: a ring of 14 that fills, in the attention colour near its end. */

@@ -1323,6 +1323,9 @@ pub struct AgentBackend {
     /// copy its conversation, or this core doesn't know the value.
     #[uniffi(default = None)]
     pub branches: Option<String>,
+    /// It can hold a side chat beside a session (`AgentBackendView.sideChats`).
+    #[uniffi(default = false)]
+    pub side_chats: bool,
 }
 
 pub fn backend(v: &Value) -> Option<AgentBackend> {
@@ -1335,6 +1338,7 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
         user_startable: boolean(v, "userStartable").unwrap_or(false),
         can_orchestrate: boolean(v, "canOrchestrate") == Some(true) && boolean(v, "userStartable") == Some(true),
         branches: raw_str(v, "branches").filter(|b| matches!(*b, "answer" | "end")).map(str::to_string),
+        side_chats: boolean(v, "sideChats") == Some(true),
         computers: arr(v, "computers")
             .iter()
             .filter_map(|c| {

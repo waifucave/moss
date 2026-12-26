@@ -350,7 +350,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer, ...(talk?.session === s.id ? { talks: true as const } : {}),
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
-      ...(s.waiting?.app !== undefined && (s.status === "idle" || s.status === "ready") ? { waitsFor: s.waiting.app } : {}),
+      ...(s.waiting?.app !== undefined && (s.status === "idle" || s.status === "ready") ? { waitsFor: s.waiting.app, ...(s.waiting.locked === true ? { waitsLocked: true as const } : {}) } : {}),
       ...(s.transcript !== undefined ? { transcript: s.transcript } : {}),
       ...(level !== undefined ? { level: (s.chat !== undefined ? CHAT_LEVEL_WORDS : LEVEL_WORDS)[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.chat !== undefined ? { chat: true as const, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) } : {}),

@@ -1,7 +1,7 @@
 import Foundation
 import MossEngineClient
 import MossEngineCore
-import MossPhoneKit
+@testable import MossPhoneKit
 import OSLog
 import Security
 import SwiftUI
@@ -103,6 +103,70 @@ class EngineFlowTests: XCTestCase {
             print("IW receipt data \(encoded.dropFirst(offset).prefix(220))")
         }
         print("IW receipt end \(name)")
+    }
+
+    /// A side chat begun about an answer, on the real engine: it carries the answer's words over the question and is answered, and the session
+    /// it stands beside has nothing of it. `cannot`: a session whose agent can't hold one. (The menu of a held answer is a finger's: the fake
+    /// build's `SideChatUITests` presses it; this begins what it opens.)
+    @MainActor
+    private func asksBeside(in folder: String, on environment: String, cannot: String, client: any EngineClient) async throws {
+        func row(_ id: String) async -> SessionRow? { try? await client.sessions().first { $0.id == id } }
+        func said(_ id: String) async -> [ChatMessage] { ((try? await client.history(session: id, before: nil, limit: 60))?.messages ?? []).filter { $0.role == .user || $0.role == .agent } }
+        func shown(_ id: String) async throws -> ConversationModel {
+            let found = await row(id)
+            let model = ConversationModel(source: .session(try XCTUnwrap(found)), client: client)
+            model.opensSessions = true
+            await model.load()
+            await model.loadComposer()
+            try await eventually("what the agent can do") { model.box != nil && model.agent != nil }
+            return model
+        }
+        let id = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: folder))
+        try await client.send(session: id, text: "Which file first?", clientMessageId: UUID().uuidString, images: [], files: [])
+        try await eventually("the answer to ask about", seconds: 60) {
+            let there = await said(id), now = await row(id)
+            return there.contains { $0.role == .agent } && now?.status == .idle
+        }
+        let session = try await shown(id)
+        XCTAssertTrue(session.asksBeside)
+        let answer = try XCTUnwrap(session.messages.last { $0.role == .agent })
+        let before = await said(id)
+
+        let ask = SideAsk(session: id, about: answer.text, client: client)
+        ask.draft = "Why that one?"
+        let begun = await ask.send()
+        let chat = try XCTUnwrap(begun?.chat, ask.note ?? "")
+        XCTAssertNil(begun?.unsent, "the question went")
+        try await eventually("the side chat in the list") { await row(chat)?.sideOf == id }
+        try await eventually("its answer", seconds: 60) {
+            let there = await said(chat), now = await row(chat)
+            return there.contains { $0.role == .agent } && now?.status == .idle
+        }
+        let inChat = await said(chat)
+        XCTAssertEqual(inChat.map(\.role), [.user, .agent])
+        XCTAssertEqual(inChat.first?.text, "\u{201c}\(answer.text)\u{201d}\n\nWhy that one?")
+        XCTAssertEqual(inChat.last?.text, "Coding reply")
+        let after = await said(id)
+        XCTAssertEqual(after.map(\.id), before.map(\.id), "the session has nothing of it")
+        let sessions = SessionsListModel(client: client)
+        await sessions.load()
+        XCTAssertEqual(sessions.beside.of(id).map(\.id), [chat])
+        XCTAssertFalse(sessions.sessions.contains { $0.id == chat }, "it is its session's, never one of the list")
+        print("IW side chat: begun about an answer, its words quoted, answered; the session has nothing of it")
+
+        let other = try await shown(cannot)
+        let name = try XCTUnwrap(other.agent?.name)
+        XCTAssertFalse(other.asksBeside)
+        XCTAssertEqual(other.commands.first { $0.name == "btw" }?.off, SideAsk.off(name))
+        let refused = SideAsk(session: cannot, about: nil, client: client)
+        refused.draft = "Why that one?"
+        let none = await refused.send()
+        XCTAssertNil(none)
+        XCTAssertEqual(refused.note, "\(name) can't hold a side chat.", "the engine's own words")
+        XCTAssertEqual(refused.draft, "Why that one?")
+        await sessions.load()
+        XCTAssertEqual(sessions.beside.of(cannot).count, 0)
+        print("IW side chat: refused for an agent that can't hold one")
     }
 
     /// A chat on the real engine: a folder given and taken back, a message written anew beside what was said, and the chat moved to another
@@ -488,6 +552,7 @@ class EngineFlowTests: XCTestCase {
             let withChat = try await client.sessions()
             XCTAssertEqual(withChat.first { $0.id == chatID }?.chat, true)
             try await chatGoesFurther(chatID, client: client, harness: harness)
+            try await asksBeside(in: folder, on: environment, cannot: sid, client: client)
             let agents = try await client.backends()
             XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
             let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,

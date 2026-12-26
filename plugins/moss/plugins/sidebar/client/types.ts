@@ -135,6 +135,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** `waitsFor` is an environment whose screen the person has to unlock. */
+  waitsLocked?: true;
   /** The person speaks with it aloud now. */
   talks?: true;
 }
@@ -165,7 +167,7 @@ export interface SidebarProject {
 /** Who is signed in to this app, at the bottom of the sidebar. */
 export interface SidebarAccount {
   name: string;
-  /** A second word: the plan, or the computer. */
+  /** A second word where no plan's name is known: the computer. */
   detail?: string;
 }
 
@@ -283,6 +285,9 @@ export type AppUpdate =
 
 /** One window of one of the person's own plans, as its app told MOSS. */
 export interface PlanUse {
+  /** The app the plan was read from; it stands for the plan's name where the app says none. */
+  source?: string;
+  plan?: string;
   usedPercent: number;
   resetsAt?: number;
 }

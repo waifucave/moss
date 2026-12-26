@@ -1,4 +1,4 @@
-import { fullest, planLine } from "../client/AccountMenu";
+import { fullest, planLine, planName } from "../client/AccountMenu";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
@@ -100,6 +100,16 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     expect(onOpenUsage).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
     expect(screen.getByRole("menuitem", { name: /Usage/ }).textContent).toBe("Usage43%");
+  });
+
+  test("beside the name stands the plan the ring is of; the environment's name only where no plan is known", () => {
+    const words = () => document.querySelector(".cl-sidebar__account-names")!.textContent;
+    setup({ account: { name: "Sam", detail: "Studio" }, plan: { source: "codex", plan: "pro", usedPercent: 43 }, onOpenUsage: () => undefined });
+    expect(words()).toBe("Sam· Pro");
+    cleanup();
+    setup({ account: { name: "Sam", detail: "Studio" }, plan: { source: "codex", plan: "codex", usedPercent: 43 }, onOpenUsage: () => undefined });
+    expect(words()).toBe("Sam· Studio");
+    expect([planName(undefined), planName({ usedPercent: 1 }), planName({ source: "a", plan: "Max 20x", usedPercent: 1 })]).toEqual([undefined, undefined, "Max 20x"]);
   });
 
   test("the fullest window that still runs is the one shown", () => {

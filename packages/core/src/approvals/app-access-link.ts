@@ -13,15 +13,18 @@
 // * **A browser that can't be used there** (browser-choice.ts) shows its card here in the same way (`access.offer`, closed with
 //   `access.unoffer`); the person's choice goes back (`access.chose`) and is carried out there. `access.word` is what the
 //   conversation hears later, in this environment's own words. Only where both ends name `LINK_FEATURE_BROWSER_CHOICE`.
+// * **A screen that is locked there** (screen-lock.ts): the conversation shows here that it waits, and hears here that it is unlocked (`access.lock`).
+//   Only where both ends name `LINK_FEATURE_SCREEN_LOCK`.
 // * Both ends name `LINK_FEATURE_APP_ACCESS`; with an older one on either end both keep the cards they had. Only the person's own
 //   paired environments are heard, as for every other link method (`mayCall`).
 import { z } from "zod";
-import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
 import type { MossApprovalBroker } from "./broker";
 import { BLOCKED_WHYS, BROWSER_CHOICES, BROWSER_WORDS, CONNECT_WHYS, blockedRequest, calledApp, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
+import { unlockedLine } from "./screen-lock";
 
 /** How many unsent messages are held for an environment that is away; the oldest goes first. */
 const OWED_MAX = 200;
@@ -39,6 +42,7 @@ const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1)
 const UnofferParams = z.object({ ask: Ask });
 const ChoseParams = z.object({ ask: Ask, session: Session, choice: z.enum(BROWSER_CHOICES).nullable() });
 const WordParams = z.object({ session: Session, what: z.enum(BROWSER_WORDS), id: z.string().min(1).max(512), name: z.string().max(512) });
+const LockParams = z.object({ session: Session, waits: z.boolean(), unlocked: z.boolean().optional() });
 const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
 const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
 const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
@@ -73,6 +77,8 @@ export interface AccessLinkOptions {
   tell(session: string, text: string): void;
   /** A conversation here waits for the person to stop using an app elsewhere, or no longer. */
   waits?(session: string, app: string | undefined): void;
+  /** A conversation here waits for the person to unlock that environment, or no longer. */
+  waitsForUnlock?(session: string, computer: string | undefined): void;
   log?(line: string): void;
 }
 
@@ -146,6 +152,12 @@ export class AccessLink {
       }
       o.tell(p.session, browserWord(p.what, `${toldName(p.id, p.name)} on ${o.nameOf(from) ?? "that environment"}`));
     });
+    serve("access.lock", LockParams, (p, from) => {
+      this.#conversation(p.session);
+      const there = o.nameOf(from) ?? "That environment";
+      o.waitsForUnlock?.(p.session, p.waits ? there : undefined);
+      if (!p.waits && p.unlocked === true) o.tell(p.session, unlockedLine(there));
+    });
     serve("access.answer", AnswerParams, (p, from) => {
       const session = peerSession(from, p.session);
       if (p.choice === null) { o.access.dropped(session, p.ask); return { open: false, tell: false }; }
@@ -201,6 +213,9 @@ export class AccessLink {
           offer: async (q) => { await this.#request(device, "access.offer", { ...q, session }); },
           unoffer: (ask) => void this.#send(device, "access.unoffer", { ask }),
           word: (what, id, name) => void this.#send(device, "access.word", { session, what, id, name }),
+        } : {}),
+        ...((this.#o.features(device) ?? []).includes(LINK_FEATURE_SCREEN_LOCK) ? {
+          lock: (waits, really) => void this.#send(device, "access.lock", { session, waits, ...(really === true ? { unlocked: true } : {}) }),
         } : {}),
       },
     };

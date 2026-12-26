@@ -85,7 +85,8 @@ These are open to a paired phone today and were not changed by the later doors:
   `session.send`). They are told (`session.list`, `session_changed`, each with `sideOf`) only to an app whose hello names the feature
   `side-chats`: the app shows them under their session, and that session's row says when one needs the person. An app that doesn't name it is told
   of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
-  choose. Beginning one is a phone's too
+  choose. Beginning one is a phone's too, from the
+  session's menu, about an answer that is held (its words quoted over the question) or with `/btw`: the chat is made as the first question is sent
   (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
   sending an answer on to the session, stay on the person's computers.
 - Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a

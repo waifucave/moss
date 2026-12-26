@@ -56,6 +56,10 @@ on:
         description: "Only the measured windows: a regex on the stories' ids (for example ^screen/look-), each drawn at 1512 x 949 on a Mac (or at a size before it: 800x640 ^screen/search$), dark and light, with every element's place and styles"
         type: string
         default: ""
+      measure_cut:
+        description: "With measure: also this part of each window at double pixels, as x,y,width,height in points (a y under 0 counts from the foot; 0,-104,324,104 is the sidebar's foot)"
+        type: string
+        default: ""
       stories:
         description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
         type: string
@@ -457,6 +461,7 @@ jobs:
         env:
           MEASURE: ${{ inputs.measure }}
           MEASURE_PART: ${{ matrix.part }}/4
+          MEASURE_CUT: ${{ inputs.measure_cut }}
         run: |
           bun gallery/build.ts "$RUNNER_TEMP/site"
           node node_modules/playwright/cli.js install chromium
@@ -469,7 +474,8 @@ jobs:
             echo "@@JSON $f"; gzip -9c "$f" | base64 | tr -d '\n' | fold -w 3000 | sed 's/^/@@J /'; echo; echo "@@ENDJSON $f"
           done
           for f in */*.png; do sips --resampleWidth 2000 "$f" >/dev/null; done
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/measured" "measured-${{ matrix.part }}"
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/measured" "measured-${{ matrix.part }}" '^(dark|light)/'
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/measured/cut" "measured-cut-${{ matrix.part }}"
       - name: Fail the job when a story wasn't drawn
         if: ${{ always() }}
         env:

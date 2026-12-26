@@ -170,6 +170,11 @@ val PICTURES = listOf(
     Picture("code-branch-refused", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c4").still(), press = "branch-refused"),
     code("branch-slash", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2", composer = FakeComposer("/fo", focus = true))),
     code("branch-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/fo", focus = true))),
+    Picture("code-side-ask-first", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "side-ask-first"),
+    Picture("code-side-ask-held", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-held"),
+    Picture("code-side-ask-about", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "side-ask-about"),
+    Picture("code-side-ask-begun", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "side-ask-begun"),
+    code("side-ask-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/bt", focus = true))),
     code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
     Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
     Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
@@ -748,6 +753,24 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("(branch)", substring = true).fetchSemanticsNodes().isNotEmpty() }
                         // In the list it stands under the session it goes on from.
                         compose.onNodeWithContentDescription("Open the side panel").performClick()
+                    }
+                }
+                "side-ask-first" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Side chats").fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithText("Side chats").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("side-ask-field")).fetchSemanticsNodes().isNotEmpty() }
+                }
+                "side-ask-about", "side-ask-begun" -> {
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("branch-answer")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithTag("transcript-c2#10", useUnmergedTree = true).performTouchInput { longClick() }
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Ask about this in a side chat").fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithText("Ask about this in a side chat").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("side-ask-field")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithTag("side-ask-field").performTextInput("Why that one first?")
+                    if (it == "side-ask-begun") {
+                        compose.onNodeWithTag("side-ask-send").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Why that one first?", substring = true)).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
                 "nest-menu", "nest-under" -> {

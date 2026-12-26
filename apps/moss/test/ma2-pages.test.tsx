@@ -65,7 +65,7 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
   const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
@@ -1366,6 +1366,23 @@ const { BotList } = await import("../src/window/list/BotList");
 const click = async (el: Element | null | undefined): Promise<void> => { await act(async () => { fireEvent.click(el!); }); };
 
 describe("a long conversation", () => {
+  test("a turn that has called 1,500 tools since the last message leaves the messages before it in sight, and reading further back works", async () => {
+    const { engine } = await setup({ longTalk: { bot: "juniper", messages: 150, calls: 1_500 } });
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    const log = () => r.container.querySelector(".messages") as HTMLElement;
+    const texts = () => [...r.container.querySelectorAll("[data-bubble]")].map((b) => b.textContent);
+    await until(() => texts().length > 0);
+    // Nothing stands there without a message first: the page is drawn once it has one.
+    expect(texts().at(-1)).toBe("Long message 150");
+    expect(texts()[0]).toBe("Long message 51");
+    expect(log().dataset.older).not.toBe("start");
+    await act(async () => { fireEvent.scroll(log()); });
+    await until(() => texts().length === 150);
+    expect(texts()[0]).toBe("Long message 1");
+    r.unmount();
+  });
+
   test("scrolling up reads the pages before from the engine, oldest last, each message once, to the start", async () => {
     const { e, engine } = await setup({ longTalk: { bot: "juniper", messages: 2_000 } });
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;

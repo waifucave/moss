@@ -12,6 +12,12 @@ export function fullest(readings: readonly PlanUse[], now: number): PlanUse | un
   return readings.filter((r) => r.resetsAt === undefined || r.resetsAt > now).sort((a, b) => b.usedPercent - a.usedPercent)[0];
 }
 
+/** The plan's name, as the account row says it; none where its app named only itself. */
+export function planName(use: PlanUse | undefined): string | undefined {
+  const name = use?.plan?.trim() ?? "";
+  return name === "" || name.toLowerCase() === use?.source?.toLowerCase() ? undefined : name[0]!.toUpperCase() + name.slice(1);
+}
+
 /** `43% · resets Thu`; within a day, the hour. */
 export function planLine(use: PlanUse, now: number): string {
   const pct = `${Math.round(use.usedPercent)}%`;

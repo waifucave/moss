@@ -4,7 +4,11 @@ import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.flow.Flow
 
 /** A page of one conversation's messages, oldest first (`bot.conversation`, `session.history`). */
-data class MessagePage(val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false)
+data class MessagePage(
+    val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false,
+    /** The stretch of the log it covers, its first and last place; `null` where the client doesn't say. */
+    val low: Long? = null, val high: Long? = null,
+)
 
 /**
  * What the phone's screens need from the engine: the same calls, names and labels as the iPhone's `EngineClient` protocol, so
@@ -68,6 +72,11 @@ interface EngineClient {
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */
     suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage
+    /**
+     * The same, before the place [from] in the log (a page's `low`) where one is known, and read on back until it reaches the place [back]; with
+     * none, until it holds a message, or the beginning.
+     */
+    suspend fun conversation(bot: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = conversation(bot, before, limit)
     /** `bot.markRead`. */
     suspend fun markRead(bot: String)
     /** The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more. */
@@ -93,6 +102,8 @@ interface EngineClient {
     suspend fun sessions(): List<SessionRow>
     /** `session.history`. */
     suspend fun history(session: String, before: Long?, limit: Int): MessagePage
+    /** As [conversation]'s. */
+    suspend fun history(session: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = history(session, before, limit)
 
     /** `session.send` with a `UserMessageInput` (the client id makes a resend one message). */
     suspend fun send(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList())

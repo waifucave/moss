@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { REACTION_SETTLES_MS } from "../../../sessions/durable-host";
 import { removeTemps } from "../../tests/fixtures";
+import { NO_HOOKS } from "../../../runtime-sdk/turn-loop/hooks";
 import { NEW_WAY } from "../lines";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
@@ -96,6 +97,23 @@ describe("a bot's own thread", () => {
     expect(bubbles.map((e) => String(e["text"]).trim())).toEqual(["Soup it is.", "With \"good\" bread \u{1F35E}, and a caf\u00e9 after."]);
     expect(bubbles.map((e) => e["first"])).toEqual([true, false]);
     expect(said(t)).toEqual(["person: what should I cook?", `bot: ${text}`]);
+    await t.close();
+  });
+
+  test("its paragraphs and line breaks arrive as written: past a plugin's hook, with a files block taken out, and in a correction", async () => {
+    const heard: string[] = [];
+    const t = await talk({ deps: { hooks: { ...NO_HOOKS, rewritesReplies: () => true, messageOut: async (_s, text) => { heard.push(text); return text.replace("Porto", "Lisbon"); } } } });
+    await t.tell("the trip?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const plan = '```moss-bot\n{"type":"files","items":["/nowhere/plan.pdf"]}\n```';
+    const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
+    const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
+    expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
+    expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
+    await t.model.call("EditMessage", { message: id, text: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
+    expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
+    t.model.ends();
+    await t.turnOver(1);
     await t.close();
   });
 

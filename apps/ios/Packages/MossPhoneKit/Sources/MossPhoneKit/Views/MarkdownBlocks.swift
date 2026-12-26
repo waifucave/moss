@@ -247,7 +247,7 @@ extension Markdown {
     static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
         var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
         var before: Kind?
-        func flush() { if !run.isEmpty { out.append(.words(run)) }; run = []; before = nil }
+        func flush() { if !run.isEmpty { out.append(.words(run.map(keepingLines))) }; run = []; before = nil }
         for each in blocks {
             var b = each
             let top = b.quoteDepth == 0 && b.listDepth == 0
@@ -273,6 +273,19 @@ extension Markdown {
         }
         flush()
         return out
+    }
+
+    /// A line of its own stays one, as someone texting breaks it: the parser reads a single line break in a paragraph as a space (and marks it).
+    static func keepingLines(_ b: MarkdownBlock) -> MarkdownBlock {
+        guard b.row == nil, b.text.runs.contains(where: { $0.inlinePresentationIntent?.contains(.softBreak) == true }) else { return b }
+        var b = b, text = AttributedString()
+        for run in b.text.runs {
+            var part = AttributedString(b.text[run.range])
+            if run.inlinePresentationIntent?.contains(.softBreak) == true { part = AttributedString("\n", attributes: run.attributes); part.inlinePresentationIntent = nil }
+            text.append(part)
+        }
+        b.text = text
+        return b
     }
 
     /// Whether a block is an `openui-lang` fence (exactly that tag).

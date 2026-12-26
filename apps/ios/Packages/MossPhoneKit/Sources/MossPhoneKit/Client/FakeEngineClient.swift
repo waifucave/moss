@@ -35,6 +35,8 @@ public actor FakeEngineClient: EngineClient {
         case botSteps
         /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
         case botStepsLong
+        /// 130 numbered messages, then a turn of 300 calls that goes on, over an engine that pages by events (`-scenario longTurn`).
+        case longTurn
         /// A step that stands for ten seconds, the next one, and the answer in the middle of its words.
         case botStepStands
         /// Not paired yet.
@@ -382,6 +384,12 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .longTurn:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            statusLines["s_alpha"] = "Alpha is thinking"
+            let now = Self.wall()
+            logs["s_alpha"] = (0..<130).map { ChatMessage(id: "s_alpha#\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "Message \($0).", at: now - Int64(4_000 - $0) * 1000) } + Self.calls(300)
         case .botSteps, .botStepsLong, .botStepStands:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -981,7 +989,48 @@ public actor FakeEngineClient: EngineClient {
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
+    /// A session's log as an engine keeps it, by its places: a message, or what the person isn't shown (`nil`). A page of it is so many of these.
+    private var logs: [String: [ChatMessage?]] = [:]
+    /// Where each page of a log was read from (`nil`: the newest).
+    public private(set) var logReads: [Int64?] = []
+    private var worksOn = false
+    /// A turn's calls: of each one what it thought, the call and its result.
+    public static func calls(_ n: Int) -> [ChatMessage?] { Array(repeating: nil, count: n * 3) }
+    public func setLog(_ session: String, _ rows: [ChatMessage?]) { logs[session] = rows }
+    public func appendLog(_ session: String, _ rows: [ChatMessage?]) { logs[session, default: []] += rows }
+    public func clearLogReads() { logReads = [] }
+
+    public func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
+        guard let b = botList.first(where: { $0.id == bot }), logs[b.mainSession] != nil else { return try await conversation(bot: bot, before: before, limit: limit) }
+        return try await logPage(b.mainSession, before: before, limit: limit, from: from, back: back)
+    }
+    public func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
+        guard logs[session] != nil else { return try await history(session: session, before: before, limit: limit) }
+        return try await logPage(session, before: before, limit: limit, from: from, back: back)
+    }
+    private func logPage(_ session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
+        let said = { (m: ChatMessage?) in m.map { [.user, .bot, .agent].contains($0.role) && !$0.takenBack } ?? false }
+        let read = try await PageReach.read(from: before == nil ? nil : from, back: back, said: said, drawn: { $0 != nil }) { at in
+            try await maybeFail()
+            logReads.append(at)
+            let rows = logs[session] ?? [], end = min(at.map { Int($0) } ?? rows.count, rows.count), start = max(0, end - limit)
+            return PageReach.Read(items: (start..<end).map { (UInt64($0), rows[$0]) }, hasMore: start > 0)
+        }
+        if holdsPage { await withCheckedContinuation { heldPage = $0; pageAwaited?.resume(); pageAwaited = nil } }
+        if scenario == .longTurn, !worksOn {
+            worksOn = true
+            // The turn goes on, and the phone misses some of what it is told: the conversation is read again and again.
+            Task { while true { try? await Task.sleep(for: .seconds(3)); await self.longTurnGoesOn(session) } }
+        }
+        return MessagePage(session: session, messages: read.items.compactMap(\.item), hasMore: read.hasMore, low: read.low, high: read.high)
+    }
+    private func longTurnGoesOn(_ session: String) {
+        appendLog(session, Self.calls(30))
+        emit(.eventsMissed)
+    }
+
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
+        if let b = botList.first(where: { $0.id == bot }), logs[b.mainSession] != nil { return try await logPage(b.mainSession, before: before, limit: limit, from: nil, back: nil) }
         try await maybeFail()
         guard let b = botList.first(where: { $0.id == bot }) else { throw Failure("no such bot") }
         let read = page(b.mainSession, before: before, limit: limit)
@@ -1234,7 +1283,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func messageBox(session: String) async throws -> MessageBox {
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
-        box.sideChats = box.sideChats && row.sideOf == nil
+        box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
         if row.kind == "coding", row.sideOf == nil { box.folders = addedFolders[session] ?? [] }
         return box
@@ -1273,6 +1322,7 @@ public actor FakeEngineClient: EngineClient {
             if on { addedFolders[session, default: []].append(path) }
             return nil
         case .sideChat:
+            if let refusal { throw EnvironmentRefused(words: refusal) }
             nextSeq += 1
             let id = "side\(nextSeq)", row = sessionList.first { $0.id == session }
             let chat = SessionRow(id: id, computer: row?.computer ?? SampleData.computerName, status: .idle, startedAt: clock(), updatedAt: clock(),
@@ -1728,7 +1778,7 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
-        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches) }
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches, sideChats: $0.sideChats) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {
         try await maybeFail()

@@ -280,12 +280,13 @@ data class ChatMessage(
     fun corrected(words: String): ChatMessage = if (text.isEmpty() && files.isNotEmpty()) copy(replyCaption = words, edited = true) else copy(text = words, edited = true)
 
     companion object {
+        /** What another bot or a session wrote to it: only the bot is told. */
         fun report(id: String, title: String, text: String, at: Long) =
-            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true, forBot = true)
 
         fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
             val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
-            return report(id, title, text.ifBlank { "No result was returned." }, at)
+            return report(id, title, text.ifBlank { "No result was returned." }, at).copy(forBot = false)
         }
 
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -676,7 +677,8 @@ class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
 data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false,
-    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null)
+    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null,
+    /** It can hold a side chat beside a session. */ val sideChats: Boolean = false)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(

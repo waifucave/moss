@@ -21,12 +21,13 @@ The helper is only ever started as the executable of the app (`Contents/MacOS/mo
 
 `ready` says whether the process is its own responsible process (`responsible`). Where the system does not have the lookup it answers false.
 
-On a Mac the same program has three more ways to start, each a process of its own:
+On a Mac the same program has more ways to start, each a process of its own:
 
 - `--grants` prints one `permissions` event as a line of JSON and ends. It never prompts. A process that was already running when Screen Recording was switched on goes on reading it as off, so the engine asks a new one.
 - `--ask screen` and `--ask control` ask macOS for the one permission and end; macOS's question stays by itself. Only the permission window starts them.
 - `Contents/Helpers/moss-guide` is that window, a program of its own with its own identifier: the small window beside System Settings that the person's own press on Allow… opens. The engine starts it and reads its lines (what macOS gives, what it did). Screen Recording first, control only once that is on, then one picture, so that macOS's last question comes while they are there. It starts `--grants` every three seconds, never within a second of a click elsewhere, and while it is open the engine runs no copy of MOSS Screen: when the switch is turned on, macOS asks to quit and reopen a program that is running. Should it ask all the same, only MOSS Screen quits; the copy macOS opens again has no pipe on its input, tells the window to go on and ends. An entry macOS keeps of a copy signed differently (its log says so) is taken out with `tccutil reset`, for MOSS Screen's identifier alone, and macOS is asked afresh. The window flips no switch and closes itself. From macOS 27.3 control has a page of its own (System & App Protection Override) with +, and nothing can be dragged into the lists.
 - `--copy text|png` puts what comes on its input on this computer's clipboard: what the person copied on the one he controls. On X11, which keeps no copy of its own, it leaves a process behind that gives it to who pastes, until someone else copies.
+- `--awake` keeps the display on while a bot or an agent uses an app or the screen here, until its input ends: it wakes the display, and only once that is on says whether the screen is locked, in one line of JSON at its start and for each line it reads. A locked screen isn't held on; it says so once more when the person has unlocked it. It needs neither permission, so the engine starts it directly. The Windows and Linux programs have the same (on Wayland only the word about the lock).
 - `--picture` takes one small picture and keeps nothing: the guide's last step.
 
 `Beta/level1.sh` is the check for a real Mac: it builds the helper, lays out its own dev copy of the app for the check (the same shape the release makes), starts it through the real trampoline in the person's logged-in session and prints the rows, never asking for a grant.

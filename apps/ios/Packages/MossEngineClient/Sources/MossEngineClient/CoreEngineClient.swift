@@ -1242,10 +1242,13 @@ public actor CoreEngineClient: EngineClient {
     public func botSummaries() async throws -> [BotSummary] { try await link().botSummaries() }
 
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
+        try await conversation(bot: bot, before: before, limit: limit, from: nil, back: nil)
+    }
+    public func conversation(bot: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
         let c = try await link()
         if botOfSession.values.first(where: { $0.id == bot }) == nil { _ = try? await bots() }
         let main = botOfSession.values.first { $0.id == bot }?.mainSession
-        return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, botSession: true)
+        return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, from: from, back: back, botSession: true)
     }
 
     public func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
@@ -1270,25 +1273,35 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
-        try await page(try await link(), bot: nil, session: session, before: before, limit: limit, botSession: botOfSession[session] != nil)
+        try await history(session: session, before: before, limit: limit, from: nil, back: nil)
+    }
+    public func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage {
+        try await page(try await link(), bot: nil, session: session, before: before, limit: limit, from: from, back: back, botSession: botOfSession[session] != nil)
     }
 
-    /// The screens page by time (`before` is the oldest message's time); the engine pages by place, so "earlier" starts at
-    /// the oldest event read so far in that session.
-    private func page(_ c: ConnectionLink, bot: String?, session: String, before: Int64?, limit: Int, botSession: Bool) async throws -> MessagePage {
+    /// The screens page by time (`before` is the oldest message's time); the engine pages by place: `from`, or the oldest event read so far
+    /// in that session. An engine's page is so many events, whatever they are: it is read on back until it holds a message, or reaches `back`.
+    private func page(_ c: ConnectionLink, bot: String?, session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?, botSession: Bool) async throws -> MessagePage {
         // Followed first, then read: nothing falls between the page and the live events (a repeat has the same id).
         if before == nil { await follow(c, session) }
-        let beforeSeq = before == nil ? nil : oldestSeq[session]
+        let beforeSeq = before == nil ? nil : from ?? oldestSeq[session]
         if before != nil, beforeSeq == nil { return MessagePage(session: session, messages: [], hasMore: false) }
         let n = UInt32(max(1, min(limit, 500)))
-        var p: LinkPage
-        if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
-        let sid = p.session
-        if let bot, sid != session {
+        var sid = session
+        func read() async throws -> PageReach.Read<LinkItem> {
+            try await PageReach.read(from: beforeSeq, back: back, said: { Self.isSaid($0, botSession: botSession) }, drawn: { Self.isDrawn($0, botSession: botSession) }) { at in
+                let p = try await (bot != nil ? c.conversation(bot: bot!, beforeSeq: at, limit: n) : c.history(session: session, beforeSeq: at, limit: n))
+                sid = p.session
+                return .init(items: p.items, hasMore: p.hasMore)
+            }
+        }
+        var got = try await read()
+        if bot != nil, sid != session {
             await follow(c, sid)
             // Its session was known only now: read once more behind the follow, so nothing falls between here either.
-            if before == nil { p = try await c.conversation(bot: bot, beforeSeq: nil, limit: n) }
+            if before == nil { got = try await read() }
         }
+        let p = LinkPage(session: sid, items: got.items, hasMore: got.hasMore)
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
         if let low = placed.min() {
@@ -1302,7 +1315,21 @@ public actor CoreEngineClient: EngineClient {
             await findQuestions(missing, c, bot: bot, session: session, before: Int64(low))
         }
         for i in messages.indices { messages[i] = answered(messages[i]) }
-        return MessagePage(session: sid, messages: messages, hasMore: p.hasMore)
+        return MessagePage(session: sid, messages: messages, hasMore: p.hasMore, low: got.low, high: got.high)
+    }
+    /// A coding session shows its reasoning and notes as well; a bot's conversation has nothing to look at without a message.
+    private static func isDrawn(_ item: LinkItem, botSession: Bool) -> Bool {
+        if botSession { return isSaid(item, botSession: true) }
+        switch item {
+        case .message(let m): return !m.takenBack
+        case .turnAborted: return true
+        default: return false
+        }
+    }
+    /// The person's words and files, or their bot's or agent's: what a page is read back to.
+    private static func isSaid(_ item: LinkItem, botSession: Bool) -> Bool {
+        guard case .message(let m) = item, [.user, .bot, .agent].contains(m.role), !m.takenBack, !(botSession && m.forBot) else { return false }
+        return !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !m.files.isEmpty
     }
 
     /// Each question's words read so far, by call id (bounded; the oldest forgotten first).
@@ -1529,7 +1556,7 @@ public actor CoreEngineClient: EngineClient {
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.
             switch act {
-            case .folder where !words.isEmpty, .branch where !words.isEmpty: throw EnvironmentRefused(words: words)
+            case .folder where !words.isEmpty, .branch where !words.isEmpty, .sideChat where !words.isEmpty: throw EnvironmentRefused(words: words)
             default: break
             }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
