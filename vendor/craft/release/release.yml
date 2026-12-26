@@ -247,7 +247,7 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/pictures" --no-save playwright@1.63.0
-          "$RUNNER_TEMP/pictures/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pictures/node_modules/.bin/playwright" install chromium
           node scripts/craft/editor-pictures.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: (inputs.checks || inputs.pictures) && contains(fromJSON(needs.prepare.outputs.tests), matrix.editor)
