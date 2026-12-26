@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       full_window_scenes:
-        description: "Its scenes by name, with commas (empty: all), large-home to measure both apps, or new-session for the first session and idle tabs (also with walk_only on Windows)"
+        description: "Scenes by name (empty: all), large-home, compare-home or compare-head for five alternating pairs on this Mac, or new-session for the first session and idle tabs (also with walk_only on Windows)"
         type: string
         default: ""
 
@@ -163,6 +163,13 @@ jobs:
         working-directory: apps/desktop
         run: bun x tsc --noEmit -p tsconfig.tools.json
 
+      - name: Prepare the two builds for a paired comparison
+        if: ${{ matrix.mode == 'full-window' && (inputs.full_window_scenes == 'compare-home' || inputs.full_window_scenes == 'compare-head') }}
+        env:
+          FULL_WINDOW_SCENES: ${{ inputs.full_window_scenes }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/large-home/pairs.sh prepare
+
       # A real window on the runner's screen over two desktop pictures, photographed: the sidebar's material and the bar's blur.
       - name: Photograph the glass (MOSS Code in a real window)
         id: glass
@@ -227,7 +234,12 @@ jobs:
           elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
             probe=scripts/large-home/new-session.ts
           fi
-          code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
+          code=0
+          if [ "$FULL_WINDOW_SCENES" = compare-home ] || [ "$FULL_WINDOW_SCENES" = compare-head ]; then
+            bash scripts/large-home/pairs.sh measure || code=$?
+          else
+            bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
+          fi
           kill "$screen" || true
           exit "$code"
 

@@ -65,7 +65,7 @@ async function start(ctx: Context) {
 
 export async function run(ctx: Context) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.platform !== "darwin") throw new Error("GitHub Mac only");
-  report("runner", { cores: cpus().length, head: process.env.GITHUB_SHA });
+  report("runner", { cores: cpus().length, head: process.env.MEASURE_HEAD ?? process.env.GITHUB_SHA, pair: process.env.MEASURE_PAIR });
   const { ids, bots, client } = await start(ctx);
   const errors: string[] = [];
   async function measure(label: string, f: () => Promise<void>) {
@@ -81,9 +81,14 @@ export async function run(ctx: Context) {
   });
   const opened = performance.now();
   const { window: code, pid: codePid } = await launch("code");
+  const firstRow = code.paint(`document.querySelector('.cl-sidebar__row[data-session="${ids[0]}"]')?.clientWidth`)
+    .then(() => millis(opened), () => undefined);
   const sessions = async () => (await client.request<{ sessions: { id: string; status: string }[] }>("session.list", { kinds: ["coding"] })).sessions;
   const list = await time("engine_list", sessions);
   report("code_launch_through_list_ms", millis(opened));
+  const shown = await firstRow;
+  report("code_launch_through_row_ms", shown ?? null);
+  if (shown === undefined) errors.push("first session row");
   const count = (await client.request<{ bots: Bot[] }>("bot.list", {})).bots.length;
   report("loaded", { coding: list.length, bots: count });
   if (list.length !== 300 || count !== 5) throw new Error("wrong home");
@@ -105,37 +110,39 @@ export async function run(ctx: Context) {
   const roots = { engine: ctx.again.enginePid(), code: codePid, moss: mossPid };
   await measure("moss conversation", () => moss.conversation(bots[0]!.id, bots[1]!.id));
   await measure("moss for work", () => moss.open(bots[1]!.id, "prepare", OTHER));
-  await Bun.sleep(20_000);
-  let before = sample(roots);
-  for (let i = 0; i < 3; i++) {
-    await Bun.sleep(10_000);
-    const after = sample(roots);
-    cost("idle", before, after);
-    before = after;
-  }
-  const working = [...ids.slice(1, 10), bots[1]!.mainSession];
-  const running = async () => {
-    const { sessions } = await client.request<{ sessions: { id: string; status: string }[] }>("session.list", {});
-    return sessions.filter(s => working.includes(s.id) && s.status === "prompting").length;
-  };
-  await measure("ten replies", async () => {
-    const from = ctx.fake.requests.length;
-    const sent = Date.now();
-    const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream" && !r.job);
-    await time("requests_to_ten_streams", async () => {
-      await Promise.all(working.map(id => client.request("session.send", { id, message: { text: "ACCEPTANCE-STREAM-8", clientMessageId: crypto.randomUUID() } }, 60_000)));
-      await until("ten active replies", async () => streams().length >= 10 && await running() === 10 ? true : undefined, 250);
+  if (!process.env.MEASURE_PAIR) {
+    await Bun.sleep(20_000);
+    let before = sample(roots);
+    for (let i = 0; i < 3; i++) {
+      await Bun.sleep(10_000);
+      const after = sample(roots);
+      cost("idle", before, after);
+      before = after;
+    }
+    const working = [...ids.slice(1, 10), bots[1]!.mainSession];
+    const running = async () => {
+      const { sessions } = await client.request<{ sessions: { id: string; status: string }[] }>("session.list", {});
+      return sessions.filter(s => working.includes(s.id) && s.status === "prompting").length;
+    };
+    await measure("ten replies", async () => {
+      const from = ctx.fake.requests.length;
+      const sent = Date.now();
+      const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream" && !r.job);
+      await time("requests_to_ten_streams", async () => {
+        await Promise.all(working.map(id => client.request("session.send", { id, message: { text: "ACCEPTANCE-STREAM-8", clientMessageId: crypto.randomUUID() } }, 60_000)));
+        await until("ten active replies", async () => streams().length >= 10 && await running() === 10 ? true : undefined, 250);
+      });
+      report("model_requests_ms", streams().map(r => (r.at ?? sent) - sent));
+      const first = sample(roots);
+      await measure("typing in MOSS", () => moss.type());
+      await measure("typing in MOSS Code", () => code.type());
+      await Bun.sleep(5000);
+      cost("working", first, sample(roots));
+      const active = await running();
+      report("still_working", { active, streams: streams().length });
+      if (active !== 10) throw new Error("incomplete overlap");
     });
-    report("model_requests_ms", streams().map(r => (r.at ?? sent) - sent));
-    const first = sample(roots);
-    await measure("typing in MOSS", () => moss.type());
-    await measure("typing in MOSS Code", () => code.type());
-    await Bun.sleep(5000);
-    cost("working", first, sample(roots));
-    const active = await running();
-    report("still_working", { active, streams: streams().length });
-    if (active !== 10) throw new Error("incomplete overlap");
-  });
+  }
   client.close();
   await ctx.again.stopEngine();
   const file = join(ctx.home, "logs", "daemon.log");
@@ -146,7 +153,7 @@ export async function run(ctx: Context) {
       const where = line.match(/realpathSync: [^;]+/)?.[0];
       if (where) report("resolutions", where);
     }
-    if (line.includes("[loop] named step totals")) report("costs", line.split("totals")[1]?.slice(0, 650));
+    if (line.includes("[loop] named step totals")) report("costs", line.slice(line.indexOf("named step totals"), line.indexOf("named step totals") + 650));
     const start = line.match(/(?:moss-code start|first turn) took [\d ]+ms: [\w ,()-]+/);
     if (start) report("agent", start[0]);
   }
