@@ -25,6 +25,7 @@ import { startModelPlugins } from "../../../src/runtime-sdk/model-plugins/start"
 import { installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
 import { fenceLayout } from "../../../src/fence/layout";
 import type { SecretStore as DaemonSecretStore } from "../../../src/auth/secret-store";
+import { oncePerModel } from "../../../src/runtime-sdk/model-plugins/generate";
 
 const sdk = loadCatalog();
 const KEY = "test-key-not-a-secret-a2";
@@ -97,11 +98,13 @@ describe("the model plugins, loaded", () => {
     const snap = await plugins.start();
     expect(snap.refused).toEqual([]);
     expect(snap.set.catalog.providers.map((p) => p.id).sort()).toEqual(sdk.providers.map((p) => p.id).sort());
-    expect(snap.set.catalog.models.length).toBe(sdk.models.length);
+    // Every row of the SDK's, with Claude on Bedrock once for each model (`oncePerModel`).
+    const listed = [...sdk.models.filter((m) => m.providerId !== "bedrock"), ...oncePerModel(sdk.models.filter((m) => m.providerId === "bedrock"))];
+    expect(snap.set.catalog.models.map((m) => m.key).sort()).toEqual(listed.map((m) => m.key).sort());
     // What the SDK says of a model's end is in the catalog MOSS reads: the day, and the model that takes its place.
-    const ends = (c: typeof sdk) => c.models.filter((m) => m.successor !== undefined || m.endsOn !== undefined).map((m) => `${m.key} ${m.endsOn?.value ?? ""} ${m.successor?.value ?? ""}`).sort();
-    expect(ends(sdk).length).toBeGreaterThan(0);
-    expect(ends(snap.set.catalog)).toEqual(ends(sdk));
+    const ends = (models: typeof sdk.models) => models.filter((m) => m.successor !== undefined || m.endsOn !== undefined).map((m) => `${m.key} ${m.endsOn?.value ?? ""} ${m.successor?.value ?? ""}`).sort();
+    expect(ends(listed).length).toBeGreaterThan(0);
+    expect(ends(snap.set.catalog.models)).toEqual(ends(listed));
     expect([...snap.served.keys()].sort()).toEqual(["winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-gemini", "winter.xai-oauth"]);
     // The file the sessions read: content-addressed, and it is the catalog.
     const bytes = readFileSync(snap.catalogPath);

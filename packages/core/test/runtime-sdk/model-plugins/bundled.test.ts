@@ -23,8 +23,12 @@ describe("the bundled model plugins", () => {
     const rows = [row("bedrock/anthropic.claude-a", "Claude A (Bedrock · Automatic)"), row("bedrock/eu.anthropic.claude-a", "Claude A (Bedrock · EU)"), row("bedrock/global.anthropic.claude-a", "Claude A (Bedrock · Global)"),
       row("bedrock/eu.anthropic.claude-b", "Claude B (Bedrock · EU)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock · Global)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock · US)"), row("bedrock/amazon.nova", "Amazon Nova")];
     expect(oncePerModel(rows)).toEqual([row("bedrock/anthropic.claude-a", "Claude A (Bedrock)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock)"), row("bedrock/amazon.nova", "Amazon Nova")]);
-    const shown = (JSON.parse(generateModelPlugins().get("model-bedrock")!["catalog.json"]) as { rows: { displayName: string }[] }).rows.map((r) => r.displayName);
-    expect(new Set(shown).size).toBe(shown.length);
+    // An older model's successor is a row that is still there.
+    expect(oncePerModel([{ ...row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock · US)"), successor: { value: "eu.anthropic.claude-b" } }, ...rows.slice(3, 5)])[0]!.successor).toEqual({ value: "global.anthropic.claude-b" });
+    const { rows: real } = JSON.parse(generateModelPlugins().get("model-bedrock")!["catalog.json"]) as { rows: { key: string; displayName: string; successor?: { value: string } }[] };
+    expect(new Set(real.map((r) => r.displayName)).size).toBe(real.length);
+    const keys = new Set(real.map((r) => r.key));
+    expect(real.flatMap((r) => (r.successor === undefined || keys.has(`bedrock/${r.successor.value}`) ? [] : [r.key]))).toEqual([]);
   });
 
   test("one plugin per provider: 220 of them, 6 with code, the rest data on a generic adapter", () => {
