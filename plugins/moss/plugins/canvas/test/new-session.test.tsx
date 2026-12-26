@@ -92,11 +92,11 @@ describe("the new session page", () => {
     expect(d.of("agent.folders").filter(p => p.at)).toEqual([{ computer: "Studio", at: "from-main" }]);
   });
 
-  test("a paired environment connecting after launch restores only its own folder when it returns", async () => {
+  for (const known of [true, false]) test(`a paired environment ${known ? "still offline" : "missing from the first listing"} restores only its own folder when it returns`, async () => {
     let online = false;
     let ready: ((token?: string) => void) | undefined;
     const d = door({
-      "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: online ? "online" : "offline" }] }),
+      "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, ...(known || online ? [{ name: "Laptop", state: online ? "online" : "offline" }] : [])] }),
       "agent.backends": bothEnvironments,
       "agent.folders": (p) => online ? (p.at ? OPENED[p.at] : HOME) : { refused: { about: "environment", why: "Laptop is off." } },
     });

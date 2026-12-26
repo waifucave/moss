@@ -261,12 +261,15 @@ export function NewSessionPage(p: NewSessionPageProps) {
     let live = true;
     void Promise.all([source.environments().catch(() => []), source.recent()]).then(([list, last]) => {
       if (!live) return;
-      setEnvironments(list);
+      // On a cold start the first listing may contain only this environment. Keep the saved destination
+      // visible as offline until its link reports in, without switching the draft to a different folder.
+      const saved = typeof came.current?.restored === "string" ? came.current.computer : undefined;
+      const places = saved && !list.some(e => e.name === saved) ? [...list, { name: saved, here: false, online: false }] : list;
+      setEnvironments(places);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      const restored = typeof came.current?.restored === "string";
-      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => (e.online || restored) && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
-      if (list.length === 0) setEnvironment("");
+      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? saved ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      if (places.length === 0) setEnvironment("");
     });
     return () => { live = false; };
   }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -384,13 +387,13 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setMade({ for: agent, pick: pickModel(agent, options[agent], recent ?? undefined) });
   }, [agent, options, recent, made]);
   const pick = made !== undefined && made.for === agent ? made.pick : undefined;
-  // Told once it is all read (a window that loads anew in the middle of that begins from what it was).
+  // A folder the person already chose is kept even while the model choices are still arriving.
   const read = rows !== undefined && recent !== null && (agent === undefined || pick !== undefined);
   useDrawing(!read);
   const tell = useRef(p.onChosen);
   tell.current = p.onChosen;
   useEffect(() => {
-    if (!read || came.current !== undefined) return;
+    if ((!read && folder === undefined) || came.current !== undefined) return;
     tell.current?.({
       ...(environment !== undefined && environment !== "" ? { computer: environment } : {}), ...(folder !== undefined ? { folder } : {}), ...(agent !== undefined ? { agent } : {}),
       ...(pick !== undefined ? { pick } : {}), ...(worktree !== undefined ? { worktree } : {}),

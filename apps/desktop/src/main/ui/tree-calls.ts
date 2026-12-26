@@ -482,11 +482,15 @@ export const PICK_TOKEN_MS = 5 * 60_000;
  *  asked and to the calls that may redeem it, gone after `PICK_TOKEN_MS`. The path never reaches a page. */
 export class PickTokens {
   readonly #held = new Map<string, { part: string; path: string; use: PickUse; until: number }>();
+  // A folder being opened has spent its token and the next one may still be on its way from another
+  // environment when the window quits. Only the local draft can refer to this choice. Nothing redeems it.
+  readonly #opening = new Map<string, { part: string; path: string; until: number }>();
 
   constructor(private readonly now: () => number = Date.now, private readonly makeId: () => string = () => crypto.randomUUID()) {}
 
   issue(part: string, path: string, use: PickUse): string {
     for (const [t, h] of this.#held) if (h.until <= this.now()) this.#held.delete(t);
+    for (const [t, h] of this.#opening) if (h.until <= this.now()) this.#opening.delete(t);
     const token = `pick-${this.makeId()}`;
     this.#held.set(token, { part, path, use, until: this.now() + PICK_TOKEN_MS });
     return token;
@@ -495,8 +499,15 @@ export class PickTokens {
   /** Main's own choice beside an unsent first message. This only copies a current start folder's tree
    *  location into the local draft. The page still needs its one-use token to start a session. */
   draftRoot(token: unknown, part: string): string | undefined {
-    const h = typeof token === "string" ? this.#held.get(token) : undefined;
-    return h && h.part === part && h.use === "agent.start" && h.until > this.now() && h.path.startsWith("home/") ? h.path : undefined;
+    if (typeof token !== "string") return undefined;
+    const held = this.#held.get(token);
+    const h = held?.use === "agent.start" ? held : this.#opening.get(token);
+    return h && h.part === part && h.until > this.now() && h.path.startsWith("home/") ? h.path : undefined;
+  }
+
+  /** After redeemFolder has checked both the token and its environment, before asking for the branches. */
+  opening(token: unknown, part: string, root: string): void {
+    if (typeof token === "string") this.#opening.set(token, { part, path: root, until: this.now() + PICK_TOKEN_MS });
   }
 
   /** The path for a token this part holds, for this use, once; undefined otherwise (and a token used wrongly is spent). */

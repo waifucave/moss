@@ -306,7 +306,12 @@ export async function run(ctx: Day): Promise<void> {
       await press(where); await press(menu, "=Beta"); await see(where, "Beta");
       await press(folder); await press(menu, "=Folders"); await press(menu, "=pressroom");
       await see(folder, "pressroom"); await press(field); await holds(field, draft);
-      await picture("remote-before"); await restart("app");
+      await picture("remote-before");
+      await restart("app", () => {
+        const kept = JSON.parse(readFileSync(join(ctx.home, "app-data", "dev", "windows.json"), "utf8")) as { boxes?: { new?: { folder?: string; words?: string } } };
+        const choice = kept.boxes?.new;
+        if (choice?.folder !== "home/Beta/pressroom" || choice.words !== draft) throw new Error("The paired folder and draft were not saved together on quit");
+      });
       await until("Beta back online", async () => (await rpc.request<{ computers: { name: string; state: string }[] }>("computer.list")).computers.some(c => c.name === "Beta" && c.state === "online"), 60_000);
       await holds(field, draft); await see(where, "Beta"); await see(folder, "pressroom");
     });
