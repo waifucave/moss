@@ -28,9 +28,12 @@ extension EngineFlowTests {
         try await step("open")
         let model = try XCTUnwrap(host.presented)
         let web = try XCTUnwrap(host.backend.webView(for: model.tab.id))
-        XCTAssertTrue(web.window === window)
+        try await eventually("the sheet finished presenting the tab") {
+            web.window === window && web.bounds.height > 100 && model.title == "Harbour walks" &&
+                root.presentedViewController?.transitionCoordinator == nil
+        }
+        try await step("act")
         XCTAssertEqual(web.title, "Harbour walks")
-        try await eventually("the sheet follows the page title") { model.title == "Harbour walks" }
         model.userTouched()
         try await eventually("the person's hold") { await host.backend.isHeld(tab: model.tab.id) }
         try await step("held")

@@ -70,6 +70,10 @@ class PhoneBrowserTest {
             row("foreground")
             row("open")
             val page = compose.onNodeWithTag("phone-tab")
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Harbour walks").fetchSemanticsNodes().isNotEmpty() }
+            page.assertIsDisplayed()
+            compose.onNodeWithText("Harbour walks").assertIsDisplayed()
+            row("act")
             page.assertIsDisplayed().performTouchInput { click(Offset(36f, 36f)) }
             compose.onNodeWithTag("phone-tab-give-back").assertIsDisplayed()
             row("held")

@@ -24,6 +24,10 @@ async function row(step) {
         const tab = await browser.tabs.new("http://127.0.0.1:8794/");
         const check = (v, what) => { if (!v) throw new Error(what); };
         check((await tab.snapshot()).includes("Add stop"), "Read the controls");
+      `);
+      break;
+    case "act":
+      await js(`
         await tab.click({selector:"#stop"});
         await tab.type("Harbour");
         await tab.press("Backspace");
@@ -36,6 +40,7 @@ async function row(step) {
         const shot = await tab.screenshot();
         check(shot.width > 0 && shot.height > 0, "Picture size");
       `, true);
+      console.error("OpenSky js on the phone: input, scroll and PNG passed");
       await js(`
         await tab.goto("http://127.0.0.1:8794/next");
         await tab.back();
