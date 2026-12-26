@@ -1,10 +1,14 @@
 // A routine's run that knows the conversation begins with the very request the conversation would send next (`runtime-sdk/turn-loop/copied-chat.ts`): the same
 // instructions, the same tools in their order, the same model and effort and the same messages, to the letter. Only then does it read them from the cache.
 // A whole engine against a stand-in for the provider, which keeps each request.
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { botPaths } from "../../../src/bots/paths";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
+import { observeCounts, observeNamedSteps } from "../../../src/loop-watch";
+import { PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import type { BotMcpServer } from "../../../src/runtime-sdk/turn-loop/servers";
 import { routineFilePath } from "../../../src/routines/engine";
 import { daemon, engine, stopEngine, type Asked } from "../../helpers/stand-in-engine";
 
@@ -49,6 +53,194 @@ function alike(run: Sent, next: Sent): void {
   // Where they part, both begin a new message of the user's side; nothing before it differs.
   expect([a.slice(upTo).filter((m) => m.role === "assistant").length, b.slice(upTo).filter((m) => m.role === "assistant" && !JSON.stringify(m).includes("tool_use")).length]).toEqual([0, 0]);
 }
+
+const REST = 15 * 60_000;
+async function chat() {
+  const clock = new FakeClock(), starts: string[] = [], exits: string[] = [];
+  const w = await engine({ rest: { clock }, life: (e) => (e.event === "start" ? starts : exits).push(e.backendSessionId) });
+  const side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
+  const rest = async () => {
+    const before = exits.length;
+    expect(clock.pending()).toBe(1);
+    clock.advance(REST - 1);
+    expect(clock.pending()).toBe(1);
+    clock.advance(1);
+    await w.until("the chat's runtime to close", () => exits.length > before);
+    expect(exits.at(-1)).toBe(starts[0]!);
+  };
+  return { w, clock, starts, exits, rest, side, bot };
+}
+
+describe("a bot's conversation at rest", () => {
+  test("closes after fifteen minutes and resumes with the same beginning, down to the last message, until the cache is cold", async () => {
+    const { w, starts, clock, rest, side, bot } = await chat();
+    await talk(w);
+    clock.advance(REST - 1);
+    let pending: number | undefined;
+    await w.turn(w.bot, "A long turn", () => {
+      pending = clock.pending();
+      clock.advance(REST);
+      return { say: "This row is ready." };
+    });
+    expect(pending).toBe(0);
+    const before = await nextOf(w, "One more row");
+    await rest();
+    writeFileSync(join(botPaths(w.home, bot).memory, "MEMORY.md"), "# Memory\n\n- They like rows.\n");
+    const after = await nextOf(w, "And another?");
+    expect(starts).toEqual([starts[0]!, starts[0]!]);
+    expect(JSON.stringify(after.system)).toBe(JSON.stringify(before.system));
+    expect(JSON.stringify(after.tools)).toBe(JSON.stringify(before.tools));
+    expect(JSON.stringify(head(after))).toBe(JSON.stringify(head(before)));
+    expect(JSON.stringify(bare(after.messages.slice(0, before.messages.length)))).toBe(JSON.stringify(bare(before.messages)));
+    expect(JSON.stringify(after.system)).not.toContain("They like rows");
+    await rest();
+    side.compaction.cacheCold = () => true;
+    expect(JSON.stringify((await nextOf(w, "After the hour")).system)).toContain("They like rows");
+  }, 120_000);
+
+  test("a long chat reopens with its three connectors and the whole prefix", async () => {
+    const { w, rest } = await chat();
+    const servers = ["calendar", "notes", "letters"];
+    const listing = spyOn(PluginMcp.prototype, "servers").mockImplementation(() => servers.map((server) => ({
+      server, plugin: server, instructions: `Find records by date or title in ${server}.`,
+      tools: ["List", "Search", "Read", "Save", "Find", "Archive", "Tag", "Update"].map((name) => ({
+        name, description: `${name} a record in ${server}.`, load: "preload" as const,
+        inputSchema: { type: "object" as const, properties: { title: { type: "string" }, date: { type: "string" } } },
+      })),
+    })));
+    let start = 0, elapsed = 0;
+    const off = observeNamedSteps((name) => { if (name === "bot runtime: open") start = performance.now(); });
+    const counted = observeCounts((name) => { if (name === "bot runtime resumed with its cached prompt") elapsed = performance.now() - start; });
+    try {
+      // Roughly 100k tokens including the instructions and tools. Measure the open separately from Worker startup and the request.
+      const body = "a word or two ".repeat(23_800);
+      await w.turn(w.bot, "For the record: " + body, { say: "Recorded." });
+      const before = await nextOf(w, "Before the rest");
+      await rest();
+      const after = await nextOf(w, "After the rest");
+      expect(elapsed).toBeGreaterThan(0);
+      expect(JSON.stringify(after.messages).includes(body)).toBe(true);
+      expect(after.tools!.filter((t) => servers.some((s) => t.name.includes(s + "__")))).toHaveLength(24);
+      expect(JSON.stringify(head(before)) === JSON.stringify(head(after))).toBe(true);
+      expect(JSON.stringify(bare(before.messages)) === JSON.stringify(bare(after.messages.slice(0, before.messages.length)))).toBe(true);
+      console.log(`[bot rest] open ${elapsed.toFixed(1)} ms, ${JSON.stringify(after).length} characters, three connectors`);
+    } finally { off(); counted(); listing.mockRestore(); }
+  }, 120_000);
+
+  test("a quiet copy keeps an open chat running and lets a sleeping one go again with the same beginning", async () => {
+    const { w, starts, exits, clock, rest, bot } = await chat();
+    await talk(w);
+    clock.advance(REST - 1);
+    let pending: number | undefined;
+    const first = await run(w, "first", undefined, () => {
+      pending = clock.pending();
+      clock.advance(REST);
+      return { say: "NOTHING" };
+    });
+    expect(pending).toBe(0);
+    await w.until("only the copy to close", () => exits.length === 1);
+    expect(exits).toEqual([starts[1]!]);
+    await rest();
+    writeFileSync(join(botPaths(w.home, bot).memory, "MEMORY.md"), "# Memory\n\n- A new row.\n");
+    const second = await run(w, "second", undefined, { say: "NOTHING" });
+    await w.until("both runtimes to close", () => exits.length === 4);
+    alike(first.asked, second.asked);
+    alike(second.asked, await nextOf(w, "And row-three?"));
+  }, 120_000);
+
+  test("a message sent as the runtime closes gets one answer in the same conversation", async () => {
+    const { w, clock, starts, exits, side } = await chat();
+    await talk(w);
+    const mark = "A row while closing", before = side.host.history(w.bot).filter((r) => r.type === "turn_ended").length;
+    let sent: Promise<unknown> | undefined;
+    const off = observeNamedSteps((name) => {
+      if (name === "bot runtime: close, wait for its loop") sent ??= w.ask(w.bot, mark);
+    });
+    try {
+      clock.advance(REST);
+      await w.until("the close to begin", () => sent !== undefined);
+      await sent;
+      await w.until("the answer", () => side.host.history(w.bot).filter((r) => r.type === "turn_ended").length > before);
+    } finally { off(); }
+    expect([starts, exits]).toEqual([[starts[0]!, starts[0]!], [starts[0]!]]);
+    const requests = w.api.asked.filter((a) => a.body.tools?.length && a.text.includes(mark));
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.text).toContain("It is a row");
+  }, 120_000);
+
+  test("a background command keeps the runtime until it finishes and the bot has heard about it", async () => {
+    const { w, clock, exits, rest } = await chat();
+    await w.turn(w.bot, "Wait for a row", { call: "Bash", input: { command: "sleep 3", run_in_background: true, description: "Wait for a row" } }, { say: "Waiting" });
+    const state = JSON.parse(readFileSync(join(w.home, "sessions-runtime", w.bot + ".json"), "utf8"));
+    expect(state.tasks).toHaveLength(1);
+    expect(clock.pending()).toBe(0);
+    const before = w.api.asked.length;
+    clock.advance(REST);
+    await w.until("the task's own turn", () => w.api.asked.length > before && clock.pending() === 1);
+    expect(exits).toEqual([]);
+    await rest();
+  }, 120_000);
+
+  test("no rest during compaction, and the next open rebuilds its instructions", async () => {
+    const { w, clock, rest, side, bot } = await chat();
+    // More than the four exchanges the runtime always keeps.
+    for (let i = 1; i <= 6; i++) await w.turn(w.bot, `Remember row ${i}.`, { say: `Kept row ${i}.` });
+    clock.advance(REST - 1);
+    let pending: number | undefined;
+    const off = observeNamedSteps((name) => {
+      if (name === "bot runtime: compaction") {
+        pending = clock.pending();
+        clock.advance(REST);
+      }
+    });
+    try { expect(await side.host.compact(w.bot, "user")).toBe("compacted"); }
+    finally { off(); }
+    expect(pending).toBe(0);
+    await rest();
+    writeFileSync(join(botPaths(w.home, bot).memory, "MEMORY.md"), "# Memory\n\n- After shortening.\n");
+    expect(JSON.stringify((await nextOf(w, "What now?")).system)).toContain("After shortening");
+  }, 120_000);
+
+  test("changed instructions, initiative and read rules each reach the first request after a rest", async () => {
+    const { w, rest, side, bot } = await chat();
+    const words = async (text: string) => JSON.stringify((await nextOf(w, text)).system);
+    expect(await words("Hello")).toContain("Look ahead by yourself");
+    await rest();
+    await side.bots.records!.edit(bot, { instructions: "Count each row." });
+    expect(await words("One")).toContain("Count each row.");
+    await rest();
+    await side.bots.records!.edit(bot, { ownWork: false });
+    const changed = await words("Two");
+    expect(changed).not.toContain("Look ahead by yourself");
+    expect(changed).not.toContain("The user has read rules");
+    await rest();
+    mkdirSync(join(w.home, "sdk"), { recursive: true });
+    writeFileSync(join(w.home, "sdk", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(~/private-row.txt)"] } }));
+    expect(await words("Three")).toContain("The user has read rules");
+  }, 120_000);
+
+  test("a connector's new words come once at the end, and turning it off rebuilds the beginning", async () => {
+    const { w, rest } = await chat();
+    let instructions = "Count the blue rows.";
+    const listing = spyOn(PluginMcp.prototype, "servers").mockImplementation((): BotMcpServer[] => !instructions ? [] : [{
+      plugin: "rows", server: "rows", instructions, tools: [{ name: "Count", load: "preload", inputSchema: { type: "object" } }],
+    }]);
+    try {
+      const before = await nextOf(w, "First count");
+      expect(JSON.stringify(before.system)).toContain(instructions);
+      await rest();
+      instructions = "Count the green rows.";
+      const changed = await nextOf(w, "Next count");
+      expect(head(changed)).toEqual(head(before));
+      expect(JSON.stringify(changed.messages.at(-1))).toContain(instructions);
+      await rest();
+      expect(JSON.stringify((await nextOf(w, "Again")).messages.at(-1))).not.toContain(instructions);
+      await rest();
+      instructions = "";
+      expect(JSON.stringify((await nextOf(w, "After switching off")).system)).not.toContain("Count the blue rows.");
+    } finally { listing.mockRestore(); }
+  }, 120_000);
+});
 
 describe("a run that knows the conversation", () => {
   test("begins with what the conversation sends next, to the letter, and ends with the routine's words", async () => {

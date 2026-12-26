@@ -890,6 +890,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
    *  `userHome` is the folder `home/<this computer>` names (the user's home folder by default). */
   parts?: {
     node?: DaemonPartsInput["node"]; bots?: DaemonPartsInput["bots"]; userHome?: string;
+    /** Test clock for idle bot runtimes, independent of the model's cache clock. */
+    botRest?: BotDriverDeps["rest"];
     /** The MOSS Browser: `false` starts none; an object is a test's seams (the app's port, the headless shell's options). */
     browser?: DaemonPartsInput["browser"];
     agents?: false | Pick<DaemonAgentsInput, "defaultModel" | "backends" | "fillProvider">;
@@ -6977,6 +6979,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const botDeps: BotDriverDeps = {
         home: mossHome,
+        rest: opts.parts?.botRest ?? { clock: partsClock },
         startsThings: (bot) => ownWorkOn(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
         readRules: personReads,
