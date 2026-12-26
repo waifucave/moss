@@ -31,7 +31,7 @@ On disk, under the home: `bots/<bot>/` (`bot.json`, `instructions/instructions.m
 - **Memory is a folder**, `home/memory/` to the bot. It reads and writes it with its ordinary file tools; there is no memory tool. `MEMORY.md` is the index that goes into the prompt. No other bot's session reaches it.
 - **Bots run on the main environment.** The others keep copies of their records, memories and conversations, and take over when the main is off ([devices-and-environments.md](devices-and-environments.md)). A bot moves between turns, never in the middle of one.
 - **A question doesn't block a bot.** The card stays open, also across a restart, and the answer reaches the bot as a message. A coding agent does wait for its answer.
-- **The pause switch** holds everything the bots do: new turns, routines, the next tool call, their agents. The person's own coding sessions go on.
+- **The pause switch** holds everything the bots do: new turns, routines, the next tool call, their agents. A running call goes on to its end, except a computer use call, which ends at once wherever it runs; the bot reads that it was paused once it is let go again (`turn-loop/held-acts.ts`). The person's own coding sessions go on.
 
 ## Routines
 

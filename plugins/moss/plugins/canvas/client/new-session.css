@@ -32,11 +32,11 @@
 }
 
 /* What stands over the greeting. The page begins under the bar (45), so 51% of the window is 51% of the page less 22; the box at rest is 103 high
-   and the greeting with its room 62. From there on the box grows down, and nothing above it moves. */
+   and the greeting with its room 65. From there on the box grows down, and nothing above it moves. */
 .cv-start::before {
   content: "";
   flex: none;
-  height: max(24px, calc(51% - 134px));
+  height: max(24px, calc(51% - 137px));
 }
 
 .cv-start__page {

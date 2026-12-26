@@ -54,6 +54,15 @@ describe("a result never reads as a JSON dump for a known tool", () => {
     expect(container.textContent).toContain("Exited with code 2");
   });
 
+  test("a command says nothing of how it ran, with its sandbox or without; another note of the runtime's is shown", () => {
+    for (const [note, shown] of [["sandboxed", false], ["config-disabled", false], ["not available here", true]] as const) {
+      const { container, unmount } = render(<>{ToolResult({ call: call("Bash", `one\n[sandbox: ${note}]`) })}</>);
+      expect(container.textContent).toContain("one");
+      expect(container.textContent!.includes("sandbox")).toBe(shown);
+      unmount();
+    }
+  });
+
   test("an unknown tool's JSON is a key/value view with a raw toggle", () => {
     render(<>{ToolResult({ call: call("mcp__x__Thing", JSON.stringify({ a: 1, list: [1, 2], nested: { k: 1 } })) })}</>);
     expect(screen.getByText("list")).toBeTruthy();

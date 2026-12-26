@@ -17,8 +17,8 @@ class MacBusy(unittest.TestCase):
         self.assertEqual([busy.seconds(t) for t in ("0:01.50", "12:03.00", "1:02:03.00", "2-00:00:01.00")], [1.5, 723, 3723, 172801])
 
     def test_a_program_counts_with_what_it_took_since_the_look_before(self):
-        before = busy.programs("  10   0:05.00 /usr/libexec/mds stores\n  11   0:01.00 /A/MOSS\n")
-        now = busy.programs("  10   0:09.00 /usr/libexec/mds stores\n  11   0:01.00 /A/MOSS\n  12   0:02.00 /A/MOSS\n")
+        before = busy.programs("  10   0:05.00 mds stores\n  11   0:01.00 MOSS\n")
+        now = busy.programs("  10   0:09.00 mds stores\n  11   0:01.00 MOSS\n  12   0:02.00 MOSS\n")
         self.assertEqual(busy.took(before, now), {"mds stores": 4.0, "MOSS": 2.0})
 
     def test_the_tests_that_failed_or_have_no_result_are_found_with_their_times(self):

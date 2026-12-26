@@ -81,6 +81,7 @@ import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
@@ -1331,6 +1332,13 @@ export class BotSessionDriver implements SessionDriver {
     return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
   }
 
+  /** The pause, for a computer use call that runs (`held-acts.ts`): it ends there, and is answered once the session may act again. */
+  #pauseEnds(): Pick<Parameters<typeof routedMcpServer>[0], "pause"> {
+    const gate = this.#ctx.pause;
+    if (gate === undefined) return {};
+    return { pause: { gate, lifted: async (signal) => (await this.#gate(signal ?? new AbortController().signal)) === undefined } };
+  }
+
   /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
    *  on its machine's screen (`followsAttach`) on the environment the session is attached to, by that environment's engine,
    *  or one plain line when it can't serve it (a phone, offline, not installed there) and nothing runs. Read from memory. */
@@ -1704,11 +1712,15 @@ export class BotSessionDriver implements SessionDriver {
       run: async (c) => {
         const epoch = this.#d.epoch?.();
         const sessionLevel = mcp.level?.(ctx);
-        const { result } = await mcp.runner.run(c.server, c.tool, c.input, {
+        const call = (signal: AbortSignal | undefined) => mcp.runner.run(c.server, c.tool, c.input, {
           session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at, inlineImages: true,
-          ...(epoch === undefined ? {} : { epoch }), ...(c.signal === undefined ? {} : { signal: c.signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
-        return result;
+        const { pause } = this.#pauseEnds();
+        const plugin = this.#otherTools().find((t) => t.server === c.server && t.tool === c.tool)?.plugin;
+        if (pause === undefined || plugin === undefined || !actsOnScreen({ plugin })) return (await call(c.signal)).result;
+        const ended = await endedByPause(pause.gate, c.signal, call, () => pause.lifted(c.signal));
+        return "paused" in ended ? { content: [{ type: "text", text: ended.paused }], isError: true } : ended.result.result;
       },
     });
   }
@@ -1771,6 +1783,7 @@ export class BotSessionDriver implements SessionDriver {
       pluginServer: (server) => routedMcpServer({
         server, runner: this.#d.mcp!.runner, session: this.#ctx.sessionId, as: this.#ctx.caller,
         place: (tool) => this.#placeFor(server, tool),
+        ...this.#pauseEnds(),
       }),
       glossary: async (input) => {
         const g = glossaryTool({
@@ -2506,6 +2519,7 @@ export class BotSessionDriver implements SessionDriver {
         ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
       });

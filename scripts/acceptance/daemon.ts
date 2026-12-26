@@ -153,7 +153,10 @@ const fileSecrets = secretsDir === undefined ? {} : await (async () => {
 })();
 // The joined screen run (scripts/acceptance/screen-joined.ts) alone names the built screen helper: an engine from source has none beside it.
 // Started directly, so on a runner the helper's grants are the runner's own; a product's Mac starts it through the trampoline only.
-const screenHelper = process.env.MOSS_ACCEPTANCE_SCREEN_HELPER;
+// The `stop` job of screen-joined.yml names the whole app, put beside this engine's Bun, where the engine looks: OpenSky's part of it is started directly too.
+const screenApp = process.env.MOSS_ACCEPTANCE_SCREEN_APP;
+const screenHelper = process.env.MOSS_ACCEPTANCE_SCREEN_HELPER ?? (screenApp ? join(screenApp, "Contents", "MacOS", "moss-screen") : undefined);
+const partLauncher = !screenApp ? {} : { helperLauncher: { open: async (app: string, args: readonly string[]) => { Bun.spawn([join(app, "Contents", "MacOS", "moss-screen"), ...args], { stdin: "ignore", stdout: "ignore", stderr: "inherit" }).unref(); } } };
 const screen = screenHelper === undefined || screenHelper === "" ? {} : await (async () => {
   const { spawnProcess } = await import("../../packages/core/src/screen/process");
   const { copyHere } = await import("../../packages/core/src/screen/binary");
@@ -161,7 +164,7 @@ const screen = screenHelper === undefined || screenHelper === "" ? {} : await (a
 })();
 // The engine's lines with their times, in <home>/logs/daemon.log as a person's engine keeps them; run.ts keeps the file (engine-times.log).
 installDaemonLogFile(process.env.MOSS_HOME!);
-const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...screen, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+const daemon = await startDaemon({ appPeer, launchProgram, ...partLauncher, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...screen, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 point("acceptance: daemon listening");
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
 // The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal
