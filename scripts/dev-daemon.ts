@@ -73,12 +73,13 @@ function die(message: string): never {
 /** The build steps (scripts/dev-engine.ts) on this checkout, their lines under this script's name. */
 const ctx: DevBuildContext = { root: REPO_ROOT, identity: devSigningIdentity(), log: (line) => console.error(`dev:daemon: ${line}`) };
 
-async function main(): Promise<void> {
+/** Both dev:daemon and dev:moss start the same checked binary. The caller owns only the process it starts. */
+export async function prepareDevDaemon(argv: string[], base = process.env) {
   // `bun run` itself swallows the first `--`.
   const pkg = JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
   let plan: DevDaemonPlan;
   try {
-    plan = devDaemonPlan({ argv: process.argv.slice(2), env: process.env, platform: process.platform, compileCoreScript: pkg.scripts["compile:core"] ?? "", pid: process.pid });
+    plan = devDaemonPlan({ argv, env: base, platform: process.platform, compileCoreScript: pkg.scripts["compile:core"] ?? "", pid: process.pid });
   } catch (err) {
     die((err as Error).message);
   }
@@ -112,7 +113,7 @@ async function main(): Promise<void> {
     // One line, never a stack: a build step's refusal, or a plugin download whose bytes don't match their pin.
     die(err instanceof DevBuildError ? err.message : `the bundled plugins: ${(err as Error).message}`);
   }
-  const env = devEngineEnv(REPO_ROOT, process.env, plan.env, ctx.log);
+  const env = devEngineEnv(REPO_ROOT, base, plan.env, ctx.log);
 
   if (plan.transition) {
     console.error(`dev:daemon: moving the dev Keychain items (${home}) from bun to ${binary} — the dev daemon must be stopped`);
@@ -133,10 +134,13 @@ async function main(): Promise<void> {
     die("the dev Keychain items still belong to bun — stop any bun-run dev daemon, then run `bun run dev:daemon --transition` once");
   }
 
-  const child = spawn(binary, plan.args, { stdio: "inherit", env });
+  return { binary, args: plan.args, env };
+}
+
+if (import.meta.main) {
+  const { binary, args, env } = await prepareDevDaemon(process.argv.slice(2));
+  const child = spawn(binary, args, { stdio: "inherit", env });
   const signals = process.platform === "win32" ? (["SIGINT", "SIGTERM"] as const) : (["SIGINT", "SIGTERM", "SIGHUP"] as const);
   for (const sig of signals) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
   child.on("close", (code, signal) => process.exit(code ?? (signal !== null ? 1 : 0)));
 }
-
-await main();

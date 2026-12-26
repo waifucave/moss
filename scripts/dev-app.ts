@@ -1,8 +1,8 @@
-// The DEV app: apps/desktop run unpackaged under Electron as "MOSS Code Dev" (`com.waifucave.moss.code.dev`, its own
-// user-data folder), on the dev profile's home, `~/.moss-dev` — the home the dev daemon (scripts/dev-daemon.ts)
-// runs on. macOS, Linux and Windows alike.
+// The two unpackaged Electron apps, MOSS Code Dev and MOSS Dev. Each has its own identity and user data.
+// Both use the development engine's home and service, separate from the installed apps.
 //
 //   bun run dev:app                    build apps/desktop, then run it
+//   bun run dev:moss                   build apps/moss and run it, starting the dev engine if needed
 //   bun run dev:app --no-build         run the last build as it is
 //   bun run dev:app --dry-run [...]    print what the other flags would do, and stop: nothing built or opened
 //   bun run dev:app -- <electron args> pass the rest to Electron after the app's folder
@@ -18,22 +18,25 @@
 // team, `MOSS_DEV_SIGN_IDENTITY` to choose another) under the hardened runtime, with the packaged app's entitlements
 // (no get-task-allow), checked against the daemon's requirement. It is made again when
 // Electron's version or the identity changes.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appRequirement, MOSS_APP_IDENTIFIER, MOSS_PROGRAM_IDENTIFIERS, MOSS_TEAM_ID } from "../packages/core/src/bundled-identities";
+import { appRequirement, MOSS_PROGRAM_IDENTIFIERS, MOSS_TEAM_ID } from "../packages/core/src/bundled-identities";
 import { OPENING_ENTITLEMENTS } from "../packages/core/src/platform/peer-signature";
 import { devDaemonHome, devOs, resolveDevSigningIdentity, type DevOs, type SigningIdentity } from "./dev-daemon-lib";
 import { codesignDevArgs } from "./release/lib";
 import { PROGRAM_IDENTIFIERS } from "../packages/protocol/src/index";
 import { hostRequirement } from "../packages/core/src/host/world";
+import { endpointAnswers, resolveEndpoint } from "../packages/core/src/platform/transport";
+import { STRIPPED_ENV } from "./dev-copy-lib";
 
 export interface DevAppPlan {
+  program: DevAppProgram;
   os: DevOs;
   home: string;
-  /** `bun run build` in apps/desktop, unless `--no-build`. */
+  /** `bun run build` in the program's folder, unless `--no-build`. */
   build: boolean;
   /** What Electron is given: the app's folder (relative to the repo root), then the pass-through. */
   args: string[];
@@ -45,29 +48,36 @@ const DEV_APP_FLAGS: readonly string[] = ["--no-build", "--dry-run"];
 
 export function devAppPlan(input: { argv: readonly string[]; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; userHome?: string }): DevAppPlan {
   const flags = new Set<string>();
-  let i = 0;
+  const program = input.argv[0] === "--moss" ? "moss" : "code";
+  let i = program === "moss" ? 1 : 0;
   for (; i < input.argv.length && DEV_APP_FLAGS.includes(input.argv[i]!); i++) flags.add(input.argv[i]!);
   if (input.argv[i] === "--") i++;
   const passthrough = input.argv.slice(i);
   const home = devDaemonHome(input.env, input.userHome);
+  if (program === "moss" && home !== devDaemonHome({}, input.userHome)) throw new Error("dev:moss uses ~/.moss-dev. Unset MOSS_HOME to start it.");
   return {
+    program,
     os: devOs(input.platform),
     home,
     build: !flags.has("--no-build"),
-    args: ["apps/desktop", ...passthrough],
+    args: [program === "moss" ? "apps/moss" : "apps/desktop", ...passthrough],
     env: { MOSS_HOME: home, MOSS_PROFILE: "dev" },
     dryRun: flags.has("--dry-run"),
   };
 }
 
 export function describeDevAppPlan(plan: DevAppPlan, electron: string): string[] {
+  const moss = plan.program === "moss", folder = plan.args[0]!;
+  const { bundle } = devAppPaths(plan.program);
+  const id = PROGRAM_IDENTIFIERS[plan.program].dev;
   return [
-    `dev:app: the plan on ${plan.os} (dry run: nothing is built or opened)`,
+    `dev:${moss ? "moss" : "app"}: the plan on ${plan.os} (dry run: nothing is built or opened)`,
     `  home     ${plan.home}`,
-    `  build    ${plan.build ? "(in apps/desktop) bun run build" : "none (--no-build): apps/desktop/out as it is"}`,
-    ...(plan.os === "macos" ? [`  sign     ${DEV_APP_BUNDLE} (a copy of Electron.app as ${MOSS_APP_IDENTIFIER.dev}, signed with the dev identity of team ${MOSS_TEAM_ID}), unless it is already`] : []),
-    `  run      ${plan.os === "macos" ? join(DEV_APP_BUNDLE, DEV_APP_EXECUTABLE) : electron} ${plan.args.join(" ")}`,
-    `  as       MOSS Code Dev (com.waifucave.moss.code.dev), MOSS_HOME=${plan.env.MOSS_HOME} MOSS_PROFILE=${plan.env.MOSS_PROFILE}`,
+    `  build    ${plan.build ? `(in ${folder}) bun run build` : `none (--no-build): ${folder}/out as it is`}`,
+    ...(plan.os === "macos" ? [`  sign     ${bundle} (a copy of Electron.app as ${id}, signed with the dev identity of team ${MOSS_TEAM_ID}), unless it is already`] : []),
+    ...(moss ? [`  engine   reuse the dev engine or run dev:daemon${plan.build ? "" : " --no-build"} (Keychain service com.waifucave.moss.core.dev)`] : []),
+    `  run      ${plan.os === "macos" ? join(bundle, DEV_APP_EXECUTABLE) : electron} ${plan.args.join(" ")}`,
+    `  as       ${DEV_APP_NAMES[plan.program]} (${id}), MOSS_HOME=${plan.env.MOSS_HOME} MOSS_PROFILE=${plan.env.MOSS_PROFILE}`,
   ];
 }
 
@@ -181,9 +191,19 @@ export function electronBinaryMissing(electronPackageDir: string): boolean {
   return !existsSync(join(electronPackageDir, "path.txt"));
 }
 
-function die(message: string): never {
-  console.error(`dev:app: ${message}`);
-  process.exit(1);
+/** The unpackaged bots app must never adopt an installed engine, token, user-data folder or service.
+ *  The engine chooses its own dev Keychain service from the profile. */
+export function devAppEnv(plan: DevAppPlan, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...base, ...plan.env } as NodeJS.ProcessEnv;
+  delete env.MOSS_KEYCHAIN_SERVICE;
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (plan.program === "moss") {
+    for (const key of STRIPPED_ENV) delete env[key];
+    delete env.MOSS_DEV_COPY;
+    delete env.MOSS_DEV_COPY_MARK;
+    env.MOSS_USER_DATA = join(plan.home, "moss-user-data");
+  }
+  return env;
 }
 
 /** The identity `dev:app` signs with (dev-daemon-lib.ts's `resolveDevSigningIdentity`, `MOSS_DEV_SIGN_IDENTITY` first). */
@@ -254,47 +274,76 @@ export function electronFor(appDir: string, log: (line: string) => void): string
   return createRequire(join(appDir, "package.json"))("electron") as string;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const appDir = join(root, "apps", "desktop");
-  let plan: DevAppPlan;
-  try {
-    plan = devAppPlan({ argv: process.argv.slice(2), env: process.env, platform: process.platform });
-  } catch (err) {
-    die((err as Error).message);
-  }
+  const plan = devAppPlan({ argv: process.argv.slice(2), env: process.env, platform: process.platform });
+  const moss = plan.program === "moss";
+  const log = (line: string) => console.log(`dev:${moss ? "moss" : "app"}: ${line}`);
+  const appDir = join(root, plan.args[0]!);
   if (plan.dryRun) {
     // Not resolved here: the first `require("electron")` downloads its binary when the install has not.
     for (const line of describeDevAppPlan(plan, "electron")) console.log(line);
-    process.exit(0);
+    return;
   }
   // `electron`'s main export is the path of its binary (downloaded on first use when the install did not).
   let electron: string;
   try {
-    electron = electronFor(appDir, (line) => console.log(`dev:app: ${line}`));
+    electron = electronFor(appDir, log);
   } catch (err) {
-    die(`Electron is not installed (bun install at the repo root): ${(err as Error).message}`);
+    throw new Error(`Electron is not installed (bun install at the repo root): ${(err as Error).message}`);
   }
+  const env = devAppEnv(plan, process.env);
   if (plan.build) {
-    const built = spawnSync("bun", ["run", "build"], { cwd: appDir, stdio: "inherit", shell: process.platform === "win32" });
-    if (built.status !== 0) die(`the build failed (exit ${built.status ?? built.signal})`);
+    const built = spawnSync(process.execPath, ["run", "build"], { cwd: appDir, stdio: "inherit", env });
+    if (built.status !== 0) throw new Error(`the build failed (exit ${built.status ?? built.signal})`);
   }
-  if (!existsSync(join(appDir, "out", "main", "index.js"))) die("apps/desktop/out/main/index.js does not exist — run without --no-build");
-  const env: NodeJS.ProcessEnv = { ...process.env, ...plan.env };
-  delete env.MOSS_KEYCHAIN_SERVICE;
-  delete env.ELECTRON_RUN_AS_NODE;
+  if (!existsSync(join(appDir, "out", "main", "index.js"))) throw new Error(`${plan.args[0]}/out/main/index.js does not exist — run without --no-build`);
   // macOS: the dev-signed copy, which the daemon's app check takes (the plain npm Electron is refused).
   let binary = electron;
   if (plan.os === "macos") {
-    try {
-      binary = ensureDevSignedApp({ root, electron, program: "code", host: true, identity: devAppIdentity(), log: (line) => console.log(`dev:app: ${line}`) });
-    } catch (err) {
-      die((err as Error).message);
-    }
+    binary = ensureDevSignedApp({ root, electron, program: plan.program, host: !moss, identity: devAppIdentity(), log });
   }
-  const child = spawn(binary, plan.args, { cwd: root, stdio: "inherit", env });
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
-  child.on("close", (code, signal) => process.exit(code ?? (signal !== null ? 1 : 0)));
+  let engine: ChildProcess | undefined, app: ChildProcess | undefined;
+  const stop = () => { if (app) app.kill(); else engine?.kill(); };
+  const signals = process.platform === "win32" ? (["SIGINT", "SIGTERM"] as const) : (["SIGINT", "SIGTERM", "SIGHUP"] as const);
+  try {
+    if (moss) {
+      mkdirSync(env.MOSS_USER_DATA!, { recursive: true, mode: 0o700 });
+      const endpoint = resolveEndpoint(join(plan.home, "run")).path;
+      if (!await endpointAnswers(endpoint)) {
+        const { prepareDevDaemon } = await import("./dev-daemon");
+        const prepared = await prepareDevDaemon(plan.build ? [] : ["--no-build"], env);
+        // Another terminal may have started it during the build. Only stop a process we started.
+        if (!await endpointAnswers(endpoint)) {
+          log("starting the development engine");
+          engine = spawn(prepared.binary, prepared.args, { cwd: root, stdio: "inherit", env: prepared.env });
+          for (const sig of signals) process.once(sig, stop);
+          let failed: Error | undefined;
+          engine.once("error", (e) => { failed = e; });
+          const until = Date.now() + 120_000;
+          while (!await endpointAnswers(endpoint)) {
+            if (failed) throw failed;
+            if (engine.exitCode !== null || engine.signalCode !== null) throw new Error("the development engine stopped before opening its socket");
+            if (Date.now() >= until) throw new Error("the development engine didn't open its socket in two minutes");
+            await Bun.sleep(100);
+          }
+        }
+      }
+    }
+    app = spawn(binary, plan.args, { cwd: root, stdio: "inherit", env });
+    if (moss) log(`MOSS Dev started (pid ${app.pid})`);
+    if (!engine) for (const sig of signals) process.once(sig, stop);
+    process.exitCode = await new Promise<number>((resolve, reject) => {
+      app!.once("error", reject);
+      app!.once("close", (code, signal) => resolve(code ?? (signal !== null ? 1 : 0)));
+    });
+  } finally {
+    for (const sig of signals) process.off(sig, stop);
+    if (engine && engine.exitCode === null && engine.signalCode === null && !engine.killed) engine.kill();
+  }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main().catch((err: Error) => {
+  console.error(`dev:${process.argv[2] === "--moss" ? "moss" : "app"}: ${err.message}`);
+  process.exitCode = 1;
+});
