@@ -48,7 +48,15 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     return at;
   };
   // Five a second at most: two minutes of them, had nothing ended the call.
-  const loop = (mark: string) => `${FIND} const app = await cua.getApp(${JSON.stringify(program)}); const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i); for (let i = 0; i < 600; i++) { await app.click(at); await new Promise((r) => setTimeout(r, 200)); } nodeRepl.write("${mark} RAN TO ITS END");`;
+  const loop = (mark: string) => `${FIND}
+    const app = await cua.getApp(${JSON.stringify(program)});
+    const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i);
+    for (let i = 0; i < 600; i++) {
+      try { await app.click(at); }
+      catch (err) { nodeRepl.write("click " + (i + 1) + " on element " + at + " failed at " + Date.now()); throw err; }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    nodeRepl.write("${mark} RAN TO ITS END");`;
   const call = (text: string, input: Record<string, unknown>) => `${text} ${JSON.stringify(input)}`;
   /** A card is answered for this session, where it can be. */
   const forSession = (card: unknown): string => ((card as { options: { id: string }[] }).options.some((o) => o.id === "session") ? "session" : "refuse");
@@ -128,7 +136,19 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     const turn = callTurn(ctx, bot, "js", { code: loop("BOT"), timeout_ms: 180_000 }, { answer: () => "refuse" }).finally(() => { ended = true; });
     turn.catch(() => undefined);
     await until("the bot to click", scaled(30_000), () => (ended || seen().clicks - before >= 5 ? true : undefined));
-    if (ended) fail(`the bot's call ended by itself: ${(await turn).result.text.slice(0, 400)}`);
+    if (ended) {
+      const result = (await turn).result;
+      if (!mac && child.pid !== undefined) {
+        // The driver doesn't report which field changed. Keep the fixture's own events and
+        // distinguish them from what X11 and accessibility can still see AFTER the failure.
+        let events = "no window events recorded";
+        try { events = readFileSync(`${file}.window`, "utf8").trim().split("\n").slice(-8).join("\n"); } catch { /* the counter may have exited */ }
+        const probe = spawnSync("python3", [join(FIXTURES, "window-state.py"), String(child.pid)], { encoding: "utf8", timeout: 5_000 });
+        const sizes = ctx.appLog().split("\n").filter((line) => /^\d{4}-.*Z window: (small while an agent works with the screen|at its own size again)$/.test(line)).slice(-2);
+        console.error(`click counter events (epoch ms):\n${events}\nAfter the failure (probe exit ${probe.status ?? probe.signal}): ${probe.stdout?.trim() || "probe unavailable"}\nMOSS Code: ${sizes.join(", ") || "no resize logged"}`);
+      }
+      fail(`the bot's call ended by itself after ${seen().clicks - before} clicks: ${result.text.slice(0, 400)}`);
+    }
     let end = 0;
     await ctx.rpc.request("bots.pause", { paused: true });
     try {
