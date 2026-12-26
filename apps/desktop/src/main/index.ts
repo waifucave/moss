@@ -724,9 +724,9 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     kept: {
-      here: (id) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id)); },
+      here: (id, offer) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id), offer); },
       window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
-      box: (box, words, files) => keptWindows().keepBox(box, words, files),
+      box: (box, words, files, folder) => keptWindows().keepBox(box, words, files, folder),
       file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
       files: (box) => keptWindows().files(box),
     },

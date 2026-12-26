@@ -54,6 +54,8 @@ export interface NewSessionPageProps {
   /** What the person had chosen here before the window loaded anew, and where each choice is told so that it can be. */
   chosen?: StartChosen | undefined;
   onChosen?: ((chosen: StartChosen) => void) | undefined;
+  /** A paired environment may still be connecting when the window opens. */
+  whenOnline?: (computer: string, ready: (token?: string) => void) => (() => void) | undefined;
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
   onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
@@ -86,7 +88,11 @@ export interface NewSessionPageProps {
 }
 
 /** What is chosen on the page beside the words in the box. */
-export interface StartChosen { computer?: string; folder?: StartFolder; agent?: string; pick?: ModelPick; worktree?: { base?: string } }
+export interface StartChosen {
+  computer?: string; folder?: StartFolder; agent?: string; pick?: ModelPick; worktree?: { base?: string };
+  /** A fresh token from main for the exact folder in the unsent draft, or null for a deliberately empty choice. */
+  restored?: string | null;
+}
 
 /** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
 interface Attached { id: string; name: string; data: Uint8Array; mediaType?: string; preview?: string; /** The app's word for where it lies. */ at?: string }
@@ -258,11 +264,26 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      const restored = typeof came.current?.restored === "string";
+      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => (e.online || restored) && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
   }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = environments.some(e => e.name === environment && !e.online);
+  useEffect(() => {
+    if (!environment || !waiting || !came.current?.restored) return;
+    let live = true;
+    const back = (token?: string) => {
+      if (!live || !came.current?.restored) return;
+      if (token) came.current = { ...came.current, restored: token };
+      setEnvironments(was => was.map(e => e.name === environment ? { ...e, online: true } : e));
+    };
+    const off = p.whenOnline?.(environment, back);
+    // Cover a connection that finished between reading the list and observing changes to it.
+    void source.environments().then(list => { if (list.some(e => e.name === environment && e.online)) back(); }, () => {});
+    return () => { live = false; off?.(); };
+  }, [environment, waiting, p.whenOnline, source]);
   useEffect(() => {
     if (environment === undefined) return;
     let live = true;
@@ -276,6 +297,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     void source.folders(on).then((l) => {
       if (!live) return;
       setLists({ home: l });
+      if (waiting && came.current?.restored) return;
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
       if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
@@ -292,6 +314,21 @@ export function NewSessionPage(p: NewSessionPageProps) {
       wanted.current = undefined;
       const back = came.current;
       came.current = undefined;
+      if (back?.restored !== undefined && !inChat.current) {
+        // The folder must still exist on the original environment. Never substitute a recent or same-named folder.
+        if (back.restored === null || on === undefined || back.computer !== on || !source.wide()) return;
+        const mine = ++turn.current;
+        return source.folders(on, back.restored).then((opened) => {
+          if (!live || mine !== turn.current || !opened.folder) return;
+          setRefusal(undefined);
+          setFolder(opened.folder);
+          setGit(opened.git);
+          if (back.worktree && opened.git) setWorktree(back.worktree);
+        }, (e: unknown) => {
+          if (!live || mine !== turn.current) return;
+          if (!(e instanceof Refused && e.refusal.about === "folder")) refuse(e);
+        });
+      }
       if (back?.folder !== undefined && back.computer === on) return comeBack(back.folder, back.worktree, l);
       if (inChat.current) return;
       if (asked === undefined) {
@@ -302,9 +339,9 @@ export function NewSessionPage(p: NewSessionPageProps) {
       const same = [...(l.recent ?? []), ...l.folders].find((f) => f.name === asked);
       if (same !== undefined) choose(same, on);
       else setRefusal({ about: "folder", why: S.notThere(asked, on ?? "") });
-    }, (e: unknown) => { came.current = undefined; if (live) { setLists({ home: { folders: [] } }); refuse(e); } }).then(() => source.agents(on)).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
+    }, (e: unknown) => { if (live) { if (!waiting) came.current = undefined; setLists({ home: { folders: [] } }); refuse(e); } }).then(() => live ? source.agents(on) : undefined).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
     return () => { live = false; };
-  }, [source, environment, here, choose, refuse]);
+  }, [source, environment, here, choose, refuse, waiting]);
 
   // Taken before it was known that files can't go from here: they leave the page with a word, never the message without one.
   const narrow = source.narrow();

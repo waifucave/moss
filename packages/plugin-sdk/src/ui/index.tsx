@@ -1888,7 +1888,8 @@ export function useKeptHere(): {
   /** What is kept now, with what this document said last. */
   read(): KeptHere;
   window(state: unknown): void;
-  box(name: string, words: string, files: readonly string[]): void;
+  /** For the new box only, the selected folder token, or null when the choice is cleared. */
+  box(name: string, words: string, files: readonly string[], folder?: string | null): void;
   /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
   file(file: File | string): Promise<string | undefined>;
   files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
@@ -1901,7 +1902,7 @@ export function useKeptHere(): {
     return {
       read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
       window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
-      box: (name, words, files) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files] })); },
+      box: (name, words, files, folder) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files], ...(folder === undefined ? {} : { folder }) })); },
       file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
       files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
     };

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeptWindows, MAIN, NEW_BOX } from "../src/main/kept-windows";
+import { PickTokens } from "../src/main/ui/tree-calls";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-kept-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -12,6 +13,49 @@ const open = (file: string) => new KeptWindows({ file, now: () => now, log: (lin
 const STATE = { tabs: ["s1", "s2"], route: { route: "agent", params: { session: "s2" } } };
 
 describe("what the windows had open", () => {
+  for (const computer of ["Studio", "Laptop"]) test(`an unsent first message remembers the exact folder on ${computer}, with a fresh token`, () => {
+    const file = at(), a = open(file), tokens = new PickTokens(), part = "moss/canvas";
+    const root = `home/${computer}/work/first/notes`;
+    const token = tokens.issue(part, root, "agent.start");
+    a.keepBox(NEW_BOX, "First draft", [], tokens.draftRoot(token, part));
+    a.keepBox(NEW_BOX, "Edited draft", []);
+    expect(tokens.redeem(token, part, "agent.start")).toBe(root);
+    expect(tokens.redeem(token, part, "agent.start")).toBeUndefined();
+    a.flush();
+    expect(readFileSync(file, "utf8")).not.toContain(token);
+    const b = open(file), fresh = new PickTokens();
+    expect(b.here(MAIN).boxes.new).toEqual({ words: "Edited draft", files: 0 });
+    const view = b.here(MAIN, path => fresh.issue(part, path, "agent.start"));
+    expect(JSON.stringify(view)).not.toContain("work/first");
+    expect(view.boxes.new!.start?.computer).toBe(computer);
+    const next = view.boxes.new!.start!.token;
+    expect(next).not.toBe(token);
+    expect(fresh.redeem(next, part, "agent.start")).toBe(root);
+    b.keepBox(NEW_BOX, "", [], null);
+    expect(open(file).here(MAIN).boxes.new).toBeUndefined();
+  });
+
+  test("a choice alone survives a quit, but a missing choice never reappears with later words", () => {
+    const file = at(), a = open(file), root = "home/Studio/code/notes";
+    a.keepBox(NEW_BOX, "", [], root);
+    a.flush();
+    const b = open(file);
+    expect(b.here(MAIN, () => "fresh").boxes.new?.start).toEqual({ computer: "Studio", token: "fresh" });
+    b.keepBox(NEW_BOX, "Still here", [], null);
+    b.flush();
+    expect(open(file).here(MAIN, () => "fresh").boxes.new).toEqual({ words: "Still here", files: 0, start: null });
+  });
+
+  test("only a current start token of the choosing part names a draft location", () => {
+    let ms = 0;
+    const tokens = new PickTokens(() => ms), part = "moss/canvas", root = "home/Studio/code/notes";
+    expect(tokens.draftRoot(root, part)).toBeUndefined();
+    expect(tokens.draftRoot(tokens.issue(part, root, "session.addFolder"), part)).toBeUndefined();
+    const t = tokens.issue(part, root, "agent.start");
+    expect(tokens.draftRoot(t, "other")).toBeUndefined();
+    ms += 300_001;
+    expect(tokens.draftRoot(t, part)).toBeUndefined();
+  });
   test("the app quits and opens again: each window its own state, each box its words; nothing before the file is written", () => {
     const file = at(), a = open(file);
     a.keepWindow(MAIN, STATE);

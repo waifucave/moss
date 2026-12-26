@@ -68,6 +68,73 @@ function loadsAnew(): () => void {
 }
 
 describe("the new session page", () => {
+  const bothEnvironments = () => ({ backends: BACKENDS.map(row => row.id === "moss-code" ? { ...row, computers: [...row.computers, { computer: "Laptop", installed: true }] } : row) });
+  for (const computer of ["Studio", "Laptop"]) test(`reopening the first draft checks its exact folder on ${computer} and uses the returned token`, async () => {
+    const d = door({ "agent.backends": bothEnvironments, "agent.folders": (p) => p.at === undefined ? HOME : { folder: { token: "checked", name: "notes" }, folders: [] } });
+    const { started } = show(d, { chosen: { computer, restored: "from-main", agent: "moss-code" } }, "Check these notes");
+    await pill(new RegExp("^Runs on " + computer));
+    await pill(/^Folder: notes/);
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(d.of("agent.folders")).toContainEqual({ computer, at: "from-main" });
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ computer, root: "checked", prompt: "Check these notes" });
+  });
+
+  test("a removed folder leaves the words without choosing another notes folder or a recent folder", async () => {
+    const d = door({ "agent.folders": (p) => p.at === undefined ? HOME : { refused: { about: "folder", why: "Gone" } } });
+    show(d, { chosen: { computer: "Studio", restored: "from-main", agent: "moss-code" } }, "Keep these words");
+    await pill(/^Agent: MOSS/);
+    await pill(/^Choose a folder/);
+    expect((box() as HTMLTextAreaElement).value).toBe("Keep these words");
+    expect(send().disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("Gone");
+    expect(d.of("agent.folders").filter(p => p.at)).toEqual([{ computer: "Studio", at: "from-main" }]);
+  });
+
+  test("a paired environment connecting after launch restores only its own folder when it returns", async () => {
+    let online = false;
+    let ready: ((token?: string) => void) | undefined;
+    const d = door({
+      "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: online ? "online" : "offline" }] }),
+      "agent.backends": bothEnvironments,
+      "agent.folders": (p) => online ? (p.at ? OPENED[p.at] : HOME) : { refused: { about: "environment", why: "Laptop is off." } },
+    });
+    show(d, { chosen: { computer: "Laptop", restored: "earlier", agent: "moss-code" }, whenOnline: (name, notify) => {
+      expect(name).toBe("Laptop"); ready = notify; return () => { ready = undefined; };
+    } }, "Read this");
+    await pill(/^Runs on Laptop/);
+    await waitFor(() => expect(ready).toBeDefined());
+    expect(d.of("agent.folders").every(p => p.computer === "Laptop" && !p.at)).toBe(true);
+    online = true;
+    act(() => ready!("h2"));
+    await pill(/^Folder: notes/);
+    expect(d.of("agent.folders").at(-1)).toEqual({ computer: "Laptop", at: "h2" });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(document.body.textContent).not.toContain("Laptop is off.");
+  });
+
+  test("the restored draft supplies the environment and token, and a fresh selection goes back with the words", async () => {
+    const history: { words: string; folder?: string | null }[] = [];
+    const d = door({ "agent.backends": bothEnvironments });
+    const kept = {
+      here: () => ({ boxes: { new: { words: "Read this", files: 0, start: { computer: "Laptop", token: "h2" } } } }),
+      keep: (what: unknown) => { if ("box" in (what as object)) history.push(what as never); },
+    };
+    render(<TestLayer runtime={runtimeWith({ api: () => fakeApi(), core: () => fakeCore(d.handlers), kept })} pluginId="moss/canvas" entry="new" spot="main" spotKey="new"><NewSessionStart props={{}} /></TestLayer>);
+    await pill(/^Runs on Laptop/);
+    await pill(/^Folder: notes/);
+    await waitFor(() => expect(send().disabled).toBe(false));
+    act(() => { globalThis.dispatchEvent(new Event("blur")); });
+    expect(history.at(-1)).toMatchObject({ words: "Read this", folder: "h2b" });
+    fireEvent.click(await pill(/^Folder: notes/));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^docs-site/ }));
+    await pill(/^Folder: docs-site/);
+    await act(() => settle());
+    act(() => { globalThis.dispatchEvent(new Event("blur")); });
+    expect(history.at(-1)).toMatchObject({ words: "Read this", folder: "r2b" });
+  });
+
   test("what was chosen comes along when the window loads anew: the environment, the folder with its token or by its name, the agent, the model and the branch", async () => {
     const chosen: StartChosen = { computer: "Studio", folder: { token: "h2", name: "notes" }, agent: "moss-code", pick: { model: "anthropic/claude-opus-5-5", effort: "high", from: "last" } };
     const told: StartChosen[] = [];

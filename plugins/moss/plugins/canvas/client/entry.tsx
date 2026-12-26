@@ -181,8 +181,16 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const send = useUserSend();
   // What stood in the box and was not sent is there in a window that opens later too (kept on this computer).
   const here = useKeptHere();
-  const [kept, setKept] = useKept<string>("new.draft", () => here.read().boxes["new"]?.words ?? "");
+  const computers = usePluginApi().computers;
+  const whenOnline = useCallback((name: string, ready: (token?: string) => void) => {
+    return computers?.watch?.(c => {
+      if (c.name === name && c.state === "online") ready(here.read().boxes["new"]?.start?.token);
+    });
+  }, [computers, here]);
+  const [saved] = useState(() => here.read().boxes["new"]);
+  const [kept, setKept] = useKept<string>("new.draft", () => saved?.words ?? "");
   const files = useRef<readonly string[] | undefined>(undefined);
+  const folder = useRef<string | null | undefined>(undefined);
   const words = useRef(kept);
   words.current = kept;
   // Words for a private chat are kept nowhere, and what was kept of them before it was private goes at once (`read` tells what waits to be told).
@@ -191,14 +199,17 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   // (Said once its files are known: a box said without them would lose them.)
   const going = useRef(false);
   const tell = useRef((): void => undefined);
-  tell.current = () => { if (isPrivate) { here.box("new", "", []); here.read(); } else if (files.current !== undefined) here.box("new", going.current ? "" : words.current, going.current ? [] : files.current); };
+  tell.current = () => {
+    if (isPrivate) { here.box("new", "", [], null); here.read(); }
+    else if (files.current !== undefined) here.box("new", going.current ? "" : words.current, going.current ? [] : files.current, going.current ? null : folder.current);
+  };
   useEffect(() => tell.current(), [kept, isPrivate]);
   const stands = useMemo(() => ({
     came: () => here.files("new"), lies: (f: File) => here.file(f),
     now: (at: readonly string[]) => { files.current = at; tell.current(); },
     sent: (how: "going" | "gone" | "refused") => {
       going.current = how === "going";
-      if (how === "gone") { words.current = ""; files.current = []; }
+      if (how === "gone") { words.current = ""; files.current = []; folder.current = null; }
       tell.current();
     },
   }), [here]);
@@ -206,6 +217,14 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const onPage = useRef(true);
   useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
+  const initial = useRef<StartChosen | undefined>(saved?.start === undefined || props.params?.chat !== undefined ? chosen : {
+    ...chosen, ...(saved.start ? { computer: saved.start.computer } : {}), restored: saved.start?.token ?? null,
+  });
+  const choose = (next: StartChosen) => {
+    setChosen(next);
+    folder.current = next.folder?.token ?? null;
+    tell.current();
+  };
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
   const { compose } = props;
@@ -237,7 +256,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       {...(compose === undefined ? { filesTold } : {})}
-      {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
+      {...(compose === undefined && about === undefined ? { chosen: initial.current, onChosen: choose, whenOnline } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         // (A private chat stands in no list: its tab opens wherever the person is by now, or they couldn't get to it.)

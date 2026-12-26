@@ -89,7 +89,7 @@ export interface TestRuntime {
   /** What the app keeps of the window and its boxes on this computer (`useKeptHere`); none: nothing. */
   kept?: {
     here(): KeptHere | undefined;
-    keep?(what: { window: unknown } | { box: string; words: string; files: readonly string[] }): void;
+    keep?(what: { window: unknown } | { box: string; words: string; files: readonly string[]; folder?: string | null }): void;
     file?(file: File | string): string | undefined;
     files?(box: string): { id: string; file: { name: string; data: Uint8Array } }[];
   };

@@ -492,6 +492,13 @@ export class PickTokens {
     return token;
   }
 
+  /** Main's own choice beside an unsent first message. This only copies a current start folder's tree
+   *  location into the local draft. The page still needs its one-use token to start a session. */
+  draftRoot(token: unknown, part: string): string | undefined {
+    const h = typeof token === "string" ? this.#held.get(token) : undefined;
+    return h && h.part === part && h.use === "agent.start" && h.until > this.now() && h.path.startsWith("home/") ? h.path : undefined;
+  }
+
   /** The path for a token this part holds, for this use, once; undefined otherwise (and a token used wrongly is spent). */
   redeem(token: unknown, part: string, use: PickUse): string | undefined {
     if (typeof token !== "string") return undefined;
