@@ -132,7 +132,18 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         compose.onNode(thumb and hasAnyAncestor(hasTestTag("reply-thread"))).assertIsDisplayed().assertHasNoClickAction()
     }
 
-    /** The bubble that is held, or pulled to the left, is the one that is answered: the line says its words, and an older reply how the message begins. */
+    /** A pull to the left answers the bubble it began on. */
+    @Test fun aPullAnswersTheBubbleItBeganOn() {
+        fake.setConversation("s_ember", basicMessages("report"))
+        open()
+        compose.onAllNodes(hasText("the guestbook", substring = true), useUnmergedTree = true)[0].assertIsDisplayed().performTouchInput { swipeLeft() }
+        settle()
+        assertEquals("the pull opens the thread", "report-2", model.openThread)
+        assertEquals("to answer that message", "report-2", model.answering)
+        assertEquals("and that bubble of it", "1", model.answeringOn?.piece)
+    }
+
+    /** The bubble that is held is the one that is answered: the line says its words, and an older reply how the message begins. */
     @Test fun theHeldBubbleIsTheOneThatIsAnswered() {
         val report = basicMessages("report")
         fake.setConversation("s_ember", report.filter { it.id != "report-4" && it.id != "report-5" })
@@ -151,11 +162,6 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         assertEquals(HeldBubble("3", "Can you sign in there today?"), answer.repliedOn)
         assertEquals("Can you sign in there today?", readQuestions(model.messages).line(answer))
         assertEquals("the thread shows which one", mapOf("report-2" to setOf("3")), model.answered)
-        runBlocking { model.closeThread() }
-        settle()
-        bubble("the guestbook").performTouchInput { swipeLeft() }
-        settle()
-        assertEquals("1", model.answeringOn?.piece)
         val before = answer.copy(repliedOn = null)
         assertEquals("Your site runs at the new place now. Two things didn't come along.", readQuestions(report.take(2) + before).line(before))
     }
