@@ -17,9 +17,13 @@ export interface UnaskedHost {
   turnInputs(id: string, sentOffBy?: string): TurnInput[];
 }
 
+const viewOf = (host: UnaskedHost, id: string): SessionView | undefined => { try { return host.get(id); } catch { return undefined; } };
+
 /** Whether what the session did last before `at` (now, left out) goes back to the bot alone. */
 function begunAlone(host: UnaskedHost, id: string, at: number | undefined, deep: number): boolean {
   let before = at;
+  // (Its sender may be kept on another environment: nothing is known of its turn here.)
+  if (viewOf(host, id) === undefined) return false;
   for (const r of host.history(id, { afterSeq: Math.max(-1, host.length(id) - LAST) }).reverse()) {
     if (r.type !== "input" || before !== undefined && r.ts > before) continue;
     before = undefined;
@@ -35,8 +39,7 @@ function alone(host: UnaskedHost, input: TurnInput, at: number | undefined, deep
 }
 
 export function unaskedTurn(host: UnaskedHost, id: string, sentOffBy?: string): boolean {
-  let view: SessionView | undefined;
-  try { view = host.get(id); } catch { return false; }
+  const view = viewOf(host, id);
   if (view === undefined || view.bot === undefined) return false;
   const inputs = host.turnInputs(id, sentOffBy);
   if (inputs.some((i) => isUserTurn(originOf(i)))) return false;
