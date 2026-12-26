@@ -5,7 +5,7 @@
 // level, the command and the folder the call says. Only a session's call is opened (a bot's or a coding session's; the link stamps the device, never the caller).
 import { DEFAULT_LEVEL, type Caller, type Level, type Os } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
-import { opensAt } from "../fence/open-level";
+import { opensAt, type OpensOn } from "../fence/open-level";
 import { judgePeer, type PeerPass } from "./judge";
 
 /** Why this environment has no such shell (a call's own `shell`): only Windows has PowerShell. */
@@ -14,7 +14,7 @@ export function shellRefusal(shell: unknown, os: Os): string | undefined {
 }
 
 /** The level a session's call from another environment is taken at here, when that level has no sandbox; undefined: held as before. */
-export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel: Level | undefined, os: Os): Level | undefined {
+export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel: Level | undefined, os: OpensOn): Level | undefined {
   if (as.kind !== "peer" || as.sessionId === undefined || callLevel === undefined) return undefined;
   const level = strictestLevel([ownLevel ?? DEFAULT_LEVEL, callLevel])!;
   return opensAt(level, os) ? level : undefined;

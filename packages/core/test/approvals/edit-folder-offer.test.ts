@@ -44,7 +44,7 @@ function world(level: Level, answerWith: () => string = () => "deny") {
   const sandboxOf = () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome: moss, userHome: user, level, ownFolders: [scratch], grantedWrite: grant?.(places) ?? [], pathFolders });
   const reviews = { n: 0 };
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "windows", reviewer: async () => { reviews.n++; return "safe"; },
+    clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "none", reviewer: async () => { reviews.n++; return "safe"; },
     pathClass: (paths) => pathsClass(paths, { home: user, os, mossHome: moss, pathFolders }),
   });
   const cards: Card[] = [];

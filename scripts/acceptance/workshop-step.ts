@@ -534,7 +534,8 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     for (const [path, content] of Object.entries(dropFiles())) await ok(ctx, session, "Write", { file_path: join(from, path), content });
     const mv = await ok(ctx, session, "Bash", { command: dropCommand(from, join(home, "plugins")), description: "Install the plugin by moving it into the plugins folder" }, (c) => c.kind === "tool"); // outside her folders, so the reviewer's to read: with no model for one, a card
     if (/not permitted|denied/i.test(mv.result.text)) fail(`the move was refused: "${mv.result.text.slice(0, 200)}"`);
-    if (!existsSync(join(home, "plugins", DROP_ID, "moss.json"))) fail(`after the move there's no ${DROP_ID} in the plugins folder (Bash: "${mv.result.text.slice(0, 200)}")`);
+    // (Allowed on its card, it runs by itself behind the turn.)
+    await until(`${DROP_ID} moved into the plugins folder`, 60_000, () => (existsSync(join(home, "plugins", DROP_ID, "moss.json")) ? true : undefined), async () => `Bash: "${mv.result.text.slice(0, 200)}"`);
     const card = mv.raised.find((c) => c.kind === "plugin-ok" && c.pluginId === DROP_ID)
       ?? await until("its OK card", 30_000, async () => (await cardsOf(ctx)).find((c) => c.kind === "plugin-ok" && c.pluginId === DROP_ID), async () => `no OK card for ${DROP_ID}; it is ${(await pluginOf(ctx, DROP_ID))?.state ?? "not in the registry"}`);
     const state = (await pluginOf(ctx, DROP_ID))?.state;
