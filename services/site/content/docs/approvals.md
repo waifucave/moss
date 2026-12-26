@@ -35,7 +35,7 @@ The level sets what bots may do on an environment. Open **Settings** → **Appro
 
 **Ask before risky actions** is the default on a new environment. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
 
-From **Ask before risky actions** up, a bot's commands run as your own would: in any folder, with the network and with the tools you're signed in to. [No sandbox](/docs/sandbox/) holds them. At **Read only** and **Ask before every action** they stay in one.
+From **Ask before risky actions** up, a bot's commands run as your own would: in any folder, with the network and with the tools you're signed in to. At **Read only** and **Ask before every action** they stay in [a sandbox](/docs/sandbox/).
 
 ## The default level, in detail
 
@@ -60,7 +60,7 @@ At **Ask before risky actions**, ordinary work runs at once, and you're asked on
 
 The reviewer is told what you asked for in your last message, so what you asked for is expected. Files gone for good, keys shown, money and lowered protections still ask.
 
-**Always asks:** buying anything, and a tool of a [connected service](/docs/plugins/) that you left on **Ask**.
+**Always asks** at this level: buying anything, and a tool of a [connected service](/docs/plugins/) that you left on **Ask**.
 
 **At every level, fully automatic included,** a bot that wants to raise a level, set a tool to always run, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. The first bot, and others you allow, can change ordinary settings when you ask ([Change settings in conversation](/docs/settings/)).
 
