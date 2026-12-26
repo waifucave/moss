@@ -1526,6 +1526,21 @@ describe("the shell", () => {
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
   });
 
+  test("a step's way to its running command opens the background tasks with that one, also when they show a transcript; a second press asks again", async () => {
+    COMPONENTS.TasksStub = ({ props }) => <div data-stub="tasks"><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button><output>{JSON.stringify(props.openTask ?? null)}</output></div>;
+    COMPONENTS.TalkStub = ({ props }) => (props.onOpenTask === undefined ? null : <button type="button" onClick={() => (props.onOpenTask as (t: string) => void)("t-1")}>live</button>);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" }), entry("moss/talk", "conversation", "TalkStub", { enabledAt: 5, source: "installed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "live" }));
+    await act(() => settle());
+    expect(document.querySelector('[data-stub="tasks"] output')!.textContent).toBe('{"id":"t-1","n":1}');
+    fireEvent.click(screen.getByRole("button", { name: "transcript" }));
+    await act(() => settle());
+    expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
+    fireEvent.click(screen.getAllByRole("button", { name: "live" })[0]!);
+    await act(() => settle());
+    expect([document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden, document.querySelector('[data-stub="tasks"] output')!.textContent]).toEqual([false, '{"id":"t-1","n":2}']);
+  });
+
   test("what the session made has a tab of its own: the panel's page says how many files, and the library's page shows them for this session; without the library there is none", async () => {
     const route = { route: { route: "agent", params: { session: "code-1" } } };
     COMPONENTS.MadeStub = ({ props }) => <div data-stub="made">{JSON.stringify(props)}</div>;

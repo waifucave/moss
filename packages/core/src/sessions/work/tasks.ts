@@ -17,6 +17,8 @@ export interface TaskInfo {
   kind: "command" | "agent";
   /** Of an agent: the call that sent it off, by which the session's view has its row. */
   call?: string;
+  /** Of a command: the step of the conversation that started it, by its call. */
+  step?: string;
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
   /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's

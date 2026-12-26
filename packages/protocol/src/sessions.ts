@@ -594,6 +594,8 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** The step of the session's conversation that started this command, by its call (`tool_call.callId`), where the agent said so. */
+  step: utf16(128, 1).optional(),
   /** Work a connector does for the session. It travels as a `command` with this mark, so that a window, a phone or an environment from
    *  before it shows an ordinary background task. */
   connector: z.literal(true).optional(),

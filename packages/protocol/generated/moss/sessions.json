@@ -4953,6 +4953,11 @@
                 "output": {
                   "type": "boolean"
                 },
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
                 "connector": {
                   "type": "boolean",
                   "const": true

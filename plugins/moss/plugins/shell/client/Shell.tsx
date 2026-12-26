@@ -543,6 +543,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const { cards } = useApprovals();
   // The background tasks' tab may show the transcript of one of them, in place of its list.
   const [inTasks, setInTasks] = useState<{ of: string; session: string; title: string; stop?: () => void } | undefined>();
+  // The one of them a step's "View live output" asked for: its list unfolds it, each ask once.
+  const [taskAsk, setTaskAsk] = useState<{ of: string; id: string; n: number } | undefined>();
   // The place beside the tabs where the tab in front draws its own buttons.
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const taskShown = inTasks !== undefined && inTasks.of === tabSession && model.shown && T.frontTab(model)?.kind === "tasks" ? inTasks.session : undefined;
@@ -938,7 +940,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks, ...(inTasks.stop !== undefined && sessions?.some((x) => x.id === inTasks.session && turnRunning(x.status)) ? { onStop: inTasks.stop } : {}) } : {})} onBack={() => setInTasks(undefined)}
                 navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: titleOfSession(sessions?.find((x) => x.id === to.params.session)) }) : navigate(to))}
               >
-                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
+                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(taskAsk !== undefined && taskAsk.of === tabSession ? { openTask: { id: taskAsk.id, n: taskAsk.n } } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
               <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title, ...(of.away === true ? { away: session!.computer } : {}) }, ...(typeAsk?.terminal === of.id ? { typeAsk: typeAsk.n } : {}) }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
@@ -1124,6 +1126,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
     openPanelTab("diff", { person: true });
   };
+  const openTask = (id: string) => {
+    if (tabSession === undefined) return;
+    setInTasks(undefined);
+    setTaskAsk((a) => ({ of: tabSession, id, n: (a?.n ?? 0) + 1 }));
+    openPanelTab("tasks", { person: true });
+  };
   const hidePanel = () => {
     const heldTab = model.tabs.find((t) => !shared(t.kind) && guard.holds(elOfView(viewOf(t))));
     if (heldTab === undefined) setModel((m) => T.setShown(m, false));
@@ -1288,7 +1296,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onStop: takeStop, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onStop: takeStop, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(kind === "coding" && filled.has("tasks") ? { onOpenTask: openTask } : {}), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
   // Each in a box of its own, so that a page left for a look keeps all it holds.
   const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (

@@ -61,6 +61,8 @@ export interface TasksPanelProps {
   tools?: HTMLElement | null;
   /** Opens the page a command serves, in the panel's browser. */
   onOpenAddress?: (url: string) => void;
+  /** One the person asked to see (a step's "View live output"): it is unfolded and brought into sight, each ask (`n`) once. */
+  openTask?: { id: string; n: number };
   /** The gallery's pictures only. */
   initiallyOpen?: string;
 }

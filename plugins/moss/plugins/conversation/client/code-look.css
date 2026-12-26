@@ -363,6 +363,59 @@
   gap: 12px;
 }
 
+/* A step whose command still runs in the background: its words, the way to what the command prints, then the arrow. The words give way first. */
+.cl-conv__column .cl-conv-tools:has(> .cl-conv-tools__live) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content max-content 1fr;
+  align-items: center;
+}
+
+.cl-conv__column .cl-conv-tools__live ~ :not(.cl-conv-chevron, .cl-conv-tools__pictures) {
+  grid-column: 1 / -1;
+}
+
+.cl-conv__column .cl-conv-tools__live ~ .cl-conv-tools__pictures {
+  grid-column: 4;
+}
+
+.cl-conv__column .cl-conv-tools__summary:has(+ .cl-conv-tools__live) {
+  padding-inline-end: 0;
+}
+
+.cl-conv__column .cl-conv-tools__live {
+  flex: none;
+  margin: 0 0 0 8px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+  line-height: 20px;
+  text-decoration: underline 1px color-mix(in srgb, currentColor 65%, transparent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.cl-conv__column .cl-conv-tools__live:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-tools__live:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
+.cl-conv__column .cl-conv-tools__live + .cl-conv-chevron {
+  margin-left: 4px;
+  cursor: pointer;
+}
+
+.cl-conv-tools[data-open] > .cl-conv-chevron {
+  transform: rotate(90deg);
+}
+
 .cl-conv-tools__pictures {
   display: flex;
   flex: none;
@@ -536,7 +589,7 @@ button.cl-conv-working__beside:hover {
   --cl-step-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 4%, var(--moss-color-surface)));
 }
 
-.cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
+.cl-conv__column .cl-conv-tools__summary ~ .cl-conv-tools__calls {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;

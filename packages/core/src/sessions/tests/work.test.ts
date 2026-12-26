@@ -630,9 +630,10 @@ describe("the calls", () => {
     });
     const ended: string[] = [];
     s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Dev server\nmore", stop: () => { ended.push("cmd1"); s.h.tasks.ended("s_code", "cmd1"); } });
-    s.h.tasks.started("s_code", "cmd2", { kind: "command", title: "Build" });
+    s.h.tasks.started("s_code", "cmd2", { kind: "command", title: "Build", step: "call-7" });
     s.h.tasks.ended("s_code", "cmd2", true);
     const all = await s.call("session.tasks");
+    expect(all.tasks.map((t: any) => t.step)).toEqual([undefined, undefined, "call-7", undefined, undefined]);
     expect([all.running, all.finished]).toEqual([2, 3]);
     expect(all.tasks.map((t: any) => [t.id, t.kind, t.title, t.state, t.failed, t.canStop, t.session])).toEqual([
       ["s_child", "session", "Tests", "running", 1, true, "s_child"], ["cmd1", "command", "Dev server", "running", 0, true, undefined],
@@ -865,7 +866,7 @@ describe("what a runtime tells of its background tasks", () => {
 
   test("a command's name, its end, how to stop it and the file it prints to; a foreground one isn't listed", async () => {
     const told: unknown[] = [];
-    const stopped: string[] = [];
+    const stopped: string[] = [], steps: unknown[] = [];
     const frames = [
       { type: "system", subtype: "task_started", task_id: "t-1", tool_use_id: "u1", description: "Run the server", task_type: "local_bash", is_backgrounded: true },
       { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1", content: "background task t-1 started\noutput_file: /tmp/t-1.txt" }] } },
@@ -876,12 +877,21 @@ describe("what a runtime tells of its background tasks", () => {
     const q = Object.assign((async function* () { yield* frames; })(), { stopTask: async (id: string) => { stopped.push(id); } });
     let stop: (() => unknown) | undefined;
     for await (const _ of reportingTasks(q as never, {
-      started: (id, info) => { told.push(["started", id, info?.kind, info?.title]); stop = info?.stop; },
+      started: (id, info) => { told.push(["started", id, info?.kind, info?.title]); steps.push([info?.step, info?.call]); stop = info?.stop; },
       ended: (id, failed) => told.push(["ended", id, failed]), output: (id, file) => told.push(["output", id, file]), gone: () => told.push(["gone"]),
     })) { /* read on */ }
     expect(told).toEqual([["started", "t-1", "command", "Run the server"], ["output", "t-1", "/tmp/t-1.txt"], ["ended", "t-1", true], ["gone"]]);
     await stop!();
     expect(stopped).toEqual(["t-1"]);
+    // The step that started it, of a command alone: an agent's call names its own row.
+    expect(steps).toEqual([["u1", undefined]]);
+    const later = [
+      { type: "system", subtype: "task_started", task_id: "t-3", tool_use_id: "u3", description: "Build", task_type: "local_bash", is_backgrounded: false },
+      { type: "system", subtype: "task_updated", task_id: "t-3", patch: { is_backgrounded: true } },
+      { type: "system", subtype: "task_started", task_id: "t-4", tool_use_id: "u4", description: "Look", task_type: "local_agent", subagent_type: "Explore", is_backgrounded: true },
+    ];
+    for await (const _ of reportingTasks((async function* () { yield* later; })() as never, { started: (_id, info) => { steps.push([info?.step, info?.call]); }, ended: () => {}, gone: () => {} })) { /* read on */ }
+    expect(steps.slice(1)).toEqual([["u3", undefined], [undefined, "u4"]]);
     // The provider asked again for the session's own turn is told, a subagent's isn't; no answer at all has no status.
     const retry = (more: object) => ({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 800.4, error_status: null, error: "unknown", ...more });
     const again: unknown[] = [];

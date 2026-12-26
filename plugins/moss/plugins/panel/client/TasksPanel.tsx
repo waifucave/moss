@@ -66,8 +66,10 @@ function Inside({ row, inside, onStop, onTranscript }: { row: SessionTaskRow; in
   );
 }
 
-function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
-  const [open, setOpen] = useState(props.initiallyOpen === row.id);
+function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPanelProps; open: boolean; onOpen: (open: boolean) => void }) {
+  const card = useRef<HTMLLIElement>(null);
+  const ask = props.openTask?.id === row.id ? props.openTask.n : undefined;
+  useEffect(() => { if (ask !== undefined) card.current?.scrollIntoView?.({ block: "nearest" }); }, [ask]);
   const [inside, setInside] = useState<TaskInside | undefined>(undefined);
   const id = useId();
   const more = row.session !== undefined || row.steps === true || row.output === true || row.many === true;
@@ -89,9 +91,9 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
   }, [open, over, props.turn, row.many]);
   const state = row.status === "running" || row.status === "completed" || (row.status === "failed" && row.failed) ? undefined : S.agentStatus[row.status];
   return (
-    <li className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
+    <li ref={card} className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
       <div className="cl-tasks__row">
-        <button type="button" className="cl-tasks__toggle" {...(more ? { "aria-expanded": open, "aria-controls": open ? id : undefined } : { disabled: true })} title={[row.full ?? row.title, row.backend].filter(Boolean).join(" · ")} onClick={() => setOpen(!open)}>
+        <button type="button" className="cl-tasks__toggle" {...(more ? { "aria-expanded": open, "aria-controls": open ? id : undefined } : { disabled: true })} title={[row.full ?? row.title, row.backend].filter(Boolean).join(" · ")} onClick={() => onOpen(!open)}>
           <span className="cl-tasks__name">{row.title}</span>
           {more && <Chevron open={open} />}
           <span className="cl-tasks__push" />
@@ -112,8 +114,16 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
 export function TasksPanel(props: TasksPanelProps) {
   const [folded, setFolded] = useState(false);
   const [drawn, setDrawn] = useState(DRAWN);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(props.initiallyOpen === undefined ? [] : [props.initiallyOpen]));
+  const show = (id: string, on: boolean) => setOpen((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; });
   const running = props.tasks.filter((t) => !isOver(t));
   const over = props.tasks.filter(isOver);
+  const asked = props.openTask;
+  useEffect(() => { if (asked !== undefined) show(asked.id, true); }, [asked?.id, asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One that is open when it ends, or that had ended when it was asked for, stays in sight: the finished ones unfold down to it.
+  const ended = over.findIndex((t) => open.has(t.id));
+  useEffect(() => { if (ended >= 0) { setFolded(false); setDrawn((d) => Math.max(d, ended + 1)); } }, [ended >= 0, asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const row = (t: SessionTaskRow) => <Row key={t.id} row={t} props={props} open={open.has(t.id)} onOpen={(on) => show(t.id, on)} />;
   const bin = props.onClear && over.length > 0 && <button type="button" className="cl-tasks__stop" aria-label={S.clearTasks} title={S.clearTasks} onClick={props.onClear}><IconTrash /></button>;
   if (props.tasks.length === 0) return <div className="cl-tasks"><p className="cl-tasks__none">{S.noTasks}</p></div>;
   return (
@@ -125,7 +135,7 @@ export function TasksPanel(props: TasksPanelProps) {
             <h3>{S.running(Math.max(running.length, props.running ?? 0))}</h3>
             {props.onStopAll && <button type="button" className="cl-tasks__act" onClick={props.onStopAll}>{S.stopTasks}</button>}
           </div>
-          <ul className="cl-session__list cl-tasks__list">{running.map((t) => <Row key={t.id} row={t} props={props} />)}</ul>
+          <ul className="cl-session__list cl-tasks__list">{running.map(row)}</ul>
         </section>
       )}
       {over.length > 0 && (
@@ -134,7 +144,7 @@ export function TasksPanel(props: TasksPanelProps) {
             <h3><button type="button" className="cl-tasks__fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{S.finished(Math.max(over.length, props.finished ?? 0))}<Chevron open={!folded} /></button></h3>
             {props.tools === undefined && bin}
           </div>
-          {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map((t) => <Row key={t.id} row={t} props={props} />)}</ul>}
+          {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map(row)}</ul>}
           {!folded && over.length > drawn && <button type="button" className="cl-session__more" onClick={() => setDrawn(drawn + DRAWN)}>{S.showMore}</button>}
         </section>
       )}

@@ -354,6 +354,8 @@ export interface WorldOptions {
   nextMessages?: string[];
   /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
   comes?: { session: string; items: number };
+  /** What a terminal that holds one command has said, by its tab. */
+  terminalSays?: Record<string, string>;
   /** Plugins beyond MOSS's own: their entries and components. */
   /** The projects the core lists, and what one of them could hand over first. */
   projects?: readonly ProjectView[];
@@ -639,7 +641,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
                 return later({ terminalId: id });
               },
               // A tab the session's agent opened, whose program asks the person something.
-              join: () => later({ data: [
+              join: (_session: string, id: string) => later({ data: options.terminalSays?.[id] ?? [
                 "$ bunx wrangler login", "Resolving dependencies", "Resolved, downloaded and extracted [34]", "Saved lockfile", "",
                 "\u001b[1mSign in to deploy the shop\u001b[0m", "The shop is put online under your own account. Nothing is uploaded", "before you are signed in, and you can sign out at any time.", "",
                 "  1  In the browser", "  2  With a token", "", "Which one? ",

@@ -1254,7 +1254,7 @@ function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, in
   const of = (raw as { workflow_task_id?: unknown }).workflow_task_id;
   if (m.task_type === "local_workflow" && typeof m.tool_use_id === "string") return { kind: "agent", title: title.slice(0, 2_000), many: m.tool_use_id, ...(stop === undefined ? {} : { stop }) };
   if (typeof of === "string" && of !== "") return { kind: "agent", title: title.slice(0, 2_000), of, ...(stop === undefined ? {} : { stop }) };
-  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}), ...(agent && typeof m.tool_use_id === "string" && m.tool_use_id !== "" ? { call: m.tool_use_id } : {}) };
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}), ...(typeof m.tool_use_id === "string" && m.tool_use_id !== "" ? (agent ? { call: m.tool_use_id } : { step: m.tool_use_id }) : {}) };
 }
 
 /** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its

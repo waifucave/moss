@@ -257,7 +257,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
 }
 
 /** A coding session's background tasks: `panel` keyed `tasks`. */
-export function SessionTasks({ props }: { props: { session?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void } }) {
+export function SessionTasks({ props }: { props: { session?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void; openTask?: TasksPanelProps["openTask"] } }) {
   const api = usePluginApi();
   const core = useCore();
   const nameOf = useBackendNames();
@@ -277,6 +277,7 @@ export function SessionTasks({ props }: { props: { session?: string; tools?: HTM
       {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
       {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
       {...(props.tools !== undefined ? { tools: props.tools } : {})}
+      {...(props.openTask ? { openTask: props.openTask } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
     />
   );

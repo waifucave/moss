@@ -1,4 +1,5 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
+import { GATHER } from "../client/live-output";
 import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
 import type { EntryComponent } from "../client/local";
@@ -304,6 +305,37 @@ describe("the conversation entry", () => {
     await act(async () => { push(ev("user_message", { text: "and then?" })); await Bun.sleep(40); });
     expect(await says({ call: "w1", running: 3, finished: 1, tokens: 5_200 })).toEqual(["Running 4 agents (1 finished) · 5.2k tokens", "3 agents working", false]);
     expect(await says()).toEqual(["Sent off many agents", undefined, false]);
+  });
+
+  test("a step whose command still runs in the background says so and leads to that very task, by the keyboard too; once it is over, or where nobody names its step, it is a step like any other", async () => {
+    const before = GATHER.ms;
+    GATHER.ms = 1;
+    try {
+      const step = (callId: string, args: object) => [ev("tool_call", { callId, name: "Bash", argsJson: JSON.stringify(args) }), ev("tool_result", { callId, output: "ok" })];
+      const events = [ev("user_message", { text: "go" }), ...step("b1", { command: "sh wait.sh", description: "Wait for the build to finish", run_in_background: true }), ev("assistant_message", { text: "It runs." }), ...step("b2", { command: "ls", description: "List the files" }), ev("turn_completed", { stopReason: "end_turn" })];
+      let tasks: object[] = [{ id: "t-1", kind: "command", title: "Wait for the build to finish", state: "running", startedAt: 1, failed: 0, canStop: true, output: true, step: "b1" }];
+      const opened: string[] = [];
+      const props = { sessionKind: "coding", onOpenTasks: () => { opened.push("tasks"); }, onOpenTask: (task: string) => { opened.push(task); } };
+      const { core } = mount({ kind: "coding", calls: { "session.pins": () => ({ pins: [] }), "session.tasks": () => ({ tasks, running: tasks.length, finished: 0 }) } as never, liveHistory: async () => ({ events, hasMore: false }), props });
+      await act(() => settle());
+      const says = async (running: number) => {
+        await act(async () => { core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", ...(running === 0 ? {} : { waiting: { tasks: running, children: 0 } }) } }); await settle(); });
+        await act(async () => { await Bun.sleep(20); await settle(); });
+        return [[...document.querySelectorAll(".cl-conv-tools__sentence")].map((e) => e.textContent), screen.queryAllByRole("button", { name: "View live output" }).length];
+      };
+      expect(core.calls.some((c) => c.method === "session.tasks")).toBe(false);
+      expect(await says(1)).toEqual([["Waiting for the build to finish", "List the files"], 1]);
+      const link = screen.getByRole("button", { name: "View live output" });
+      // A button of its own beside the row's: Enter on it is its press, and the step stays shut.
+      expect([link.tagName, link.closest(".cl-conv-tools__summary"), link.tabIndex]).toEqual(["BUTTON", null, 0]);
+      fireEvent.click(link);
+      expect([opened, document.querySelector(".cl-conv-tools")!.hasAttribute("data-open")]).toEqual([["t-1"], false]);
+      // An environment that names no step for it: no way that leads to nothing.
+      tasks = [{ id: "t-1", kind: "command", title: "Wait for the build to finish", state: "running", startedAt: 1, failed: 0, canStop: true, output: true }];
+      expect(await says(2)).toEqual([["Wait for the build to finish", "List the files"], 0]);
+      tasks = [];
+      expect(await says(0)).toEqual([["Wait for the build to finish", "List the files"], 0]);
+    } finally { GATHER.ms = before; }
   });
 
   test("a connector's step has the connector's own picture, the drawing when it has none or it doesn't load; asked only for a session with such a step", async () => {
