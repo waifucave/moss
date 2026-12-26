@@ -113,6 +113,7 @@ export type SessionView = {
     tasks: number;
     children: number;
     app?: string;
+    locked?: true;
   };
   manyAgents?: {
     call: string;

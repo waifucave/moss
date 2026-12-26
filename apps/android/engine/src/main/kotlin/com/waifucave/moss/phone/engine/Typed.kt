@@ -106,6 +106,12 @@ object Typed {
             .answers(n.replyTo?.let { link(it, i.session) })
     }
 
+    /** The person's words and files, or their bot's or agent's: what a page is read back to. */
+    fun isSaid(i: SessionItem, bot: Boolean): Boolean {
+        val m = message(i, bot) { null } ?: return false
+        return m.role in setOf(MessageRole.user, MessageRole.bot, MessageRole.agent) && !m.takenBack && !(bot && m.forBot) && (m.text.isNotBlank() || m.files.isNotEmpty())
+    }
+
     /** The answered message by the id it has here: the place in its own id is where it was written. */
     fun link(r: CReplyNote, session: String): ReplyLink {
         fun here(id: String) = "$session#${id.drop(1).substringBefore('-')}"
@@ -262,7 +268,7 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } })
+        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } }, b.sideChats)
     }
 
     fun options(o: COptions) = BackendOptions(

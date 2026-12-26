@@ -88,3 +88,17 @@ describe("--only-ui row selection", () => {
     expect(table.map((r) => [r.n, r.status])).toEqual([[21, "PASS"], [22, "BLOCKED"]]);
   });
 });
+
+test("every row run.ts can run in the app's window is in the list of rows: one that isn't is passed over, and its unit is green without it", async () => {
+  const from = new Map([...run.matchAll(/^import \{([^}]*)\} from "(\.[^"]+)";/gm)].flatMap((m) => m[1]!.split(",").map((n) => [n.trim(), m[2]!] as const)));
+  const runners = run.slice(run.indexOf("function uiRowRunners("));
+  const names = [...runners.slice(0, runners.indexOf("\n}\n")).matchAll(/^ {4}\[([A-Z0-9_]+), /gm)].map((m) => m[1]!);
+  expect(names.length).toBeGreaterThan(100);
+  const missing: string[] = [];
+  for (const name of names) {
+    const at = from.get(name);
+    if (at === undefined) { missing.push(`${name} (no import)`); continue; }
+    if (!FULL_STEPS.includes((await import(at) as Record<string, string>)[name]!)) missing.push(name);
+  }
+  expect(missing).toEqual([]);
+});

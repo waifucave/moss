@@ -102,6 +102,7 @@ import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-co
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { packageApp, packageLocalApps } from "./local-mac";
+import { whileBusyCommand } from "./disk-image";
 import { nameGuardPath, runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { filesIn, sizeLines, sizeProblems } from "./installer-sizes";
@@ -822,17 +823,20 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         // level only spends minutes on. (The dmg's own format is in each electron-builder.yml.)
         ...(a.os === "mac" ? { ELECTRON_BUILDER_COMPRESSION_LEVEL: "3" } : {}),
       };
+      // A dmg whose scratch volume won't let go ends electron-builder: on a Mac the step is made again on that one answer (disk-image.ts). Not MOSS Code's
+      // where MOSS is packed beside it, from what that step has made.
+      const packed = (cmd: readonly string[]): readonly string[] => (a.os === "mac" ? whileBusyCommand(cmd) : cmd);
       if (a.signOnly) {
         // The stash was cleared above. afterPack signals only after copying the entire helper.
         await packageLocalApps(
           () => packageApp(`the dmg and the zip on ${a.channel}`, builder, desktop, { ...withStash, MOSS_LOCAL_PARALLEL_PACK: "1" }),
           () => existsSync(join(stash, ".ready")),
-          () => packageApp(`MOSS's dmg and zip on ${a.channel}`, mossBuilder, mossDir, withStash),
+          () => packageApp(`MOSS's dmg and zip on ${a.channel}`, packed(mossBuilder), mossDir, withStash),
         );
       } else {
-        must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, builder, desktop, withStash);
+        must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, packed(builder), desktop, withStash);
         // MOSS, from the very same stage (apps/moss/electron-builder.yml packs apps/desktop/out/daemon and out/plugins).
-        must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, mossBuilder, mossDir, withStash);
+        must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, packed(mossBuilder), mossDir, withStash);
       }
       // MOSS's outputs beside MOSS Code's, its update files under MOSS's names; on Windows its unpacked app stays in its folder.
       const moved = moveMossOutputs(mossOut, outDir, a.os);

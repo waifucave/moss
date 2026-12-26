@@ -2,12 +2,16 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -70,7 +74,10 @@ class EarlierMessagesTest {
             val before = inSight()
             val first = model.messages.first().id.removePrefix("n-").toInt()
             assertNotNull("round $round: the first message there is on the screen: ${before.keys}", before[first])
-            compose.onNodeWithText("Show earlier messages").performClick()
+            // A small line, and the finger needn't hit it exactly: 48 dp take the press, as the system asks.
+            val button = compose.onNodeWithText("Show earlier messages")
+            assertTrue("the press area", button.fetchSemanticsNode().touchBoundsInRoot.height >= with(compose.density) { 48.dp.toPx() } - 1f)
+            if (round == 1) button.performClick() else button.performTouchInput { click(Offset(centerX, height + 3.dp.toPx())) }
             compose.waitUntil(10_000) { model.messages.first().id != "n-$first" }
             compose.waitForIdle()
             val after = inSight()

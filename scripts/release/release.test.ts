@@ -1009,7 +1009,7 @@ describe("the name scan (scripts/release/name-scan.ts)", () => {
     expect(more.map(openerFor)).toEqual(["gz", "bz2", "bz2", "lz4", "lzma", "cab", "msi", "zip", "crx", "squashfs", "rar", "lzip", "ar"]);
     expect(TOOLS.dmg).toBe("hdiutil");
     expect(TOOLS.appimage).toBe("unsquashfs");
-    expect(read("scripts/release/name-scan.ts")).toContain("attachDmg(file, into, shWhy)");
+    expect(read("scripts/release/name-scan.ts")).toContain("mountDmg(file, into, shWhy)");
     expect(read("scripts/release/disk-image.ts")).toContain('"hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint"');
   });
 

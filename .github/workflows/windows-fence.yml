@@ -305,7 +305,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Core · the Windows fence's unit tests (arm64)
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/approvals/harmless-powershell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
   # The Windows fence's own unit tests, which no other job ran (the core suite's Windows run doesn't exist; the Linux
   # shards skip them): the named pipe, the job object and the launcher's pure half.
@@ -335,7 +335,7 @@ jobs:
 
       - name: Core · the Windows fence's unit tests
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/approvals/harmless-powershell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
       - name: Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows
         working-directory: packages/core
@@ -351,6 +351,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Lane BR: the person's read rules through the runtime's own rule matcher on a Windows home (`//C:\...`), nothing of MOSS's hook in front.
           bun test --timeout 300000 test/fence/person-reads-windows.e2e.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A bot's and a coding session's PowerShell at ask if risky: what plainly looks at once, the rest read by the reviewer.
+          bun test --timeout 300000 test/runtime-sdk/harmless-at-once.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"

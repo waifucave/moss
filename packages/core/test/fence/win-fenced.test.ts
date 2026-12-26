@@ -356,6 +356,16 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     }
   });
 
+  test("with no sandbox and no Git Bash another environment's command that names no shell runs in PowerShell, and its answer says so; one that names bash is refused", async () => {
+    const m = machine({});
+    const peer = { ...runOf(m.home), who: { caller: { kind: "peer" as const, device: "desk0000000000000001", sessionId: "s_1" } }, network: true };
+    const deps = { ...m.deps, lookAtShells: undefined, shells: { ...m.deps.shells, bash: null, powershell: process.execPath } };
+    const spawner = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const ran = await spawner.run(peer);
+    expect([ran.kind, ran.kind === "exited" ? ran.stderr.startsWith("moss: ran in PowerShell (no Git Bash here)\n") : ran]).toEqual(["exited", true]);
+    expect(await spawner.run({ ...peer, shell: "bash" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("Git for Windows' bash isn't installed") });
+  });
+
   test("the environment of a command run as the person is theirs whole, with Git's folders added to the end of its Path only when missing", () => {
     const git = "C:\\Program Files\\Git";
     const env = personRunEnv({ Path: "C:\\Windows\\System32;C:\\tools", APPDATA: "C:\\Users\\p\\AppData\\Roaming", GONE: undefined }, git);
@@ -466,6 +476,18 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     expect(runs.at(-1)!.env).toEqual({ TMPDIR: project });
     // A bot, in its conversation and in a side thread: its own scratch folder, as before.
     for (const kind of ["bot", "side-thread"] as const) { await tools(kind, spawner).Bash!.run({ command: "x" }); expect(runs.at(-1)!.env).toEqual({ TMPDIR: "C:\\h\\.moss\\scratch\\luna" }); }
+  });
+
+  test("at a level with no sandbox every command runs as the person, an agent's and one left running too, and the tools say so", async () => {
+    const { runs, spawner } = spy();
+    const mossHome = mkdtempSync(join(tmpdir(), "win-open-"));
+    const t = Object.fromEntries(agentShellTools({ spawner, caller: { kind: "session", sessionId: "s_open", sessionKind: "agent" } as typeof BOT, cwd: () => "D:\\work", userHome: "C:\\h", temp: "C:\\t", mossHome, open: true,
+      sandbox: () => ({ enabled: false }), wake: async () => {} }).map((x) => [x.name, x]));
+    await t.Bash!.run({ command: "x" });
+    await t.PowerShell!.run({ command: "x" });
+    await t.Bash!.run({ command: "x", run_in_background: true });
+    expect(runs.map((r) => [r.shell, r.network])).toEqual([["bash", true], ["powershell", true], ["bash", true]]);
+    expect([t.Bash!.description.includes("It runs as the user"), t.Bash!.description.includes("inside MOSS's sandbox")]).toEqual([true, false]);
   });
 
   test("a background command is refused with the reason; a side thread's command never leaves the sandbox", async () => {

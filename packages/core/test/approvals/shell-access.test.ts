@@ -38,7 +38,7 @@ function world() {
 
 function brokerAt(level: Level, reviewer?: Reviewer) {
   // (Held to its drawn folders, as on a system whose levels open nothing, `fence/open-level.ts`: with no sandbox there is nothing to ask for.)
-  return new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "windows", ...(reviewer === undefined ? {} : { reviewer }) });
+  return new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "none", ...(reviewer === undefined ? {} : { reviewer }) });
 }
 
 /** The next card, answered with `optionId` through the app's sealed frame. */

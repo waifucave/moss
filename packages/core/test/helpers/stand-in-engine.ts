@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "@waifucave/moss-protocol";
+import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import { writeCredentialMaterial } from "../../src/auth/credential-material";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
@@ -26,7 +27,7 @@ async function appConn(path: string, token: string) {
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: { result?: any; error?: { message: string } }) => void>();
   let next = 1;
-  const socket = await Bun.connect({ unix: path, socket: {
+  const socket = await Bun.connect({ unix: await engineEndpoint(path), socket: {
     data(_s, chunk) { for (const l of decoder.push(chunk)) { const m = JSON.parse(l); if (typeof m.id === "number" && m.method === undefined) { pending.get(m.id)?.(m); pending.delete(m.id); } else if (m.method === "app.ping") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} })); } },
     drain() { writer.onDrain(); },
   } });
@@ -82,7 +83,7 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
 
 export async function engine() {
   const api = anthropic();
-  root = realpathSync(mkdtempSync(join(tmpdir(), "moss-bot-tools-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-bot-tools-"))); // (Its long name: Windows may give the temp folder by its short one.)
   const home = join(root, "Studio");
   mkdirSync(home, { recursive: true });
   mkdirSync(join(root, "Studio-user", "work"), { recursive: true });

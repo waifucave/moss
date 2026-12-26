@@ -222,8 +222,9 @@ export interface DeliverySender {
   sendUser?(computer: string, session: string, p: UserRelayParams, o?: { timeoutMs?: number }): Promise<{ seq: number }>;
 }
 
-/** What one relay of the person's message carries beside the session: the message as its device sent it (its id, its signature), the device, and the stamp. The same on every try. */
-export type UserRelayParams = Pick<RelayParams, "message" | "device" | "sentAt" | "spoken">;
+/** What one relay of the person's message carries beside the session: the message as its device sent it (its id, its signature), the device, and the stamp. The same on every try.
+ *  `person`: they wrote it here themselves (`KeptAct.person`). */
+export type UserRelayParams = Pick<RelayParams, "message" | "device" | "sentAt" | "spoken"> & { person?: true };
 
 /** Where an entry goes now: another computer, or this one (a bot's conversation whose runner moved here meanwhile). */
 export type OutboxRoute = { computer: string } | { here: true };

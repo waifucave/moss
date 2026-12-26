@@ -338,6 +338,8 @@ class SessionsListModel(private val client: EngineClient) {
     fun moving(row: SessionRow) = MoveModel(row, client)
     /** The folders a session works in beside its own. */
     fun folders(row: SessionRow) = FoldersModel(row, client)
+    /** The first question of a new side chat of this session. */
+    fun asking(session: String, about: String?) = SideAskModel(session, about, client)
     /** A new session that goes on from an answer of this one. */
     fun branching(row: SessionRow, seq: Long?, from: BranchesFrom) = BranchModel(row.id, seq, Branches.places(row, from), client)
     suspend fun changes(id: String) = client.sessionChanges(id)

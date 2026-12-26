@@ -178,16 +178,19 @@ public struct ConversationScreen: View {
                 // more. From then on a bot's rows far from the screen stand as empty space of their own height (`BlockSight`).
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
-                        Button("Show earlier messages") {
+                        Button {
                             Task {
                                 await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
                                 await FrameClock.presented()
                                 keptPlace.settle()
                             }
+                        } label: {
+                            // One small line, and 44 points for the finger: only its own free space above and below takes the press too.
+                            Text("Show earlier messages").contentShape(.rect.inset(by: -15))
                         }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }
-                    if messages.isEmpty, model.errorText == nil {
+                    if messages.isEmpty, !model.hasEarlier, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
@@ -268,7 +271,7 @@ public struct ConversationScreen: View {
                         working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                         siteIcon: model.browserTab?.icon,
-                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }), reconnecting: model.reconnecting)
+                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
@@ -841,7 +844,8 @@ struct MessageRow: View, Equatable {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
+                                 speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
                 .replyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text)))
             }

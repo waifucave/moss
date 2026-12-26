@@ -120,6 +120,14 @@ const stateOf = (ctx: ExampleCtx, e: EditorSpec): Promise<string | undefined> =>
 /** The photo library's question for files its export made (plugins/creative/client/library.ts, `saveMade`). */
 const PHOTOS_MADE = "photos-made";
 const MADE = "[data-library-made]";
+/** What the library says when MOSS ended while exported photos waited: their names, kept by the plugin (host/library.ts `WAITING_FILE`). */
+const PHOTOS_LOST = "photos-lost";
+const LOST = "[data-library-lost]";
+function photosWereLost(ctx: ExampleCtx, plugin: string): void {
+  const dir = join(ctx.home, "plugin-data", plugin);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "library-waiting.json"), JSON.stringify({ "the last run's panel": ["Photo-orange.jpg", "Photo-blue.jpg"] }));
+}
 
 /** The editor's own export of the photos in the library, each to a file, as its export window makes them: the panel then asks where they go. */
 async function photosMade(ctx: ExampleCtx, plugin: string): Promise<void> {
@@ -134,14 +142,51 @@ async function photosMade(ctx: ExampleCtx, plugin: string): Promise<void> {
     async () => `${asked ?? "nothing exported"}; the question: ${(await inLayer<string>(ctx, plugin, `(document.querySelector('${MADE}') || {}).textContent || ''`)) ?? "none"}`);
 }
 
+/** The cover "Opening your library…", on show for a moment between the editor's start and the library: it stays while the page counts as hidden
+ *  (the panel waits for a page that shows before it reads the library), so the page is told so until the pictures are taken. A cover that wasn't
+ *  met is said, and nothing fails for it. */
+async function photosCover(ctx: ExampleCtx, o: CraftOptions, e: EditorSpec): Promise<string> {
+  await closeEditor(ctx, e);
+  await sleep(1_000);
+  await openOwnPanel(ctx.cdp, e.title);
+  const held = await until("the panel's new page", 30_000, async () => (await inLayer<string>(ctx, e.plugin, `(() => {
+    if (document.querySelector('[data-creative-panel=lightcraft]') === null) return '';
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    return 'held';
+  })()`)) || undefined).catch(() => undefined);
+  try {
+    const words = held === undefined ? undefined : await until("the cover", 60_000, async () => (await inLayer<string>(ctx, e.plugin, "(document.querySelector('[data-library-restoring]') || {}).textContent || ''")) || undefined).catch(() => undefined);
+    if (words === undefined) return "the cover while the library opens wasn't met";
+    for (const scheme of SCHEMES) {
+      await setScheme(ctx, scheme, e.plugin);
+      const png = await capture(ctx), name = pictureName("photos-opening", "column", scheme);
+      writeFileSync(join(o.out, name), png);
+      printPicture(name, png);
+    }
+    return `the cover said "${words}"`;
+  } finally {
+    await inLayer(ctx, e.plugin, "delete document.hidden");
+    await waitReady(ctx, e, 5 * 60_000);
+  }
+}
+
+/** The picture's own pixels in the job's log, on GitHub's runners. */
+function printPicture(name: string, png: Uint8Array): void {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  const data = Buffer.from(png).toString("base64");
+  console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+  for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+  console.log(`@@END craft ${name}`);
+}
+
 /** The contrast of the words on each of the question's buttons with what is behind them (WCAG's ratio): a main button whose
  *  words can't be read in one of the two looks is a problem, as it was in dark with a colour name MOSS doesn't give. */
-async function photosMadeReadable(ctx: ExampleCtx, plugin: string): Promise<{ line: string; low: string[] }> {
+async function cardReadable(ctx: ExampleCtx, plugin: string, card: string): Promise<{ line: string; low: string[] }> {
   const said = await inLayer<string>(ctx, plugin, `(() => {
     const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const rgba = (c) => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); return [...px.getImageData(0, 0, 1, 1).data]; };
     const light = (c) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-    const card = document.querySelector('${MADE}');
+    const card = document.querySelector('${card}');
     if (card === null) return '[]';
     return JSON.stringify([...card.querySelectorAll('p, button')].map((el) => {
       const own = rgba(getComputedStyle(el).backgroundColor), ground = own[3] > 250 ? own : rgba(getComputedStyle(card).backgroundColor);
@@ -938,8 +983,8 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const b = JSON.parse(bar);
         if (b.headers !== 1 || (strip.chrome !== undefined && b.chrome !== strip.chrome) || b.buttons !== strip.buttons || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: strip ${bar}`);
       }
-      if (name0 === PHOTOS_MADE && plugin !== undefined) {
-        const { line, low } = await photosMadeReadable(ctx, plugin);
+      if ((name0 === PHOTOS_MADE || name0 === PHOTOS_LOST) && plugin !== undefined) {
+        const { line, low } = await cardReadable(ctx, plugin, name0 === PHOTOS_MADE ? MADE : LOST);
         say(`${name} the question's contrast ${line}`);
         if (low.length > 0) into.problems.push(`${name}: words of the question that can't be read well: ${low.join(", ")}`);
       }
@@ -958,12 +1003,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       writeFileSync(join(o.out, name), png);
       // The named fixtures only, as in the other desktop picture jobs. Keep both appearances with
       // their original pixels even if a different panel fails after this one has been photographed.
-      if (process.env.GITHUB_ACTIONS === "true" && (width === "column" || name0 === PHOTOS_MADE) && /^[a-z0-9-]+-(460|column|full)-(light|dark)\.png$/.test(name)) {
-        const data = Buffer.from(png).toString("base64");
-        console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
-        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
-        console.log(`@@END craft ${name}`);
-      }
+      if ((width === "column" || name0 === PHOTOS_MADE || name0 === PHOTOS_LOST) && /^[a-z0-9-]+-(460|column|full)-(light|dark)\.png$/.test(name)) printPicture(name, png);
       const size = pngSize(png);
       const blank = size === undefined ? { blank: true, reason: "not a PNG" } : blankPicture(png);
       shas.push(sha(png));
@@ -1157,6 +1197,7 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       const cardsBefore = await cardIds(ctx);
       const downloadsBefore = new Set(downloadsOf(ctx, e.plugin));
+      if (e.key === "photos") photosWereLost(ctx, e.plugin);
       // (a) the first open: from the press that opens the panel to its frame answering ready.
       try {
         if (e.ready === "craft") {
@@ -1209,6 +1250,13 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
           if (!first.found) taken.problems.push(`MOSS Editor didn't open in ${opening}: ${first.why}`);
         }
       }
+      if (e.key === "photos") {
+        await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
+        await pictureWidth(ctx, o, e, PHOTOS_LOST, "column", version, taken);
+        await fitPanel(ctx, seams, DRAWER_WIDTH, WINDOW.width);
+        await pictureWidth(ctx, o, e, PHOTOS_LOST, "drawer", version, taken);
+        await pressInLayer(ctx, e.plugin, "OK", `${LOST} button`, "OK");
+      }
       await sleep(2_500);
       // A file opened and not touched: no unsaved dot, no Save as… offered, and the editor's view where the file left it.
       if (e.key === "sheets") for (const p of await untouched(ctx, run, e.plugin)) taken.problems.push(`sheets: ${p}`);
@@ -1259,6 +1307,10 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       } finally {
         await fillWindow(ctx, false);
         await setFiles(ctx, true);
+      }
+      if (e.key === "photos") {
+        m.facts.push(await photosCover(ctx, o, e));
+        say(`photos fact: ${m.facts.at(-1)}`);
       }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;

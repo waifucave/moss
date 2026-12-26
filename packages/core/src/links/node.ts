@@ -8,7 +8,7 @@
 // What depends on the account (items 79-81): a device without one publishes to n0's address lookup (the relay URL
 // only) and keeps pair credentials at the handshake; a signed-in one does neither. The lookup follows sign-in and
 // sign-out while running (m10 of H-M1's review).
-import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SAID, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SAID, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -389,7 +389,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
     // `settings-icon-1`: `settings.icon` beside them.
     // `app-access-1`: a question about an app is asked where the conversation is (approvals/app-access-link.ts).
-    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, ...(o.oneGroup === false ? [] : [LINK_FEATURE_ONE_GROUP])],
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK, ...(o.oneGroup === false ? [] : [LINK_FEATURE_ONE_GROUP])],
     pairing: (peer) => pairing.confirmedWith(peer),
     ...(o.oneGroup === false ? {} : {
       group: {
@@ -545,12 +545,25 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   });
+  // A removal's last step at the group's record, looked at again by itself (and at every refresh, the next start's too).
+  const stepTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const revokeOptions = (): RevokeOptions => ({
     registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
     ...(one ? { group: one } : {}),
+    now: () => o.clock.now(),
+    later: (id, ms) => {
+      clearTimeout(stepTimers.get(id));
+      const timer = setTimeout(() => {
+        stepTimers.delete(id);
+        void retryRevokes(revokeOptions(), id).catch(() => undefined);
+      }, ms);
+      (timer as { unref?: () => void }).unref?.();
+      stepTimers.set(id, timer);
+    },
   });
+  offs.push(() => { for (const t of stepTimers.values()) clearTimeout(t); });
   // The person's devices as one group: who belongs is what they signed among themselves, passed on over the links.
   if (o.oneGroup !== false) {
     one = new OneGroup({

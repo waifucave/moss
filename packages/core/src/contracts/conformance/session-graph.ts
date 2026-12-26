@@ -50,7 +50,10 @@ export function runSessionGraphConformance(make: SessionGraphFactory): void {
       expect(sessionMotion({ status: "idle", waiting: g.fields("s_d").waiting })).toBe("waiting");
       g.waitsForApp("s_d", undefined);
       expect(g.fields("s_d").waiting).toBeUndefined();
+      g.waitsForApp("s_d", "Studio", true);
+      expect(g.fields("s_d").waiting).toEqual({ tasks: 0, children: 0, app: "Studio", locked: true });
       g.waitsForApp("s_d", "Chrome");
+      expect(g.fields("s_d").waiting).toEqual({ tasks: 0, children: 0, app: "Chrome" });
       g.ended("s_d");
       expect(g.fields("s_d").waiting).toBeUndefined();
     });

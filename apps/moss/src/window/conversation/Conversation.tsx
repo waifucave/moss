@@ -59,8 +59,6 @@ import { shine, writing, written, writtenWidth } from "./writtenStep";
 const HELD = '[data-question-state="pending"], [data-card]';
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
-/** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
-const EMPTY_PAGES_MAX = 20;
 /** A stretch of messages begins with its time after this long a pause, as on the iPhone and the iPad. */
 const PAUSE = 30 * 60_000;
 /** This far from the end the button to it shows. */
@@ -71,6 +69,20 @@ const JUMP_AT = 24;
 type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
 /** What only the bot is told (an agent's end or message, another bot's, session's or plugin's words) isn't in its chat; a started agent is there as its session's card. */
 const isShown = (m: Message): boolean => m.from !== "report";
+
+/** A page of the conversation, and the ones before it as long as none holds a bubble: a turn that works long writes hundreds of events that are
+ *  none, and the page is so many events. To the start at last; `undefined` once nobody wants it any more. */
+async function onToABubble<P extends { messages: Message[]; hasMore: boolean; before?: number | undefined }>(bot: string, page: P, wanted: () => boolean): Promise<P | undefined> {
+  let got = page;
+  while (!got.messages.some(isShown) && got.hasMore && got.before !== undefined) {
+    const older = await bridge().conversation(bot, got.before);
+    if (!wanted()) return undefined;
+    if ("waiting" in older) break;
+    const further = older.before !== undefined && older.before < got.before;
+    got = { ...got, messages: [...older.messages, ...got.messages], hasMore: older.hasMore && further, before: older.before };
+  }
+  return got;
+}
 
 /** Takes what the page looks like right before it changes. */
 class Before extends Component<{ take: () => void; children: ReactNode }> {
@@ -195,8 +207,10 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     let wake: ReturnType<typeof setTimeout> | undefined;
     let delay = 250;
     const readPage = async () => {
-      const page = await bridge().conversation(id);
+      const newest = await bridge().conversation(id);
       if (!live) return;
+      const page = "waiting" in newest ? newest : await onToABubble(id, newest, () => live);
+      if (page === undefined) return;
       if ("waiting" in page) {
         setState("waiting");
         wake = setTimeout(readPage, delay);
@@ -281,18 +295,9 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     m.loading = true;
     keepPlace();
     setOlder("loading");
-    let before: number | undefined = m.before;
-    let hasMore = true;
-    let got: Shown[] = [];
-    for (let i = 0; i < EMPTY_PAGES_MAX && got.length === 0 && hasMore && before !== undefined; i++) {
-      const page = await bridge().conversation(id, before);
-      if (more.current.gen !== gen) return;
-      if ("waiting" in page) break;
-      got = [...page.messages.filter(isShown), ...got];
-      hasMore = page.hasMore && page.before !== undefined && page.before < before;
-      before = page.before;
-    }
-    if (more.current.gen !== gen) return;
+    const page = await onToABubble(id, { messages: [], hasMore: true, before: m.before }, () => more.current.gen === gen);
+    if (page === undefined || more.current.gen !== gen) return;
+    const { hasMore, before } = page, got: Shown[] = page.messages.filter(isShown);
     keepPlace();
     more.current = { ...(before !== undefined ? { before } : {}), hasMore, loading: false, gen };
     setOlder(hasMore ? "idle" : "start");

@@ -6,7 +6,10 @@
 //   MOSS_TEST_UPDATE_FEED_KEY   the try's own Ed25519 public key, 32 bytes in base64 (scripts/try/test-feed-key.ts makes
 //                               the pair; the private half never leaves the try's temp folder)
 //
-// The caller reads this module ONLY behind the compile-time `__MOSS_TEST_BUILD__` (apps/desktop/src/main/index.ts), so a
+//   MOSS_TEST_UPDATE_INSTALLS_NOTHING  `1` (the acceptance's row, on a build from source): all of the above, but the app only ends
+//                               where the install would be; read in apps/desktop/src/main/index.ts
+//
+// The caller reads this module ONLY behind the compile-time `__MOSS_TEST_BUILD__` or `__MOSS_ACCEPTANCE_BUILD__` (apps/desktop/src/main/index.ts), so a
 // real build carries none of it: not the variables' names, not the provider below, not the marker line. The release's feed
 // guard (scripts/release/feed-guard.ts) refuses a real build that carries any of them (scripts/test-build.ts
 // FEED_SEAM_STRINGS). Everything else is the real updater's: electron-updater's generic provider reads the update file

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import type { ExecSession } from "../../src/contracts/exec-tools";
-import { createMossExecTools, GIT_BASH_MISSING, type LocalRun, type LocalStarter, POWERSHELL_REFUSED, TTY_NOTE } from "../../src/exec-tools";
+import { createMossExecTools, fencedLocalStarter, GIT_BASH_MISSING, type LocalRun, type LocalStarter, POWERSHELL_REFUSED, TTY_NOTE } from "../../src/exec-tools";
 import type { CommandHandle } from "../../src/exec-tools/table";
 import { mossExecToolsFor } from "../../src/exec-tools/wire";
 import { openSandbox } from "../../src/fence/open-level";
@@ -185,6 +185,18 @@ describe("exec_command here", () => {
 });
 
 const wrap = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+test("on Windows a command and an agent's terminal run as the person where the session has no sandbox, set up or not; in the sandbox at the other levels", async () => {
+  const seen: Array<boolean | undefined> = [];
+  const at = (available: boolean, sandbox: ReturnType<typeof openSandbox>) => fencedLocalStarter({
+    spawner: { available, run: async (r) => { seen.push(r.network); return { kind: "exited", code: 0, stdout: "", stderr: "" } as never; } },
+    caller: (session) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as never, env: () => ({}), sandbox: () => sandbox,
+  })({ session: "s1", command: "Set-Content a.txt x", cwd: tmpdir(), shell: "powershell" })({ signal: signal(), onOutput: () => {} } as never);
+  for (const available of [true, false]) expect(await (await at(available, openSandbox())).done).toEqual({ code: 0, why: "exited" });
+  expect(await (await at(true, { enabled: true })).done).toEqual({ code: 0, why: "exited" });
+  await expect(at(false, { enabled: true })).rejects.toThrow("can't be started");
+  expect(seen).toEqual([true, true, undefined]);
+});
 
 describe.skipIf(process.platform === "win32")("a session with no sandbox at its level", () => {
   test("its command runs in any folder and takes input, and its patch lands there too", async () => {

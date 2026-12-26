@@ -81,6 +81,7 @@ object SlashCommands {
         if (box.compacts) add(SlashCommand("compact", "Free up context by turning the conversation so far into a summary", null, SlashCommand.Does.Compact))
         if (!sideChat) add(SlashCommand("diff", "What this session changed in its folder", null, SlashCommand.Does.Changes))
         if (box.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", "your question", SlashCommand.Does.SideChat))
+        else if (agent != null && !agent.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", null, SlashCommand.Does.SideChat, SideAsk.off(agent.name)))
         if (agent != null && !sideChat) add(SlashCommand("fork", "Go on from here in a session of its own", null, SlashCommand.Does.Branch, if (agent.branches == null) Branches.off(agent.name) else null))
         if (!sideChat) add(SlashCommand("rename", "Give this session another name", "the new name", SlashCommand.Does.Rename))
         for (c in box.commands) add(SlashCommand(c.name, c.description, c.hint ?: if (c.skill) "what it should do" else null, SlashCommand.Does.Agent(own = !c.skill)))
@@ -141,7 +142,7 @@ enum class BoxHint(val words: String) {
 
         fun can(box: MessageBox?, commands: List<SlashCommand>, running: Boolean, chat: Boolean = false): List<BoxHint> {
             if (box == null) return emptyList()
-            val has = commands.map { it.name }.toSet()
+            val has = commands.filter { it.off == null }.map { it.name }.toSet()
             // A chat's box says only that it is nearly full (the desktop's rule).
             if (chat) return listOfNotNull(Compact.takeIf { !running && (box.used ?: 0.0) >= FULL && "compact" in has })
             return if (running) listOfNotNull(if (box.joins) Queue else QueueOnly, Btw.takeIf { "btw" in has })
@@ -170,6 +171,8 @@ sealed class BoxPanel {
     data object Changes : BoxPanel()
     /** `unsent`: words that didn't go when it was begun; they wait in its box. */
     data class SideChat(val id: String, val unsent: String?) : BoxPanel()
+    /** The page to begin a side chat; [about]: the answer it is about. */
+    data class Ask(val about: String?) : BoxPanel()
     /** Another version of this chat, at the message with this place. `unsent`: words that didn't go there. */
     data class Version(val id: String, val at: Long?, val unsent: String?) : BoxPanel()
 }

@@ -50,3 +50,12 @@ export function notAvailableHere(id: string, version?: string, linux?: BwrapStat
     reason,
   };
 }
+
+/** Why a session can't work here for want of its sandbox, and both ways on; undefined where one is there, or where the session has none (`open`: by its own level).
+ *  Whether the agent is available at all goes by the environment's level (`detect`); this goes by the session's. `always`: it keeps its sandbox at every level (a
+ *  chat), so raising the level is no way on. */
+export function sandboxMissing(id: string, o: { open: boolean; ready: boolean; always?: boolean; linux?: BwrapState; os?: NodeJS.Platform }): string | undefined {
+  if (o.open || o.ready) return undefined;
+  const why = notAvailableHere(id, undefined, o.linux, o.os).reason!;
+  return o.always === true ? why : `${why.replace(/\.$/, "")}. Or raise the level to "Ask before risky actions" or higher: there its commands run without a sandbox.`;
+}

@@ -9,6 +9,7 @@ import com.waifucave.moss.phone.client.LevelChange
 import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
+import com.waifucave.moss.phone.client.PageReach
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
 import com.waifucave.moss.phone.files.MossFolder
@@ -654,6 +655,16 @@ class CoreEngineClient(
         return synchronized(this) { seqAt[session]?.get(before) ?: seqAt[session]?.ceilingEntry(before)?.value }
     }
 
+    /** An engine's page is so many events, whatever they are: read on back until it holds a message, or reaches [back] ([PageReach]). */
+    private suspend fun reach(from: Long?, back: Long?, bot: Boolean, page: suspend (Long?) -> com.waifucave.moss.phonecore.MessagePage): com.waifucave.moss.phonecore.MessagePage {
+        var session = ""
+        val seq = { i: SessionItem -> i.seq.toLong() }
+        // A coding session shows its calls and reasoning as well; a bot's conversation has nothing to look at without a message.
+        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null } != null }
+        val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }, drawn) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
+        return com.waifucave.moss.phonecore.MessagePage(session, read.items, read.hasMore)
+    }
+
     /** `again`: this is the newest page, and that reads it once more: an empty one has no event to follow from, so it is followed from now and read again. */
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage, again: (suspend () -> com.waifucave.moss.phonecore.MessagePage)? = null): MessagePage {
         if (again != null && p.items.isEmpty()) {
@@ -670,7 +681,8 @@ class CoreEngineClient(
             msgs = msgs.map(questions::answered)
         }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
-        return MessagePage(p.session, msgs, p.hasMore)
+        val stretch = PageReach.Read(p.items, p.hasMore) { it.seq.toLong() }
+        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high)
     }
 
     /** Looks back at most two older pages for the questions answered on this page (bounded, never looping). */
@@ -1178,10 +1190,11 @@ class CoreEngineClient(
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
 
-    override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = io {
+    override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = conversation(bot, before, limit, null, null)
+    override suspend fun conversation(bot: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage = io {
         val main = synchronized(this) { bots[bot]?.mainSession }
         main?.let { synchronized(this) { sessionKinds[it] = "bot" } }
-        val read = suspend { c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt()) }
+        val read = suspend { reach(if (before == null) null else from ?: beforeSeq(main, before), back, bot = true) { at -> c().conversation(bot, at, limit.coerceIn(1, 500).toUInt()) } }
         val p = read()
         synchronized(this) { sessionKinds[p.session] = "bot" }
         page(p, if (before == null) read else null)
@@ -1298,9 +1311,10 @@ class CoreEngineClient(
     override suspend fun moveStand(session: String): MoveStand? = io { moving { calls.moveStand(session) } }
     override suspend fun move(session: String, act: MoveAct): String? = io { moving { calls.move(session, act) } }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
-    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
+    override suspend fun history(session: String, before: Long?, limit: Int): MessagePage = history(session, before, limit, null, null)
+    override suspend fun history(session: String, before: Long?, limit: Int, from: Long?, back: Long?): MessagePage =
         io {
-            val read = suspend { c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt()) }
+            val read = suspend { reach(if (before == null) null else from ?: beforeSeq(session, before), back, isBot(session)) { at -> c().history(session, at, limit.coerceIn(1, 500).toUInt()) } }
             page(read(), if (before == null) read else null)
         }
 
@@ -1345,7 +1359,7 @@ class CoreEngineClient(
                 val before = beside()
                 try {
                     ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
-                } catch (e: EngineRpcError) { throw if (act !is BoxAct.Branch || e.words.isBlank()) e else EnvironmentRefused(e.words) }
+                } catch (e: EngineRpcError) { throw if (act is BoxAct.Anew || e.words.isBlank()) e else EnvironmentRefused(e.words) }
             }
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }

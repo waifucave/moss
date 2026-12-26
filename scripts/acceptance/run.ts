@@ -138,7 +138,7 @@ import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBo
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_WAITING_STEP, creativeLibraryWaitingStep, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
@@ -218,6 +218,7 @@ import { ownTurnEvents } from "./turn-end";
 import { firstTurn } from "./own-jobs";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
+import { UPDATE_ROW_STEP, updateRowStep } from "./update-row-step";
 import { APP_NEWER, APP_OLDER, ENGINE_NEWER, ENGINE_OLDER, RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP, WORDS as RELEASE_WORDS } from "./release-step";
 import { chainOwnRuns, expandUnitIds, homePlan, mergeShards, planShards, serialUnits, slowest, unitOf, units as allUnits, windowIndexes, windowStepsToRun, type TimedRow, type UnitId } from "./shards";
 import { loadavg } from "node:os";
@@ -4334,6 +4335,7 @@ async function main(): Promise<void> {
   if (shardUnits?.includes("release")) await releaseSteps(app);
   if (runs("cold")) await coldStartStep(app, 1);
   if (runs("reopen")) await reopenSteps(app);
+  if (runs("reopen")) await updateRowRun(app);
   if (shardUnits === undefined) await stageLevelsStep(app);
   if (runs("idle")) await idleStep(app);
   // Last of all: its own daemon on the home, with records as the bots' source (lane BT), which moves the home's bots;
@@ -5105,16 +5107,9 @@ async function computersRun(): Promise<void> {
       const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
       const landed = join(betaUser, "project", "bash-write.txt");
       if (write === undefined) return fail("the writing command was given no result");
-      // macOS and Linux: fully automatic on both has no sandbox, so the write lands with no card.
-      if (process.platform !== "win32") {
-        if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
-        return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
-      }
-      if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
-      const reason = "Beta's reviewer couldn't judge this command";
-      // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
-      if (!write.text.includes(`${reason}`) || !write.text.includes("so it ran without access to")) fail(`the result doesn't say why the write didn't land (…${write.text.slice(-400)})`);
-      return `ran in ${real} on Beta (its pwd and its file in the output); a write stayed out of the folder, the holder's reason in its result ("${reason}")`;
+      // Fully automatic on both has no sandbox, so the write lands with no card.
+      if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
+      return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
     });
     await step(COMPUTERS_REFUSED_STEP, async () => {
       // Dummies only: the other bot's memory and a secrets file made here when the engine has none yet; the token is Beta's own
@@ -5171,7 +5166,7 @@ async function computersRun(): Promise<void> {
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
         // read, and this run has no model for one, so it asks.
-        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields?.command !== undefined);
+        const names = namesBeta(card) || (own && card.kind === "tool" && card.fields?.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5416,15 +5411,15 @@ async function computersRun(): Promise<void> {
         writeFileSync(join(own!, up), fromAlpha);
         await bothAt(DEFAULT_LEVEL);
         await mossInFront();
-        const a = carded("approve");
+        const a = carded("approve", true);
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
-        const t0 = Date.now();
+        let t0 = Date.now();
         let r: Seen | undefined;
         try {
           // The shell's own `time` (Git Bash) for each copy, so the read and the write have a figure of their own.
-          r = await callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          r = await onceAllowed((yes) => callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, yes), a.answer, () => { t0 = Date.now(); }).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
@@ -5442,7 +5437,7 @@ async function computersRun(): Promise<void> {
         const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
         const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
         const bad = [
-          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : `an error: ${r.text.slice(-400)}`}` : undefined,
+          r === undefined || r.isError || !r.text.includes(`copied-${mib}`) ? `the command: ${r === undefined ? "no result" : `${r.isError ? "an error" : "it said"}: ${r.text.slice(-400)}`}` : undefined,
           gotDown === undefined || gotDown.length !== fromBeta.length || sha(gotDown) !== sha(fromBeta) ? `the read: ${gotDown?.length ?? "no"} bytes in the bot's folder, not Beta's ${fromBeta.length} as they are` : undefined,
           gotUp === undefined || gotUp.length !== fromAlpha.length || sha(gotUp) !== sha(fromAlpha) ? `the write: ${gotUp?.length ?? "no"} bytes on Beta's disk, not the ${fromAlpha.length} written` : undefined,
         ].filter((x): x is string => x !== undefined);
@@ -5819,9 +5814,9 @@ async function computersRun(): Promise<void> {
       if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
       return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
     });
-    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox (macOS and Linux), so one that runs
+    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox, so one that runs
      *  by itself later, which Beta's reviewer reads first (this run has no model for one, so it asks). */
-    const askedFile = (file: string): string => (process.platform === "win32" ? file : `${file}.d/.envrc`);
+    const askedFile = (file: string): string => `${file}.d/.envrc`;
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
@@ -6021,9 +6016,9 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the level that holds a command to its folder (Windows: the default one; macOS and Linux: ask, since the default has no sandbox),
+    /** A Bash call on Beta at the level that holds a command to its folder (ask: the default one has no sandbox),
      *  its one card naming Beta answered yes as MOSS signs it. */
-    const HELD_LEVEL = process.platform === "win32" ? DEFAULT_LEVEL : "ask";
+    const HELD_LEVEL = "ask";
     const folderCall = async (command: string) => {
       await bothAt(HELD_LEVEL);
       await mossInFront();
@@ -6298,20 +6293,10 @@ async function computersRun(): Promise<void> {
       return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
-    /** One way of writing, two parts. Part 1 (fully automatic, no grant; on macOS and Linux the write lands, and nobody is asked): on Windows the write does not land and the bot is told by a MOSS
-     *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
+    /** One way of writing, two parts. Part 1 (fully automatic on both, no grant asked): the write lands and nobody is asked, but for a job that ends with its
+     *  command. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
      *  Windows, the job ends with its command (nothing written, no task named), on Linux the folder does (nothing written, the bot told). Part 2 runs whatever part 1 said. */
-    /** A MOSS sentence the bot got for a write that was not let through (lane MR2's, and the older ones): the holder's reviewer could
-     *  not judge the command, a held grant's holder refused it, the engine refused the changes, or (a Mac) the sandbox refused a write
-     *  under home/Beta/ with no grant asked. */
-    const toldOf = (text: string): string | undefined =>
-      [
-        /[^\n]*couldn't judge this command[^\n]*so it ran without access to[^\n]*/,
-        /[^\n]*\d+ changes? through the live folder (?:was|were) refused[^\n]*/,
-        /[^\n]*gave this command no write access to[^\n]*/,
-        /[^\n]*The sandbox refused a write to home\/Beta\/[^\n]*name the folder as an argument[^\n]*/,
-      ].map((re) => re.exec(text)?.[0]).find((l) => l !== undefined);
     /** A background task named in a result: the runtime's form, or the Windows shell's own (`win_bg_<8 hex>`, fence/win-shell-tools.ts). */
     const TASK = /(?:background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|Command running in the background with ID: win_bg_[0-9a-f]{8})/;
     const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, grantEnds: boolean, side?: (f: string) => Promise<string>): Promise<string> => {
@@ -6321,20 +6306,15 @@ async function computersRun(): Promise<void> {
       // Part 1.
       const f1 = `${file}-auto.txt`;
       try {
-        const { r, all } = await toolAll("Bash", { command: command(f1), description: `${kind} at fully automatic` });
+        const { r } = await toolAll("Bash", { command: command(f1), description: `${kind} at fully automatic` });
         if (r === undefined) throw new StepFail("no result");
-        const said = toldOf(all);
         // A job writes 8 s after its command returned: the disk is read once that is over.
         if (later) await new Promise((res) => setTimeout(res, 11_000));
         const landed = diskOf(f1) === bytes;
         const x = side === undefined ? "" : await side(f1);
-        // Fully automatic on both has no sandbox and asks nobody (macOS and Linux): the write lands, but for a job that ends with its command.
-        if (process.platform !== "win32") {
-          if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
-          else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
-        } else if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
-        else if (said === undefined) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, but the bot got no MOSS sentence: ${gave(r)}${x}`);
-        else lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot was told "${said.trim().slice(0, 260)}"${x}`);
+        // Fully automatic on both has no sandbox and asks nobody: the write lands, but for a job that ends with its command.
+        if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
+        else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
       } catch (e) { broke.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
       // Part 2.
       const f2 = `${file}-grant.txt`;
@@ -6420,17 +6400,10 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
       await toOwnFolder();
       const id = "-c user.email=rows@example.invalid -c user.name=rows";
-      // macOS and Linux: fully automatic on both has no sandbox and asks nobody, so git works there at once. Windows, whose levels keep the sandbox:
-      // at fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
-      // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
-      // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
+      // Fully automatic on both has no sandbox and asks nobody, so git works there at once.
       await bothAt("automatic");
-      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
-      if (plain === undefined) fail("git with no reviewer and no card was given no result");
-      const opens = process.platform !== "win32", made = existsSync(join(betaUser, "project", "gitplain", ".git"));
-      if (made !== opens) fail(opens ? `git init didn't land on Beta's disk at fully automatic on both (…${plain!.text.slice(-500)})` : "git init landed on Beta's disk at fully automatic with no reviewer to judge it");
-      const reason = "Beta's reviewer couldn't judge this command";
-      if (!opens) if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no card" }, 180_000);
+      if (plain === undefined || plain.isError || !existsSync(join(betaUser, "project", "gitplain", ".git"))) fail(`git init didn't land on Beta's disk at fully automatic on both (…${plain?.text.slice(-500) ?? "no result"})`);
       // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
       // yes as MOSS signs it, for each command.
       await bothAt(DEFAULT_LEVEL);
@@ -6449,7 +6422,7 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
       await bothAt("automatic");
       await toOwnFolder();
-      return `at fully automatic ${opens ? "on both a git command worked in Beta's folder with no card" : "with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason"}; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
+      return `at fully automatic on both a git command worked in Beta's folder with no card; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
     });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
@@ -7013,6 +6986,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
   if (ids.includes("reopen") && !echoMissing) await reopenSteps(app);
+  if (ids.includes("reopen")) await updateRowRun(app);
   if (ids.includes("idle")) await idleStep(app);
 }
 
@@ -7350,6 +7324,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],
     [CREATIVE_LIBRARY_OPEN_STEP, () => creativeLibraryOpenStep(ctx)],
     [CREATIVE_LIBRARY_BACKUP_STEP, () => creativeLibraryBackupStep(ctx)],
+    [CREATIVE_LIBRARY_WAITING_STEP, () => creativeLibraryWaitingStep(ctx)],
     [CREATIVE_LIBRARY_RESTART_STEP, () => creativeLibraryRestartStep(ctx)],
     [CREATIVE_LIBRARY_BROKEN_STEP, () => creativeLibraryBrokenStep(ctx)],
     // The device preview plugin against the real tool (a CI runner's own job): its OK card, then the engine's fetch of the tool.
@@ -8706,11 +8681,11 @@ function freePort(): number {
 }
 
 /** An app as the owner starts it (headless here, with a DevTools port), the launcher stand-in its daemon binary. */
-function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number; screen?: string } {
+function openApp(app: { exe: string; args: string[] }, label: string, more: Record<string, string> = {}): { proc: ChildProcess; log: string; port: number; screen?: string } {
   const port = freePort();
   // The person's Quit is a line in its screen seam's file (a signal is the system ending the app: it tells the engine nothing, and Windows has none).
   const screen = join(root, `${label}.screen`);
-  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }), ...more };
   const p = startChild(label, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
   return { ...p, port, screen };
 }
@@ -9065,6 +9040,40 @@ async function stageLevelsStep(app: { exe: string; args: string[] }): Promise<vo
     c?.close();
     await endChild(proc.proc);
     if (lastDaemon !== undefined && alive(lastDaemon.proc)) await endChild(lastDaemon.proc, 20_000);
+  }
+}
+
+/** The sidebar's "Relaunch to update" (update-row-step.ts), over a daemon and an app of its own. */
+async function updateRowRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, UPDATE_ROW_STEP);
+  let started: ReturnType<typeof openApp> | undefined;
+  let c: MossClient | undefined;
+  try {
+    if (lastDaemon !== undefined && alive(lastDaemon.proc)) { stoppingDaemon = true; await endChild(lastDaemon.proc, 20_000); }
+    stoppingDaemon = false;
+    await startDaemonProc({});
+    const daemon = lastDaemon!;
+    c = (await appDriver()).client;
+    const appearance = join(root, "update-row-appearance"), appLog = join(home, "logs", "app.log");
+    const rpc = c;
+    record(n, "PASS", await updateRowStep({
+      folder: join(root, "update-row-feed"), rpc, fail, until,
+      session: () => keyedCodeSession(rpc, "update-row"),
+      asked: (tag) => fake!.requests.some((r) => r.lastUserText.includes(tag)),
+      open: async (env) => {
+        started = openApp(app, "update-row", { ...env, MOSS_TEST_APPEARANCE_FILE: appearance });
+        await windowFills(started, 60_000);
+        return await Cdp.connect(started.port);
+      },
+      appearance: (scheme) => writeFileSync(appearance, scheme),
+      running: () => ({ app: started !== undefined && alive(started.proc), engine: alive(daemon.proc) }),
+      log: () => readLog(appLog),
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
+    if (started !== undefined) await endChild(started.proc);
   }
 }
 

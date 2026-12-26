@@ -706,6 +706,11 @@ function trackRect(el: HTMLElement, measure: () => void, gone: () => void, extra
   };
 }
 
+function sameTokens(a: Readonly<Record<string, TokenValue>>, b: Readonly<Record<string, TokenValue>>): boolean {
+  const names = Object.keys(a);
+  return a === b || (names.length === Object.keys(b).length && names.every((n) => a[n] === b[n] || JSON.stringify(a[n]) === JSON.stringify(b[n])));
+}
+
 function InlineItem({ item, parent, spot, spotKey, props, stopped }: { item: Extract<SpotItem, { kind: "inline" }>; parent: Part; spot: string; spotKey: string | undefined; props: unknown; stopped?: ReactNode }) {
   const r = rt();
   // Its own tokens: the descriptor's, then each update the core sends for this mount; none, its parent's. A change of
@@ -716,7 +721,9 @@ function InlineItem({ item, parent, spot, spotKey, props, stopped }: { item: Ext
   useEffect(() => onLayerMessage((m) => {
     if (m.type === "tokens" && m.tokens[item.mount] !== undefined) setOwnTokens(m.tokens[item.mount]!);
   }), [item.mount]);
-  const tokens = ownTokens ?? parent.tokens;
+  // The core sends every mount its tokens at a light/dark switch, the same as its parent's when it has none of its own: those stay the parent's, as
+  // they were at the first draw. Set again on the part, they covered what the document that holds it had changed (MOSS Code's stronger line went faint).
+  const tokens = ownTokens === undefined || sameTokens(ownTokens, parent.tokens) ? parent.tokens : ownTokens;
   const part: Part = useMemo(() => ({
     mount: item.mount,
     entry: { pluginId: item.pluginId, id: item.entryId, spot, ...(spotKey !== undefined ? { key: spotKey } : {}) },

@@ -1,6 +1,7 @@
 // Who works with the whole screen here now (approvals/screen-use.ts): when the apps hear that it was taken and let go.
 import { describe, expect, test } from "bun:test";
-import { ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
+import { APP_ACCESS_FOREGROUND, ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
+import { AccessQuestion, AppAccess } from "../../src/approvals/app-access";
 import { AsideQuestion, asideAnswer, ScreenUseList } from "../../src/approvals/screen-use";
 
 const ALPHA: Omit<ScreenUse, "since"> = { session: "alpha:main", kind: "bots", bot: "alpha", name: "Alpha" };
@@ -68,6 +69,25 @@ describe("who works with the screen", () => {
     w.turn(false);
     expect(w.told.at(-1)).toEqual({ list: [{ ...CODE, since: 1 }], small: false });
   });
+});
+
+// With the screen's lock (screen-lock.ts): the answer first, then whether the screen can be used, and only then room is made.
+test("a locked screen refuses the act and the window keeps its size; unlocked, the display is ready before the window goes small", async () => {
+  const w = world({ roomMs: 40 }), order: string[] = [];
+  let locked = true;
+  const access = new AppAccess({
+    store: { load: () => [], save: () => {} }, broker: () => undefined, computer: () => "Studio", now: () => 1, standing: () => [APP_ACCESS_FOREGROUND],
+    ready: async () => { order.push("looked at the screen"); return locked ? "The screen is locked." : undefined; },
+    acted: async () => { await w.use.used("s_code", CODE); order.push("small"); },
+  });
+  access.set(APP_ACCESS_FOREGROUND, "always");
+  const ask = () => access.ask(AccessQuestion.parse({ version: 1, kind: "foreground", id: APP_ACCESS_FOREGROUND, name: "your mouse and keyboard", system: "mac", action: "click", session: "s_code" }), { session: "s_code", waits: true });
+  expect(await ask()).toEqual({ refused: "The screen is locked." });
+  expect([order, w.told]).toEqual([["looked at the screen"], []]);
+  locked = false;
+  expect(await ask()).toBe("accept");
+  expect(order).toEqual(["looked at the screen", "looked at the screen", "small"]);
+  expect(w.names()).toEqual(["The invitation"]);
 });
 
 describe("the small window, when OpenSky asks about it", () => {

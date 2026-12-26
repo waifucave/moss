@@ -108,7 +108,7 @@ export const S = {
   /** Nobody has to answer anything: it goes on by itself. */
   talks: "You are talking with it",
   endTalk: "End the talk",
-  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
+  waitsForApp: (app: string, locked?: boolean) => (locked === true ? `Waiting until you unlock ${app}` : `Waiting until you stop using ${app}`),
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",
@@ -120,6 +120,13 @@ export const S = {
     stalled: END_LABEL.stalled,
     idle: "",
   } satisfies Record<AgentStatus | "idle", string>,
+  relaunch: "Relaunch to update",
+  relaunching: "Relaunching",
+  /** Pressed while something runs: what it waits for. */
+  relaunchWaits: (w: { agents: number; bots: number; for?: "answer" | "unsaved" | "engine" }) => {
+    const work = [w.agents > 0 ? n(w.agents, "1 agent", "# agents") : "", w.bots > 0 ? n(w.bots, "1 bot", "# bots") : ""].filter((x) => x !== "");
+    return `Waiting for ${work.length > 0 ? work.join(" and ") : w.for === "answer" ? "your answer" : w.for === "unsaved" ? "unsaved work" : "MOSS"}`;
+  },
   safeMode: "Safe mode: only MOSS's own plugins are running.",
   pluginManager: "Open the plugin manager",
   paused: "Every bot and routine is paused.",

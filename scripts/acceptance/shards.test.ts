@@ -1,6 +1,7 @@
 // The sharded acceptance run's split and merge (shards.ts): every row in exactly one unit, the rows that share a home
 // and an order kept together in one unit, the measuring units alone after the parallel phase, the merged table in row
 // order with each row's shard and seconds, and one shard's red (or crash) never hiding another's result.
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ describe("the split", () => {
     for (const s of [FULL_STEPS[0], FULL_STEPS[1], FULL_STEPS[2], FULL_STEPS[3], FULL_STEPS[4], FULL_STEPS[5]]) expect(main).toContain(s);
     for (const u of UI_STEPS) expect(main).not.toContain(`window: ${u}`);
     expect(main).toEqual(FULL_STEPS.filter((s) => main.includes(s)));
-    expect(units().find((u) => u.id === "reopen")!.rows).toEqual(REOPEN_STEPS.map((s) => s.name));
+    expect(units().find((u) => u.id === "reopen")!.rows).toEqual([...REOPEN_STEPS.map((s) => s.name), UPDATE_ROW_STEP]);
     // The reopen shard installs step 4's plugin first (its mid-tool-call step calls the Echo tool).
     expect(readFileSync(join(import.meta.dir, "run.ts"), "utf8")).toContain("try { await installEcho(c); }");
     // The notes example brings no bot (G8): its row runs here, in a code session, beside weather.

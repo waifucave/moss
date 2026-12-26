@@ -93,6 +93,7 @@ export interface MossConn {
   readonly by?: MethodContext["by"];
   readonly named?: MethodContext["named"];
   readonly window?: MethodContext["window"];
+  readonly person?: MethodContext["person"];
   /** The sessions this connection follows live (`session.attach`), each with its unsubscribe; ended at close. */
   readonly follows: Map<string, () => void>;
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
@@ -118,12 +119,13 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   once?: MethodContext["once"];
   sent?: MethodContext["sent"];
   window?: MethodContext["window"];
+  person?: MethodContext["person"];
   stands?: MethodContext["stands"];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
 /** What a call from another environment brought beside its params. */
-const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "stands">) => ({ ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "person" | "stands">) => ({ ...(c.person === undefined ? {} : { person: c.person }), ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
