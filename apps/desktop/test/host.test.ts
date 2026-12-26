@@ -58,7 +58,7 @@ describe("documents and headers (S9, decision 94)", () => {
   test("the bundled layer imports only mapped names from the shared UI module", () => {
     // Bun also leaves subpaths of an external import for the browser to
     // resolve. The layer's import map has exact entries only.
-    const scan = new Bun.Transpiler({ loader: "ts" });
+    const scan = new Bun.Transpiler({ loader: "ts", ...({ macro: false } as object) });
     const entry = readFileSync(join(import.meta.dir, "../src/layer/moss/index.ts"), "utf8");
     const external = scan.scanImports(entry).map(i => i.path)
       .filter(path => CLIENT_BARE_IMPORTS.some(id => path === id || path.startsWith(id + "/")));
