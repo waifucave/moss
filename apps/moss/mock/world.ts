@@ -72,12 +72,14 @@ const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
 };
 /** What was changed on a routine of the samples; one is paused from the start. */
 const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string }>([["luna-2", { paused: true }]]);
+/** The ones the person removed. */
+const removed = new Set<string>();
 /** What the person made in the mockup. */
 const made = new Map<string, { row: RoutineRow; text: string }[]>();
 const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
   const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
   return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? scheduleWords(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
-});
+}).filter((r) => !removed.has(r.id));
 const madeOf = (bot: string, id: string) => made.get(bot)?.find((m) => m.row.id === id);
 const remembers = (bot: string): [path: string, text: string][] => [
   ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
@@ -358,6 +360,12 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
       changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}) });
       return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
+    },
+    removeRoutine: async (bot, id) => {
+      if (madeOf(bot, id) !== undefined) made.set(bot, made.get(bot)!.filter((m) => m.row.id !== id));
+      else if (sampleRoutines(bot).some((r) => r.id === id)) removed.add(id);
+      else return engine.removeRoutine(bot, id);
+      return { ok: true };
     },
     memory: async (bot) => remembers(bot).map(([path, text], i) => ({ path, size: text.length, modifiedAt: Date.now() - (i * 50 + 1) * 3_600_000 })), memoryFile: async (bot, path) => ({ text: remembers(bot).find(([p]) => p === path)?.[1] ?? "" }),
     pictures: async (bot) => [{ id: `screen-${bot}`, publisher: "moss/browser", publisherName: "Browser", width: 800, height: 540, screen: false }], openPicture: async (id) => { const url = `data:image/jpeg;base64,${await small("screen")}`; for (const fn of frames) fn({ id, seq: 1, url }); return true; }, closePicture: () => undefined, onPictureFrame: (fn) => { frames.add(fn); return () => frames.delete(fn); },
