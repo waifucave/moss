@@ -19,7 +19,7 @@ export function ProposedSession({ item, ctx }: { item: ProposalItem; ctx: Messag
   const [going, setGoing] = useState<"start" | "aside" | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const name = useId();
-  if (item.state === "started") return <StartedSession unit={{ title: item.title, ...(item.session === undefined ? {} : { session: item.session }) }} ctx={ctx} was />;
+  if (item.state === "started") return <StartedSession unit={{ title: item.title, ...(item.session === undefined ? {} : { session: item.session }), ...(item.knows === true ? { knows: true as const } : {}) }} ctx={ctx} was />;
   if (item.state === "dismissed") return <p className="cl-conv-proposal__aside">{S.proposalAside(item.title)}</p>;
   const answer = ctx.actions.onAnswerProposal;
   const press = (start: boolean) => {
@@ -34,7 +34,10 @@ export function ProposedSession({ item, ctx }: { item: ProposalItem; ctx: Messag
       <p className="cl-conv-proposal__title" id={name} dir="auto"><bdi>{item.title}</bdi></p>
       <div className="cl-conv-proposal__task"><Cut height={120}><p dir="auto">{item.task}</p></Cut></div>
       <div className="cl-conv-ask__foot">
-        {at !== undefined && <span className="cl-conv-proposal__where" title={item.root}>{S.proposalWhere(at.folder, at.environment, item.worktree === true)}</span>}
+        <span className="cl-conv-proposal__where" title={item.root}>
+          {at !== undefined && <span>{S.proposalWhere(at.folder, at.environment, item.worktree === true)}</span>}
+          <span className="cl-conv-proposal__knows">{item.knows === true ? S.proposalKnows : S.proposalFresh}</span>
+        </span>
         {answer !== undefined && (
           <Answers className="cl-conv-ask__answers">
             <Answer plain disabled={going !== undefined} onPress={() => press(false)}>{S.proposalNotNow}</Answer>

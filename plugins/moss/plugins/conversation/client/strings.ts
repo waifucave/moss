@@ -16,6 +16,7 @@ export const S = {
   took: (time: string) => `took ${time}`,
 
   startedSession: "Started a session",
+  startedKnowing: "Started a session that knows this conversation",
   proposalStart: "Start",
   proposalStarting: "Starting",
   proposalNotNow: "Not now",
@@ -34,6 +35,8 @@ export const S = {
   typeInTerminal: "Type in terminal",
   openedTerminal: (title: string) => `Opened a terminal: ${title}`,
   startingSession: "Starting a session",
+  proposalKnows: "Knows this conversation",
+  proposalFresh: "Knows only its task",
   newSession: "New session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,

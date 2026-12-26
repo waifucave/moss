@@ -348,7 +348,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const had = byId.get(`p${proposal}`), session = str(e.session), root = str(e.root);
         // (What became of it, where a page begins after the card itself: a line of its own.)
         if (had?.kind === "proposal") Object.assign(had, { state, ...(session === undefined ? {} : { session }) });
-        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(session === undefined ? {} : { session }) });
+        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(e.conversation === true ? { knows: true } : {}), ...(session === undefined ? {} : { session }) });
         break;
       }
       case "thinking_delta":
@@ -378,7 +378,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {
           call.does = "does:Sessions:start";
-          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession };
+          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession, ...(start.begin_with === "conversation" ? { knows: true as const } : {}) };
         } else if (STARTS.test(call.name)) {
           const role = oneLine(roleOf(readObject(str(e.argsJson))), 120);
           if (role) call.started = { title: role };

@@ -209,6 +209,8 @@ export interface SessionSpec {
   transcript?: "short" | "all";
   /** A private one (`SessionView.private`). */
   private?: true;
+  /** The session whose conversation it begins with (`SessionView.branchOf`), recorded when a coding session is first made. */
+  branchOf?: string;
 }
 
 export interface TurnEnd {

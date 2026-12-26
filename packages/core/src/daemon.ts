@@ -4943,14 +4943,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     ...moving,
   });
   /** The person's start, made by the engine for a session of theirs whose agent asked: on whichever environment it names, through the one door. */
-  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named">): Promise<{ session: string }> => {
+  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named" | "copyOf">): Promise<{ session: string }> => {
     const caller = { kind: "user", client: "app" } as const, name = AGENTS_METHODS.agentStart.name;
+    // (One that begins with a conversation is made where that is: here, or it is refused.)
+    if (more.copyOf !== undefined) return agentCalls[name]!(params, { caller, ...more }) as Promise<{ session: string }>;
     return oneDoor.through(name, params, caller, () => agentCalls[name]!(params, { caller, ...more }), more) as Promise<{ session: string }>;
   };
   // The sessions agents propose: started as the person's own, on the environment that keeps the session they were proposed in.
   const proposals = new SessionProposals({
     host: () => daemonParts?.bots?.host,
-    start: ({ title, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title } }),
+    start: ({ title, copyOf, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title }, ...(copyOf === undefined ? {} : { copyOf }) }),
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
@@ -7652,7 +7654,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
             return oneDoor.through(method, params, caller, () => run(params, { caller }));
           },
-          sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
+          sessionStart: ({ title, copyOf, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title }, ...(copyOf === undefined ? {} : { copyOf }) }),
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a
           // card; the levels, the secrets and the rest of `SettingsAction` stay the person's.

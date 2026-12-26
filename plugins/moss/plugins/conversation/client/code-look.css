@@ -1738,6 +1738,11 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   overflow-wrap: anywhere;
 }
 
+/* (What it knows at first, under where it works.) */
+.cl-conv-proposal__where > span {
+  display: block;
+}
+
 .cl-conv-proposal__aside {
   margin: 0;
   padding-inline: var(--cl-text-inset);

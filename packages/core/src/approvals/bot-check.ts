@@ -567,7 +567,7 @@ export interface OutsideTabContext { outsideTab?: { cwd: string } }
 
 /** A coding session's agent starts another session of the person's (`Sessions`), said by the core's own door for it as `outsideTab` is: the folder in
  *  the tree, the agent, and the model where one was named. */
-export interface StartsSession { folder: string; agent: string; model?: string }
+export interface StartsSession { folder: string; agent: string; model?: string; /** It begins with the whole conversation of the one that asks. */ knows?: true }
 export interface StartsSessionContext { startsSession?: StartsSession }
 /** And makes or changes one of the person's coding routines (`Routines`): what its card shows beside the instructions, which are the call's own. */
 export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
@@ -897,7 +897,7 @@ export function botApprovalCheck(
       req.fields.detail = { type: "code", code: shownCode(task), language: "text" };
       // (`host`: what the reviewer reads of where, beside the task.)
       req.fields.host = { type: "code", code: said(starts.folder) };
-      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
+      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }]), ...(starts.knows === undefined ? [] : [{ label: "Begins with", value: "This whole conversation" }])] };
       const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
       req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"],
         title: "Start a session?", does: `start another session${on === undefined ? "" : ` on ${said(on)}`}, which works by itself`, acts: ["detail"] };

@@ -939,6 +939,7 @@ export class MossCodeBackend implements AgentBackend {
       // An agent may be a copy of the session that knows the whole conversation (`subagent_type: "fork"`): always in the background, held as any other
       // agent, and never copied again. The person's own agent of that name stays what it is.
       ...(sendsAgents && chat === undefined && helpers?.["fork"] === undefined && runtimeAtLeast(runtimeVersionForGate(RUNTIME_VERSION), FORK_AGENTS_RUNTIME_MIN) ? { forkSubagent: true } : {}),
+      ...(small || spec.cacheOf === undefined ? {} : { promptCacheSharedWith: spec.cacheOf }),
       ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
