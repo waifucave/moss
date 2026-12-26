@@ -1027,12 +1027,13 @@
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
 }
 
 .cl-sidebar__account-names > .cl-sidebar-icon {
-  margin-left: auto;
+  align-self: center;
+  margin: 0 2px 0 auto;
   color: var(--moss-color-text-muted);
 }
 
@@ -1049,6 +1050,7 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   white-space: nowrap;
+  word-spacing: 1px;
 }
 
 /* The plan's word stays whole: in a narrow sidebar the person's name fades before it. */

@@ -13,6 +13,7 @@ import {
   IconBranch,
   IconPullRequest,
   IconChart,
+  IconAccountChevron,
   IconChevronDown,
   IconChevronRight,
   IconClose,
@@ -585,7 +586,7 @@ export function Sidebar(props: SidebarProps) {
             <Fade className="cl-sidebar__title">{props.account.name}</Fade>
             {plan !== undefined ? <span className="cl-sidebar__account-detail cl-sidebar__account-plan">· {plan}</span>
               : props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
-            <IconChevronDown />
+            <IconAccountChevron />
           </span>
         </button>
         {props.plan !== undefined && props.onOpenUsage !== undefined ? <PlanRing use={props.plan} onOpen={props.onOpenUsage} /> : (
