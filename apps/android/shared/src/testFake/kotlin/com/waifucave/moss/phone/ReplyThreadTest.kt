@@ -136,8 +136,22 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
     @Test fun aPullAnswersTheBubbleItBeganOn() {
         fake.setConversation("s_ember", basicMessages("report"))
         open()
-        compose.onAllNodes(hasText("the guestbook", substring = true), useUnmergedTree = true)[0].assertIsDisplayed().performTouchInput { swipeLeft() }
-        settle()
+        val seen = StringBuilder()
+        for (words in listOf("the guestbook", "The old site stays up", "How is the move")) {
+            val all = compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true)
+            val node = all[0]
+            fun at() = node.fetchSemanticsNode().boundsInRoot
+            val stood = at()
+            node.performTouchInput { down(center); repeat(8) { moveBy(Offset(-10.dp.toPx(), 0f)) } }
+            compose.waitForIdle()
+            val half = at()
+            node.performTouchInput { up() }
+            settle()
+            seen.append("\n$words: ${all.fetchSemanticsNodes().size} nodes, $stood, moved ${half.left - stood.left}, thread ${model.openThread}, answering ${model.answering} ${model.answeringOn}, quote ${model.quote}")
+            runBlocking { model.closeThread() }
+            settle()
+        }
+        assertEquals("", seen.toString())
         assertEquals("the pull opens the thread", "report-2", model.openThread)
         assertEquals("to answer that message", "report-2", model.answering)
         assertEquals("and that bubble of it", "1", model.answeringOn?.piece)
