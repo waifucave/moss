@@ -247,6 +247,10 @@ describe("the composer entry", () => {
     await mount({ ...agent, status: "prompting" }, { task: true });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(); // its head has it
     cleanup();
+    // A session of its own that this one started, while it works: the same box, without a model, a + or the key's hint.
+    await mount(session({ status: "prompting" }), { task: true });
+    expect([...said(), document.querySelector("[data-model]") !== null, screen.queryByRole("button", { name: /^Model/ }), screen.queryByRole("button", { name: /^Add/ })]).toEqual(["Message this agent", false, false, null, null]);
+    cleanup();
     await mount(agent);
     expect(said()[1]).toBe(true);
   });

@@ -1539,6 +1539,8 @@ function tellBell(): void {
 /** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
 const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
 const PRIVATE_CHAT_HELD = "Your private chat";
+/** MOSS's own parts that draw an open private chat. No other hears of one: the sidebar would list it. */
+const PRIVATE_CHAT_PARTS = ["moss/shell", "moss/conversation", "moss/composer"] as const;
 /** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
  *  the page a new one is begun on. The host has no icon. */
 const iconSessions = new IconSessions();
@@ -2408,8 +2410,11 @@ function makePair(): Pair {
     if (type === "session_changed") {
       const row = (params as { session?: SessionView }).session;
       // (A private chat is no session of the bell's or the menus'.)
-      if (row?.private === true) privateChats.hear(row.id);
-      else if (row) {
+      if (row?.private === true) {
+        privateChats.hear(row.id);
+        // The engine tells no plugin's connection of one, the window's own parts' neither: those that draw the chat hear of it here.
+        layerLinks.tell("sessions", params, PRIVATE_CHAT_PARTS);
+      } else if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
         iconSessions.hear(row);

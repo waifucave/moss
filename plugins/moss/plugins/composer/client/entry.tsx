@@ -1007,9 +1007,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
-      {...(model ? { model } : {})}
-      {...(many === undefined ? {} : { many })}
-      {...(options.length > 0 && host !== undefined
+      {...(model && props.task !== true ? { model } : {})}
+      {...(many === undefined || props.task === true ? {} : { many })}
+      {...(options.length > 0 && host !== undefined && props.task !== true
         ? {
             options: options.map((o) => ({
               // As another session on this agent has them: their room alone, until this one's are read.
@@ -1042,7 +1042,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(place && !beside && !lead && props.task !== true ? { place } : {})}
       // Whatever the meter shows as it is pressed: a card opened before the number is there shows its parts with it.
       onContextOpen={() => setFilling((n) => n + 1)}
-      {...(full !== undefined && used !== undefined ? { context: {
+      {...(props.task === true ? {} : full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
         ...(sizes !== undefined ? { compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } : {}),
@@ -1056,7 +1056,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
       {...(offers?.changesFolder === true && !beside ? { onChangeFolder: changeFolder } : {})}
       {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
+      {...(kind === "coding" && !lead && props.task !== true && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
@@ -1064,7 +1064,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       maxAttachments={takesFiles ? SESSION_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
       sending={sending}
-      onAttach={attach}
+      onAttach={props.task === true ? undefined : attach}
       onAddFiles={addFiles}
       onRemoveAttachment={removeAttached}
       {...(talk.wave !== undefined && waveEntry !== undefined

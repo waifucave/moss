@@ -114,9 +114,9 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       { text: LONG, calls: [bash("ls", "See the drawers"), bash("wc -l src/*.ts", "Count the pages")], pace: 0 },
       { text: TRY, pace: 0 },
     ] },
-    { phrase: "which of the atlases is the oldest?", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
+    { phrase: "which of the atlases is the oldest?", title: "The oldest atlas", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
     { phrase: "what do the herons eat in the cold months?", title: "Herons in the cold months", rounds: [{ text: "Mostly what still moves near the bank: small fish where the brook doesn’t freeze, and voles on the meadow. In a long frost they stand at the mill, where the water stays open.\n\nTwo of them stayed here last year.", pace: 0 }] },
-    { phrase: "let somebody press the leaves meanwhile", rounds: [{ calls: [{ tool: "Sessions", input: { do: "start", title: PRESSER, task: "PRESS THE LEAVES: sort the leaves by their trees, press them between two boards and write the names under them." } }], pace: 0 }, { text: "Somebody is at it now, at the small table.", pace: 0 }] },
+    { phrase: "let somebody press the leaves meanwhile", rounds: [{ calls: [{ tool: "Glossary", input: { load: "Sessions" } }], pace: 0 }, { calls: [{ tool: "Sessions", input: { do: "start", title: PRESSER, task: "PRESS THE LEAVES: sort the leaves by their trees, press them between two boards and write the names under them." } }], pace: 0 }, { text: "Somebody is at it now, at the small table.", pace: 0 }] },
     { phrase: "PRESS THE LEAVES", title: PRESSER, rounds: [
       { text: "I begin with the big ones, since they take the longest to dry. The maple goes to the bottom, where the weight is.", calls: [bash("ls", "See which leaves there are"), bash("wc -l README.md", "Count the empty pages")], pace: 0 },
       { text: "The birch leaves are too wet still. They lie on the stove for a moment, not longer, or they curl at the edges.", calls: [bash("date", "Look at the clock")], pace: 0 },
@@ -266,9 +266,9 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await scene("account", 60_000, async () => shoot("account", async () => { await escape(); await press("the person's row", ".cl-sidebar__account"); }));
   await scene("box-words", 90_000, async () => {
     const paste = readBase64(paper);
-    await page(`(() => { const d = new DataTransfer(); for (let i = 0; i < 5; i++) d.items.add(new File([Uint8Array.from(atob(${J(paste)}), (c) => c.charCodeAt(0))], 'page-' + i + '.png', { type: 'image/png' })); const f = document.querySelector('.cl-composer__field'); f.focus(); f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
+    await page(`(() => { const d = new DataTransfer(); for (let i = 0; i < 8; i++) d.items.add(new File([Uint8Array.from(atob(${J(paste)}), (c) => c.charCodeAt(0))], 'page-' + i + '.png', { type: 'image/png' })); const f = document.querySelector('.cl-composer__field'); f.focus(); f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
     await sleep(1_500);
-    await type("these four are from the attic. two of them were never in the catalogue, could you find out who painted them and when? the frames can stay as they are, only the glass of the last one needs a wipe before it goes up");
+    await type("these are from the attic. two of them were never in the catalogue, could you find out who painted them and when? the frames can stay as they are, only the glass of the last one needs a wipe before it goes up");
     await shoot("box-words", end);
   });
   for (const [name, sel] of [["menu-model", ".cl-composer__under button[aria-label^='Model:']"], ["menu-add", ".cl-composer__box button.cl-composer__icon-button[aria-haspopup=menu], .cl-composer button.cl-composer__icon-button"], ["menu-folder", "button[data-place=folder]"], ["menu-environment", "button[data-place=environment]"], ["menu-branch", "button[data-place=branch]"], ["menu-level", ".cl-composer__level button.cl-composer__pill"], ["context", ".cl-composer__meter"]] as const) {
@@ -368,6 +368,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await type("what do the herons eat in the cold months?");
     await press("Send", ".cv-start button[aria-label^=Send], .cv-start__send");
     await until("its answer", 60_000, () => doc(".cl-conv-bot"));
+    const state = () => page<string>("document.querySelector('.cl-agent-tab[data-place=main]')?.dataset.status + ' ' + document.querySelectorAll('.cl-conv-bot__actions').length");
+    for (const s of [2, 5, 10, 15]) { await sleep(s * 1_000); say(`the private chat, ${s} s on: ${await state()}`); if ((await state()).startsWith("idle")) break; }
     await sleep(2_500);
     await shoot("private-chat", end);
   });
