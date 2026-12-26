@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { underTest } from "../src/auth/test-isolation";
 import { accountHomeFolders } from "../src/fence/real-home-guard";
+import { OTHER_INSTALL_HOMES } from "../src/other-installs";
 import { guardedHomes, homesToGuard } from "./real-home-fs-guard";
 import { pathFolders } from "../src/approvals/ordinary-paths";
 import { pathForTests, realHomeAtStart, realHomeFsGuardOn, throwawayHome, throwawayHomeCovered } from "./throwaway-home";
@@ -44,7 +45,7 @@ test.skipIf(process.platform === "win32")("the account's home is guarded; the ho
 describe.skipIf(!realHomeFsGuardOn)("the PATH of a test process", () => {
   const home = accountHomeFolders()[0] ?? realHomeAtStart;
   test("entries in the real home's app folders are taken off, the others stay in their order", () => {
-    const own = [".claude/rm-guard/bin", ".moss/bin", ".moss-dev/bin", ".winter/bin", ".codex/bin"].map((d) => `${home}/${d}`);
+    const own = [".claude/rm-guard/bin", ".moss/bin", ".moss-dev/bin", `${OTHER_INSTALL_HOMES[0]!.dir}/bin`, ".codex/bin"].map((d) => `${home}/${d}`);
     expect(pathForTests(["/usr/bin", own[0], `${home}/bin`, ...own.slice(1), "/opt/tools/.claude/bin", "/bin"].join(":"))).toBe(["/usr/bin", `${home}/bin`, "/opt/tools/.claude/bin", "/bin"].join(":"));
   });
   test("a run started with one on its PATH reads its PATH freely", () => {
