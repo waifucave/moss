@@ -1,4 +1,4 @@
-"""A made-up window for stop-click-step.ts: a button that counts its clicks and a text field. Both are written to argv[1] at each change."""
+"""A made-up window for stop-click-step.ts: a button that counts its clicks. The count is written to argv[1] at each change."""
 import json
 import sys
 import gi
@@ -9,13 +9,12 @@ from gi.repository import Gtk
 clicks = 0
 window = Gtk.Window(title="Click counter")
 window.set_default_size(360, 160)
-field = Gtk.Entry()
 button = Gtk.Button(label="Count me")
 
 
-def write(*_):
+def write():
     with open(sys.argv[1], "w") as out:
-        out.write(json.dumps({"clicks": clicks, "field": len(field.get_text())}))
+        out.write(json.dumps({"clicks": clicks}))
 
 
 def clicked(_):
@@ -25,11 +24,7 @@ def clicked(_):
 
 
 button.connect("clicked", clicked)
-field.connect("changed", write)
-box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-box.pack_start(button, True, True, 0)
-box.pack_start(field, False, False, 0)
-window.add(box)
+window.add(button)
 window.connect("destroy", Gtk.main_quit)
 write()
 window.show_all()

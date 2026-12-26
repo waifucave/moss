@@ -1,9 +1,9 @@
 // Stop, the whole way: a script clicks in a loop in a made-up window that counts its clicks (fixtures/click-counter), Stop is pressed in the conversation, and
 // the count stands still. Then the same for a bot, by pausing the bots: its call ends, and once they are let go it reads that it was paused. On a Mac also a
-// key that is held down when Stop is pressed. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
+// key of the person's own keyboard (cua.screen) that is held down when Stop is pressed. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
 // Screen (MOSS_ACCEPTANCE_SCREEN_APP, .github/workflows/screen-joined.yml): an engine from source has none.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/held-acts";
 import { callTurn, clickTree, fail, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
@@ -35,7 +35,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     if (built.status !== 0) fail(`the counting window didn't build: ${built.stderr.slice(-300)}`);
   }
   const child = mac ? spawn(program, [file], { stdio: "ignore" }) : spawn("python3", [program, file], { stdio: "ignore" });
-  const seen = (): { clicks: number; field: number } => { try { return JSON.parse(readFileSync(file, "utf8")) as { clicks: number; field: number }; } catch { return { clicks: 0, field: 0 }; } };
+  const seen = (): { clicks: number; held?: boolean } => { try { return JSON.parse(readFileSync(file, "utf8")) as { clicks: number; held?: boolean }; } catch { return { clicks: 0 }; } };
   /** What is counted now, and that it is the same six seconds later. */
   const still = async (what: string, count: () => number): Promise<number> => {
     const at = count();
@@ -56,14 +56,15 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
 
     /** A call that runs in the coding session until Stop is pressed in its window; then what the model reads of it, and the next call. */
-    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number): Promise<string> => {
+    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number): Promise<string> => {
       await toSessionTab(ctx);
       const before = count();
-      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, () => "refuse").then(() => undefined, (e: unknown) => e as Error);
+      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, (card) => (card.options.some((o) => o.id === "session") ? "session" : "refuse")).then(() => undefined, (e: unknown) => e as Error);
       await until(`${what} to be under way`, scaled(30_000), () => (count() - before >= atLeast ? true : undefined), async () => `counted ${count() - before}; ${JSON.stringify(ctx.requests().at(-1)?.toolResult ?? "no result yet").slice(0, 400)}`);
       await clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
       const pressed = Date.now(), then = count();
       await sleep(1_000);
+      if (rest !== undefined && count() !== rest) fail(`${what}: ${count()} a second after Stop, not ${rest}`);
       const end = await still(`${what} went on after Stop`, count);
       const failed = await turn;
       if (failed !== undefined) fail(`${what}: the stopped turn didn't end: ${failed.message.slice(0, 300)}`);
@@ -77,8 +78,11 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     };
     lines.push(await stopped("clicks", "CLICKS", loop("CLICKS"), () => seen().clicks, 5));
     if (mac) {
-      const hold = `${FIND} const app = await cua.getApp(${JSON.stringify(program)}); await app.click(lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /(field|entry|area)[^\\n]*Words/)); await app.pressKey("x", { durationMs: 20000 }); nodeRepl.write("HELD RAN TO ITS END");`;
-      lines.push(await stopped("a held key", "HELD", hold, () => seen().field, 1));
+      writeFileSync(`${file}.front`, "");
+      await sleep(1_500);
+      // The most a key can be held is ten seconds; it has to be up long before.
+      const held = () => (seen().held === true ? 1 : 0);
+      lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0));
     }
 
     // The bots paused while one clicks.
