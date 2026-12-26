@@ -118,6 +118,32 @@ test("the list is there at once at the next start, and a deleted session's files
   expect((await next.list()).items.map((f) => f.name)).toEqual(["a.txt"]);
 });
 
+test("a local file appears while the main environment is still looking, then both are listed", async () => {
+  const t = set(["s0"]);
+  const out = outdirPath(t.home, "s0");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "report.md"), "x");
+  const remote = Promise.withResolvers<void>();
+  const l = t.library({
+    waits: { againMs: 60_000 },
+    kept: { list: async () => {
+      await remote.promise;
+      return { on: "Away", files: [{ id: "file_1", name: "notes.txt", sha: "one", by: "agent", at: 1, size: 1, bot: "b1" }] as never };
+    } },
+  });
+  const refresh = l.refresh();
+  try {
+    const until = Date.now() + 2_000;
+    let page = await l.list();
+    while (!page.items.length && Date.now() < until) { await Bun.sleep(5); page = await l.list(); }
+    expect(page.items.map(f => f.name)).toEqual(["report.md"]);
+    expect(page.asking).toBe(true);
+  } finally { remote.resolve(); await refresh; }
+  const page = await l.list();
+  expect(page.asking).toBe(false);
+  expect(page.items.map(f => f.name)).toEqual(["report.md", "notes.txt"]);
+});
+
 test("a cold page uses one view of its sessions and keeps files from every folder", async () => {
   const t = set(Array.from({ length: 8 }, (_, i) => "s" + i));
   let lists = 0;

@@ -205,7 +205,14 @@ export class Library {
     const views = this.o.host.list({ kind: "coding" });
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
-    if (this.o.own !== undefined) this.#ownAt(this.o.self(), await ownFiles(this.o.own.dir));
+    // The main environment may be away. Publish the local folders as they arrive,
+    // and keep asking true until every source has had its say.
+    const reads = await Promise.allSettled([this.#sessionFiles(views), this.#keptFiles(),
+      this.o.own === undefined ? undefined : ownFiles(this.o.own.dir).then(files => this.#ownAt(this.o.self(), files))]);
+    for (const result of reads) if (result.status === "rejected") throw result.reason;
+  }
+
+  async #keptFiles(): Promise<void> {
     if (this.o.kept !== undefined && this.#now() - this.#keptAt >= (this.o.waits?.askMs ?? 30_000)) {
       this.#keptAt = this.#now();
       const got = await this.o.kept.list();
@@ -213,6 +220,9 @@ export class Library {
       this.#kept = got.away === true && this.#kept !== undefined ? { ...this.#kept, files: [...new Map([...this.#kept.files, ...got.files].map((f) => [f.id, f])).values()] } : got;
       this.#rows = undefined;
     }
+  }
+
+  async #sessionFiles(views: SessionView[]): Promise<void> {
     const away = new Map<string, string[]>();
     const others = this.o.others?.() ?? [];
     // An environment that isn't the person's any more.
