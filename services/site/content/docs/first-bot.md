@@ -9,7 +9,7 @@ description: Meet MOSS, the bot you start with, make a bot of your own, talk to 
 
 After the [setup guide](/docs/setup/), you’re in a conversation with your first bot. Its default name is MOSS. It can [help with settings](/docs/settings/) and [use a saved secret by name](/docs/secrets/).
 
-Say hello, or give her a job straight away.
+She writes first and starts on something useful by herself. Answer her, or give her a job straight away.
 
 ## Make a bot of your own
 
@@ -57,6 +57,12 @@ Ask *“Every weekday at 9, sort my Downloads folder. Tell me what you moved. If
 
 A routine can also start when a webhook arrives. It uses the environment’s approval level unless you set one for the routine. A higher level needs your approval.
 
+## What it does on its own
+
+A new bot begins by itself, and after that it looks a few times a day, at varying times, whether something needs doing. It does what can be undone. Before it spends money, sends something in your name, deletes something or changes an account, it asks you in its message. When there's nothing to do, it says nothing.
+
+In the bot's settings, **On its own** lists what it did and when it looks next. To stop it, turn **Starts things by itself** off there, or tell the bot. A look uses the model provider you set up, and it counts towards your usage there.
+
 ## The strip on the right
 
 The button at the top right of the conversation opens a strip with what belongs to the bot.
@@ -73,7 +79,7 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 
 Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.
 
-Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
 On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. On **Instructions**, choose whether it can [manage settings and use saved secrets](/docs/settings/).
 

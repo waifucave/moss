@@ -981,6 +981,12 @@ public actor FakeEngineClient: EngineClient {
         return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
     }
 
+    public func looks(session: String) async throws -> OwnWorkListing {
+        try await maybeFail()
+        let its = session == botList.first { $0.id == "alpha" }?.mainSession
+        return OwnWorkListing(looks: its ? SampleData.looks : [], next: its ? SampleData.now + 4 * 3_600_000 : nil)
+    }
+
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     /// A session's log as an engine keeps it, by its places: a message, or what the person isn't shown (`nil`). A page of it is so many of these.

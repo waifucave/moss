@@ -1,0 +1,144 @@
+// Stop, the whole way: a script clicks in a loop in a made-up window that counts its clicks (fixtures/click-counter), Stop is pressed in the conversation, and
+// the count stands still. Then the same for a bot, by pausing the bots: its call ends, and once they are let go it reads that it was paused. On a Mac also a
+// key of the person's own keyboard (cua.screen) that is held down when Stop is pressed. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
+// Screen (MOSS_ACCEPTANCE_SCREEN_APP, .github/workflows/screen-joined.yml): an engine from source has none.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/held-acts";
+import { callTurn, clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { scaled } from "./time-scale";
+
+export const STOP_CLICK_STEP = "Stop pressed in the conversation while a script clicks in a loop: the window's count of its clicks stands still from then on, and the next call works; pausing the bots ends a bot's clicking the same way, and it reads that it was paused once they are let go again; an area of the screen a session keeps is let go with its turn (Linux; a Mac with MOSS Screen, there also a held key)";
+
+const FIXTURES = resolve(import.meta.dir, "fixtures", "click-counter");
+const FIND = "const lineOf = (list, words) => { const line = list.split('\\n').find((text) => words.test(text)); const number = line && /^\\s*[~+]?\\s*(\\d+)\\s/.exec(line); if (!number) throw new Error('not in the list: ' + words + '\\n' + list.slice(0, 600)); return Number(number[1]); };";
+/** The results a request to the model carried, with the input of the call each belongs to. */
+function results(body: unknown): { input: string; text: string }[] {
+  const messages = (body as { messages?: { content?: unknown }[] } | undefined)?.messages ?? [];
+  const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content as Record<string, unknown>[] : []));
+  const inputs = new Map(blocks.filter((b) => b.type === "tool_use").map((b) => [b.id, JSON.stringify(b.input)]));
+  return blocks.filter((b) => b.type === "tool_result").map((b) => ({ input: inputs.get(b.tool_use_id) ?? "", text: typeof b.content === "string" ? b.content : JSON.stringify(b.content) }));
+}
+
+export async function stopClickStep(ctx: ExampleCtx, session: string, bot: string): Promise<string> {
+  const mac = process.platform === "darwin";
+  if (process.env.CI !== "true" || process.platform === "win32") return "not run: it needs a screen that nobody uses (a runner of Linux or macOS)";
+  if (mac && !process.env.MOSS_ACCEPTANCE_SCREEN_APP) return "not run: this run has no MOSS Screen";
+  if (!mac && spawnSync("python3", ["-c", "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk"], { timeout: 20_000 }).status !== 0) return "not run: GTK for Python is not installed";
+  const dir = join(ctx.root, "click-counter"), file = join(dir, "seen.json");
+  mkdirSync(dir, { recursive: true });
+  let program = join(FIXTURES, "counter.py");
+  if (mac) {
+    program = join(dir, "Counter");
+    const built = spawnSync("swiftc", ["-o", program, join(FIXTURES, "counter.swift")], { encoding: "utf8", timeout: 300_000 });
+    if (built.status !== 0) fail(`the counting window didn't build: ${built.stderr.slice(-300)}`);
+  }
+  const child = mac ? spawn(program, [file], { stdio: "ignore" }) : spawn("python3", [program, file], { stdio: "ignore" });
+  const seen = (): { clicks: number; held?: boolean } => { try { return JSON.parse(readFileSync(file, "utf8")) as { clicks: number; held?: boolean }; } catch { return { clicks: 0 }; } };
+  /** What is counted now, and that it is the same six seconds later. */
+  const still = async (what: string, count: () => number): Promise<number> => {
+    const at = count();
+    await sleep(6_000);
+    if (count() !== at) fail(`${what}: ${at} at first and ${count()} six seconds later`);
+    return at;
+  };
+  // Five a second at most: two minutes of them, had nothing ended the call.
+  const loop = (mark: string) => `${FIND} const app = await cua.getApp(${JSON.stringify(program)}); const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i); for (let i = 0; i < 600; i++) { await app.click(at); await new Promise((r) => setTimeout(r, 200)); } nodeRepl.write("${mark} RAN TO ITS END");`;
+  const call = (text: string, input: Record<string, unknown>) => `${text} ${JSON.stringify(input)}`;
+  /** A card is answered for this session, where it can be. */
+  const forSession = (card: unknown): string => ((card as { options: { id: string }[] }).options.some((o) => o.id === "session") ? "session" : "refuse");
+  const lines: string[] = [];
+  let row = "";
+  try {
+    await until("the counting window", scaled(20_000), () => { try { return readFileSync(file, "utf8").length > 0 ? true : undefined; } catch { return undefined; } });
+    await sleep(1_500);
+    // Asked once, allowed for good, so that neither call below waits for a card.
+    const opened = await callTurn(ctx, session, "js", { code: `await cua.getApp(${JSON.stringify(program)}); nodeRepl.write("OPENED");` }, { answer: (card) => { row = (card as unknown as { accessRow?: string }).accessRow ?? ""; return "always"; } });
+    if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
+
+    const pressStop = () => clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
+    /** The small window's own Stop, while the call uses the whole screen: once the window is small and its button stands still. Pressed while the window
+     *  still shrank, the press landed where the large window's Stop had been (run 51888733207: the key held on, and the engine heard no Stop). */
+    const pressSmallStop = async (): Promise<void> => {
+      const at = async () => {
+        for (const d of await treeDocs(ctx.cdp)) {
+          const seen = await ctx.cdp.evaluate(d.session, "(() => { if (document.querySelector('.cl-window')?.hasAttribute('data-small') !== true) return null; const b = document.querySelector('.cl-small__stop')?.getBoundingClientRect(); return b === undefined ? null : [innerWidth, innerHeight, b.x, b.y].join(' '); })()").catch(() => null);
+          if (typeof seen === "string") return seen;
+        }
+        return undefined;
+      };
+      let last: string | undefined;
+      const place = await until("the small window's Stop to stand still", scaled(6_000), async () => { const now = await at(); const same = now !== undefined && now === last; last = now; return same ? now : undefined; });
+      await clickTree(ctx.cdp, "the small window's Stop", ".cl-small__stop");
+      lines.push(`pressed in the small window (${place.split(" ").slice(0, 2).join("x")})`);
+    };
+    /** A call that runs in the coding session until Stop is pressed in its window; then what the model reads of it, and the next call. */
+    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number, press: () => Promise<void> = pressStop): Promise<string> => {
+      await toSessionTab(ctx, session);
+      const before = count();
+      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, forSession).then(() => undefined, (e: unknown) => e as Error);
+      await until(`${what} to be under way`, scaled(30_000), () => (count() - before >= atLeast ? true : undefined), async () => `counted ${count() - before}; ${JSON.stringify(ctx.requests().at(-1)?.toolResult ?? "no result yet").slice(0, 400)}`);
+      await press();
+      const pressed = Date.now(), then = count();
+      await sleep(1_000);
+      if (rest !== undefined && count() !== rest) fail(`${what}: ${count()} a second after Stop, not ${rest}`);
+      const end = await still(`${what} went on after Stop`, count);
+      const failed = await turn;
+      if (failed !== undefined) fail(`${what}: the stopped turn didn't end: ${failed.message.slice(0, 300)}`);
+      const from = ctx.requests().length;
+      const next = await callTurn(ctx, session, "js", { code: 'nodeRepl.write("NEXT WORKS");' }, { answer: () => "refuse" });
+      if (!next.result.text.includes("NEXT WORKS")) fail(`${what}: the call after Stop said: ${next.result.text.slice(0, 300)}`);
+      const read = ctx.requests().slice(from).flatMap((r) => results(r.body)).find((r) => r.input.includes(mark));
+      if (read === undefined) fail(`${what}: the model was given no result for the stopped call`);
+      if (/RAN TO ITS END/.test(read!.text)) fail(`${what}: the model reads that the call ran to its end`);
+      return `${what}: ${then - before} when Stop was pressed, ${end - before} at rest and the same ${Math.round((Date.now() - pressed) / 1000)} s later; the model reads ${JSON.stringify(read!.text.slice(0, 300))}; the next call works`;
+    };
+    lines.push(await stopped("clicks", "CLICKS", loop("CLICKS"), () => seen().clicks, 5));
+    if (mac) {
+      writeFileSync(`${file}.front`, "");
+      await sleep(1_500);
+      // The most a key can be held is ten seconds; it has to be up long before.
+      const held = () => (seen().held === true ? 1 : 0);
+      lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0, pressSmallStop));
+    }
+
+    // An area of the screen that a session keeps for its pictures is kept through a turn and let go with it: MOSS says when the session is done with the screen.
+    const look = async (code: string) => (await callTurn(ctx, session, "js", { code }, { answer: forSession })).result.text.replace(/\s+/g, " ");
+    const kept = await look("await cua.screen.getScreenshot({ area: [40, 40, 300, 200], lock: true }); await cua.screen.getScreenshot();");
+    if ((kept.match(/Area \[40,40,300,200\] locked on display/g) ?? []).length !== 2) fail(`an area kept for a turn: js said ${kept.slice(0, 500)}`);
+    const whole = await look("await cua.screen.getScreenshot();");
+    if (!/Area unlocked \(screen use ended\)\. Whole display/.test(whole)) fail(`the turn after it: js said ${whole.slice(0, 500)}`);
+    lines.push("an area of the screen kept for a session's pictures: kept for its whole turn, let go when the turn ended");
+
+    // The bots paused while one clicks.
+    const before = seen().clicks;
+    let ended = false;
+    const turn = callTurn(ctx, bot, "js", { code: loop("BOT"), timeout_ms: 180_000 }, { answer: () => "refuse" }).finally(() => { ended = true; });
+    turn.catch(() => undefined);
+    await until("the bot to click", scaled(30_000), () => (ended || seen().clicks - before >= 5 ? true : undefined));
+    if (ended) fail(`the bot's call ended by itself: ${(await turn).result.text.slice(0, 400)}`);
+    let end = 0;
+    await ctx.rpc.request("bots.pause", { paused: true });
+    try {
+      await sleep(1_000);
+      end = await still("the bot clicked on while the bots were paused", () => seen().clicks);
+      if (ended) fail("the bot's turn went on while the bots were paused");
+    } finally {
+      await ctx.rpc.request("bots.pause", { paused: false });
+    }
+    const told = (await turn).result.text;
+    if (!told.includes(PAUSED_MID_ACT)) fail(`let go again, the bot read: ${told.slice(0, 400)}`);
+    if (seen().clicks !== end) fail(`let go again, the ended call clicked on: ${end} and then ${seen().clicks}`);
+    const next = await callTurn(ctx, bot, "js", { code: `await cua.getApp(${JSON.stringify(program)}); nodeRepl.write("NEXT WORKS");` }, { answer: () => "refuse" });
+    if (!next.result.text.includes("NEXT WORKS")) fail(`the bot's next call said: ${next.result.text.slice(0, 300)}`);
+    lines.push(`the bots paused: the bot's clicks stood still at ${end - before}, its turn waited, and let go again it read that it was paused; its next call works`);
+    return lines.join("; ");
+  } finally {
+    child.kill();
+    if (row !== "") {
+      const here = (await ctx.rpc.request<{ computers: { self: boolean; computer: string }[] }>("settings.list", {}).catch(() => undefined))?.computers.find((c) => c.self);
+      if (here !== undefined) await ctx.rpc.request("settings.set", { computer: here.computer, id: row, value: "ask" }).catch(() => undefined);
+    }
+  }
+}

@@ -1,5 +1,5 @@
 // A bot's reply cut into its pieces, in the order it was written: it reads like someone texting. Every paragraph stands in a
-// bubble of its own, and each component (choices, links, photos, a map, a session) on its own between them, on the
+// bubble of its own, and each component (links, photos, a map, a session) on its own between them, on the
 // conversation's ground. What belongs together stays in one bubble: a heading with what follows it; a list with the
 // paragraph that introduces it; a quote. A table and code stand in a bubble of their own with a rim, below the words that lead to them;
 // code in a list's item too: the list goes on in the next bubble. A rule between bubbles isn't drawn: the gap is one. A block that isn't a

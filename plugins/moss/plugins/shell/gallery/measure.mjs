@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { actOf, perform } from "./polish-checks.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
+import { holdStill } from "./still.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("measure.mjs: renders in CI only (GITHUB_ACTIONS=true), since it runs Chromium");
 const [site, out, asked = "^screen/.*-1512$"] = process.argv.slice(2);
@@ -113,10 +114,11 @@ for (const theme of ["dark", "light"]) {
       await page.waitForTimeout(350);
       const name = id.replaceAll("/", "--");
       writeFileSync(join(out, theme, `${name}.json`), JSON.stringify(await page.evaluate(read, id)));
-      await page.screenshot({ path: join(out, theme, `${name}.png`), clip: await frame.boundingBox(), caret: "hide", animations: "disabled" });
+      await holdStill(page);
+      await page.screenshot({ path: join(out, theme, `${name}.png`), clip: await frame.boundingBox(), caret: "hide" });
       if (cut) {
         const [x, y, width, height] = cut, at = await frame.boundingBox();
-        await page.screenshot({ path: join(out, "cut", theme, `${name}.png`), clip: { x: at.x + x, y: at.y + (y < 0 ? HEIGHT + y : y), width, height }, caret: "hide", animations: "disabled" });
+        await page.screenshot({ path: join(out, "cut", theme, `${name}.png`), clip: { x: at.x + x, y: at.y + (y < 0 ? HEIGHT + y : y), width, height }, caret: "hide" });
       }
       await done?.release?.();
     } catch (e) {

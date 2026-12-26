@@ -1167,6 +1167,18 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     if (brought.why !== undefined) setWhy(brought.why);
     field.current?.focus({ preventScroll: true });
   }, [brought]);
+  // While a card stands in the box there is no field to paste into: files pasted then are for the next message too.
+  useEffect(() => {
+    if (props.card === undefined) return;
+    const onPaste = (e: ClipboardEvent): void => {
+      const pasted = [...(e.clipboardData?.files ?? [])];
+      if (pasted.length === 0 || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]") !== null)) return;
+      e.preventDefault();
+      void bridge().dropAttachments(pasted).then(take);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [props.card === undefined, props.bot.id]);
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
@@ -1228,6 +1240,13 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
             </span>
           ))}
         </div>
+      ) : null}
+      {/* The card has the box, and what is attached can't be seen in it until it is answered. */}
+      {props.card !== undefined && images.length + files.length > 0 ? (
+        <p className="composer__kept" role="status">
+          <span className="composer__kept-what">{images.length + files.length === 1 ? (images[0] ?? files[0])!.name : `${images.length + files.length} files`}</span>
+          <span>{images.length + files.length === 1 ? "goes with your next message" : "go with your next message"}</span>
+        </p>
       ) : null}
       <UltraThinMaterial surface="composer" className="composer__box" {...(props.card !== undefined ? { "data-asking": "" } : {})}>
         {props.card !== undefined ? <CardFrame key={props.card.id} card={props.card} boxed height={Math.max(14, boxHigh.current - 32)} room={Math.round((Number(document.documentElement.dataset.room) || window.innerHeight) * 0.62)} /> : <>

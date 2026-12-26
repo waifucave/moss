@@ -829,9 +829,11 @@ export function ConversationView(props: ConversationViewProps) {
     ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
     : <span className="cl-conv-working__beside">{beside}</span>;
   const sendOn = useCallback((text: string) => latest.current.onSendOn?.(text) ?? Promise.resolve(), []);
-  // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
+  // A question waits: the line under it says so, in place of the running line.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
-  const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
+  // The step that asked says nothing of its own beside its card, which waits or tells what was answered.
+  const cards = useMemo(() => new Set(units.flatMap((u) => (u.type === "message" && u.item.kind === "question" ? [u.item.callId] : []))), [units]);
+  const onlyAsks = (u: Unit) => u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && c.status !== "failed" && cards.has(c.callId));
   // A card waits under the step it is about, which goes on over it with its own dots: a second line would say the same again.
   const stepWaits = turn?.phase === "waiting" && units.some((u) => u.type !== "day" && isWaitingCard(u)) && units.some((u) => u.type === "tools" && u.calls.some((c) => c.status === "running" || c.status === "waiting"));
   // The way back to the end: never while a card or a question waits (its place and its buttons come first), but for what came while that
@@ -929,7 +931,7 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : unit.key === fresh.line ? (
+            )) : isWaitingCard(unit) ? null : onlyAsks(unit) ? (unit.key === fresh.line ? <NewLine key={unit.key} /> : null) : unit.key === fresh.line ? (
               <Fragment key={unit.key}><NewLine />{renderRow(unit)}</Fragment>
             ) : (
               renderRow(unit)

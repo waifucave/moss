@@ -43,14 +43,17 @@ export function useFileDrops(take: (what: { file: ShownFile } | { files: readonl
     const has = e.dataTransfer.types.includes(FILE) || e.dataTransfer.types.includes("Files");
     return has && e.target instanceof Element ? e.target.closest("[data-bot-row], .middle") : null;
   };
+  const over = (e: DragEvent): void => {
+    const at = place(e);
+    mark(at);
+    if (at === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
   return {
-    onDragOver: (e: DragEvent) => {
-      const at = place(e);
-      mark(at);
-      if (at === null) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-    },
+    // Marked as it comes in, too: a quick hand is on the card's own page before it has moved over this one twice.
+    onDragEnter: over,
+    onDragOver: over,
     onDragLeave: (e: DragEvent) => { if (!(e.relatedTarget instanceof Node)) mark(null); },
     onDropCapture: () => mark(null),
     onDrop: (e: DragEvent) => {

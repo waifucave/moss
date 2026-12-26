@@ -210,6 +210,20 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-ask__foot")).toBeNull();
   });
 
+  test("a question that was answered is its card alone: the step that asked it has a row only beside other steps, when it failed, or where no card came", () => {
+    const ask = (id: string, status: "succeeded" | "failed") => tool(at(0, 1, 1), { callId: id, name: "AskUserQuestion", status });
+    const card = { id: "q-ask", kind: "question" as const, at: at(0, 1, 2), callId: "ask", state: "answered" as const, answers: { "Which one?": "This" }, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] };
+    const rows = (...items: Parameters<typeof renderView>[0]["items"] & object) => {
+      cleanup();
+      return renderView({ items: [user(at(0, 1, 0), "Ask me"), ...items] }).container.querySelectorAll(".cl-conv-tools").length;
+    };
+    expect(rows(ask("ask", "succeeded"), card)).toBe(0);
+    expect(document.querySelector(".cl-conv-answered")).toBeTruthy();
+    expect(rows(ask("ask", "succeeded"), tool(at(0, 1, 1), { callId: "b", name: "Bash", status: "succeeded" }), card)).toBe(1);
+    expect(rows(ask("ask", "failed"), card)).toBe(1);
+    expect(rows(ask("other", "succeeded"), card)).toBe(1);
+  });
+
   test("Show earlier calls the host", () => {
     const onLoadEarlier = mock(() => undefined);
     renderView({ items: [user(at(0, 1, 0), "x")], hasEarlier: true, onLoadEarlier });

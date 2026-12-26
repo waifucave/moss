@@ -5,7 +5,10 @@
   mac-busy.py report <file> <xcodebuild log>   prints it, minute by minute, and closer for each test that failed or has no result
 
 Tests that usually take 20 s sometimes stand almost still for minutes while the app does what it always does. The first run that wrote this down
-(51869240918) named it: in half of the simulators, once, all of iOS's wallpaper programs (`…PosterExtension`) start together, and little else gets on.
+(51869240918) named it: iOS's wallpaper programs. The home screen's own job `com.apple.springboard.posterboardupdate.prewarm`, handed in as a new
+simulator starts, draws 368 pictures of all of iOS's wallpapers within two minutes, at a moment iOS chooses (8 to 30 minutes after the start).
+In each part where it draws, a test stands still for those two minutes. Giving those programs the lowest priority changed nothing (run 51887677075:
+three parts drew, three tests stood still); in two of them half of the processor time wasn't even used.
 Waiting for a calm Mac before the tests is no way round it: over the first five minutes none of twelve Macs had a tenth of its processors free.
 """
 import json
@@ -17,6 +20,8 @@ import time
 
 EVERY = 5.0
 CORES = os.cpu_count() or 1
+# By the short names, 16 letters: asked for whole paths, `ps` hung for up to five minutes while the tests ran on, and nothing was written down.
+LOOK = ("ps", "-Axo", "pid=,time=,ucomm=")
 STARTED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' started")
 ENDED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 BEGAN = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
@@ -39,13 +44,13 @@ def seconds(clock):
 
 
 def programs(text):
-    """By process: its name and the processor time it has had, from `ps -Axo pid=,time=,comm=`."""
+    """By process: its name and the processor time it has had, from `ps -Axo pid=,time=,ucomm=`."""
     found = {}
     for line in text.splitlines():
         parts = line.split(None, 2)
         if len(parts) == 3 and parts[0].isdigit():
             try:
-                found[int(parts[0])] = (parts[2].rsplit("/", 1)[-1], seconds(parts[1]))
+                found[int(parts[0])] = (parts[2].strip(), seconds(parts[1]))
             except ValueError:
                 continue
     return found
@@ -69,12 +74,12 @@ def memory():
 
 
 def sample(path):
-    parent, before, last = os.getppid(), programs(out("ps", "-Axo", "pid=,time=,comm=")), time.time()
+    parent, before, last = os.getppid(), programs(out(*LOOK)), time.time()
     with open(path, "a") as f:
         # Ends with the step that started it, also where that was stopped at its limit.
         while os.getppid() == parent:
             time.sleep(EVERY)
-            now, at = programs(out("ps", "-Axo", "pid=,time=,comm=")), time.time()
+            now, at = programs(out(*LOOK)), time.time()
             if not now:
                 continue
             by = took(before, now)

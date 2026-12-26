@@ -438,6 +438,8 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
   // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
   { paths: MOSS_UNIT_PATHS, units: ["moss"] },
   { paths: APP_CARD_PATHS, units: ["browser"] },
+  // Its row about Stop (stop-click-step.ts): what ends a computer use call when the bots are paused.
+  { paths: ["packages/core/src/runtime-sdk/turn-loop/held-acts.ts"], units: ["browser"] },
 ];
 
 // What an own run leaves to the merge queue and the all-day run although the diff asks for it (the owner of the runs' word, 2026-12-25). From the jobs of about 1,000

@@ -5,8 +5,10 @@ import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { underTest } from "../src/auth/test-isolation";
 import { accountHomeFolders } from "../src/fence/real-home-guard";
+import { OTHER_INSTALL_HOMES } from "../src/other-installs";
 import { guardedHomes, homesToGuard } from "./real-home-fs-guard";
-import { realHomeAtStart, realHomeFsGuardOn, throwawayHome, throwawayHomeCovered } from "./throwaway-home";
+import { pathFolders } from "../src/approvals/ordinary-paths";
+import { pathForTests, realHomeAtStart, realHomeFsGuardOn, throwawayHome, throwawayHomeCovered } from "./throwaway-home";
 
 const fold = (p: string) => (process.platform === "linux" ? p : p.toLowerCase());
 
@@ -37,6 +39,27 @@ test.skipIf(process.platform === "win32")("the account's home is guarded; the ho
   const isAccount = accounts.some((a) => fold(a) === fold(realHomeAtStart) || fold(realpathOr(a)) === fold(realpathOr(realHomeAtStart)));
   expect(started).toBe(accounts.length === 0 || isAccount);
   expect(guardedHomes()).not.toContain(fold(throwawayHome!));
+});
+
+// Claude Code puts a folder of its own under ~/.claude on the PATH of every shell it starts, and the engine resolves each folder there.
+describe.skipIf(!realHomeFsGuardOn)("the PATH of a test process", () => {
+  const home = accountHomeFolders()[0] ?? realHomeAtStart;
+  test("entries in the real home's app folders are taken off, the others stay in their order", () => {
+    const own = [".claude/rm-guard/bin", ".moss/bin", ".moss-dev/bin", `${OTHER_INSTALL_HOMES[0]!.dir}/bin`, ".codex/bin"].map((d) => `${home}/${d}`);
+    expect(pathForTests(["/usr/bin", own[0], `${home}/bin`, ...own.slice(1), "/opt/tools/.claude/bin", "/bin"].join(":"))).toBe(["/usr/bin", `${home}/bin`, "/opt/tools/.claude/bin", "/bin"].join(":"));
+  });
+  test("a run started with one on its PATH reads its PATH freely", () => {
+    if (process.env.MOSS_TEST_PATH_ROW === "in") {
+      // In the run below. (A refused look at a folder would fail this row, too.)
+      expect(process.env.PATH).not.toContain("rm-guard");
+      expect(pathFolders(process.env.PATH, "macos")).toContain("/usr/bin");
+      return;
+    }
+    const r = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "a run started with one on its PATH"], {
+      cwd: `${import.meta.dir}/..`, env: { ...process.env, PATH: `${home}/.claude/rm-guard/bin:${process.env.PATH}`, MOSS_TEST_PATH_ROW: "in" }, stdout: "pipe", stderr: "pipe",
+    });
+    expect([r.exitCode, r.stderr.toString().includes("1 pass")], r.stderr.toString().slice(-800)).toEqual([0, true]);
+  }, 60_000);
 });
 
 function realpathOr(p: string): string { try { return realpathSync(p); } catch { return p; } }

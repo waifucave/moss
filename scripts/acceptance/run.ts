@@ -164,6 +164,7 @@ import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_R
 import { pluginOnce } from "./plugin-once";
 import { APP_ACCESS_STEP, appAccessStep } from "./app-access-step";
 import { SMALL_WINDOW_STEP, smallWindowStep } from "./small-window-step";
+import { STOP_CLICK_STEP, stopClickStep } from "./stop-click-step";
 import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, floatingPictureStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
@@ -688,6 +689,8 @@ function baseEnv(): Record<string, string> {
     MOSS_LOOP_WITNESS: "1",
     // A CI runner: the daemon says when its own loop ran late (daemon.ts), beside the stall watch on each app (stall-watch.ts).
     ...(diagnosing() ? { MOSS_ACCEPT_DIAGNOSE: "1" } : {}),
+    // A built MOSS Screen for an engine from source (screen-joined.yml's `stop` job alone names one).
+    ...(process.env.MOSS_ACCEPTANCE_SCREEN_APP ? { MOSS_ACCEPTANCE_SCREEN_APP: process.env.MOSS_ACCEPTANCE_SCREEN_APP } : {}),
     // Windows: the system's own variables the children cannot start without, and the user's folders inside the run's user home
     // (the env is a whitelist, so each is named): the engine finds the user's home by USERPROFILE, not HOME.
     ...(process.platform === "win32" ? windowsEnv() : {}),
@@ -7220,6 +7223,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [APP_ACCESS_STEP, () => appAccessStep(ctx, session, bot)],
     // The window that shows a session goes small while its agent works with the whole screen.
     [SMALL_WINDOW_STEP, () => smallWindowStep(ctx, session)],
+    // Stop, and the pause, while a script clicks in a loop.
+    [STOP_CLICK_STEP, () => stopClickStep(ctx, session, bot)],
     // The Browser panel's device menu in a code session's window, the page read from itself and from the fixture's server.
     [DEVICE_STEP, () => (browserFixture !== undefined ? browserDeviceStep(ctx, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // A plugin copied into the plugins folder by hand, a bare skill folder and a bare agent file (checklist 3.1, 1.32).

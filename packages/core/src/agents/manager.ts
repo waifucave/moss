@@ -2959,7 +2959,8 @@ export class AgentManager {
     });
     if (!decision.allowed) {
       const why = decision.by === "card" ? "the person said no" : decision.by === "level" ? (this.#levelOf(e) === "read-only" ? "this session only reads" : "this session's level doesn't allow it") : decision.by === "expired" ? "nobody answered in time"
-        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it" : undefined;
+        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it"
+        : decision.by === "unasked" ? "it needs the person's yes, and nobody asked for this work: say in your report what is still open" : undefined;
       if (why !== undefined) this.#tellAgent(e, refusalWords(ask.title, why));
     }
     return acpOutcomeFor(decision, ask.options);
@@ -3868,6 +3869,7 @@ export class AgentManager {
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
           ...(e.inWindow === true ? { inWindow: true } : {}),
+          ...(e.bot === undefined || this.#gateFor(e)?.watch === undefined ? {} : { pause: { gate: { mayAct: () => this.#gateFor(e)!.mayAct(), watch: (fn: () => void) => this.#gateFor(e)!.watch!(fn) }, lifted: async () => { await this.#holdForBridge(id); return true; } } }),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);

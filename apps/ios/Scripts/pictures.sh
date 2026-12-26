@@ -207,7 +207,7 @@ for AP in light dark; do
   for part in two five taken held; do
     shoot "$AP" moss "$MOSS" "basic-options-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-options-$part"
   done
-  for part in choices all paragraphs list table; do
+  for part in choices all paragraphs report list table; do
     shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
   done
   for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone code-short code-long code-steps code-links; do
@@ -521,6 +521,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
+  shoot $AP moss $MOSS bot-looks -screen conversation -open alpha -settingsTab bot -botTab conversation
+  shoot $AP moss $MOSS bot-looks-open -screen conversation -open alpha -settingsTab bot -botTab conversation -botLooks open
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
   # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
@@ -822,6 +824,16 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testThreads > "$DD/tall.log" 2>&1 || { picture_failure=1; echo "@@FAIL tall pictures"; tail -40 "$DD/tall.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/tall.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL tall copy"; }
+fi
+
+# A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *report-held* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testReport > "$DD/report.log" 2>&1 || { picture_failure=1; echo "@@FAIL report pictures"; tail -40 "$DD/report.log" | cut -c1-400; }
+  grep -E "Test Case|error:" "$DD/report.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-report-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL report copy"; }
 fi
 
 # Inspect the actual installed primary as well as the two Appearance screens.
