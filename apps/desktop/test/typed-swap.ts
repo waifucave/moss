@@ -1,7 +1,7 @@
 // What is typed while a page takes another's place arrives, whole and in order (the SDK's hand-over.ts, src/core/keyboard.ts), in a real Electron that is never on
 // screen: where the browser sends a key while the focus moves between two pages is the browser's own doing, which no stand-in has. Most is put in as text, as the
-// emoji panel and dictation do, with keys, Backspace and letters put together among it; the new page takes longer to draw its box than one letter follows the other.
-// When the new page took the focus itself, three rounds in four lost something so. Run by ui-smoke.test.ts, where the tests with a real Electron run.
+// emoji panel and dictation do, with keys and Backspace among it (an accent begun in the very moment the keyboard moves is cut by the browser: not typed here); the new page takes longer to draw its box than one letter follows the other.
+// When the new page took the focus itself, nine rounds in ten lost something so. Run by ui-smoke.test.ts, where the tests with a real Electron run.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

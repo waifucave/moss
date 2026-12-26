@@ -8,8 +8,9 @@ import type { Cdp } from "./cdp";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Types a digit about every 90 ms, now and then a face, a letter put together from an accent and its key, one taken back again and a step to the left and
- *  back; `stop` gives all that was typed. */
+/** Types a digit about every 90 ms, now and then a face, one taken back again and a step to the left and back; `stop` gives all that was typed. No
+ *  accent waits for its letter here: one begun in the very moment the keyboard moves (some milliseconds, on a slow Windows runner as long as the gap between
+ *  two letters) is cut by the browser and stays beside its letter, "´é". That the window waits for one begun before is canvas-app-step.ts `waitsForTyping`. */
 export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
   const page = cdp.mainPage();
   if (page === undefined) throw new Error("the window has no page to type in");
@@ -39,13 +40,6 @@ export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
           for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, page);
           await sleep(40);
         }
-      }
-      if (n % 10 === 9) {
-        await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, page);
-        await sleep(120);
-        await cdp.send("Input.insertText", { text: "é" }, page);
-        typed += "é";
-        await sleep(80);
       }
     }
   })();
