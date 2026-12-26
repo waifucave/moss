@@ -60,7 +60,9 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
             if (ask != null) AskBeside(ask) { begun ->
                 begun.unsent?.let { sessions.unsent[begun.chat] = it }
                 if (sessions.beside.of(session).none { it.id == begun.chat }) sessions.load()
+                // The chat takes the page's place; going back from it shows the list.
                 shown = begun.chat
+                listed = sessions.beside.of(session).none { it.id == begun.chat }
             }
         }
     }

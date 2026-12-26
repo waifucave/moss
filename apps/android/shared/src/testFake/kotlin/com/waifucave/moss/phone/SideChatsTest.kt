@@ -115,6 +115,11 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-ask-field").performTextInput("How long does it take?")
         compose.onNodeWithTag("side-ask-send").performClick()
         shows(hasContentDescription("You: How long does it take?"))
+        // It takes the page's place, and going back from it shows the list with it in.
+        compose.onNodeWithTag("side-chats").assertDoesNotExist()
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        shows(hasTestTag("side-chats")); settled()
+        compose.onNode(hasText("Earlier side chats")).assertIsDisplayed()
     }
 
     @Test fun anAnswerIsHeldAndAskedAbout() {
