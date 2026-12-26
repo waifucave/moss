@@ -4,9 +4,9 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, detail(SessionWork.Row)
         var id: String {
-            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .detail(let row): "job-" + row.id }
+            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .browser: "browser"; case .detail(let row): "job-" + row.id }
         }
     }
     let id: String
@@ -251,6 +251,7 @@ private struct WorkPanel: View {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
                 case .controls: WorkSettings(board: board, controls: controls)
+                case .browser: SessionBrowser(board: board, row: controls.row)
                 case .tasks: WorkList(board: board, controls: controls)
                 case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
                 }

@@ -1,0 +1,88 @@
+import SwiftUI
+
+public struct ServedPages: Decodable, Sendable {
+    struct Server: Decodable, Sendable { let url, computer, title: String; let inside: Bool? }
+    let servers: [Server]
+    let notice: String?
+}
+
+struct SessionBrowser: View {
+    let board: WorkBoard
+    let row: SessionRow
+    @State private var address = ""
+    @State private var page: TabWatchModel?
+    @State private var servers: ServedPages?
+    @State private var tabs: [ViewableTab] = []
+    @State private var failed = false
+    @State private var busy = false
+    @State private var there: String?
+
+    static func webAddress(_ raw: String) -> String? {
+        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, line.utf16.count <= 8192, Sealed.visible(line) == line,
+              let url = URL(string: line), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host?.isEmpty == false else { return nil }
+        return line
+    }
+
+    var body: some View {
+        List {
+            Section("On \(row.computer)") {
+                TextField("https://", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .submitLabel(.go).onSubmit { go(address) }
+                Button("Open in session") { go(address) }.disabled(Self.webAddress(address) == nil || busy)
+                if busy { ProgressView() }
+            }
+            if !tabs.isEmpty {
+                Section("Open tabs") {
+                    ForEach(tabs) { tab in
+                        Button { watch(tab) } label: { Label(Sealed.visible(tab.name), moss: .globe).fadesWhenLong().frame(minHeight: 44) }
+                    }
+                }
+            }
+            if let servers {
+                if let notice = servers.notice { Text(Sealed.visible(notice)).font(.footnote) }
+                if !servers.servers.isEmpty {
+                    Section("Development servers") {
+                        ForEach(servers.servers.indices, id: \.self) { i in
+                            let server = servers.servers[i]
+                            Button { go(server.url) } label: {
+                                VStack(alignment: .leading) {
+                                    Text(Sealed.visible(server.title)).fadesWhenLong()
+                                    Text(Sealed.visible(server.url)).font(.footnote.monospaced()).foregroundStyle(Theme.subtle)
+                                    if server.inside == true { Text("Only the session can reach this address.").font(.footnote) }
+                                }.frame(minHeight: 44)
+                            }.disabled(busy || server.inside == true || Self.webAddress(server.url) == nil)
+                        }
+                    }
+                }
+            }
+        }
+        .task { await load() }.refreshable { await load() }
+        .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $page, onDismiss: { Task { await load() } }) { tab in NavigationStack { TabWatchScreen(model: tab) } }
+        .alert("Couldn’t open this page", isPresented: $failed) { Button("OK") {} }
+    }
+
+    private func load() async {
+        let linked = await board.client.hosts().first(where: \.isActive)?.name
+        there = linked == row.computer ? nil : row.computer
+        tabs = (try? await board.client.watchableTabs(on: there))?.filter { $0.owner == .session(row.id) } ?? []
+        servers = try? await board.client.servers(row.id)
+    }
+    private func watch(_ tab: ViewableTab) { page = TabWatchModel(tab: tab, client: board.client, on: there) }
+    private func go(_ address: String) {
+        guard !busy, let url = Self.webAddress(address) else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let tab = try await board.client.openPage(row.id, url: url)
+                let linked = await board.client.hosts().first(where: \.isActive)?.name
+                there = linked == row.computer ? nil : row.computer
+                watch(tab)
+                await board.conversation?.refreshBrowser()
+            } catch { failed = true }
+        }
+    }
+}

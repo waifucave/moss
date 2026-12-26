@@ -1568,6 +1568,26 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: The message box
 
+    public func servers(_ id: String) async throws -> ServedPages {
+        try JSONDecoder().decode(ServedPages.self, from: try await boxCall("session.servers", ["id": id], link()))
+    }
+    public func openPage(_ id: String, url: String) async throws -> ViewableTab {
+        struct Page: Decodable {
+            struct Tab: Decodable {
+                struct Owner: Decodable { let kind: String; let session: String? }
+                struct Size: Decodable { let width, height: Int }
+                let id, title, url, computer: String
+                let owner: Owner
+                let viewport: Size
+                let heldByUser: Bool
+            }
+            let tab: Tab
+        }
+        let t = try JSONDecoder().decode(Page.self, from: try await boxCall("session.openPage", ["id": id, "url": url], link())).tab
+        guard t.owner.kind == "session", t.owner.session == id else { throw SessionPanelUnavailable() }
+        return ViewableTab(id: t.id, computer: t.computer, owner: .session(id), title: Sealed.visible(t.title), url: Sealed.visible(t.url),
+                           width: t.viewport.width, height: t.viewport.height, heldByUser: t.heldByUser)
+    }
     public func findSessions(_ query: String) async throws -> SessionMatches {
         try JSONDecoder().decode(SessionMatches.self, from: try await boxCall("session.search", ["query": query, "limit": 50], link()))
     }

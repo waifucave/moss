@@ -1198,6 +1198,15 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work else { throw SessionPanelUnavailable() }
         return PhoneControls(features: ["private", "worktree", "archive", "outside"], privateChats: privateChats)
     }
+    private var openedTab: ViewableTab?
+    public func servers(_ id: String) async throws -> ServedPages {
+        ServedPages(servers: [.init(url: "http://localhost:3000", computer: "Studio", title: "Shop", inside: nil)], notice: nil)
+    }
+    public func openPage(_ id: String, url: String) async throws -> ViewableTab {
+        let tab = ViewableTab(id: "sample-tab", computer: "Studio", owner: .session(id), title: "Shop", url: url)
+        openedTab = tab
+        return tab
+    }
     public func findSessions(_ query: String) async throws -> SessionMatches {
         let hits: [SessionMatches.Hit] = sessionList.compactMap { row in
             guard let m = conversations[row.id]?.last(where: { !$0.text.isEmpty && $0.text.localizedCaseInsensitiveContains(query) }) else { return nil }
@@ -1771,12 +1780,13 @@ public actor FakeEngineClient: EngineClient {
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
+        if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
         try await maybeFail()
-        guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
         watches.append(w)

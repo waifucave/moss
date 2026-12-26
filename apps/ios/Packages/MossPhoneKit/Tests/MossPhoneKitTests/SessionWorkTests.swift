@@ -3,6 +3,16 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSessionPageUsesTheRemoteTabAndOnlyWebAddresses() async throws {
+        XCTAssertNil(SessionBrowser.webAddress("file:///example.html"))
+        XCTAssertNil(SessionBrowser.webAddress("about:blank"))
+        let url = try XCTUnwrap(SessionBrowser.webAddress(" https://example.com/ "))
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.openPage("c3", url: url)
+        XCTAssertEqual(tab.owner, .session("c3"))
+        XCTAssertEqual(tab.url, "https://example.com/")
+    }
+
     func testMessageSearchOpensTheMatchingStepAndOlderMessagesAreSeparate() async throws {
         let client = FakeEngineClient(scenario: .work)
         let result = try await client.findSessions("12 tests passed")

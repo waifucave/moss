@@ -125,6 +125,8 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func servers(_ id: String) async throws -> ServedPages
+    func openPage(_ id: String, url: String) async throws -> ViewableTab
     func phoneControls() async throws -> PhoneControls
     func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String
     func endPrivate(_ id: String) async throws
@@ -145,6 +147,8 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func servers(_ id: String) async throws -> ServedPages { throw SessionPanelUnavailable() }
+    func openPage(_ id: String, url: String) async throws -> ViewableTab { throw SessionPanelUnavailable() }
     func phoneControls() async throws -> PhoneControls { throw SessionPanelUnavailable() }
     func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String { throw SessionPanelUnavailable() }
     func endPrivate(_ id: String) async throws { throw SessionPanelUnavailable() }
