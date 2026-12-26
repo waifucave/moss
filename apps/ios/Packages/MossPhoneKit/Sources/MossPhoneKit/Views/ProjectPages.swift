@@ -27,7 +27,7 @@ struct CodeProjects: View {
                                     Text("\(state.sessions) sessions · \(state.working) working · \(state.needsYou) need you").font(.footnote)
                                 }
                             }
-                            if row.pinned == true { Image(systemName: "pin").accessibilityLabel("Pinned") }
+                            if row.pinned == true { MossGlyph(.pin, size: 18).accessibilityLabel("Pinned") }
                         }.frame(minHeight: 52)
                     }
                 }
@@ -224,7 +224,7 @@ private struct ProjectEditor: View {
                 Picker("Colour", selection: binding(\.colour)) {
                     Text("Default").tag("")
                     ForEach(ProjectColour.names, id: \.self) { name in
-                        Label(name.capitalized, systemImage: "circle.fill").foregroundStyle(ProjectColour.tint(name)).tag(name)
+                        Label(name.capitalized, moss: .dot).foregroundStyle(ProjectColour.tint(name)).tag(name)
                     }
                 }
                 Section("Icon") { SessionMarkPicker(selection: $draft.icon) }

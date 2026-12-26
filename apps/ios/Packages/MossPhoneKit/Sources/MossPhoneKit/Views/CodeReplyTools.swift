@@ -138,8 +138,8 @@ struct SessionExport: View {
         List {
             Section {
                 if let document {
-                    Button("Save to Files", systemImage: "square.and.arrow.down") { saving = true }
-                    ShareLink(item: document, preview: SharePreview("Session.md")) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Save to Files", moss: .save) { saving = true }
+                    ShareLink(item: document, preview: SharePreview("Session.md")) { Label("Share", moss: .share) }
                 } else if !failed { ProgressView("Reading the conversation") }
                 if failed { Text("Couldn’t export the session.") }
             } footer: {

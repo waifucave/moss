@@ -50,19 +50,19 @@ struct SessionTerminal: View {
                     Menu {
                         ForEach(tabs) { tab in
                             Button { select(tab) } label: {
-                                if tab.id == board.selectedTab?.id { Label(Sealed.visible(tab.title), systemImage: "checkmark") }
+                                if tab.id == board.selectedTab?.id { Label(Sealed.visible(tab.title), moss: .check) }
                                 else { Text(Sealed.visible(tab.title)) }
                             }.disabled(tab.away)
                         }
                     } label: {
-                        Label(Sealed.visible(board.selectedTab?.title ?? "Choose terminal"), systemImage: "chevron.up.chevron.down")
+                        Label(Sealed.visible(board.selectedTab?.title ?? "Choose terminal"), moss: .chevronsVertical)
                             .fadesWhenLong().frame(minHeight: 44)
                     }
                 }
                 Spacer()
-                Button("New terminal", systemImage: "plus", action: open).labelStyle(.iconOnly).frame(width: 44, height: 44)
+                Button("New terminal", moss: .plus, action: open).labelStyle(.iconOnly).frame(width: 44, height: 44)
                 if board.selectedTab != nil {
-                    Button("Close terminal", systemImage: "xmark", role: .destructive) { confirmClose = true }
+                    Button("Close terminal", moss: .close, role: .destructive) { confirmClose = true }
                         .labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
             }.disabled(busy)
@@ -88,7 +88,7 @@ struct SessionTerminal: View {
                             }.frame(minHeight: 44)
                         }.disabled(tab.away)
                     }
-                    Button("New terminal", systemImage: "plus", action: open).disabled(busy)
+                    Button("New terminal", moss: .plus, action: open).disabled(busy)
                 }.listStyle(.plain)
             }
         }
@@ -140,7 +140,7 @@ struct SessionTerminal: View {
                 TextField("Terminal input", text: $input, axis: .vertical)
                     .lineLimit(1...4).textFieldStyle(.roundedBorder).font(.callout.monospaced())
                     .autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()
-                Button("Send", systemImage: "return") {
+                Button("Send", moss: .send) {
                     let multiline = input.contains(where: \.isNewline)
                     send(.write(multiline ? input : input + "\r", paste: multiline), clearing: input)
                 }.labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(input.utf16.count >= 65_536)

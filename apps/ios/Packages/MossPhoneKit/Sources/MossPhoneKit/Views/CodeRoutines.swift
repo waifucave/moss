@@ -10,7 +10,7 @@ struct CodeRoutines: View {
     @State private var query = ""
     var body: some View {
         List {
-            Button("New routine", systemImage: "plus") { creating = true }
+            Button("New routine", moss: .plus) { creating = true }
             if let found {
                 if let away = found.away, !away.isEmpty { Text("Offline · \(Sealed.visible(away.joined(separator: ", ")))").font(.footnote) }
                 if found.routines.isEmpty { Text("No coding routines") }

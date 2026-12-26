@@ -52,7 +52,7 @@ private struct StartFolderBrowser: View {
         List {
             if let parent = page.parent {
                 Section {
-                    Button { read(parent) } label: { Label("Up one level", systemImage: "arrow.up") }
+                    Button { read(parent) } label: { Label("Up one level", moss: .arrowUp) }
                     Text(verbatim: Sealed.visible(page.root)).font(.footnote).foregroundStyle(Theme.subtle).textSelection(.enabled)
                     if let git = page.git {
                         Toggle("New worktree", isOn: $checkout).tint(Theme.switchTint).accessibilityIdentifier("start-worktree")
