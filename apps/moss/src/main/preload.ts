@@ -4,6 +4,7 @@
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { readDrop } from "./dropped";
+import { atRoot } from "./at-root";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
 
 const where = location.protocol;
@@ -54,30 +55,25 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
-  const markMaterial = (material: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic"); };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markMaterial(ipcRenderer.sendSync("moss:material"));
+  const markMaterial = atRoot(document, material => {
+    document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic");
+  });
   listen<[string]>("moss:material", markMaterial);
+  markMaterial(ipcRenderer.sendSync("moss:material"));
   // The app draws without graphics, where a blur lets the sharp page through: the page's bars are opaque.
-  const markOpaque = (opaque: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-opaque", opaque === true); };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markOpaque(ipcRenderer.sendSync("moss:opaque"));
+  const markOpaque = atRoot(document, opaque => {
+    document.documentElement.toggleAttribute("data-opaque", opaque === true);
+  });
   listen<[boolean]>("moss:opaque", markOpaque);
-  const markPaused = (paused: unknown): void => {
+  markOpaque(ipcRenderer.sendSync("moss:opaque"));
+  const markPaused = atRoot(document, paused => {
     const on = paused === true;
-    const set = (): void => {
-      const prev = document.documentElement.hasAttribute("data-moss-paused");
-      document.documentElement.toggleAttribute("data-moss-paused", on);
-      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
-    };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+    const prev = document.documentElement.hasAttribute("data-moss-paused");
+    document.documentElement.toggleAttribute("data-moss-paused", on);
+    if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+  });
   listen<[boolean]>("moss:window-paused", markPaused);
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   const bridge: MossBridge = {
     menuDraft: bot => ipcRenderer.invoke("moss:menu-draft", { bot }),
     menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),
