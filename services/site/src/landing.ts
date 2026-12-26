@@ -140,23 +140,23 @@ function canDo(): Html {
 </div>
 <ul class="rows">
 <li><strong>Your files</strong><span>Read them, sort them, write new ones, in the folders you use.</span></li>
-<li><strong>Commands</strong><span>Run them on your environment, inside a sandbox.</span></li>
+<li><strong>Commands</strong><span>Run them on your environment. Harmless ones at once; what looks risky asks you.</span></li>
 <li><strong>The web</strong><span>Search it and read pages.</span></li>
 <li><strong>A browser of its own</strong><span>It works in the background, and you can watch it in the bot's side panel.</span></li>
-<li><strong>Routines</strong><span>Jobs on a schedule, or when a webhook arrives.</span></li>
+<li><strong>Routines</strong><span>Jobs on a schedule, when a web page changes, or when a webhook arrives.</span></li>
 <li><strong>Other bots, coding agents</strong><span>It can message your other bots, and hand a coding job to an agent.</span></li>
 <li><strong>Talking</strong><span>With a voice plugin and your own key for it, it speaks its replies and listens while you hold the talk button.</span></li>
 </ul>
-<p class="note">Not in the first release: controlling your screen. It will come later, as a plugin.</p>
+<p class="note">It can work in your apps too. It asks for each app, until you choose to always allow it.</p>
 </section>`;
 }
 
 const LEVELS: readonly (readonly [string, string])[] = [
-  ["Read only", "It can look at things. It changes nothing and runs nothing."],
-  ["Ask before every action", "Every change, command or page it opens waits for your OK."],
-  ["Ask before risky actions", "It works on its own inside its sandbox and your ordinary folders. Deleting, buying, and anything MOSS's safety check isn't sure of, ask you first."],
+  ["Read only", "It can look at things. It changes nothing."],
+  ["Ask before every action", "Every change and every page it opens waits for your OK, and so does every command that does more than look. Its commands run in a sandbox."],
+  ["Ask before risky actions", "Ordinary work runs at once. MOSS's safety reviewer, a model, reads the rest first, and what it finds risky asks you. Buying always asks."],
   ["Ask before risky actions, edits allowed", "The same, and it may also change and move files in sensitive places, like the settings files in your home folder, without asking."],
-  ["Fully automatic", "It never asks. Changes to MOSS's own settings, levels and plugins still do."],
+  ["Fully automatic", "Nothing it does on your environment asks. An app it hasn't used before still does, and so do MOSS's own levels, plugins and devices."],
 ];
 
 function approvals(): Html {
@@ -168,7 +168,7 @@ function approvals(): Html {
 <div class="split">
 <div class="split__side">
 ${picture({ name: "moss-card", alt: "A card in MOSS: Juniper wants to click Book on example-air.test. Submit the booking form? On the environment called Studio. Press Book: 8:05 nonstop to Lisbon, seat 14A, $312.40. A link: Show everything this approves. Buttons: Not now, Book it.", caption: "A card, as MOSS draws it." })}
-<div class="fact"><h3>Commands run in a sandbox</h3><p>At the default level a command can write only to the bot's own folders and the temporary folder, and can't reach the network. When it needs more, it asks for that folder on a card.</p></div>
+<div class="fact"><h3>A sandbox when you want one</h3><p>At the default level a bot's commands run as your own would. At the two strictest levels they run in a sandbox: they can write only to the bot's own folders and the temporary folder, and can't reach the network.</p></div>
 <div class="fact"><h3>The card finds you</h3><p>It shows in the MOSS window when you're there, and on a small island at the top of your screen when you're in another app. When the phone apps are out, it reaches your phone too.</p></div>
 </div>
 <div class="levels">

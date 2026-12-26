@@ -1,6 +1,6 @@
 ---
 title: Approval cards and levels
-description: Before a bot does something its level doesn't allow on its own, it asks you on a card. This page says what each level lets a bot do alone, what always asks, and how the sandbox around its commands works.
+description: Before a bot does something its level doesn't allow on its own, it asks you on a card. This page says what each level lets a bot do alone, what always asks, and at which levels its commands run in a sandbox.
 ---
 
 > **Not released yet.** This page describes the rules MOSS is being built to, for the first release.
@@ -23,55 +23,55 @@ A card says who wants to do what, on which environment, and what exactly you're 
 
 The level sets what bots may do on an environment. Open **Settings** → **Approval level** and check the environment’s name. Choosing **Fully automatic** in the app asks for confirmation on the device you’re using, including a paired phone. The level applies to all bots on that environment.
 
-| Level | Reads and searches | Changes files | Runs commands, opens pages | Deletes, buys |
-| :- | :- | :- | :- | :- |
-| Read only | Yes | No | No | No |
-| Ask before every action | Yes | Asks | Asks | Asks |
-| Ask before risky actions | Yes | In your ordinary folders, yes. Elsewhere, checked | Inside the sandbox, yes. Otherwise, checked | Asks |
-| Ask before risky actions, edits allowed | Yes | Yes in the folders its commands may write (your home's ordinary folders and its own). A card elsewhere | Inside the sandbox, yes. Otherwise, checked | Asks |
-| Fully automatic | Yes | Yes | Yes | Yes |
+| Level | Reads and searches | Changes files | Runs commands | Deletes | Buys |
+| :- | :- | :- | :- | :- | :- |
+| Read only | Yes | No | Only ones that just look | No | No |
+| Ask before every action | Yes | Asks | Ones that just look, yes. Any other asks | Asks | Asks |
+| Ask before risky actions | Yes | In your ordinary folders, yes. Elsewhere, checked | Harmless ones, yes. Any other, checked | Checked | Asks |
+| Ask before risky actions, edits allowed | Yes | Yes. A place that keeps keys or runs programs, checked | Harmless ones, yes. Any other, checked | Checked | Asks |
+| Fully automatic | Yes | Yes | Yes | Yes | Yes |
 
-**Checked** means MOSS's safety reviewer, a model, looks at the action first. If it is sure the action is safe, the bot goes ahead; if it isn't sure, you get a card.
+**Checked** means MOSS's safety reviewer, a model, reads the action before it runs. What it finds safe goes ahead. What it finds risky, or can't judge in time, comes to you on a card.
 
 **Ask before risky actions** is the default on a new environment. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
 
+From **Ask before risky actions** up, a bot's commands run as your own would: in any folder, with the network and with the tools you're signed in to. [No sandbox](/docs/sandbox/) holds them. At **Read only** and **Ask before every action** they stay in one.
+
 ## The default level, in detail
 
-At **Ask before risky actions**, a bot works on its own for whatever its sandbox already holds in, and asks when it wants to go further, or to do something that isn't easily undone.
+At **Ask before risky actions**, ordinary work runs at once, and you're asked only about what is really risky.
 
 **Runs without asking:**
 
 - Reading files and searching.
 - Changing files in your own folders: Documents, Downloads, Desktop, or a folder you work in.
+- Commands that plainly only look, and the ordinary work of a project: git's reading commands, builds, tests, installs into the project, writing in the folders the bot works in, a local server.
 - Searching the web, and reading a page whose address already came up in the conversation, in your own message or as a search result: up to 5 pages from one site, and 20 in all, in one turn.
-- Commands, inside the sandbox.
 - Messaging its own side threads and the agents it started, starting MOSS's own coding agent, and stopping an agent it started.
 
-**Goes to the safety reviewer, and asks you if it isn't sure:**
+**The safety reviewer reads first, and you're asked about what it finds risky:**
 
-- Changing files in sensitive places: the settings files and folders in your home folder whose names start with a dot, your Library folder on a Mac, the data and preferences of your apps, anything inside an app, and anything outside your home folder.
-- Moving files.
+- Any other command.
+- Reading or changing a place that keeps keys and sign-ins, or one whose files run by themselves later: shell start files, a repository's hooks, the folders your programs are started from.
+- Changing files in other sensitive places, such as the settings files in your home folder, your Library folder on a Mac, and anything outside your home folder.
+- Moving and deleting files.
 - A plugin's tool, unless it is one of MOSS's own.
 - A page at an address the bot made up, or found on a page it read: a page can tell a bot where to go next, and an address can carry what the bot has read.
 
-**Always asks:**
+The reviewer is told what you asked for in your last message, so what you asked for is expected. Files gone for good, keys shown, money and lowered protections still ask.
 
-- Deleting files.
-- Buying anything.
-
-**Always a card, with no reviewer and no *Always allow*:**
-
-- Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
-- Changing a folder on your `PATH`, where a program runs the next time you type its name.
+**Always asks:** buying anything, and a tool of a [connected service](/docs/plugins/) that you left on **Ask**.
 
 **At every level, fully automatic included,** a bot that wants to raise a level, set a tool to always run, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. The first bot, and others you allow, can change ordinary settings when you ask ([Change settings in conversation](/docs/settings/)).
 
+**What you ruled out stays out.** A tool on **Always block** is refused at every level, and MOSS's own file tools keep to [your read rules](/docs/sandbox/#your-read-rules) at every level.
+
 ## Using your apps
 
-The first time a bot or a coding agent wants to use one of your apps, a small card asks: *"Allow Juniper to use Notebook?"* The same card asks before it uses your mouse and keyboard, and before it uses your own browser. It shows at every level, fully automatic included, until you choose **Always allow**. At **Read only** a bot can look at an app and do nothing in it.
+The first time a bot or a coding agent wants to use one of your apps, a small card asks: *"Use Notebook? Juniper wants to use this app on Studio."* The same card asks before it uses your mouse and keyboard, and before it uses your own browser. It shows at every level, fully automatic included, until you choose **Always allow**. At **Read only** a bot can look at an app and do nothing in it.
 
 - **Always allow** counts for all bots and agents on that environment.
-- Under **More options**: **Allow once**, for this turn; **Allow this session**, until a coding session ends; and **Refuse**, for all of them, until you change it. A bot's conversation has no end, so its card says **Allow until MOSS restarts** instead.
+- Under **More options**: **Allow once**, for this turn; **Allow this session**, until a coding session ends; and **Deny**, for all of them, until you change it. A bot's conversation has no end, so its card says **Allow until MOSS restarts** instead.
 
 An app that can run commands, such as a terminal, says so on its card. MOSS's own windows, and the system's own windows for passwords and permissions, are never used by a bot.
 
@@ -85,21 +85,19 @@ When a bot works on another of your environments, the question comes up where it
 
 ## The sandbox around commands
 
-Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.
+At **Read only** and **Ask before every action**, a bot's commands run in a sandbox: the Mac's own on macOS, bubblewrap on Linux, and a separate, restricted account on Windows. In it a command can write only to the bot's own folders and the temporary folder, and can't reach the network. [Chats](/docs/moss-code/#chats) in MOSS Code keep their sandbox at every level.
 
-At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your working folders, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
+**When a command needs more,** the bot asks for the folder on a card: *"Juniper wants write access to Website for shell commands."* **Always allow** keeps that folder for that bot. The network is never given.
 
-**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Website for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
+**Running one command outside the sandbox** raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
 
-**Running one command outside the sandbox** always raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
-
-**Some places are fenced off from bots at every level,** inside the sandbox or out: MOSS's settings and levels, its keys, its plugins folder, and the places your system starts programs from when you log in. A bot that wants one of them changed asks you.
+At the other three levels there is no sandbox and nothing of this is asked. What a bot does alone then depends on the level, as above. [The command sandbox](/docs/sandbox/) has the rest.
 
 ## A bot starting a coding agent
 
 **MOSS's own coding agent** starts with no card, at every level. Starting it does nothing by itself: each thing the agent then does asks at the bot's level, as the bot's own actions do.
 
-**Any other coding agent**, such as Claude Code, Codex, Cursor, Grok or one a plugin adds, runs outside MOSS's sandbox, so a bot's start of one follows the level:
+**Any other coding agent**, such as Claude Code, Codex, Cursor, Grok or one a plugin adds, is a program of its own, so a bot's start of one follows the level:
 
 - At **Fully automatic**, it starts with no card.
 - At the levels between, one card, *Start an agent*, names the agent and shows the whole task as the agent will get it. **Always allow** on it keeps the answer for that bot and that agent: that bot's later starts of that agent raise no card.
@@ -111,7 +109,7 @@ The first time Claude Code or Codex needs the adapter MOSS downloads for it from
 
 ## Coding agents in MOSS Code
 
-Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
+Each coding agent runs as its own program, with its own sign-in. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, read by the safety reviewer where it checks, otherwise shown to you as a card. MOSS's own coding agent works as a bot does: with no sandbox from **Ask before risky actions** up, in one below.
 
 A session goes by its environment's level until you give it one of its own: choose **Permission mode** in its menu, or type `/permissions` in its message box. It counts for that session alone.
 

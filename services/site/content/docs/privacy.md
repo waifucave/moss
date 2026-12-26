@@ -25,7 +25,7 @@ A few background jobs use the same provider, without a message from you:
 
 - **Titles** for your sessions, and up to three **suggested messages** after an answer in MOSS Code ([where to turn them off](/docs/moss-code/#suggested-messages)).
 - **First ideas for a new [project](/docs/projects/)**: its name and goal, the names of up to 80 files and folders in its folder, and the start of its readme. Hidden files, and what your read rules cover, are left out.
-- **The safety check**: at the default level, a command a bot runs, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
+- **The safety check**: at the two levels that ask before risky actions, a command a bot runs that isn't plainly harmless, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
 - **Clearing old empty sessions**: this is about the sessions in `~/.moss/sessions/`, which you start in a terminal with the options `-p`, `--auto` or `--plan`. One idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10. One with nothing in it at all is deleted after a while without asking the model. Your bots' conversations, also when you talk with them in the terminal, and the sessions and chats in MOSS Code are not part of this.
 - **Notes from a dispatch session**: neither app starts one today. If an older one still lies in `~/.moss/sessions/`, MOSS reads what is new in it at most every two hours, up to 200,000 characters at a time, and keeps notes from it.
 
@@ -38,6 +38,8 @@ With OpenAI's and xAI's own APIs, MOSS keeps one connection per conversation and
 Coding agents you install, such as Claude Code or Codex, talk to their own company under your account with them, by their own terms. MOSS starts them; it doesn't sit between them and their company.
 
 ## MOSS Cloud, if you turn it on
+
+MOSS Cloud isn't open yet, so today nothing goes there. This is what it is built to do.
 
 MOSS Cloud is a model you can use with no key and no subscription, up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
 

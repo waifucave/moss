@@ -40,9 +40,9 @@ All bots are equal: every bot can use every tool you have installed for bots.
 
 ## What a bot can do, and what it asks first
 
-A bot can read and change files, run commands in a sandbox, search the web and read pages, use a browser of its own in the background, run routines, message your other bots, and hand coding work to a coding agent.
+A bot can read and change files, run commands, search the web and read pages, use a browser of its own in the background, run routines, message your other bots, and hand coding work to a coding agent.
 
-What it does on its own depends on the level you set for each environment. At the default level, it works on its own inside its sandbox and your ordinary folders, and asks you on a card before deleting anything, buying anything, or doing something MOSS's safety check isn't sure about. [Approval cards and levels](/docs/approvals/) has the details.
+What it does on its own depends on the level you set for each environment. At the default level, ordinary work runs at once, MOSS's safety reviewer reads the rest first, and what it finds risky, such as deleting something for good, asks you on a card. Its commands run as your own would, with [no sandbox](/docs/sandbox/); a stricter level keeps them in one. [Approval cards and levels](/docs/approvals/) has the details.
 
 ## Your model, and what leaves your environment
 
