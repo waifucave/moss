@@ -62,17 +62,12 @@ struct KnownSite {
         return plain(words) == plain(url.absoluteString)
     }
 
+    /// (Without its maker's leave for a sign this small a site has its first letter.)
     var mark: Image { Image("site-" + site.rawValue, bundle: .module).renderingMode(.template) }
-    /// A sign that has a colour wears it on a bot's grey; on the person's own bubble all wear the words' colour.
+    /// YouTube's sign wears its colour on a bot's grey; every other, and all on the person's own bubble, the words' colour.
     func ink(own: Bool) -> Color? {
         guard !own else { return nil }
-        return switch site {
-        case .youtube: Color(red: 1, green: 0, blue: 0.2)
-        case .reddit: Color(red: 1, green: 0.27, blue: 0)
-        case .spotify: Color(red: 0.11, green: 0.73, blue: 0.33)
-        case .wechat: Color(red: 0.03, green: 0.76, blue: 0.38)
-        case .github, .x, .wikipedia: nil
-        }
+        return site == .youtube ? Color(red: 1, green: 0, blue: 0.2) : nil
     }
 
     /// Words with their links, the bare addresses of known sites as signs and names. Each link carries where it goes, so a hold on it finds it.
