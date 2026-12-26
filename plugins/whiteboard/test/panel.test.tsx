@@ -5,11 +5,23 @@ import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from 
 import { useState } from "react";
 import { disk } from "../../creative/test/world";
 import { WhiteboardEdit, WhiteboardPanel } from "../client";
-import { board, emptyBoard } from "../shared/board";
+import { fittedCamera } from "../client/surface";
+import { board, emptyBoard, make } from "../shared/board";
 import { bytesOf, CHANNEL, decode } from "../shared/files";
 import { runTool } from "../host/tools";
 
 afterEach(cleanup);
+test("the full diagram fits on opening in the narrow panel and never grows beyond 100% in the wide panel", () => {
+  const items = [make("rect", { x: -254, y: -104 }), make("ellipse", { x: 254, y: -104 })];
+  for (const width of [320, 593, 1187]) {
+    const view = fittedCamera(items, width, 904);
+    expect(view.x - 335 * view.z).toBeGreaterThan(0);
+    expect(view.x + 335 * view.z).toBeLessThan(width);
+    expect(view.z).toBe(width === 1187 ? 1 : width / 726);
+  }
+  expect(fittedCamera([items[0]!], 593, 904).z).toBe(1);
+  expect(fittedCamera([], 593, 904).z).toBe(1);
+});
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) => fireEvent.click(button(name));
 const key = (key: string, opts = {}) => fireEvent.keyDown(screen.getByRole("application"), { key, ...opts });

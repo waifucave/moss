@@ -29,7 +29,7 @@ const sections = new Map<string, MossIconName>([
   ["moss/character", "character"], ["moss/voice", "microphone"],
   ["moss/usage", "chart"], ["moss/delegation", "link"],
   ["moss/browser", "browser"], ["moss/browser-view", "browser"], ["moss/canvas", "canvas"],
-  ["scene", "cube"], ["scene-files", "folder"], ["office", "sheet"], ["creative", "design"],
+  ["scene", "cube"], ["scene-files", "folder"], ["office", "sheet"], ["creative", "design"], ["whiteboard", "board"],
   ["preview", "preview"], ["vscode", "code"], ["media", "video"], ["mochi-maker", "mochi"],
 ]);
 

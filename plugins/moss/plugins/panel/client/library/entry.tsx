@@ -25,7 +25,7 @@ const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? 
 
 const extOf = (name: string): string => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 /** What New makes, in this order; what isn't named comes after. */
-const MAKES = ["docx", "pptx", "xlsx", "figcraft", "svg"];
+const MAKES = ["docx", "pptx", "xlsx", "figcraft", "svg", "whiteboard", "datapage"];
 const placeOf = (makes: string): number => (MAKES.includes(makes) ? MAKES.indexOf(makes) : MAKES.length);
 const MADE_KIND: Record<string, LibraryKind> = { docx: "document", xlsx: "sheet", pptx: "slides", svg: "picture" };
 /** A script, style, picture or frame of the page's from an address on the internet. */

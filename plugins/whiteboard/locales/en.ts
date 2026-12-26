@@ -19,6 +19,6 @@ export const L = {
   comparisons: { contains: "Contains", equals: "Equals", above: "Greater than", below: "Less than" },
   chart: "Chart", charts: { bar: "Bars", line: "Line", none: "No chart" }, labelBy: "Group by", measure: "Measure", count: "Count rows",
   before: "Previous rows", after: "Next rows", noRows: "No matching rows", noNumbers: "No numbers to plot",
-  sort: (name: string) => "Sort by " + name, showing: (a: number, b: number, count: number) => a + "–" + b + " of " + count,
+  sort: (name: string) => "Sort by " + name, showing: (a: number, b: number, count: number) => a.toLocaleString() + "–" + b.toLocaleString() + " of " + count.toLocaleString(),
   sourceAgain: "Choose the source file again.", sourceMissing: "This table has no linked file.",
 };
