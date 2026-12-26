@@ -698,6 +698,15 @@
   display: inline-flex;
 }
 
+/* The places as signs alone stand close, the first where it stood with its name. */
+.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-place] {
+  padding-inline: 4px;
+}
+
+.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-place="folder"] {
+  margin-inline-start: 4px;
+}
+
 .cl-composer__pill-label,
 .cl-composer__pill-detail {
   flex: 0 1 auto;
@@ -1039,13 +1048,17 @@
 }
 
 /* The plan's card: the box's width and corners on the page's own ground, its sign over the box's +. */
+.cl-composer__plan-room {
+  container-type: inline-size;
+}
+
 .cl-composer__plan {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 48px;
-  margin-bottom: 8px;
+  min-height: 47px;
+  margin-bottom: 5px;
   padding: 0 9px 0 16px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-composer-radius);
@@ -1053,8 +1066,11 @@
   color: var(--moss-color-text);
 }
 
-.cl-composer__plan > svg {
+.cl-composer__plan > svg[data-moss-icon][width] {
   flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 -1px;
   color: var(--moss-color-text-muted);
 }
 
@@ -1066,7 +1082,7 @@
 }
 
 .cl-composer__plan-more {
-  margin-left: 6px;
+  margin-left: 7px;
   color: var(--moss-color-text-muted);
 }
 
@@ -1076,7 +1092,7 @@
   padding: 0 9px;
   border: none;
   border-radius: var(--moss-radius-medium);
-  background: color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface));
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)));
   color: var(--moss-color-text);
   font: inherit;
   white-space: nowrap;
@@ -1102,9 +1118,47 @@
   cursor: pointer;
 }
 
+.cl-composer__plan-away > svg[data-moss-icon][width] {
+  width: 15px;
+  height: 15px;
+}
+
 .cl-composer__plan-away:hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
+}
+
+/* No room for one row: what it is with the cross at its end, when the plan begins anew, and the button, all from one edge. */
+@container (max-width: 640px) {
+  .cl-composer__plan {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    row-gap: 7px;
+    padding-block: 12.5px;
+  }
+
+  .cl-composer__plan-words {
+    padding: 0;
+  }
+
+  .cl-composer__plan-words > span {
+    display: block;
+  }
+
+  .cl-composer__plan-more {
+    margin: 3px 0 0;
+  }
+
+  .cl-composer__plan-away {
+    grid-area: 1 / 3;
+    margin-block: -3.5px;
+  }
+
+  .cl-composer__plan-open {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
 }
 
 /* A talk that is open, over the box in the plan line's shape: the wave in the person's colour, what it does, the newest words, and its presses. */

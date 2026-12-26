@@ -26,6 +26,10 @@ export interface MessageContext {
   many?: ManyAtWork;
   /** Opens the background tasks, where each of the many agents and its stop stand. */
   onOpenTasks?: () => void;
+  /** The calls whose command still runs in the background, each with its task's id. */
+  live?: ReadonlyMap<string, string>;
+  /** Opens the background tasks with this one unfolded. */
+  onOpenTask?: (task: string) => void;
   /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
   members?: Readonly<Record<string, MemberLive>>;
   /** The session plans, and goes on with this level once its plan is started. */

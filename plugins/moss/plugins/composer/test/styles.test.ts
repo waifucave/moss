@@ -21,6 +21,16 @@ describe("the composer stylesheet", () => {
     expect(offenders).toEqual([]);
   });
 
+  test("the plan's note measures its own room: too narrow for one row, its button stands under the words and its cross beside the first line; the places as signs alone stand closer", () => {
+    const narrow = css.slice(css.indexOf("@container (max-width: 640px)"));
+    const of = (rule: string) => narrow.slice(narrow.indexOf(rule), narrow.indexOf("}", narrow.indexOf(rule)));
+    expect(css).toMatch(/\.cl-composer__plan-room \{\s*container-type: inline-size;/);
+    expect([of(".cl-composer__plan-open {"), of(".cl-composer__plan-away {")].map((r) => /grid-area: ([^;]+);/.exec(r)?.[1])).toEqual(["2 / 2", "1 / 3"]);
+    expect(of(".cl-composer__plan-words > span {")).toContain("display: block;");
+    // With their names (no step, or the effort's word alone gone) they keep their room.
+    expect(css).toContain('.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-place] {\n  padding-inline: 4px;');
+  });
+
   test("nothing blurs its backdrop and only icons, labels and a menu's soft edges fade", () => {
     expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([]);
     expect((frameUnsafeRules(css, [".cl-composer-icon", ".cl-talk__words", ".cl-talk__with", ".cl-talk__wave", ".cl-talk__bar", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__next-words", ".cl-composer__context-name", ".cl-menu__label", ".cl-composer__waits-text", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name", ".cl-composer__part-place"])).filter((r) => !/^\s*\.cl-slash__scroll::before,/.test(r))).toEqual([]);

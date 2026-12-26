@@ -39,7 +39,7 @@ export interface SessionTaskRow {
 
 /** One step of a task, and all that one holds. */
 export interface TaskStep { id: string; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }
-export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean } }
+export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean; /** What it runs. */ command?: string } }
 
 export interface TasksPanelProps {
   tasks: SessionTaskRow[];
@@ -61,6 +61,8 @@ export interface TasksPanelProps {
   tools?: HTMLElement | null;
   /** Opens the page a command serves, in the panel's browser. */
   onOpenAddress?: (url: string) => void;
+  /** One the person asked to see (a step's "View live output"): it is unfolded and brought into sight, each ask (`n`) once. */
+  openTask?: { id: string; n: number };
   /** The gallery's pictures only. */
   initiallyOpen?: string;
 }

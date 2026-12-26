@@ -4953,6 +4953,11 @@
                 "output": {
                   "type": "boolean"
                 },
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
                 "connector": {
                   "type": "boolean",
                   "const": true
@@ -5141,7 +5146,7 @@
       }
     },
     "session.taskOutput": {
-      "doc": "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+      "doc": "What one of a session's background commands runs, and what it printed so far, its last 200,000 characters (`cut`: there is more before them).",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -5183,6 +5188,10 @@
           },
           "cut": {
             "type": "boolean"
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 8000
           }
         },
         "required": [

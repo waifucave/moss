@@ -363,6 +363,59 @@
   gap: 12px;
 }
 
+/* A step whose command still runs in the background: its words, the way to what the command prints, then the arrow. The words give way first. */
+.cl-conv__column .cl-conv-tools:has(> .cl-conv-tools__live) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content max-content 1fr;
+  align-items: center;
+}
+
+.cl-conv__column .cl-conv-tools__live ~ :not(.cl-conv-chevron, .cl-conv-tools__pictures) {
+  grid-column: 1 / -1;
+}
+
+.cl-conv__column .cl-conv-tools__live ~ .cl-conv-tools__pictures {
+  grid-column: 4;
+}
+
+.cl-conv__column .cl-conv-tools__summary:has(+ .cl-conv-tools__live) {
+  padding-inline-end: 0;
+}
+
+.cl-conv__column .cl-conv-tools__live {
+  flex: none;
+  margin: 0 0 0 8px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+  line-height: 20px;
+  text-decoration: underline 1px color-mix(in srgb, currentColor 65%, transparent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.cl-conv__column .cl-conv-tools__live:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-tools__live:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
+.cl-conv__column .cl-conv-tools__live + .cl-conv-chevron {
+  margin-left: 4px;
+  cursor: pointer;
+}
+
+.cl-conv-tools[data-open] > .cl-conv-chevron {
+  transform: rotate(90deg);
+}
+
 .cl-conv-tools__pictures {
   display: flex;
   flex: none;
@@ -496,6 +549,25 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-text);
 }
 
+/* What it opens stands beside the conversation: the words on a light ground in the person's colour, in their own place. */
+button.cl-conv-working__beside > span {
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 20px;
+}
+
+/* After the seconds and the dot between, its ground leaves the dot free. */
+:is(.cl-conv-elapsed, .cl-conv-working__tokens) + button.cl-conv-working__beside > span {
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+
+button.cl-conv-working__beside[aria-expanded="true"] > span {
+  background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 12%, transparent);
+  color: var(--cl-person-line, var(--moss-color-text));
+}
+
 .cl-conv-elapsed + :is(.cl-conv-working__beside, .cl-conv-working__tokens)::before,
 .cl-conv-working__tokens + .cl-conv-working__beside::before {
   content: "·";
@@ -536,7 +608,7 @@ button.cl-conv-working__beside:hover {
   --cl-step-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 4%, var(--moss-color-surface)));
 }
 
-.cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
+.cl-conv__column .cl-conv-tools__summary ~ .cl-conv-tools__calls {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;
@@ -894,7 +966,6 @@ button.cl-conv-working__beside:hover {
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
-  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
 
 .cl-conv__column .cl-conv-code__bar {
@@ -960,7 +1031,7 @@ button.cl-conv-working__beside:hover {
   width: 26px;
   height: 24px;
   padding: 0;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
 }
 
 .cl-conv__column .cl-conv-code[data-line] .cl-conv-icon {
@@ -993,6 +1064,11 @@ button.cl-conv-working__beside:hover {
   to { transform: rotate(1turn); }
 }
 
+/* On white both stand on the page itself, with their rim alone. */
+.cl-conv__column :is(.cl-conv-code, .cl-conv-shell__under) {
+  background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface)));
+}
+
 /* What its terminal says last, close under the block, as wide and with the same rim, with the way there at its corner. */
 .cl-conv-shell__under {
   display: flex;
@@ -1002,7 +1078,6 @@ button.cl-conv-working__beside:hover {
   padding: 3.5px 7.5px 3.5px 16.5px;
   border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
-  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
 
 .cl-conv-shell__lines {
@@ -1017,7 +1092,7 @@ button.cl-conv-working__beside:hover {
   max-height: calc(8 * 19px);
   margin: 0;
   overflow: hidden;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text-muted);
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-code);
   line-height: 19px;
@@ -1034,7 +1109,8 @@ button.cl-conv-working__beside:hover {
 .cl-conv-shell__screen [data-style="success"] { color: var(--moss-color-success); }
 .cl-conv-shell__screen [data-style="prompt"] { color: var(--moss-color-accent-text); }
 .cl-conv-shell__screen [data-style="dim"] { color: var(--moss-color-text-muted); }
-.cl-conv-shell__screen [data-style="bold"] { color: var(--moss-color-text); font-weight: var(--moss-font-weight-semibold); }
+.cl-conv-shell__screen [data-style="magenta"] { color: var(--moss-plugin-moss-code-keyword); }
+.cl-conv-shell__screen [data-style="bold"] { font-weight: var(--moss-font-weight-semibold); }
 .cl-conv-shell__screen [data-style="link"] { text-decoration: underline; }
 
 .cl-conv-shell__end {
