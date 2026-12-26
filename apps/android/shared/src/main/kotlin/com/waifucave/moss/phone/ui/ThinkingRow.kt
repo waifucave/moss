@@ -61,10 +61,10 @@ fun ThinkingRow(block: ThinkingBlock, turnRunning: Boolean, modifier: Modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
-                .then(if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide the reasoning" else "Show the reasoning") { open = !open } else Modifier)
+                .then(if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = if (open) phoneText("Hide the reasoning") else phoneText("Show the reasoning")) { open = !open } else Modifier)
                 // The title is read as the row's words (merged), with its state.
                 .semantics(mergeDescendants = true) {
-                    if (canOpen) stateDescription = if (open) "Open" else "Closed"
+                    if (canOpen) stateDescription = if (open) phoneText("Open") else phoneText("Closed")
                     if (running) liveRegion = LiveRegionMode.Polite
                 }
                 .testTag("thinking-${block.blockId}"),

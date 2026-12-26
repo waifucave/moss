@@ -54,7 +54,7 @@ internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind?, of: Stri
     val tiles = if (kind == LibraryKind.Pictures) found else if (kind != null || of != null || searched) emptyList() else found.take(LIBRARY_LATEST)
     return tiles to found.drop(tiles.size)
 }
-private fun LibraryItem.whose() = if (attached) "You" else if (own) "Yours" else of
+private fun LibraryItem.whose() = if (attached) phoneText("You") else if (own) phoneText("Yours") else of
 
 /**
  * The Library: every file that was sent, by any bot or the person, the newest first. The latest stand in a grid at the top, the older ones as
@@ -74,9 +74,9 @@ internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
     // What is narrowed to may stand further down than what was read.
     LaunchedEffect(kind, from, model.items.size) { if (kind != null || from != null) model.items.lastOrNull()?.let { model.more(it) } }
     fun press(item: LibraryItem) { if (model.kept.coming[model.key(item)] != null) model.kept.stop(model.key(item)) else if (!model.away(item)) scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
-    PlacePage("Library", nav, foot = {
+    PlacePage(phoneText("Library"), nav, foot = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FootSearch(model.query, "Search files", Modifier.weight(1f)) { model.query = it }
+            FootSearch(model.query, phoneText("Search files"), Modifier.weight(1f)) { model.query = it }
             LibraryFilter(model.items, kind, from, { kind = it }, { from = it })
         }
     }) { pad ->
@@ -99,7 +99,7 @@ internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
                     repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text("Earlier", style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
+            if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text(phoneText("Earlier"), style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
             itemsIndexed(rows, key = { _, it -> it.id }) { i, item ->
                 LaunchedEffect(item.id, model.items.size) { model.more(item) }
                 // One card, cut at its rows.
@@ -114,10 +114,10 @@ internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
     }
     AsksBeforeLarge(model.kept)
     model.deleting?.let { item ->
-        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text("Delete ${item.name}?") },
-            text = { Text("It goes from the library on ${model.space?.on ?: item.on}, for all your devices. Its messages can't open it any more.") },
-            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text("Delete", color = c.destructive) } },
-            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text("Keep it", color = c.text) } })
+        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text(phoneText("Delete {0}?", item.name)) },
+            text = { Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?: item.on)) },
+            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text(phoneText("Delete"), color = c.destructive) } },
+            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text(phoneText("Keep it"), color = c.text) } })
     }
 }
 
@@ -125,7 +125,7 @@ internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
 @Composable
 private fun Chip(name: String, off: () -> Unit) {
     val c = MossTheme.colors
-    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = "$name, remove" }.heightIn(min = 34.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, remove", name) }.heightIn(min = 34.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = MossType.line, color = c.text); Spacer(Modifier.width(6.dp))
         Icon(MossIcon.Close.vector, null, Modifier.size(14.dp), tint = c.quiet)
     }
@@ -142,7 +142,7 @@ internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modi
             if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet)
             BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag).semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
         }
-        if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, "Clear search", Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
+        if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search"), Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
     }
 }
 
@@ -152,15 +152,15 @@ private fun LibraryFilter(items: List<LibraryItem>, kind: LibraryKind?, from: St
     var open by remember { mutableStateOf(false) }
     val on = kind != null || from != null
     Box {
-        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Filter" }.testTag("library-filter"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = phoneText("Filter") }.testTag("library-filter"), contentAlignment = Alignment.Center) {
             Icon(MossIcon.FilterLines.vector, null, Modifier.size(22.dp), tint = if (on) c.onInverse else c.text)
         }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, modifier = Modifier.testTag("library-choices")) {
-            @Composable fun choice(words: String, chosen: Boolean, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { open = false; act() }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
-            choice("All kinds", kind == null) { pick(null) }
+            @Composable fun choice(words: String, chosen: Boolean, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { open = false; act() }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, phoneText("Chosen"), Modifier.size(18.dp)) }) else null)
+            choice(phoneText("All kinds"), kind == null) { pick(null) }
             for (k in LibraryKind.entries.filter { k -> items.any { LibraryKind.of(it) == k } }) choice(k.title, kind == k) { pick(k) }
             HorizontalDivider(color = c.stroke)
-            choice("Everyone's", from == null) { pickOf(null) }
+            choice(phoneText("Everyone's"), from == null) { pickOf(null) }
             for (name in items.filter { !it.attached && !it.own }.mapNotNull { it.of }.distinct().sorted()) choice(name, from == name) { pickOf(name) }
         }
     }
@@ -230,11 +230,11 @@ private fun LibraryHold(model: LibraryModel, item: LibraryItem, modifier: Modifi
     val coming = model.kept.coming[model.key(item)] != null
     val keeps = item.kept.isNotEmpty()
     Box(modifier) {
-        Column(Modifier.combinedClickable(enabled = !model.away(item) || keeps, onLongClickLabel = if (keeps) "Delete" else null, onLongClick = { if (keeps) menu = true }, onClick = press)
+        Column(Modifier.combinedClickable(enabled = !model.away(item) || keeps, onLongClickLabel = if (keeps) phoneText("Delete") else null, onLongClick = { if (keeps) menu = true }, onClick = press)
             .semantics(mergeDescendants = true) {
-                contentDescription = (if (coming) "Stop getting " else "") + "${item.name}, ${model.line(item)}"
-                if (keeps) customActions = listOf(CustomAccessibilityAction("Delete") { model.deleting = item; true })
+                contentDescription = (if (coming) phoneText("Stop getting ") else "") + "${item.name}, ${model.line(item)}"
+                if (keeps) customActions = listOf(CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true })
             }, content = content)
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) { DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item }) }
+        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) { DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, { menu = false; model.deleting = item }) }
     }
 }

@@ -87,18 +87,18 @@ fun rememberDictation(key: Any?, covered: Boolean, keyboard: Boolean = WindowIns
                 if (why == DictationRefusal.microphone) TextButton(onClick = {
                     dictation.refusal = null
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("Open Settings") }
+                }) { Text(phoneText("Open Settings")) }
                 else TextButton(onClick = { dictation.refusal = null }) { Text("OK") }
             },
-            dismissButton = if (why == DictationRefusal.microphone) ({ TextButton(onClick = { dictation.refusal = null }) { Text("Not now") } }) else null)
+            dismissButton = if (why == DictationRefusal.microphone) ({ TextButton(onClick = { dictation.refusal = null }) { Text(phoneText("Not now")) } }) else null)
     }
     return dictation
 }
 
 /** The box's own hint while it is empty and the microphone is on. */
 fun dictationHint(dictation: Dictation, hint: String): String = when (dictation.state) {
-    Dictation.State.getting -> "Getting your language ready"
-    Dictation.State.listening -> "Listening"
+    Dictation.State.getting -> phoneText("Getting your language ready")
+    Dictation.State.listening -> phoneText("Listening")
     else -> hint
 }
 
@@ -124,9 +124,9 @@ fun DictationButton(dictation: Dictation, box: BoxText, focused: Boolean) {
                 else -> ask.launch(Manifest.permission.RECORD_AUDIO)
             }
         }.semantics {
-            contentDescription = if (dictation.isOn) "Stop dictation" else "Dictate"
-            if (state == Dictation.State.listening) stateDescription = "Listening"
-            if (state == Dictation.State.getting) stateDescription = "Getting your language ready"
+            contentDescription = if (dictation.isOn) phoneText("Stop dictation") else phoneText("Dictate")
+            if (state == Dictation.State.listening) stateDescription = phoneText("Listening")
+            if (state == Dictation.State.getting) stateDescription = phoneText("Getting your language ready")
         }.testTag("composer-microphone"),
         contentAlignment = Alignment.Center,
     ) {

@@ -125,7 +125,7 @@ fun Card.fieldLabel(name: String): String = say?.labels?.get(name) ?: CARD_FIELD
 private fun Card.words(name: String): String? = (fields[name] as? SealedValue.Text)?.text
 
 /** The words at the top: the engine's short question, else its sentence, else the card's title. */
-fun Card.heading(): String = say?.title ?: say?.ask ?: words("title") ?: "Needs your answer"
+fun Card.heading(): String = say?.title ?: say?.ask ?: words("title") ?: phoneText("Needs your answer")
 
 /** The lines right under the heading, in ordinary words: a title that says more than the sentence, and what the card asks (a
  *  long one is a field of its own, so the buttons stay on screen). */
@@ -318,10 +318,10 @@ fun CardView(
     val field: @Composable (String, Boolean) -> Unit = { name, headed ->
         card.fields[name]?.let { value ->
             val open = name in expanded || name !in cut
-            Labelled(if (headed) Sealed.visible(card.fieldLabel(name)) else null) {
+            Labelled(if (headed) Sealed.visible(phoneText(card.fieldLabel(name))) else null) {
                 // Each value in a visible box of its own: a line in a value can never read as one of the app's labels.
                 Box(Modifier.fillMaxWidth().background(if (c.dark) c.cardGround else c.text.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("card-value:$name")) {
-                    Value(name, card.fieldLabel(name), value, open) { openField(name) }
+                    Value(name, phoneText(card.fieldLabel(name)), value, open) { openField(name) }
                 }
             }
         }
@@ -352,13 +352,13 @@ fun CardView(
                 card.footerComputer()?.let {
                     Icon(MossIcon.Monitor.vector, null, tint = c.quiet, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("on ${Sealed.visible(it.text)}", style = MossType.caption, color = c.quiet)
+                    Text(phoneText("on {0}", Sealed.visible(it.text)), style = MossType.caption, color = c.quiet)
                 }
                 if (behind.isNotEmpty()) TextButton(onClick = { everything = !everything }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("show-everything")) {
-                    Text(if (everything) "Show less" else "Show everything", style = MossType.caption.copy(textDecoration = TextDecoration.Underline), color = c.quiet)
+                    Text(if (everything) phoneText("Show less") else phoneText("Show everything"), style = MossType.caption.copy(textDecoration = TextDecoration.Underline), color = c.quiet)
                 }
                 Spacer(Modifier.weight(1f))
-                if (left > 0) Text("Expires in ${maxOf(1, left / 60)} min", style = MossType.caption, color = c.quiet)
+                if (left > 0) Text(phoneText("Expires in {0} min", maxOf(1, left / 60)), style = MossType.caption, color = c.quiet)
             }
         }
         // A plugin OK's checkboxes, one per child, last in the values (so passed, and scrolled past, on the way to the
@@ -379,7 +379,7 @@ fun CardView(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Allow covers the ticked ones", style = MossType.caption, color = c.quiet)
+                Text(phoneText("Allow covers the ticked ones"), style = MossType.caption, color = c.quiet)
                 (if (open) card.children else card.children.take(LIST_SHOWN)).forEach { kid ->
                     val line = lines[kid.id] ?: kid.id
                     val on = ticked(kid.id)
@@ -407,7 +407,7 @@ fun CardView(
                     }
                 }
                 if (!open) TextButton(onClick = { openField(CHILDREN_FIELD) }, contentPadding = PaddingValues(0.dp)) {
-                    Text("and ${card.children.size - LIST_SHOWN} more. Show all ${card.children.size}",
+                    Text(phoneText("and {0} more. Show all {1}", card.children.size - LIST_SHOWN, card.children.size),
                         style = MossType.footnote.copy(textDecoration = TextDecoration.Underline), color = c.quiet)
                 }
             }
@@ -415,29 +415,29 @@ fun CardView(
         }
         Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (overflows && fieldsScroll.canScrollForward) Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "More below: scroll the card to read it all" }) {
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = phoneText("More below: scroll the card to read it all") }) {
             Icon(MossIcon.ChevronDown.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             // A cue, not a control: nothing scrolls for the person (so no fast scroll skips the middle checkboxes); it says
             // what Allow waits for.
             Text(when {
-                !boxesOk -> "More below. Scroll through every checkbox above to allow."
-                reachedEnd -> "More below"
-                else -> "More below. Scroll to the end to allow."
+                !boxesOk -> phoneText("More below. Scroll through every checkbox above to allow.")
+                reachedEnd -> phoneText("More below")
+                else -> phoneText("More below. Scroll to the end to allow.")
             }, style = MossType.footnote, color = c.quiet)
         }
         refusal?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.semantics { contentDescription = it }) }
         if (note == null) CardAway(card)
-        if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.quiet)
+        if (changed) Text(phoneText("This card changed while it was shown. Read it again before you answer."), style = MossType.footnote, color = c.quiet)
         val broken = card.broken
         if (note == null && broken != null) {
             // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
-            Text("This card can't be approved. $broken", style = MossType.footnote, color = c.quiet)
+            Text(phoneText("This card can't be approved. {0}", broken), style = MossType.footnote, color = c.quiet)
         } else if (note == null && unopened.isNotEmpty()) {
-            Text("Some of this card is cut short. Open each \"Show all\" above to allow.", style = MossType.footnote, color = c.quiet,
-                modifier = Modifier.semantics { contentDescription = "Open each cut part to allow" })
+            Text(phoneText("Some of this card is cut short. Open each \"Show all\" above to allow."), style = MossType.footnote, color = c.quiet,
+                modifier = Modifier.semantics { contentDescription = phoneText("Open each cut part to allow") })
         } else if (note == null && !boxesOk) {
-            Text("Scroll through every checkbox above to allow.", style = MossType.footnote, color = c.quiet)
+            Text(phoneText("Scroll through every checkbox above to allow."), style = MossType.footnote, color = c.quiet)
         }
         if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,9 +445,9 @@ fun CardView(
                 Spacer(Modifier.width(6.dp))
                 Text(note.text, style = MossType.footnote, color = c.quiet)
             }
-            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.quiet) }
+            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) phoneText("Try again") else phoneText("Dismiss"), color = c.quiet) }
         } else if (broken != null && card.options.none { it.kind == CardOption.Kind.deny }) {
-            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text("Not now", color = c.quiet) }
+            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Not now"), color = c.quiet) }
         } else {
             // What says yes first, the refusal last, as on the desktop. A broken card keeps its refusals alone.
             val options = (if (broken == null) card.options else card.options.filter { it.kind == CardOption.Kind.deny })
@@ -457,15 +457,15 @@ fun CardView(
             // to be opened and the values to have been shown whole.
             val ready: (CardOption) -> Boolean = { o -> armed && card.away == null && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
             val buttons: @Composable (CardOption, Modifier) -> Unit = { option, m ->
-                val does = when (option.kind) { CardOption.Kind.approve -> "Approves this request"; CardOption.Kind.deny -> "Refuses this request"; else -> "Answers this request" }
+                val does = when (option.kind) { CardOption.Kind.approve -> phoneText("Approves this request"); CardOption.Kind.deny -> phoneText("Refuses this request"); else -> phoneText("Answers this request") }
                 FilledTonalButton(
                     onClick = { if (ready(option)) onAnswer(option) }, enabled = !busy && ready(option), modifier = m.semantics {
-                        contentDescription = if (option.rememberAlways) "${option.label}, and remember" else option.label
+                        contentDescription = if (option.rememberAlways) phoneText("{0}, and remember", option.phoneLabel) else option.phoneLabel
                         stateDescription = does
                     },
                     // An answer of a kind of its own waits like an approval, and claims no colour.
                     colors = answerColours(accent, quiet = option.kind != CardOption.Kind.approve),
-                ) { Text(Sealed.visible(option.label), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
+                ) { Text(Sealed.visible(option.phoneLabel), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
             }
             if (options.size > 2 || always != null || large) Column(verticalArrangement = Arrangement.spacedBy(
                 // 8 dp between two answers: a button keeps 48 dp of touch, which already leaves that much until its words are larger.
@@ -486,9 +486,9 @@ fun CardView(
 private fun DetailsPill(open: Boolean, press: () -> Unit) {
     val c = MossTheme.colors
     Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(if (c.dark) c.softButton else c.text.copy(alpha = 0.05f))
-        .clickable(role = Role.Button, onClick = press).semantics { stateDescription = if (open) "Open" else "Closed" }.testTag("details")
+        .clickable(role = Role.Button, onClick = press).semantics { stateDescription = if (open) phoneText("Open") else phoneText("Closed") }.testTag("details")
         .heightIn(min = 32.dp).padding(start = 12.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Details", style = MossType.line, color = c.quiet)
+        Text(phoneText("Details"), style = MossType.line, color = c.quiet)
         Spacer(Modifier.width(4.dp))
         Icon((if (open) MossIcon.ChevronUp else MossIcon.ChevronDown).vector, null, tint = c.quiet, modifier = Modifier.size(14.dp))
     }
@@ -522,7 +522,7 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
             val shown = if (open) value.rows else value.rows.take(LIST_SHOWN)
             shown.forEach { r ->
                 val l = when {
-                    name == "rule" && r.label == "computers" -> "Environments"
+                    name == "rule" && r.label == "computers" -> phoneText("Environments")
                     open -> Sealed.visible(r.label)
                     else -> Sealed.cutLines(r.label, 120, 1).shown
                 }
@@ -543,14 +543,14 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
             val picture = remember(value) { decodePicture(value.data) }
             if (picture != null) Image(picture, label, Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = ContentScale.Fit)
             // Said, never left out: the bytes aren't a picture this phone can open.
-            else Text("A picture that doesn't open (${value.mime})", style = MossType.body, color = c.text)
+            else Text(phoneText("A picture that doesn't open ({0})", value.mime), style = MossType.body, color = c.text)
         }
     }
 }
 
 @Composable
 private fun ShowAll(more: Int, of: Int, onOpen: () -> Unit) = TextButton(onClick = onOpen, contentPadding = PaddingValues(0.dp)) {
-    Text(if (more > 0) "and $more more. Show all $of" else "Cut short. Show all", style = MossType.footnote.copy(textDecoration = TextDecoration.Underline), color = MossTheme.colors.quiet)
+    Text(if (more > 0) phoneText("and {0} more. Show all {1}", more, of) else phoneText("Cut short. Show all"), style = MossType.footnote.copy(textDecoration = TextDecoration.Underline), color = MossTheme.colors.quiet)
 }
 
 /** The picture, no larger in memory than a phone's screen needs; null when the bytes aren't one. */
@@ -591,9 +591,9 @@ private fun CutText(s: String, limit: Int, open: Boolean, onOpen: () -> Unit, st
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Whole(if (open) Sealed.visible(s) else cut.shown, style)
         if ((cut.hiddenLines > 0 || cut.hiddenChars > 0) && !open) {
-            val what = if (cut.hiddenLines > 0) "${cut.hiddenLines} more lines" else "${cut.hiddenChars} more characters"
+            val what = if (cut.hiddenLines > 0) phoneText("{0} more lines", cut.hiddenLines) else phoneText("{0} more characters", cut.hiddenChars)
             TextButton(onClick = onOpen, contentPadding = PaddingValues(0.dp)) {
-                Text("Cut short: $what. Show all", style = MossType.footnote.copy(textDecoration = TextDecoration.Underline), color = c.quiet)
+                Text(phoneText("Cut short: {0}. Show all", what), style = MossType.footnote.copy(textDecoration = TextDecoration.Underline), color = c.quiet)
             }
         }
     }
@@ -612,8 +612,8 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = nul
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text("Needs you", style = MossType.title) },
-                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
+                title = { Text(phoneText("Needs you"), style = MossType.title) },
+                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
@@ -621,8 +621,8 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = nul
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
-                model.cards.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.CheckCircle.vector, "Nothing needs you",
-                    "When a bot or an agent needs your answer, it shows here.", modifier = Modifier.align(Alignment.Center))
+                model.cards.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.CheckCircle.vector, phoneText("Nothing needs you"),
+                    phoneText("When a bot or an agent needs your answer, it shows here."), modifier = Modifier.align(Alignment.Center))
                 else -> LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (model.loadFailed) item {
                         UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.cardSurface(c).padding(14.dp))

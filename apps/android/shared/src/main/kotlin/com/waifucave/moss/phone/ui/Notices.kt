@@ -49,7 +49,7 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
                 title = { Text(NoticeWords.title, style = MossType.title) },
-                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
+                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) },
                 actions = { if (model.notices.isNotEmpty()) TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(NoticeWords.dismissAll) } },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )

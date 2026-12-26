@@ -51,10 +51,10 @@ import kotlin.math.ceil
 /** What a message says in a line, for the reply that stands under it. */
 internal val ChatMessage.inALine: String
     get() {
-        if (takenBack) return "A message that was taken back"
+        if (takenBack) return phoneText("A message that was taken back")
         question?.let { return it.parts.firstOrNull()?.text ?: it.text }
         val said = MarkdownParser.plainText(MarkdownParser.parse(text)).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-        return said ?: file?.name ?: files.firstOrNull()?.name ?: "A message"
+        return said ?: file?.name ?: files.firstOrNull()?.name ?: phoneText("A message")
     }
 /** The line of a reply to one bubble: its first line. */
 internal val HeldBubble.line: String? get() = words?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
@@ -67,7 +67,7 @@ internal val ReplyLink.Said.inALine: String
 internal fun ReplyLine(words: String, modifier: Modifier = Modifier, open: (() -> Unit)?) {
     val c = MossTheme.colors
     val ink = c.quiet
-    Row(modifier.clickable(enabled = open != null, role = Role.Button, onClickLabel = "Show the whole thread") { open?.invoke() }.semantics(mergeDescendants = true) { contentDescription = "Reply to: $words" }
+    Row(modifier.clickable(enabled = open != null, role = Role.Button, onClickLabel = phoneText("Show the whole thread")) { open?.invoke() }.semantics(mergeDescendants = true) { contentDescription = phoneText("Reply to: {0}", words) }
         .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 2.dp).testTag("reply-line"), verticalAlignment = Alignment.CenterVertically) {
         // Down, then to the right.
         Box(Modifier.size(14.dp, 18.dp).drawBehind {
@@ -81,11 +81,11 @@ internal fun ReplyLine(words: String, modifier: Modifier = Modifier, open: (() -
 
 /** Under a message its sender corrected. */
 @Composable
-internal fun EditedMark(modifier: Modifier = Modifier) = Text("Edited", style = MossType.caption, color = MossTheme.colors.quiet, modifier = modifier.padding(horizontal = BubbleSize.horizontal))
+internal fun EditedMark(modifier: Modifier = Modifier) = Text(phoneText("Edited"), style = MossType.caption, color = MossTheme.colors.quiet, modifier = modifier.padding(horizontal = BubbleSize.horizontal))
 
 /** In the place of a message its sender took back: its outline alone. */
 @Composable
-internal fun TakenBack(who: String) = Text("$who took this message back", style = MossType.line, color = MossTheme.colors.quiet,
+internal fun TakenBack(who: String) = Text(phoneText("{0} took this message back", who), style = MossType.line, color = MossTheme.colors.quiet,
     modifier = Modifier.border(1.dp, rimColour(), BUBBLE_SHAPE).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).testTag("taken-back"))
 
 /**
@@ -185,7 +185,7 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) }.background(c.background.copy(alpha = if (Build.VERSION.SDK_INT < 31) 0.94f else 0.78f)))
         val least = maxHeight
         Box(Modifier.fillMaxSize().softEdges({ scroll.canScrollForward }, { scroll.canScrollBackward }, top, bottom).verticalScroll(scroll, reverseScrolling = true)) {
-            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the thread") { model.closeThread() })
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = phoneText("Close the thread")) { model.closeThread() })
             Column(Modifier.fillMaxWidth().heightIn(min = least).padding(start = 22.dp, end = 22.dp, top = top + 8.dp, bottom = bottom + 16.dp).alpha(if (ready) 1f else 0f),
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) {
                 messages.firstOrNull()?.let { Text(TimeText.chatDivider(it.at, nowMs()), style = MossType.caption, color = c.quiet, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -213,7 +213,7 @@ internal fun ConversationMessage(m: ChatMessage, speaker: String, accent: String
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Box(seat) {
             val q = m.question
-            if (m.takenBack) TakenBack(if (mine) "You" else speaker)
+            if (m.takenBack) TakenBack(if (mine) phoneText("You") else speaker)
             else if (q != null) AnsweredQuestion(q, given[q.callId].orEmpty(), accent)
             else row()
         }

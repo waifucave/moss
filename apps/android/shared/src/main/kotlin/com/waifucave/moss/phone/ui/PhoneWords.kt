@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.waifucave.moss.phone.model.CardOption
 import org.json.JSONObject
 import java.util.Locale
 
@@ -58,3 +59,11 @@ internal object PhoneWords {
 }
 
 internal fun phoneText(english: String, vararg args: Any?): String = PhoneWords.text(english, args)
+
+/** Only the app's own controls are translated, and only for the corresponding kind of answer. */
+internal val CardOption.phoneLabel: String
+    get() = when (kind) {
+        CardOption.Kind.approve -> if (label in listOf("Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock")) phoneText(label) else label
+        CardOption.Kind.deny -> if (label in listOf("Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject")) phoneText(label) else label
+        CardOption.Kind.other -> label
+    }

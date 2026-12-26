@@ -461,7 +461,7 @@ fun SettingsScreen(
                     model.built?.let {
                         RowLine(16.dp)
                         PhoneTarget(focus, "Built")
-                        Box(Modifier.testTag("settings-built")) { FadingDetailRow("Built", it) }
+                        Box(Modifier.testTag("settings-built")) { FadingDetailRow(phoneText("Built"), it) }
                     }
                 }
             }
@@ -1385,7 +1385,7 @@ private fun MossFolderRows() {
     var holds by remember { mutableStateOf<MossFolder.Holds?>(null) }
     LaunchedEffect(here) { if (here) holds = withContext(Dispatchers.IO) { MossFolder.holds(MossFolder.root(context)) } }
     SettingsGroup {
-        Box(Modifier.testTag("settings-moss-folder")) { FadingDetailRow("MOSS folder", holds?.words(context) ?: " ") }
+        Box(Modifier.testTag("settings-moss-folder")) { FadingDetailRow(phoneText("MOSS folder"), holds?.words(context) ?: " ") }
         Spacer(Modifier.height(2.dp))
         Text(
             phoneText("Open in Files"),

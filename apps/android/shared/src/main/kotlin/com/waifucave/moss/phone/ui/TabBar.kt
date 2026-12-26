@@ -111,18 +111,18 @@ private fun RowScope.BarItemView(
     val canRight = model.canMove(item.id, 1)
     // The same choices as the menu, for TalkBack's actions list (a long press is hard to make with it).
     val actions = buildList {
-        add(CustomAccessibilityAction("Change icon") { onChangeIcon(item.row); true })
-        if (canLeft) add(CustomAccessibilityAction("Move left") { model.move(item.id, -1); true })
-        if (canRight) add(CustomAccessibilityAction("Move right") { model.move(item.id, 1); true })
-        add(CustomAccessibilityAction("Remove from bar") { model.remove(item.id); true })
-        add(CustomAccessibilityAction("Edit bar") { onEdit(); true })
+        add(CustomAccessibilityAction(phoneText("Change icon")) { onChangeIcon(item.row); true })
+        if (canLeft) add(CustomAccessibilityAction(phoneText("Move left")) { model.move(item.id, -1); true })
+        if (canRight) add(CustomAccessibilityAction(phoneText("Move right")) { model.move(item.id, 1); true })
+        add(CustomAccessibilityAction(phoneText("Remove from bar")) { model.remove(item.id); true })
+        add(CustomAccessibilityAction(phoneText("Edit bar")) { onEdit(); true })
     }
     Box(Modifier.weight(1f).height(48.dp)
         .combinedClickable(role = Role.Tab, onClick = { onSelect(item.row) }, onLongClick = { menu = true })
         .semantics {
             this.selected = selected
             contentDescription = item.label
-            if (item.needsYou) stateDescription = "Needs you"
+            if (item.needsYou) stateDescription = phoneText("Needs you")
             customActions = actions
         }.testTag("bar-item-${item.id}"), contentAlignment = Alignment.Center) {
         if (selected) Box(Modifier.widthIn(max = PILL_WIDTH).fillMaxWidth().height(PILL_HEIGHT).background(c.barPill, CircleShape))
@@ -133,12 +133,12 @@ private fun RowScope.BarItemView(
                     Box(Modifier.offset(14.dp, (-11).dp).size(9.dp).border(1.5.dp, if (selected) c.barPill else c.background, CircleShape).padding(1.5.dp).background(c.text, CircleShape))
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Change icon") }, onClick = { menu = false; onChangeIcon(item.row) })
-                    if (canLeft) DropdownMenuItem({ Text("Move left") }, onClick = { menu = false; model.move(item.id, -1) })
-                    if (canRight) DropdownMenuItem({ Text("Move right") }, onClick = { menu = false; model.move(item.id, 1) })
-                    DropdownMenuItem({ Text("Remove from bar") }, onClick = { menu = false; model.remove(item.id) })
+                    DropdownMenuItem({ Text(phoneText("Change icon")) }, onClick = { menu = false; onChangeIcon(item.row) })
+                    if (canLeft) DropdownMenuItem({ Text(phoneText("Move left")) }, onClick = { menu = false; model.move(item.id, -1) })
+                    if (canRight) DropdownMenuItem({ Text(phoneText("Move right")) }, onClick = { menu = false; model.move(item.id, 1) })
+                    DropdownMenuItem({ Text(phoneText("Remove from bar")) }, onClick = { menu = false; model.remove(item.id) })
                     HorizontalDivider()
-                    DropdownMenuItem({ Text("Edit bar…") }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem({ Text(phoneText("Edit bar…")) }, onClick = { menu = false; onEdit() })
                 }
             }
     }
@@ -162,9 +162,9 @@ fun IconPickerContent(row: SessionRow, current: String, onPick: (String) -> Unit
     run {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("icon-picker")) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                NameText(row.title ?: "Choose an icon", MossType.title, c.text,
+                NameText(row.title ?: phoneText("Choose an icon"), MossType.title, c.text,
                     Modifier.weight(1f).semantics { heading() }.testTag("name"))
-                TextButton(onClick = onDone) { Text("Done", color = c.text) }
+                TextButton(onClick = onDone) { Text(phoneText("Done"), color = c.text) }
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
                 SessionIcons.ids.forEach { id ->
@@ -182,7 +182,7 @@ fun IconPickerContent(row: SessionRow, current: String, onPick: (String) -> Unit
                 }
             }
             Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
-                FilledTonalButton(onClick = onDefault) { Text("Use the default icon", color = c.text) }
+                FilledTonalButton(onClick = onDefault) { Text(phoneText("Use the default icon"), color = c.text) }
             }
         }
     }
@@ -218,7 +218,7 @@ internal fun SheetSearch(query: String, prompt: String, tag: String, change: (St
             BasicTextField(query, change, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = prompt })
         }
-        if (query.isNotEmpty()) IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, "Clear search", tint = c.secondary) }
+        if (query.isNotEmpty()) IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search"), tint = c.secondary) }
     }
 }
 
@@ -233,29 +233,29 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
     run {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).testTag("bar-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Edit bar", style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
-                TextButton(onClick = onDone) { Text("Done", color = c.text) }
+                Text(phoneText("Edit bar"), style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
+                TextButton(onClick = onDone) { Text(phoneText("Done"), color = c.text) }
             }
-            SheetSearch(query, "Search sessions", "bar-search") { query = it }
+            SheetSearch(query, phoneText("Search sessions"), "bar-search") { query = it }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (!searching) {
-                    item("on-bar") { GroupHeading("On the bar", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
-                    if (barItems.isEmpty()) item("nothing") { Text("Nothing on the bar.", style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                    item("on-bar") { GroupHeading(phoneText("On the bar"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                    if (barItems.isEmpty()) item("nothing") { Text(phoneText("Nothing on the bar."), style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     items(barItems, key = { "bar-" + it.id }) { item -> BarEditRow(item, model) }
                     if (model.isFull) item("full") { Text(TabBarModel.FULL_LINE, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
                 }
                 if (sections.isEmpty()) {
                     item("none") {
-                        GroupHeading("Add sessions", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
-                        Text(if (searching) "No session matches." else "Every session is on the bar.", style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                        GroupHeading(phoneText("Add sessions"), Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+                        Text(if (searching) phoneText("No session matches.") else phoneText("Every session is on the bar."), style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                     }
                 }
                 for (section in sections) {
-                    item("h-" + section.computer) { GroupHeading("Add sessions · ${section.computer}", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
+                    item("h-" + section.computer) { GroupHeading(phoneText("Add sessions · {0}", section.computer), Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
                     items(section.rows, key = { "add-" + it.id }) { row ->
                         Row(
                             Modifier.fillMaxWidth().clickable(enabled = !model.isFull, role = Role.Button) { model.add(row.id) }
-                                .semantics(mergeDescendants = true) { contentDescription = "Add ${row.title ?: row.untitled}, ${row.computer}" }
+                                .semantics(mergeDescendants = true) { contentDescription = phoneText("Add {0}, {1}", row.title ?: row.untitled, row.computer) }
                                 .testTag("bar-add-${row.id}")
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -287,16 +287,16 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
                 Text(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, "Move ${item.row.title ?: item.row.untitled} up") }
-        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(MossIcon.ArrowDown.vector, "Move ${item.row.title ?: item.row.untitled} down") }
-        IconButton(onClick = { model.remove(item.id) }) { Icon(MossIcon.MinusCircle.vector, "Remove ${item.row.title ?: item.row.untitled} from the bar") }
+        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, phoneText("Move {0} up", item.row.title ?: item.row.untitled)) }
+        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(MossIcon.ArrowDown.vector, phoneText("Move {0} down", item.row.title ?: item.row.untitled)) }
+        IconButton(onClick = { model.remove(item.id) }) { Icon(MossIcon.MinusCircle.vector, phoneText("Remove {0} from the bar", item.row.title ?: item.row.untitled)) }
     }
 }
 
 /** The line under a session's title in the editor: where it runs, its folder and branch (and "Running" when it is). */
 fun barDetail(row: SessionRow, withState: Boolean = false): String {
     val parts = ArrayList<String>()
-    if (withState && row.motion == SessionMotion.running) parts += "Running"
+    if (withState && row.motion == SessionMotion.running) parts += phoneText("Running")
     if (row.place.isNotEmpty()) parts += row.place
     row.branch?.let { parts += it }
     if (!withState || parts.isEmpty()) parts.add(0, row.computer)

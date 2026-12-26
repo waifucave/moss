@@ -55,7 +55,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
             StartLink(host.id, entered)
             if (!entered) Connecting(retry = { attempt++ })
             else Column(Modifier.fillMaxSize()) {
-                if (missing) Text("Add a model provider in MOSS on ${host.name}.",
+                if (missing) Text(phoneText("Add a model provider in MOSS on {0}.", host.name),
                     modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                     style = MossType.footnote, color = MossTheme.colors.text)
                 Box(Modifier.weight(1f)) { content() }
@@ -76,7 +76,7 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
                         failed: Boolean = false, preview: Daybreak? = null, previewGone: Boolean = false, retry: suspend () -> Unit = {}) {
     val destination = LocalDestination.current
     val app = destination?.app ?: PhoneApp.moss
-    val name = destination?.host?.name ?: "your environment"
+    val name = destination?.host?.name ?: phoneText("your environment")
     var attempt by remember { mutableIntStateOf(0) }
     var slow by remember(attempt) { mutableStateOf(false) }
     var expired by remember(attempt) { mutableStateOf(false) }
@@ -127,15 +127,15 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
     val notPaired = phase == Daybreak.Unavailable && (saysNotPaired || previewGone)
     val stuck = phase == Daybreak.Waiting && late && loading != null
     val title = when (phase) {
-        Daybreak.Offline -> "No network connection"
-        Daybreak.Unavailable -> if (notPaired) "$name isn’t paired with this phone" else "Can’t reach $name"
-        Daybreak.Waiting -> loading ?: "Reaching $name"
-        else -> loading ?: "Connecting"
+        Daybreak.Offline -> phoneText("No network connection")
+        Daybreak.Unavailable -> if (notPaired) phoneText("{0} isn’t paired with this phone", name) else phoneText("Can’t reach {0}", name)
+        Daybreak.Waiting -> loading ?: phoneText("Reaching {0}", name)
+        else -> loading ?: phoneText("Connecting")
     }
     val detail = when (phase) {
-        Daybreak.Unavailable -> if (notPaired) "Show its pairing code and pair it again." else "Open MOSS on $name and check that it’s online."
-        Daybreak.Offline -> "Check Wi-Fi or mobile data."
-        else -> "Taking a little longer"
+        Daybreak.Unavailable -> if (notPaired) phoneText("Show its pairing code and pair it again.") else phoneText("Open MOSS on {0} and check that it’s online.", name)
+        Daybreak.Offline -> phoneText("Check Wi-Fi or mobile data.")
+        else -> phoneText("Taking a little longer")
     }
     val scope = rememberCoroutineScope()
     val recovery: @Composable () -> Unit = {
@@ -181,15 +181,15 @@ private fun Recovery(destination: Destination, trying: Boolean, notPaired: Boole
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(destination.host?.id) { hosts = runCatching { client.hosts().filterNot { it.isActive } }.getOrDefault(emptyList()) }
     if (notPaired) {
-        StartPill("Pair again", primary = true) { pairing = PairingModel(client, destination.app) }
+        StartPill(phoneText("Pair again"), primary = true) { pairing = PairingModel(client, destination.app) }
         Spacer(Modifier.height(8.dp))
     }
     if (!trying) {
-        StartPill("Try again", primary = !notPaired, onClick = retry)
+        StartPill(phoneText("Try again"), primary = !notPaired, onClick = retry)
         Spacer(Modifier.height(8.dp))
     }
     Box {
-        StartPill("Switch environment") { show = true }
+        StartPill(phoneText("Switch environment")) { show = true }
         DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
             hosts.forEach { host ->
                 DropdownMenuItem(text = { Text(host.name) }, onClick = {
@@ -201,13 +201,13 @@ private fun Recovery(destination: Destination, trying: Boolean, notPaired: Boole
                     }
                 })
             }
-            DropdownMenuItem(text = { Text("Pair another environment") }, onClick = {
+            DropdownMenuItem(text = { Text(phoneText("Pair another environment")) }, onClick = {
                 show = false
                 pairing = PairingModel(client, destination.app)
             })
         }
     }
-    if (failed) Text("Couldn’t switch environments.", color = MossTheme.colors.text)
+    if (failed) Text(phoneText("Couldn’t switch environments."), color = MossTheme.colors.text)
     pairing?.let { model ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { if (model.step !is PairingModel.Step.Confirming) pairing = null },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {

@@ -57,15 +57,15 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
         model.follow()
     }
     Scaffold(containerColor = c.background, topBar = {
-        TopAppBar(title = { NameText("All files", MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) })
-    }, bottomBar = { Box(Modifier.navigationBarsPadding().imePadding()) { BottomSearch(model.query, "Search files") { model.query = it } } }) { pad ->
+        TopAppBar(title = { NameText(phoneText("All files"), MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) })
+    }, bottomBar = { Box(Modifier.navigationBarsPadding().imePadding()) { BottomSearch(model.query, phoneText("Search files")) { model.query = it } } }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).testTag("library"), contentPadding = PaddingValues(vertical = 8.dp)) {
             model.error?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.destructive, style = MossType.footnote) } }
             if (!model.loaded) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) }
             else if (model.items.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (model.failed) { Text("The library can't be read now", color = c.secondary); TextButton(onClick = { scope.launch { model.load() } }) { Text("Try again") } }
-                    else Text(if (model.query.isNotBlank()) "No file by that name" else "What your bots and agents make shows here", color = c.secondary)
+                    if (model.failed) { Text(phoneText("The library can't be read now"), color = c.secondary); TextButton(onClick = { scope.launch { model.load() } }) { Text(phoneText("Try again")) } }
+                    else Text(if (model.query.isNotBlank()) phoneText("No file by that name") else phoneText("What your bots and agents make shows here"), color = c.secondary)
                 }
             }
             items(model.items, key = { it.id }) { item ->
@@ -77,10 +77,10 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
     }
     AsksBeforeLarge(model.kept)
     model.deleting?.let { item ->
-        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text("Delete ${item.name}?") },
-            text = { Text("It goes from the library on ${model.space?.on ?: item.on}, for all your devices. Its messages can't open it any more.") },
-            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text("Delete", color = c.destructive) } },
-            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text("Keep it", color = c.text) } })
+        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text(phoneText("Delete {0}?", item.name)) },
+            text = { Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?: item.on)) },
+            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text(phoneText("Delete"), color = c.destructive) } },
+            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text(phoneText("Keep it"), color = c.text) } })
     }
 }
 
@@ -94,11 +94,11 @@ private fun LibraryRow(model: LibraryModel, item: LibraryItem, open: () -> Unit)
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth()
-            .combinedClickable(enabled = !away || item.kept.isNotEmpty(), onLongClickLabel = if (item.kept.isEmpty()) null else "Delete",
+            .combinedClickable(enabled = !away || item.kept.isNotEmpty(), onLongClickLabel = if (item.kept.isEmpty()) null else phoneText("Delete"),
                 onLongClick = { if (item.kept.isNotEmpty()) menu = true }) { if (coming != null) model.kept.stop(model.key(item)) else if (!away) open() }
             .semantics(mergeDescendants = true) {
-                contentDescription = (if (coming == null) "" else "Stop getting ") + "${item.name}, $line"
-                if (item.kept.isNotEmpty()) customActions = listOf(CustomAccessibilityAction("Delete") { model.deleting = item; true })
+                contentDescription = (if (coming == null) "" else phoneText("Stop getting ")) + "${item.name}, $line"
+                if (item.kept.isNotEmpty()) customActions = listOf(CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true })
             }
             .padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(kindIcon(item.kind).vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
@@ -109,7 +109,7 @@ private fun LibraryRow(model: LibraryModel, item: LibraryItem, open: () -> Unit)
             }
             if (coming != null) { Spacer(Modifier.width(16.dp)); FetchRing(coming) }
         }
-        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item }) }
+        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, { menu = false; model.deleting = item }) }
     }
 }
 
@@ -139,7 +139,7 @@ internal fun FetchRing(coming: com.waifucave.moss.phone.vm.Fetches.Coming) {
 internal fun AsksBeforeLarge(kept: KeptFiles) {
     val ask = kept.asks ?: return
     val c = MossTheme.colors
-    AlertDialog(onDismissRequest = { kept.decide(false) }, containerColor = c.card, title = { Text("Get it on mobile data?") }, text = { Text("${ask.name} is ${byteCount(ask.size)}.") },
-        confirmButton = { TextButton(onClick = { kept.decide(true) }) { Text("Get it", color = c.text) } },
-        dismissButton = { TextButton(onClick = { kept.decide(false) }) { Text("Not now", color = c.text) } })
+    AlertDialog(onDismissRequest = { kept.decide(false) }, containerColor = c.card, title = { Text(phoneText("Get it on mobile data?")) }, text = { Text(phoneText("{0} is {1}.", ask.name, byteCount(ask.size))) },
+        confirmButton = { TextButton(onClick = { kept.decide(true) }) { Text(phoneText("Get it"), color = c.text) } },
+        dismissButton = { TextButton(onClick = { kept.decide(false) }) { Text(phoneText("Not now"), color = c.text) } })
 }

@@ -66,11 +66,11 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
     LaunchedEffect(open) { if (open != null) opened() }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-            Text("Notifications", style = MossType.title, color = c.text, modifier = Modifier.padding(horizontal = 56.dp).semantics { heading() })
-            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.Close.vector, "Close", onClick = onDone) }
+            Text(phoneText("Notifications"), style = MossType.title, color = c.text, modifier = Modifier.padding(horizontal = 56.dp).semantics { heading() })
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onDone) }
         }
         if (!cards.loaded) { Loading { cards.load() }; return@Column }
-        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyLine("When a bot needs your answer, it shows up here.", Modifier.padding(top = 80.dp)); return@Column }
+        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyLine(phoneText("When a bot needs your answer, it shows up here."), Modifier.padding(top = 80.dp)); return@Column }
         LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (cards.loadFailed) item { UnreachableNotice(null, null, { scope.launch { cards.load() } }, Modifier.notificationGround().padding(14.dp)) }
@@ -108,7 +108,7 @@ private fun NotificationLine(id: String, title: String, whose: String, open: Boo
     val c = MossTheme.colors
     val turn by animateFloatAsState(if (open) 180f else 0f, if (still) snap() else tween(300), label = "notification")
     Column(Modifier.notificationGround().then(if (still) Modifier else Modifier.animateContentSize(tween(300)))) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).semantics(mergeDescendants = true) { contentDescription = "$whose: $title"; stateDescription = if (open) "Open" else "Closed" }
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).semantics(mergeDescendants = true) { contentDescription = "$whose: $title"; stateDescription = if (open) phoneText("Open") else phoneText("Closed") }
             .heightIn(min = 56.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp).testTag(id), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { sign() }
             Spacer(Modifier.width(12.dp))
