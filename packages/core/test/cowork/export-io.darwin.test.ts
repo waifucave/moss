@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExportIoError, attributeNameBuffers, copyImageFile, hasExtendedAttributes, hasWritableAcl, hashDescriptor, listDirectoryAt, openAt, openDirectoryNoFollow, renameDirect, stampDescriptor, stripExtendedAttributes } from "../../src/cowork/export-io";
+import { ExportIoError, attributeNameBuffers, besideSystemMark, copyImageFile, hasExtendedAttributes, hasWritableAcl, hashDescriptor, listDirectoryAt, openAt, openDirectoryNoFollow, renameDirect, stampDescriptor, stripExtendedAttributes } from "../../src/cowork/export-io";
 import { spawnSync } from "node:child_process";
 import { constants, renameSync, symlinkSync } from "node:fs";
 import { BACKUP_XATTR, listXattrs, setXattr } from "./export-fixture";
@@ -83,6 +83,12 @@ test("extended-attribute names are handled as raw bytes: a name that is not vali
   expect(names.map(name => [...name])).toEqual([[0x61, 0xff, 0xfe, 0x62, 0], [...Buffer.from("plain\0")], [0xc3, 0x28, 0]]);
   expect(Buffer.concat(names).equals(list)).toBe(true);
   expect(attributeNameBuffers(Buffer.alloc(0))).toEqual([]);
+});
+
+test("macOS's own mark, which nobody can take off, is no attribute that stayed; any other beside it is", () => {
+  expect(besideSystemMark(Buffer.from("com.apple.provenance\0"))).toBe(false);
+  for (const other of ["com.apple.provenance\0com.example.a\0", "com.example.a\0", "com.apple.provenance.x\0", "com.apple.quarantine\0com.apple.provenance\0"]) expect(besideSystemMark(Buffer.from(other))).toBe(true);
+  expect(besideSystemMark(Buffer.alloc(0))).toBe(false);
 });
 
 test("a held directory cannot be redirected: openat and listing follow the descriptor, not the path, and links are refused", () => {

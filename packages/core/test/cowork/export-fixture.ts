@@ -30,9 +30,10 @@ export function setXattr(path: string, name: string, value: string): void {
   const result = spawnSync("/usr/bin/xattr", ["-w", name, value, path]);
   if (result.status !== 0) throw new Error("xattr failed");
 }
+/** (Without macOS's own mark, which stays on every file of a program it follows, whatever anybody does.) */
 export function listXattrs(path: string): string[] {
   const result = spawnSync("/usr/bin/xattr", [path], { encoding: "utf8" });
-  return result.stdout.split("\n").map(line => line.trim()).filter(Boolean);
+  return result.stdout.split("\n").map(line => line.trim()).filter(name => name !== "" && name !== "com.apple.provenance");
 }
 /** Write `text` into an image at an offset, without changing its length. */
 export function poke(path: string, offset: number, text: string): void {
