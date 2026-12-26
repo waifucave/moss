@@ -9,6 +9,7 @@
     "moss.panel-terminal.exited": "終了コード：{code}",
     "moss.panel-terminal.leaveHint": "Tabはターミナル内で使います。F6で外に移動します。",
     "moss.panel-terminal.away": "現在、{environment}に接続できません。",
-    "moss.panel-terminal.noConsole": "コンソールなしで実行中です。色や全画面プログラムは使えません。"
+    "moss.panel-terminal.noConsole": "コンソールなしで実行中です。色や全画面プログラムは使えません。",
+    "moss.panel-terminal.entry.terminal.title": "ターミナル"
   }
 }

@@ -227,6 +227,10 @@
     "moss.panel.library.minutes": "{min} min ago",
     "moss.panel.library.hours": "{hours} h ago",
     "moss.panel.library.days": "{days} d ago",
-    "moss.panel.named.missingFile": "{name} isn't there any more."
+    "moss.panel.named.missingFile": "{name} isn't there any more.",
+    "moss.panel.entry.session-column.title": "Session",
+    "moss.panel.entry.session-tasks.title": "Background tasks",
+    "moss.panel.entry.project-sessions.title": "Sessions",
+    "moss.panel.entry.project-context.title": "Context"
   }
 }

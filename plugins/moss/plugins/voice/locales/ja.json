@@ -71,6 +71,8 @@
     "moss.voice.unset": "未設定です",
     "moss.voice.reason": "{reason}。",
     "moss.voice.is": "{name}：{reason}。",
-    "moss.voice.why": "{name}：{reason}。"
+    "moss.voice.why": "{name}：{reason}。",
+    "moss.voice.entry.settings.title": "音声",
+    "moss.voice.entry.speak.title": "読み上げる"
   }
 }

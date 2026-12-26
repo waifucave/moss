@@ -20,6 +20,9 @@
     "moss.character.remove": "{name}を削除",
     "moss.character.adding": "モデルをコピー中…",
     "moss.character.added": "{name}を追加しました。",
-    "moss.character.license": "ライセンス"
+    "moss.character.license": "ライセンス",
+    "moss.character.entry.figure.title": "アバター",
+    "moss.character.entry.on-screen.title": "画面上のアバター",
+    "moss.character.entry.settings.title": "アバター"
   }
 }

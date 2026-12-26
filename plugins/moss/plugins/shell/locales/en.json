@@ -256,6 +256,7 @@
     "moss.shell.ui.projects": "Projects",
     "moss.shell.ui.skipForNow": "Skip for now",
     "moss.shell.named.leadHere": "Main agent on this environment",
-    "moss.shell.named.leadOn": "Main agent on {here}"
+    "moss.shell.named.leadOn": "Main agent on {here}",
+    "moss.shell.entry.agent-panel.title": "Agent"
   }
 }

@@ -27,6 +27,7 @@
     "moss.screen-view.named.control": "{computer}'s screen, you can click and type on it",
     "moss.screen-view.named.watch": "{computer}'s screen, viewing only",
     "moss.screen-view.named.keyboard": "The keyboard for {computer}'s screen",
-    "moss.screen-view.named.watching": "Watching {computer}'s screen."
+    "moss.screen-view.named.watching": "Watching {computer}'s screen.",
+    "moss.screen-view.entry.panel.title": "Screen"
   }
 }

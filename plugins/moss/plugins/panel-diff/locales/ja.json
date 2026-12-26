@@ -54,6 +54,7 @@
     },
     "moss.panel-diff.removed": {
       "other": "{count}行削除"
-    }
+    },
+    "moss.panel-diff.entry.diff.title": "変更内容"
   }
 }

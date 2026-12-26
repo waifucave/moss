@@ -20,6 +20,9 @@
     "moss.character.remove": "Remove {name}",
     "moss.character.adding": "Copying your model…",
     "moss.character.added": "{name} was added.",
-    "moss.character.license": "Licence"
+    "moss.character.license": "Licence",
+    "moss.character.entry.figure.title": "Avatar",
+    "moss.character.entry.on-screen.title": "Avatar on screen",
+    "moss.character.entry.settings.title": "Avatar"
   }
 }

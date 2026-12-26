@@ -18,6 +18,7 @@
     },
     "moss.archive.untitled": "Untitled session",
     "moss.archive.back": "Back to the archive",
-    "moss.archive.readOnly": "Read only. Start something new with a bot."
+    "moss.archive.readOnly": "Read only. Start something new with a bot.",
+    "moss.archive.entry.archive-app.title": "Archive"
   }
 }

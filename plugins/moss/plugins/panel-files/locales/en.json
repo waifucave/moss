@@ -23,6 +23,7 @@
     "moss.panel-files.preview": "Preview of {path}",
     "moss.panel-files.viewer": "Contents of {path}",
     "moss.panel-files.fold": "Fold {name}",
-    "moss.panel-files.unfold": "Unfold {name}"
+    "moss.panel-files.unfold": "Unfold {name}",
+    "moss.panel-files.entry.files.title": "Files"
   }
 }

@@ -57,6 +57,7 @@
     "moss.panel-diff.removed": {
       "one": "{count} removed",
       "other": "{count} removed"
-    }
+    },
+    "moss.panel-diff.entry.diff.title": "Changes"
   }
 }

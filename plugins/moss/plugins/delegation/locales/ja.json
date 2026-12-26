@@ -24,6 +24,7 @@
     "moss.delegation.taskLabel": "ターミナルからのタスク",
     "moss.delegation.copy": "コピー",
     "moss.delegation.copied": "コピー済み",
-    "moss.delegation.copyLabel": "{name}をコピー"
+    "moss.delegation.copyLabel": "{name}をコピー",
+    "moss.delegation.entry.settings.title": "他のアプリ"
   }
 }

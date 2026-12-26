@@ -220,6 +220,10 @@
     "moss.panel.library.minutes": "{min}分前",
     "moss.panel.library.hours": "{hours}時間前",
     "moss.panel.library.days": "{days}日前",
-    "moss.panel.named.missingFile": "{name}はもうありません。"
+    "moss.panel.named.missingFile": "{name}はもうありません。",
+    "moss.panel.entry.session-column.title": "セッション",
+    "moss.panel.entry.session-tasks.title": "バックグラウンドタスク",
+    "moss.panel.entry.project-sessions.title": "セッション",
+    "moss.panel.entry.project-context.title": "コンテキスト"
   }
 }

@@ -17,6 +17,7 @@
     },
     "moss.archive.untitled": "無題のセッション",
     "moss.archive.back": "アーカイブに戻る",
-    "moss.archive.readOnly": "読み取り専用です。ボットと新しい会話を始めてください。"
+    "moss.archive.readOnly": "読み取り専用です。ボットと新しい会話を始めてください。",
+    "moss.archive.entry.archive-app.title": "アーカイブ"
   }
 }

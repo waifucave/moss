@@ -45,6 +45,7 @@
     "moss.island.declineLink": "リンクを拒否",
     "moss.island.openLink": "リンクを開く",
     "moss.island.deny": "拒否",
-    "moss.island.allowOnce": "今回のみ許可"
+    "moss.island.allowOnce": "今回のみ許可",
+    "moss.island.entry.island.title": "アイランド"
   }
 }

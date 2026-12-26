@@ -945,12 +945,23 @@ export class UiRuntime {
     return [...new Set(this.plugins.flatMap((p) => p.entries.filter((e) => e.spot === "main" && e.kind === "component" && typeof e.key === "string").map((e) => e.key!)))].sort();
   }
 
+  /** Entries are data in the owning plugin's language table. Leave the
+   * registry and the original fields alone so a live switch is reversible. */
+  private entryFields(entry: UiEntry): UiEntry["fields"] {
+    const fields = entry.fields;
+    if (typeof fields.title !== "string") return fields;
+    const owner = entry.pluginId.split("/")[0]!;
+    const key = `${entry.pluginId.replaceAll("/", ".")}.entry.${entry.id}.title`;
+    const title = this.tableFor(owner).strings[key];
+    return typeof title === "string" && title !== "" ? { ...fields, title } : fields;
+  }
+
   /** The sidebar's app buttons (`sidebar.app` entries: what each opens, its title and icon), in the spot's order: for `shell.apps`, so a plugin's own
    *  sidebar can offer every button the stock one does. Only the sidebar part declares the spot; the main process reads it for the window. */
   appButtons(): { id: string; title: string; icon?: string }[] {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
     return cell.shown.flatMap((c) => {
-      const f = c.entry.fields ?? {};
+      const f = this.entryFields(c.entry);
       const title = wordsOf(f.title);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
@@ -975,7 +986,7 @@ export class UiRuntime {
         bundled: c.plugin.source === "bundled",
         ...(c.entry.key !== undefined ? { key: c.entry.key } : {}),
         ...(c.entry.order !== undefined ? { order: c.entry.order } : {}),
-        fields: c.entry.fields,
+        fields: this.entryFields(c.entry),
       }));
     }
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx, tree: this.tree }, spot, cellKey);
@@ -986,7 +997,7 @@ export class UiRuntime {
       pluginName: c.plugin.name ?? c.plugin.id,
       bundled: c.plugin.source === "bundled",
       ...(c.entry.key !== undefined ? { key: c.entry.key } : {}),
-      fields: c.entry.fields,
+      fields: this.entryFields(c.entry),
     }));
   }
 
@@ -1134,7 +1145,8 @@ export class UiRuntime {
   /** What the person calls a part in a frame of its own: the app for its window, a panel's or a page's title, else its plugin's name. */
   private nameOf(m: Mount): string {
     if (m.spot === "app.root") return "MOSS Code";
-    return wordsOf(m.plugin?.entries.find((e) => e.id === m.entryId)?.fields?.title) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+    const entry = this.entryOf(m);
+    return (entry && wordsOf(this.entryFields(entry).title)) ?? wordsOf(m.plugin?.name) ?? "Plugin";
   }
 
   private item(m: Mount, parent: Mount): SpotItem {
@@ -1352,7 +1364,7 @@ export class UiRuntime {
     for (const m of this.mounts.values()) {
       if (m.kind !== "frame" || m.held !== true || m.heldSurvivesQuit === true) continue;
       const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
-      out.push(String(entry?.fields.title ?? m.plugin?.name ?? ""));
+      out.push(String((entry && this.entryFields(entry).title) ?? m.plugin?.name ?? ""));
     }
     return out;
   }
@@ -1440,8 +1452,8 @@ export class UiRuntime {
         if (e.spot !== "app.tray" || e.kind !== "data") continue;
         // A few lines each, so no plugin fills the menu: the menu is the user's.
         if (out.length - first >= TRAY_LINES_PER_PLUGIN || out.length >= TRAY_LINES_MAX) break;
-        const title = typeof e.fields.title === "string" ? e.fields.title : undefined;
-        if (title === undefined) continue;
+        const title = this.entryFields(e).title;
+        if (typeof title !== "string") continue;
         const os = e.when?.os;
         if (os !== undefined && !os.includes(this.opts.os)) continue;
         const toggles = typeof e.fields.toggles === "string" ? e.fields.toggles : undefined;

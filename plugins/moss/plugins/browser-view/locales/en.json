@@ -113,6 +113,7 @@
     "moss.browser-view.failed.pointed": "It didn't get into your message. Open the session's conversation and choose it again.",
     "moss.browser-view.unavailable": "The browser isn't available here.",
     "moss.browser-view.agent": "agent",
-    "moss.browser-view.bot": "bot"
+    "moss.browser-view.bot": "bot",
+    "moss.browser-view.entry.panel.title": "Browser"
   }
 }

@@ -23,6 +23,7 @@
     "moss.panel-files.preview": "{path}のプレビュー",
     "moss.panel-files.viewer": "{path}の内容",
     "moss.panel-files.fold": "{name}を折りたたむ",
-    "moss.panel-files.unfold": "{name}を展開"
+    "moss.panel-files.unfold": "{name}を展開",
+    "moss.panel-files.entry.files.title": "ファイル"
   }
 }

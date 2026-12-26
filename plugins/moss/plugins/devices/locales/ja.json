@@ -38,6 +38,7 @@
     "moss.devices.seenDays": {
       "other": "{count}日前に接続"
     },
-    "moss.devices.seenOn": "{date}に接続"
+    "moss.devices.seenOn": "{date}に接続",
+    "moss.devices.entry.devices.title": "デバイス"
   }
 }

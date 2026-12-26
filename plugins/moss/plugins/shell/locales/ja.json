@@ -254,6 +254,7 @@
     "moss.shell.ui.projects": "プロジェクト",
     "moss.shell.ui.skipForNow": "今はスキップ",
     "moss.shell.named.leadHere": "この環境のメインエージェント",
-    "moss.shell.named.leadOn": "{here}のメインエージェント"
+    "moss.shell.named.leadOn": "{here}のメインエージェント",
+    "moss.shell.entry.agent-panel.title": "エージェント"
   }
 }

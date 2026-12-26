@@ -34,6 +34,8 @@
     "moss.pill.leavePreview": "メッセージ欄に戻る",
     "moss.pill.turn": "ターン{position}",
     "moss.pill.notSent": "回答を送信できませんでした。もう一度お試しください。",
-    "moss.pill.update": "ボットからの新着情報"
+    "moss.pill.update": "ボットからの新着情報",
+    "moss.pill.entry.put-away.title": "メッセージバー",
+    "moss.pill.entry.pill.title": "メッセージバー"
   }
 }

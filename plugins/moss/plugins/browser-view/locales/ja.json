@@ -113,6 +113,7 @@
     "moss.browser-view.failed.pointed": "メッセージに追加できませんでした。セッションの会話を開いてもう一度選んでください。",
     "moss.browser-view.unavailable": "ここではブラウザを使えません。",
     "moss.browser-view.agent": "エージェント",
-    "moss.browser-view.bot": "ボット"
+    "moss.browser-view.bot": "ボット",
+    "moss.browser-view.entry.panel.title": "ブラウザ"
   }
 }

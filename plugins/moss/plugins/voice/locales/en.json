@@ -71,6 +71,8 @@
     "moss.voice.unset": "it isn't set up",
     "moss.voice.reason": "{reason}.",
     "moss.voice.is": "{name} is {reason}.",
-    "moss.voice.why": "{name}: {reason}."
+    "moss.voice.why": "{name}: {reason}.",
+    "moss.voice.entry.settings.title": "Voice",
+    "moss.voice.entry.speak.title": "Speak"
   }
 }
