@@ -122,13 +122,13 @@ export async function run(ctx: Day): Promise<void> {
     await until("window key", async () => count() > before, 10_000);
     await key(k, k === "Enter" ? 13 : k.toUpperCase().charCodeAt(0), mod ? process.platform === "darwin" ? 4 : 2 : 0, k === "Enter" ? "\r" : k);
   };
-  const findWindow = async () => {
+  const findWindow = async (afterEngine = false) => {
     doc = await until("window", async () => {
       for (const d of await cdp.documents()) {
         const at = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
         if (at) { await cdp.click(d.session, at.x, at.y); return undefined; }
       }
-      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action')").catch(() => false)) return d.session;
+      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, `!!document.querySelector('.cl-sidebar__action') && ${afterEngine ? "!window.beforeEngineRestart" : "true"}`).catch(() => false)) return d.session;
     }, 90_000);
     const code = ".cl-sidebar__switch-option[aria-pressed=false][aria-label^=Code]";
     if (await shown(code)) await press(code);
@@ -187,12 +187,28 @@ export async function run(ctx: Day): Promise<void> {
       seam("QUIT_FILE", "");
       ({ cdp, rpc } = await ctx.again.openApp());
       await findWindow();
+      seam("WINDOW_SIZE_FILE", "1512x949 ");
       if (!quit) throw new Error("Quit did not finish in 20s");
     } else {
+      await page("window.beforeEngineRestart = true");
       await ctx.again.crashEngine();
       rpc = await ctx.again.startEngine();
-      await findWindow();
+      await findWindow(true);
     }
+  };
+  const allow = async () => {
+    const button = ".seal-button[data-kind=approve]:not([data-remember]):not(:disabled)";
+    const find = async () => {
+      for (const d of await cdp.documents()) {
+        if (!d.url.startsWith("moss-sealed://card/")) continue;
+        const c = await cdp.centerOf(d.session, button).catch(() => undefined);
+        if (c) return { ...c, doc: d.session };
+      }
+    };
+    await until("Allow once", find, 90_000);
+    await sleep(1500);
+    const at = await until("the visible approval button", find);
+    await cdp.click(at.doc, at.x, at.y);
   };
   try {
     const id = "moss/model-anthropic";
@@ -258,15 +274,7 @@ export async function run(ctx: Day): Promise<void> {
     });
     await row("permission", "Allow one write", "The requested file appears with the exact contents", async () => {
       await ask(modify);
-      const card = await until("permission card", async () => (await cdp.documents()).find((d) => d.url.startsWith("moss-sealed://card/")), 90_000);
-      const at = await until("Allow once", async () => {
-        for (const label of ["=Allow once", "=Approve", "=Allow"]) {
-          const c = await cdp.centerOf(card.session, "button:not(:disabled)", label);
-          if (c) return c;
-        }
-      });
-      await sleep(1200); // As on the walk, give the sealed card time to be read.
-      await cdp.click(card.session, at.x, at.y);
+      await allow();
       await done(report);
       if (readFileSync(join(root, "count.txt"), "utf8") !== "fourteen\n") throw new Error("Wrong count on disk");
     });
@@ -277,7 +285,7 @@ export async function run(ctx: Day): Promise<void> {
     });
     await row("plan", "Ask for a plan and press Start", "The plan is shown before work begins", async () => {
       await ask(plan); await see(".cl-conv-plan__text", "Pack two boxes");
-      await press(".cl-conv-plan button", "=Start"); await done("Starting with two boxes.");
+      await press(".cl-conv-plan button", "Start"); await done("Starting with two boxes.");
     });
     await row("agent", "Ask for a helper", "Its own request reaches the provider and the parent completes", async () => {
       await ask("Ask a helper");
@@ -285,7 +293,10 @@ export async function run(ctx: Day): Promise<void> {
       await done("Inspection over.");
     });
     await row("background", "Leave a timer running", "The turn finishes with a background command still visible", async () => {
-      await ask("Run the timer"); await done("Timing the packing."); await see(".cl-conv-working__beside");
+      await ask("Run the timer");
+      const needsAnswer = await until("timer or its card", async () => (await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? "card" : await shown(answer, "Timing the packing.") ? "answered" : undefined, 60_000);
+      if (needsAnswer === "card") await allow();
+      await see(answer, "Timing the packing."); await see(".cl-conv-tools__live", "View live output");
     });
   }
 
@@ -314,7 +325,8 @@ export async function run(ctx: Day): Promise<void> {
       writeFileSync(crate, "fourteen\n"); await panel("diff"); await see(".cl-diff", "fourteen");
     });
     await row("pr", "Open the session overview", "The local stand-in shows pull request 41 and its check count", async () => {
-      if (!(await shown(".cl-session"))) await press(".cl-panel-toggle[aria-label=Session]");
+      await press(".cl-panel-toggle[aria-label=Session][aria-pressed=false]");
+      await see(".cl-window__side .cl-session");
       await see(".cl-session__pr", "41", 60_000); await see(".cl-session__pr [data-checks=running]", "3/5");
     });
     await row("terminal", "Run pwd in a terminal", "The shell prints the work folder", async () => {
@@ -363,8 +375,9 @@ export async function run(ctx: Day): Promise<void> {
     });
     await row("branch", "Continue from the first answer in this folder", "A different session contains the answer", async () => {
       await press("[data-beside=branch]");
-      await until("folder choice or new session", async () => await shown("[data-place=folder]") || !!(await current()) && await current() !== a);
-      if (await shown("[data-place=folder]")) await press("[data-place=folder]");
+      const folderChoice = ".cl-branch__place[data-place=folder]";
+      await until("folder choice or new session", async () => await shown(folderChoice) || !!(await current()) && await current() !== a);
+      if (await shown(folderChoice)) await press(folderChoice);
       await until("branched session", async () => { const id = await current(); return !!id && id !== a && id !== b; }, 60_000);
       await see(answer, firstReply);
     });
