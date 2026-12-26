@@ -44,8 +44,8 @@ export function toResults(entries: IndexEntryView[], indexes: IndexView[]): Inde
       id: e.id,
       index: e.index,
       indexName: index?.name ?? e.index,
-      name: plain(e.name) || e.id,
-      ...(e.description ? { description: plain(e.description) } : {}),
+      name: plain(e.name, windowLanguage()) || e.id,
+      ...(e.description ? { description: plain(e.description, windowLanguage()) } : {}),
       ...(version ? { version } : {}),
       ...(e.installed ? { installed: e.installed } : {}),
       ...(e.adult ? { adult: true } : {}),
@@ -144,7 +144,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = windowLang
     dev: p.dev,
     children: p.children.map((c) => named.get(c) ?? c),
     ...(p.labels !== undefined && p.labels.length > 0 ? { labels: p.labels } : {}),
-    ...(p.parts?.app !== undefined ? { appParts: { enabled: p.parts.app.enabled, has: p.parts.app.has, ...(p.parts.app.bot !== undefined ? { bot: plain(p.parts.app.bot as never) || p.parts.app.bot } : {}) } } : {}),
+    ...(p.parts?.app !== undefined ? { appParts: { enabled: p.parts.app.enabled, has: p.parts.app.has, ...(p.parts.app.bot !== undefined ? { bot: plain(p.parts.app.bot as never, lang) || p.parts.app.bot } : {}) } } : {}),
     ...(() => {
       const parts = plugins.filter((c) => c.parent === p.id).map((c) => ({ name: named.get(c.id) ?? c.id, labels: c.labels ?? [] }));
       return parts.length > 0 ? { parts } : {};
@@ -287,7 +287,7 @@ function whenAgo(at: number, now: number): string {
   if (minutes < 1) return windowText("moss.plugin-index.dynamic.justNow");
   if (minutes < 60) return windowText("moss.plugin-index.dynamic.minutesAgo", { minutes });
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+  return hours < 24 ? windowText("moss.plugin-index.dynamic.hoursAgo", { hours }) : windowText("moss.plugin-index.dynamic.daysAgo", { days: Math.round(hours / 24) });
 }
 
 /** Whether `notify.mutes` lists a plugin as muted (a refused read means not). */
@@ -303,6 +303,7 @@ const EXTRA_MS = 6_000;
 
 export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const core = typedCore(useCore());
+  const lang = windowLanguage();
   const openLink = useOpenLink();
   const TABS: PluginsTab[] = ["installed", "add", "updates", "find", "indexes"];
   // The tab and the open plugin are the user's place: kept across a reload of the window's document (installing,
@@ -372,7 +373,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         const next: Record<string, string> = {};
         for (const v of ui.plugins) if (typeof (v as { icon?: unknown }).icon === "string") next[v.pluginId] = (v as { icon: string }).icon;
         setIcons(next);
-        setInstalled(toInstalled(r.plugins, "en", next));
+        setInstalled(toInstalled(r.plugins, lang, next));
         setAdultConfirmed(r.adultConfirmed === true);
       },
       () => live && setInstalled([]),
@@ -380,7 +381,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, revision]);
+  }, [core, revision, lang]);
 
   // The sign-ins of those connected here, and of no other.
   useEffect(() => {
@@ -408,7 +409,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         // Its children's tools too: each child is a plugin of its own, with its own servers.
         const kids = await Promise.all(d.plugin.children.map((c) => quiet(core.call("plugin.get", { id: c }))));
         const childTools = kids.flatMap((k) => Object.values((k?.plugin.manifest as { contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }> } } | undefined)?.contributes?.mcpServers ?? {}).flatMap((s) => Object.keys(s.tools ?? {})));
-        const parts = d.plugin.children.flatMap((c, i) => (kids[i] === undefined ? [] : [{ name: plain(kids[i]!.plugin.name as never, "en") || c, labels: kids[i]!.plugin.labels ?? [] }]));
+        const parts = d.plugin.children.flatMap((c, i) => (kids[i] === undefined ? [] : [{ name: plain(kids[i]!.plugin.name as never, lang) || c, labels: kids[i]!.plugin.labels ?? [] }]));
         return { d, childTools, parts };
       }),
       quiet(core.call("plugin.settings.get", { id: open })),
@@ -419,13 +420,13 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       quiet(core.call("command.list", {})),
       quiet(core.call("tool.permissions", {})),
     ]).then(
-      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds, tools]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}), ...(tools ? { tools } : {}) }, "en", icons)); },
+      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds, tools]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}), ...(tools ? { tools } : {}) }, lang, icons)); },
       (err: unknown) => {
         if (!live) return;
         // The plugin went (removed meanwhile): back to the list. Any other failure (a call refused while the window's
         // document was being replaced, a slow core) keeps what the user pressed: the page says so and offers Try again.
         void core.call("plugin.list", {}).then(
-          (r) => { if (live) { if (r.plugins.some((p) => p.id === open)) setOpenFailed(why(err)); else setOpen(null); } },
+          (r) => { if (live) { if (r.plugins.some((p) => p.id === open)) setOpenFailed(why(err)); else { setOpen(null); setStatus((s) => s?.tone === "info" ? undefined : s); } } },
           () => live && setOpenFailed(why(err)),
         );
       },
@@ -433,7 +434,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, open, revision]);
+  }, [core, open, revision, lang]);
 
   // A browser sign-in: the app opens its page in the person's own browser on this press (or says why not), and the engine finishes it there.
   const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index });
@@ -479,7 +480,19 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     // A plugin appeared, changed or went (the registry's events, `plugins.watch`: ids and states only), or a setting beside them
     // changed elsewhere (an index, a pin, a picked folder MOSS was asked about in a chat): read again.
     const again = () => setRevision((n) => n + 1);
-    const offs = ["plugin_changed", "plugin_removed", "plugin_found", "tool_settings_changed", "moss.settings.invalidate"].map((e) => core.on(e, again));
+    const offs = ["plugin_changed", "plugin_found", "tool_settings_changed", "moss.settings.invalidate"].map((e) => core.on(e, again));
+    // The engine has answered the card. Do not leave the old detail and its unanswered prompt
+    // on screen while the next listing and the removed plugin's detail race one another.
+    offs.push(core.on("plugin_removed", (e) => {
+      if (typeof e.id === "string") {
+        setInstalled((rows) => rows?.filter((p) => p.id !== e.id));
+        if (e.id === open) {
+          setOpen(null);
+          setStatus((s) => s?.tone === "info" ? undefined : s);
+        }
+      }
+      again();
+    }));
     // A yes that couldn't do what its card asked: why, where that card's result shows (its tab's status line).
     offs.push(core.on("plugin_card_note", (e) => {
       const note = typeof e.note === "string" ? e.note : undefined;
@@ -499,7 +512,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       for (const off of offs) off();
     };
-  }, [core]);
+  }, [core, open, setOpen]);
 
   const looking = props.params?.spot ? { spot: props.params.spot, ...(props.params.key ? { key: props.params.key } : {}) } : undefined;
   const [query, setQuery] = useKept<string>(`plugins.query:${place}`, props.params?.key ?? "");
@@ -526,7 +539,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, asked, tab]);
+  }, [core, asked, tab, lang]);
 
   const install = (r: IndexResult) => {
     if (!core) return;
@@ -586,7 +599,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     void Promise.all([core.call("plugin.update", { list: true }), core.call("plugin.list", {})]).then(
       ([r, list]) => {
         setChecking(false);
-        const name = new Map(list.plugins.map((p) => [p.id, plain(p.name) || p.id]));
+        const name = new Map(list.plugins.map((p) => [p.id, plain(p.name, windowLanguage()) || p.id]));
         setUpdates((r.offered ?? []).map((u) => ({ id: u.id, name: name.get(u.id) ?? u.id, from: u.from, to: u.to, why: u.why, pinned: /pinned|held back/i.test(u.why) })));
       },
       (err: unknown) => {
