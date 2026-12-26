@@ -376,6 +376,13 @@ jobs:
           echo "::group::session refusals (no display)"
           env -u DISPLAY timeout 120 "$bin/screen-harness" "$bin/moss-screen" session || fail=1
           echo "::endgroup::"
+          echo "::group::the display kept on for an agent (--awake)"
+          power() { xset q 2>/dev/null | sed -n 's/^ *Monitor is //p'; }
+          xset +dpms dpms force off 2>&1 | head -2; echo "[screen] $SCREEN_RUNNER awake_display_before=$(power)"
+          said=$( (sleep 1; echo look; sleep 1; echo "[screen] $SCREEN_RUNNER awake_display_while_held=$(power)" >&2) | timeout 20 "$bin/moss-screen" --awake | tr '\n' ' ')
+          echo "[screen] $SCREEN_RUNNER awake_says=$said"
+          [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ] || fail=1
+          echo "::endgroup::"
           echo "::group::H.264 through libopenh264"
           timeout 300 "$bin/screen-harness" "$bin/moss-screen" h264 || fail=1
           echo "::endgroup::"
@@ -657,6 +664,14 @@ jobs:
       - name: the lock file is committed
         if: ${{ !cancelled() }}
         run: git ls-files --error-unmatch "$WIN_HELPER/Cargo.lock"
+      - name: the display kept on for an agent (--awake)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          powershell -NoProfile -Command 'Add-Type -Name W -Namespace M -MemberDefinition "[DllImport(\"user32.dll\")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);"; $r=[IntPtr]::Zero; [void][M.W]::SendMessageTimeout([IntPtr]0xffff, 0x112, [IntPtr]0xF170, [IntPtr]2, 2, 2000, [ref]$r)'
+          said=$( (sleep 2; echo look; sleep 1; powershell -NoProfile -Command '(powercfg /requests) -match "moss-screen"' | tr -d '\r' | sed "s/^/[screen] $SCREEN_RUNNER awake_held_as=/" >&2) | timeout 30 "$WIN_HELPER/target/release/moss-screen.exe" --awake | tr -d '\r' | tr '\n' ' ')
+          echo "[screen] $SCREEN_RUNNER awake_says=$said"
+          [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ]
       - name: the helper against the harness
         if: ${{ !cancelled() }}
         timeout-minutes: 12

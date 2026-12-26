@@ -99,6 +99,14 @@ describe("the display while it is needed", () => {
     expect(mute.running).toBe(0);
   });
 
+  test("stopped while it is needed (macOS's permission window opened), it ends at once, and the next act has it again", async () => {
+    const screen = new FakeScreen(), { d } = keeper(screen);
+    await d.need("s_a");
+    d.stop();
+    await until(() => screen.running === 0, "the helper to end");
+    expect([await d.need("s_a"), screen.starts]).toEqual(["on", 2]);
+  });
+
   test("the helper's own process: it answers a look, and ends when it is let go", async () => {
     const program = join(mkdtempSync(join(tmpdir(), "moss-display-")), "helper.ts");
     writeFileSync(program, `const say = () => console.log(JSON.stringify({ ev: "screen", awake: true, locked: false })); say(); for await (const _ of console) say();`);

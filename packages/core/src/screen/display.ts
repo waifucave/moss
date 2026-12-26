@@ -64,6 +64,14 @@ export class DisplayKeeper {
   waitFor(session: string): void { this.#waiting.add(session); }
   forget(session: string): void { if (this.#waiting.delete(session)) this.#rest(); }
 
+  /** Ends the helper at once, whoever needs it; the next act starts one again. */
+  stop(): void {
+    const helper = this.#helper;
+    if (helper === undefined) return;
+    this.#gone();
+    void helper.then((h) => h?.end());
+  }
+
   close(): void {
     for (const t of this.#using.values()) clearTimeout(t);
     this.#using.clear();

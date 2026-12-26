@@ -4295,7 +4295,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
   const accessComputer = (): string => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment";
   /** The display on while an app or the screen here is used (screen/display.ts), and what happens where the screen is locked (approvals/screen-lock.ts). */
-  const display = new DisplayKeeper({ start: (says) => startDisplayHelper(says), unlocked: (session, really) => screenLock.unlocked(session, really), log: (line) => console.error(line) });
+  let guideWatched = false;
+  const display = new DisplayKeeper({
+    start: async (says) => {
+      // While macOS's permission window is open no copy of MOSS Screen may run (screen/host.ts): it would be asked to quit.
+      const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
+      if (host !== undefined && !guideWatched) { guideWatched = true; host.watchGuide((open) => { if (open) display.stop(); }); }
+      return host?.guiding === true ? undefined : startDisplayHelper(says);
+    },
+    unlocked: (session, really) => screenLock.unlocked(session, really), log: (line) => console.error(line),
+  });
   const screenLock = new ScreenLock({ display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock });
   const appAccess = new AppAccess({
     ready: (q, who) => screenLock.ready(q.id, who),
