@@ -76,6 +76,10 @@ export type ToHost =
   | { op: "backup-hold"; on: boolean }
   /** Whether the once-only sentence was shown before; `mark` records that it is being shown now. */
   | { op: "notice"; mark?: boolean }
+  /** The names of the exported files that wait for a place in the panel `id` (none: nothing waits). */
+  | { op: "made-waiting"; id: string; names: string[] }
+  /** The ones that waited in a panel that is gone; `told`: the person has read it. */
+  | { op: "made-lost"; id: string; told?: boolean }
   // PDF only: the computer's own text recognition (host/read.ts): what it reads, the picture of one page (it comes as the bytes), and a Cancel.
   | { op: "read-about" }
   | { op: "read-page"; id: number; language?: string }

@@ -109,7 +109,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
       try {
         // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
-        return await sendOn(link, o.self(), relayParams(session, p), Math.floor(left));
+        return await sendOn(link, o.self(), relayParams(session, p), Math.floor(left), p.person);
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
@@ -156,10 +156,10 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
 
 /** One try of the person's message on a link: by the one door there (`session.send`, sessions/kept-there.ts), or by an older one's own request. The
  *  answer, a refusal and a lost answer are the same either way, and both together take no longer than `timeoutMs`. */
-async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number): Promise<{ seq: number }> {
+async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number, person?: true): Promise<{ seq: number }> {
   const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
   try {
-    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}) } }, { timeoutMs })).result;
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
   } catch (err) {
     if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
     const left = Math.floor(timeoutMs - (performance.now() - began));
@@ -236,7 +236,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       // Nothing was sent: the dial took the whole time.
       if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} couldn't be reached in time`));
       try {
-        return await sendOn(link, o.self(), params, left());
+        return await sendOn(link, o.self(), params, left(), p.person);
       } catch (e) {
         // The request went out and its answer didn't come: it may have landed, so never "asleep" (the draft would be sent again).
         if (mayHaveLanded(e)) throw notDeliveredOff(computer, e, { mayHaveLanded: true });
@@ -434,7 +434,7 @@ export function mountSessionDelivery(
 ): Unsubscribe {
   return transport.handle(SESSION_DELIVER, async (raw, from) => {
     if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
-    // Never the user's: a user's message comes only through `peer.session.send`, with its device's signature. The
+    // Never the user's: a user's message comes only as `session.send` through the one door, or as `peer.session.send`. The
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");

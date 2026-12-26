@@ -178,12 +178,15 @@ public struct ConversationScreen: View {
                 // more. From then on a bot's rows far from the screen stand as empty space of their own height (`BlockSight`).
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
-                        Button("Show earlier messages") {
+                        Button {
                             Task {
                                 await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
                                 await FrameClock.presented()
                                 keptPlace.settle()
                             }
+                        } label: {
+                            // One small line, and 44 points for the finger: only its own free space above and below takes the press too.
+                            Text("Show earlier messages").contentShape(.rect.inset(by: -15))
                         }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }

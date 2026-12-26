@@ -430,6 +430,7 @@ export class PairingService {
           throw err;
         }
       }
+      this.#o.registry.admits(p.peer!.record.id);
       admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer!.groupKey), p.t!));
     }
     p.ownConfirm = { pairSig: own(pairSig), ...(admit ? { admit } : {}) };
