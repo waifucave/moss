@@ -257,6 +257,12 @@
     "moss.shell.ui.skipForNow": "Skip for now",
     "moss.shell.named.leadHere": "Main agent on this environment",
     "moss.shell.named.leadOn": "Main agent on {here}",
-    "moss.shell.entry.agent-panel.title": "Agent"
+    "moss.shell.entry.agent-panel.title": "Agent",
+    "moss.shell.dynamic.firstSession": "First session",
+    "moss.shell.dynamic.now": "Now",
+    "moss.shell.dynamic.yesterday": "Yesterday",
+    "moss.shell.dynamic.daysAgo": "{days} days ago",
+    "moss.shell.dynamic.minutes": "{min} min",
+    "moss.shell.dynamic.hours": "{hours} h"
   }
 }

@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the search window finds, and in what order: pure, so 1,000 sessions are narrowed while the person types and a test can say how long it takes.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -98,12 +99,12 @@ const dayOf = (t: number): number => { const d = new Date(t); return new Date(d.
 /** When, in a word or two: as short as it can be said. */
 export function when(at: number, now: number): string {
   const min = Math.floor((now - at) / 60_000);
-  if (min < 1) return "Now";
-  if (min < 60) return `${min} min`;
+  if (min < 1) return windowText("moss.shell.dynamic.now");
+  if (min < 60) return windowText("moss.shell.dynamic.minutes", { min });
   const days = Math.round((dayOf(now) - dayOf(at)) / DAY);
-  if (days <= 0) return `${Math.floor(min / 60)} h`;
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days} days ago`;
+  if (days <= 0) return windowText("moss.shell.dynamic.hours", { hours: Math.floor(min / 60) });
+  if (days === 1) return windowText("moss.shell.dynamic.yesterday");
+  if (days < 7) return windowText("moss.shell.dynamic.daysAgo", { days });
   const d = new Date(at);
   return d.toLocaleDateString(windowLanguage(), { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }

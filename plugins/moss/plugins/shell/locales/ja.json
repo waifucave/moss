@@ -255,6 +255,12 @@
     "moss.shell.ui.skipForNow": "今はスキップ",
     "moss.shell.named.leadHere": "この環境のメインエージェント",
     "moss.shell.named.leadOn": "{here}のメインエージェント",
-    "moss.shell.entry.agent-panel.title": "エージェント"
+    "moss.shell.entry.agent-panel.title": "エージェント",
+    "moss.shell.dynamic.firstSession": "最初のセッション",
+    "moss.shell.dynamic.now": "今",
+    "moss.shell.dynamic.yesterday": "昨日",
+    "moss.shell.dynamic.daysAgo": "{days}日前",
+    "moss.shell.dynamic.minutes": "{min}分",
+    "moss.shell.dynamic.hours": "{hours}時間"
   }
 }
