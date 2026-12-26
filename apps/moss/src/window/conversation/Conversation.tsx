@@ -207,7 +207,8 @@ export function Conversation(props: { /** While the window is small: where the m
     let wake: ReturnType<typeof setTimeout> | undefined;
     let delay = 250;
     const readPage = async () => {
-      const newest = await bridge().conversation(id);
+      // The menu composer needs the pending question, but must not take the main window's live subscription.
+      const newest = await bridge().conversation(id, props.compact ? Number.MAX_SAFE_INTEGER : undefined);
       if (!live) return;
       const page = "waiting" in newest ? newest : await onToABubble(id, newest, () => live);
       if (page === undefined) return;
@@ -251,8 +252,9 @@ export function Conversation(props: { /** While the window is small: where the m
         const old = now.find((x) => x.id === m.id);
         if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
         // (Corrected, reacted to and taken back as well: the row stays the one it is.)
-        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReactions, x.replyTo, x.replied, x.replyOn]);
-        return m.from === "question" || stands(old) !== stands(m) ? now.map((x) => x.id === m.id ? { ...m, ...(x.key !== undefined ? { key: x.key } : {}), ...(x.live !== undefined ? { live: x.live } : {}) } : x) : now;
+        // A preview can arrive by itself, after the words and delivery mark. Replace the row's data
+        // without serializing image bytes or replaying its entrance animation.
+        return now.map((x) => x.id === m.id ? { ...m, key: x.key, live: x.live, sent: x.sent } : x);
       });
     };
     // A bot's bubbles are shown one after the other (bubblePace.ts). The person's own message, and one who reads further up, waits for none.
@@ -275,7 +277,7 @@ export function Conversation(props: { /** While the window is small: where the m
     });
     bridge().markRead(id);
     return () => { live = false; clearTimeout(wake); clearTimeout(next); showAll.current = () => undefined; off(); };
-  }, [id, rereads]);
+  }, [id, rereads, props.compact]);
   /** Said when a change above the reader is asked for; `stayInPlace` puts the scroll right once it is drawn. */
   const keepPlace = (): void => { keeps.current = true; };
   /** The message that was under the eye stays there (the browser's own anchoring is off here: the end is followed by hand). False when there was no place to keep. */
@@ -1069,6 +1071,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
+  const pending = useRef(new Map<string, { edited: boolean }>());
+  const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   /** How high the box stands: what a card in it grows from, and what the box goes back from. */
   const boxHigh = useRef(46), asked = useRef<string | undefined>(undefined);
@@ -1086,10 +1090,14 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   }, [props.card?.id]);
   // The draft is kept per bot in main (the same store the menu-bar panel uses): it outlives a reload of this
   // window's document, and switching bots puts that bot's own draft in the box, never another's words.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (draftBot.current !== props.bot.id) {
       draftBot.current = props.bot.id;
       typed.current = false;
+      setSending(pending.current.has(props.bot.id));
+      setWhy(undefined);
+      setDimmed(false);
+      props.leaving.current = 0;
       setText("");
     }
     let live = true;
@@ -1098,6 +1106,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   }, [props.bot.id]);
   const edit = (value: string) => {
     typed.current = true;
+    const receipt = pending.current.get(props.bot.id);
+    if (receipt) receipt.edited = true;
     setText(value);
     bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
@@ -1137,7 +1147,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     // Small, the window shows whoever has the screen for this bot, which can be an agent of its: that one's turn ends.
     const there = props.smallStop === undefined ? undefined : bridge().stopScreenWork;
     const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: "The turn could not be stopped. Press Stop again." }));
-    setWhy(r.ok ? undefined : r.why);
+    if (draftBot.current === props.bot.id) setWhy(r.ok ? undefined : r.why);
   };
   // The small window's Stop, at its top, is this one: a refusal shows here all the same.
   const { smallStop } = props;
@@ -1147,11 +1157,17 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     return () => { smallStop.current = undefined; };
   });
   const send = async (): Promise<void> => {
+    const bot = props.bot.id;
+    if (pending.current.has(bot)) return;
     if (receiving.current > 0) { setWhy("The attachment is still loading. Send again when it appears."); return; }
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
     // A refusal (the press check's, the engine's) keeps the words and the pictures here and says why; a call that fails outright says
     // so the same way, and pressing Send again is a new press.
+    // This is the receipt for one press, not the bot's turn. A new draft is editable throughout.
+    const receipt = { edited: false };
+    pending.current.set(bot, receipt);
+    setSending(true);
     props.leaving.current++;
     setWhy(undefined);
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
@@ -1160,15 +1176,18 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
+    pending.current.delete(bot);
+    if (r.ok && !receipt.edited) bridge().menuAction?.({ bot, draft: "", sent: text });
+    if (draftBot.current !== bot) return;
+    setSending(false);
     if (r.ok) {
       props.onAnswered?.();
       told.current = props.about?.name;
-      setText("");
+      if (!receipt.edited) { typed.current = true; setText(""); }
       // Another picture can arrive while this message is on its way.
       setImages((now) => now.filter((i) => !images.includes(i)));
       setFiles((now) => now.filter((f) => !files.includes(f)));
-      bridge().menuAction?.({ bot: props.bot.id, draft: "" });
-    } else { props.leaving.current--; if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
+    } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -1243,7 +1262,15 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
   }, [props.card === undefined, props.bot.id]);
-  const attach = async (): Promise<void> => take(await bridge().pickAttachments());
+  const attach = async (): Promise<void> => {
+    receiving.current++;
+    try {
+      const items = await bridge().pickAttachments();
+      if (draftBot.current !== props.bot.id) bridge().releaseAttachments(items.map(item => item.id));
+      else take(items);
+    } catch { if (draftBot.current === props.bot.id) setWhy("MOSS couldn’t attach that. Try again."); }
+    finally { receiving.current--; }
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
     if (e.key === "Escape" && turnLive && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -1349,7 +1376,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
-        <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
+        <button type="button" disabled={sending || holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
           {/* Return sends, and the button wears its sign. */}
           {props.compact ? <MossIcon name="arrow-up" size={16} /> : <ReturnSign size={22} />}
         </button>

@@ -1030,7 +1030,7 @@ function wireBridge(): void {
     if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
       if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
-      else drafts.delete(a.bot);
+      else if (a.sent === undefined || a.sent === drafts.get(a.bot)) drafts.delete(a.bot);
     }
     if (!fromPanel || menuPanel === undefined) return;
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
