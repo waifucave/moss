@@ -299,6 +299,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await scene("menu-session-more", 60_000, async () => shoot("menu-session-more", async () => { await dots(); await press("More", "[data-menu-item=more]"); await press("Nest under", "[data-menu-item=under]"); }));
 
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
+  if (ONLY.includes("whiteboard")) await scene("whiteboard", 180_000, async () => (await import("./whiteboard-scene")).whiteboardScene({ cdp, press, doc, shoot }));
   await scene("panel-start", 90_000, async () => { await press("the panel", panel); await sleep(1_200); await shoot("panel-start", end); });
   await scene("panel-browser", 90_000, async () => { await press("Browser", "[data-panel-option*=browser]"); await sleep(1_500); await shoot("panel-browser", end); });
   await scene("panel-tasks", 90_000, async () => {
