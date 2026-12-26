@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BlockContext } from "../block-context";
 import { type RenderProps, words } from "../components";
@@ -69,7 +70,7 @@ function Clock({ props }: RenderProps) {
 function Zone({ zone, at, fixed }: { zone: string; at: number; fixed: boolean }) {
   const format = useMemo(() => {
     try {
-      return new Intl.DateTimeFormat(undefined, { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset", weekday: "short", day: "numeric", month: "short" });
+      return new Intl.DateTimeFormat(windowLanguage(), { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset", weekday: "short", day: "numeric", month: "short" });
     } catch { return; }
   }, [zone]);
   return <div className={group}>
