@@ -2,10 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -167,7 +163,7 @@ internal fun PlacePage(title: String, nav: @Composable () -> Unit, actions: @Com
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(), title = { NameText(title, MossType.title, c.text) }, navigationIcon = { Box(Modifier.padding(start = 8.dp)) { nav() } }, actions = { actions(); Spacer(Modifier.width(8.dp)) },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent))
-    }, bottomBar = { foot?.let { Box(Modifier.imePadding().padding(bottom = LocalTabSpace.current)) { it() } } }) { pad -> body(pad) }
+    }, bottomBar = { foot?.let { Box(Modifier.then(if (LocalTabSpace.current == 0.dp) Modifier.navigationBarsPadding() else Modifier).imePadding().padding(bottom = LocalTabSpace.current)) { it() } } }) { pad -> body(pad) }
 }
 
 /** A page with nothing on it: one line, what will be there or what to do. */
@@ -245,8 +241,8 @@ internal fun agentsByBot(bots: List<Bot>, sessions: List<SessionRow>): List<Agen
 internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou
 /** So many of a bot's agents stand there at once, and all that still do something. */
 internal const val AGENTS_FIRST = 3
-internal fun shownAgents(all: List<SessionRow>, whole: Boolean): List<SessionRow> =
-    if (whole || all.size <= AGENTS_FIRST + 1) all else all.filterIndexed { i, row -> i < AGENTS_FIRST || row.stillGoing }
+internal fun shownAgents(all: List<SessionRow>, whole: Boolean, first: Int = AGENTS_FIRST): List<SessionRow> =
+    if (whole || all.size <= first + 1) all else all.filterIndexed { i, row -> i < first || row.stillGoing }
 
 @Composable
 internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String, draftStore: HostDraftStore, nav: @Composable () -> Unit) {
@@ -269,64 +265,33 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
             all == null -> Loading { }
             all.isEmpty() -> EmptyPage("When a bot hands work to a coding agent, you can follow it here.")
             else -> {
-                val places = all.flatMap { it.agents }.map { it.computer }.distinct().size > 1
                 val list = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }.testTag("agents"), list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(all, key = { it.bot.id }) { group ->
-                        val shown = shownAgents(group.agents, group.bot.id in whole)
-                        RowsCard(Modifier.testTag("agents-" + group.bot.id)) {
-                            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp) }
-                                Spacer(Modifier.width(12.dp))
-                                NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
+                BoxWithConstraints {
+                    // Two blocks stand beside each other where there is room; two rows of a bot's agents are there at once, three where one stands alone.
+                    val beside = if (maxWidth - 40.dp >= 520.dp) 2 else 1
+                    LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }.testTag("agents"), list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                        items(all, key = { it.bot.id }) { group ->
+                            val shown = shownAgents(group.agents, group.bot.id in whole, if (beside == 2) 4 else AGENTS_FIRST)
+                            Column(Modifier.testTag("agents-" + group.bot.id), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+                                    BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
+                                }
+                                for (line in shown.chunked(beside)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    for (row in line) SessionBlock(row.id, AgentLook.of(row.backend).name, null, Modifier.weight(1f), given = row) {
+                                        opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore); true
+                                    }
+                                    repeat(beside - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                                val more = group.agents.size - shown.size
+                                if (more > 0) Text("Show $more more", style = MossType.line, color = c.quiet, modifier = Modifier.clickable(role = Role.Button) { whole = whole + group.bot.id }.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 14.dp).testTag("agents-more"))
                             }
-                            shown.forEachIndexed { i, row ->
-                                if (i > 0) RowLine(58.dp)
-                                AgentLine(row, places) { opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore) }
-                            }
-                            val more = group.agents.size - shown.size
-                            if (more > 0) {
-                                RowLine(58.dp)
-                                Text("Show $more more", style = MossType.line, color = c.quiet, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { whole = whole + group.bot.id }.heightIn(min = 48.dp).padding(start = 58.dp, top = 14.dp).testTag("agents-more"))
-                            } else Spacer(Modifier.height(6.dp))
                         }
                     }
                 }
             }
         }
     }
-    opened?.let { model ->
-        androidx.compose.ui.window.Dialog({ opened = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            LaunchedEffect(model) { model.run() }
-            ConversationScreen(model, cards, onBack = { opened = null })
-        }
-    }
-}
-
-@Composable
-private fun AgentLine(row: SessionRow, places: Boolean, open: () -> Unit) {
-    val c = MossTheme.colors
-    val look = AgentLook.of(row.backend)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("agent-" + row.id), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { AgentMark(row.backend, 24.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadingText(row.title ?: look.name, MossType.chat, c.text, maxLines = 2)
-            FadingText(listOfNotNull(look.name, row.computer.takeIf { places }).joinToString(" · "), MossType.footnote, c.quiet)
-        }
-        row.word?.let { word ->
-            Spacer(Modifier.width(10.dp))
-            val dot = when (row.badge) { SessionBadge.running, SessionBadge.waiting -> LIVE; SessionBadge.needsYou -> c.waiting; SessionBadge.failed -> c.destructive; else -> null }
-            if (dot != null) { BreathingDot(dot, row.badge == SessionBadge.running); Spacer(Modifier.width(6.dp)) }
-            Text(word, style = MossType.footnote, color = if (dot == null) c.quiet else c.text)
-        }
-    }
-}
-
-@Composable
-private fun BreathingDot(colour: Color, breathes: Boolean) {
-    val still = LocalStill.current || animationsOff()
-    val a = remember { Animatable(1f) }
-    if (breathes && !still) LaunchedEffect(Unit) { a.animateTo(0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse)) }
-    Box(Modifier.size(8.dp).graphicsLayer { alpha = a.value }.background(colour, CircleShape))
+    LinkedSession(opened, cards) { opened = null }
 }

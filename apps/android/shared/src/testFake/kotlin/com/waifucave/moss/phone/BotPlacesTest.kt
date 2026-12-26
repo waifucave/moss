@@ -145,10 +145,11 @@ class BotPlacesTest {
 
     @Test fun theLibrarysNewestAreSquaresAndWhatIsNarrowedToRows() {
         val files = (1..9).map { LibraryItem("f$it", "File $it", if (it % 3 == 0) "picture" else "document", 100L - it, on = "Studio", of = if (it < 5) "Alpha" else "Luna") }
-        assertEquals(6 to 3, libraryParts(files, null, null, false).let { it.first.size to it.second.size })
-        assertEquals(0 to 4, libraryParts(files, null, "Alpha", false).let { it.first.size to it.second.size })
-        assertEquals("pictures alone are all squares", 3 to 0, libraryParts(files, LibraryKind.Pictures, null, false).let { it.first.size to it.second.size })
-        assertEquals(0 to 9, libraryParts(files, null, null, true).let { it.first.size to it.second.size })
+        assertEquals("two full rows", 6 to 3, libraryParts(files, LibraryKind.All, false, 3).let { it.first.size to it.second.size })
+        assertEquals(8 to 1, libraryParts(files, LibraryKind.All, false, 4).let { it.first.size to it.second.size })
+        assertEquals("pictures alone are all squares", 9 to 0, libraryParts(files, LibraryKind.Pictures, true, 3).let { it.first.size to it.second.size })
+        assertEquals(0 to 9, libraryParts(files, LibraryKind.Documents, true, 3).let { it.first.size to it.second.size })
+        assertEquals(listOf(3, 3, 5), listOf(320f, 373f, 650f).map(::libraryColumns))
     }
 
     @Test fun picturesFilesAndLinksOfWhatWasSaid() {
