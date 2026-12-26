@@ -365,10 +365,21 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const sid = readAgentRecord(w.mossHome, sessionId)!.agentSessionId!;
     const said = () => [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
     expect(said()).toContain(`[Image #1: ${path}]`);
+    // It sees it at once, too.
+    expect(said()).toContain('"type":"image"');
     // And opens it there with its own tool.
     await w.host.sendUser(sessionId, { text: `CALL Read ${JSON.stringify({ file_path: path })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ends() === 3, "the picture read");
     expect([said().includes('"type":"image"'), said().includes('"is_error":true')]).toEqual([true, false]);
+    // Sent while it works: told where that one lies.
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const second = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: png }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: `CALL Bash ${JSON.stringify({ command: "sleep 2", description: "Wait" })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "driver" && r.event.type === "agent_tool_call" && r.event.title === "sleep 2"), "the command to run");
+    await w.host.sendUser(sessionId, { text: "And [Image #2]?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), images: [{ n: 2, path: second }] });
+    await waitFor(() => said().includes(`[Image #2: ${second}]`), "the second picture");
+    await waitFor(() => ends() === 4 && w.host.get(sessionId)?.status === "idle", "the turn's end");
+    expect(w.host.history(sessionId).filter((r) => r.type === "turn_started").length).toBe(4);
   });
 
   test("a copy of a session goes on from a saved conversation of its own; the first one's stays as it was", async () => {
