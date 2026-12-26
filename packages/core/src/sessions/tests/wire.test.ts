@@ -8,6 +8,7 @@ import { MossSessionEvent, SessionEvent, UserMessageEvent, UserMessageStamp } fr
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionRecord } from "../../contracts/session-host";
+import { crashNoticeText } from "../../plugin-host/crash-notice";
 import { DurableSessionHost } from "../durable-host";
 import { projectRecord, projectRecords, WIRE_EVENT_TYPES } from "../wire";
 
@@ -209,6 +210,10 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
       { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
+    // A plugin a bot built that stands still after a crash is a tool of the person's that is gone: they read that, the bot also where its log is.
+    const stopped = record({ from: "notice", label: "Plugin stopped", text: crashNoticeText("Weather", "weather", "it crashed 3 times", true) });
+    expect(projectRecord(stopped, { kind: "bot" })).toMatchObject({ type: "note", text: "Weather stopped: it crashed 3 times." });
+    expect(projectRecord(stopped, { kind: "bot", botsOwn: true })?.text).toContain("PluginStatus weather has the log.");
     // What the person answered about an app they know themselves: no conversation says it.
     for (const kind of ["bot", "coding"] as const) expect(projectRecord(record({ from: "notice", label: "App access", text: "The person lets you use Notes." }), { kind })).toBeUndefined();
     const refused: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The person declined it." } };
