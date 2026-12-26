@@ -2,7 +2,14 @@ package com.waifucave.moss.code.android
 
 import android.util.Log
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isEnabled
@@ -12,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
@@ -70,6 +78,56 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
 class CodeEndToEndTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "CodeE2E"
+
+    /** In the app's own screen: an answer is held and asked about in a side chat, which carries its words over the question and is answered; the
+     *  session it stands beside has nothing of it. [cannot]: a session whose agent can't hold one. */
+    private suspend fun asksBeside(ctx: android.content.Context, client: EngineClient, like: SessionRow, cannot: String) {
+        suspend fun row(id: String) = runCatching { client.sessions().firstOrNull { it.id == id } }.getOrNull()
+        suspend fun said(id: String) = runCatching { client.history(id, null, 60).messages }.getOrDefault(emptyList()).filter { it.role == MessageRole.user || it.role == MessageRole.agent }
+        suspend fun answered(id: String) = said(id).any { it.role == MessageRole.agent } && row(id)?.status == SessionStatus.idle
+        fun there(what: SemanticsMatcher) = compose.waitUntil(60_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+
+        val id = client.startSession(StartRequest("moss-code", like.computer, requireNotNull(like.root)))
+        client.organizeSession(id, SessionEdit.Title("Asked beside"))
+        client.send(id, "Which file first?", java.util.UUID.randomUUID().toString())
+        eventually("the answer to ask about") { answered(id) && row(id)?.title == "Asked beside" }
+        val before = said(id)
+        val answer = before.last { it.role == MessageRole.agent }
+
+        ActivityScenario.launch<MainActivity>(android.content.Intent(ctx, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)).use {
+            val mine = hasContentDescription("Asked beside.", substring = true)
+            there(mine)
+            compose.onAllNodes(mine)[0].performClick()
+            // What can be done beside the session is known a moment after its words are there; the marks under the answer show then.
+            there(hasTestTag("branch-answer"))
+            compose.onNodeWithTag("transcript-" + answer.id, useUnmergedTree = true).performTouchInput { longClick() }
+            there(hasText(SideAsk.ABOUT))
+            compose.onNodeWithText(SideAsk.ABOUT).performClick()
+            there(hasTestTag("side-ask-about"))
+            compose.onNodeWithTag("side-ask-field").performTextInput("Why that one?")
+            compose.onNodeWithTag("side-ask-send").performClick()
+            eventually("the side chat in the list") { client.sessions().any { it.sideOf == id } }
+            // The chat takes the page's place, with the question in it.
+            there(hasContentDescription("Why that one?", substring = true) and hasContentDescription(answer.text, substring = true))
+        }
+        val chat = client.sessions().single { it.sideOf == id }.id
+        eventually("its answer") { answered(chat) }
+        assertEquals(listOf("\u201c${answer.text}\u201d\n\nWhy that one?", "Coding reply"), said(chat).map { it.text })
+        assertEquals("the session has nothing of it", before.map { it.id }, said(id).map { it.id })
+        Log.i(TAG, "a side chat was begun about a held answer, its words quoted, and answered; the session has nothing of it")
+
+        val name = client.backends(like.computer).first { it.id == "fake-agent" }.also { assertFalse(it.sideChats) }.name
+        val other = ConversationModel(ConversationModel.Source.OfSession(row(cannot)!!), client).also { it.opensSessions = true; it.load(); it.loadComposer() }
+        eventually("what the agent can do") { other.commands.any { it.name == "btw" } }
+        assertFalse(other.asksBeside)
+        assertEquals(SideAsk.off(name), other.commands.first { it.name == "btw" }.off)
+        val refused = SideAskModel(cannot, null, client)
+        refused.draft = "Why that one?"
+        assertNull(refused.send())
+        assertEquals("the engine's own words, and the question stays", "$name can't hold a side chat." to "Why that one?", refused.note to refused.draft)
+        assertTrue(client.sessions().none { it.sideOf == cannot })
+        Log.i(TAG, "a side chat was refused for an agent that can't hold one")
+    }
 
     @Test
     fun pairsListsSessionsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
@@ -197,6 +255,7 @@ class CodeEndToEndTest {
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             scenario.close()
             Log.i(TAG, "the app's screen shows the session, and no extra reached the engine")
+            asksBeside(ctx, client, coding, cannot = levelSession)
 
             Runner.text("/restart")
             eventually("the sessions again after the restart", 180_000) {
