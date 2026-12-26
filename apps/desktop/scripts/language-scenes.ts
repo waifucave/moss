@@ -11,12 +11,12 @@ export async function languageScenes(o: {
   restore(): Promise<void>;
 }): Promise<void> {
   const account = () => o.press("account menu", ".cl-sidebar__account");
+  await account();
   for (const [lang, settings, change, session] of [
     ["en-US", "Settings", "Change", "New session"],
     ["en", "Settings", "Change", "New session"],
     ["ja", "設定", "変更", "新しいセッション"],
   ] as const) {
-    await account();
     await o.press("language menu", "[data-menu-item=language]");
     await o.press("language choice", `.cl-languages__option[lang="${lang}"]`);
     await o.ready(`html[lang="${lang}"] .cl-settings__button`, change);
@@ -30,9 +30,11 @@ export async function languageScenes(o: {
     await o.press("close settings", ".cl-settings__close");
     await o.ready(".cl-sidebar__action", session);
     await o.shoot(`${lang}-session`, undefined, ["light"]);
-    await account();
-    await o.ready("[data-menu-item=settings]", settings);
-    await o.shoot(`${lang}-menu`, undefined, ["light"]);
-    await o.escape();
+    // Keep this menu open. Its Language item starts the next pass.
+    await o.shoot(`${lang}-menu`, async () => {
+      await account();
+      await o.ready("[data-menu-item=settings]", settings);
+    }, ["light"]);
   }
+  await o.escape();
 }
