@@ -227,6 +227,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
+  #unasked: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
   readonly #opensOn: (() => OpensOn) | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
@@ -387,6 +388,8 @@ export class MossApprovalBroker implements ApprovalBroker {
    *  ended. Returns the card's id, or undefined once the broker is closed. */
   raiseHeld(req: ApprovalRequest, settled: (d: ApprovalDecision) => void): string | undefined {
     if (this.#closed) return undefined;
+    // An app's own question ("Allow it to use this app?") from a turn the bot began by itself: no answer yet, and the bot asks in words.
+    if ((req as MossApprovalRequest).access !== undefined && req.session !== undefined && this.#unasked?.(req.session) === true) return undefined;
     let id: string | undefined;
     void this.#showCard(req, undefined, (cardId) => { id = cardId; }, true).then(settled);
     return id;
@@ -466,6 +469,12 @@ export class MossApprovalBroker implements ApprovalBroker {
     return () => { if (this.#isPrivate === fn) this.#isPrivate = undefined; };
   }
 
+  /** The sessions whose running turn the bot began by itself (`bots/unasked.ts`): judged as at ask if risky at most, and with no card. */
+  setUnasked(fn: (id: string) => boolean): () => void {
+    this.#unasked = fn;
+    return () => { if (this.#unasked === fn) this.#unasked = undefined; };
+  }
+
   /** The card in words (`Card.say`), from the request it is raised for. */
   #sayOf(req: MossApprovalRequest, card: Omit<Card, "hash">): NonNullable<Card["say"]> {
     let name: Text | undefined;
@@ -505,7 +514,13 @@ export class MossApprovalBroker implements ApprovalBroker {
     try { this.#store?.save(stored); } catch { this.#log("[approvals] saving a rule failed; it holds until the daemon restarts"); }
   }
 
-  async #decide(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+  #decide(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+    if (req.session === undefined || this.#unasked?.(req.session) !== true) return this.#decideAt(req);
+    const level = req.level ?? strictestLevel(req.computers.map((c) => this.#levels(c))) ?? DEFAULT_LEVEL;
+    return this.#decideAt(level === "automatic" ? { ...req, level: "ask-risky" } : req).then((d) => d ?? { allowed: false, by: "unasked" });
+  }
+
+  async #decideAt(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
     if (bindsOutsideRequest(req)) return { allowed: false, by: "unbound" }; // rule 9: the level and the card name one computer
     if (ALWAYS_CARD_KINDS.includes(req.kind)) return undefined; // rule 1
     const bound = req.binds !== undefined || req.boundCard !== undefined;

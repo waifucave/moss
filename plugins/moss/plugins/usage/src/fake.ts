@@ -18,6 +18,7 @@ function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
     case "bot": return row.bot ?? "-";
     case "computer": return row.computer;
     case "session": return row.session ?? "-";
+    case "kind": return row.kind ?? "-";
     case "day": return ownDay(row.at, timeZone);
   }
 }

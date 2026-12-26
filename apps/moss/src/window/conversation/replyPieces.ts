@@ -1,5 +1,5 @@
 // A bot's reply cut into its pieces, in the order it was written: it reads like someone texting. Every paragraph stands in a
-// bubble of its own, and each component (choices, links, photos, a map, a session) on its own between them, on the
+// bubble of its own, and each component (links, photos, a map, a session) on its own between them, on the
 // conversation's ground. What belongs together stays in one bubble: a heading with what follows it; a list with the
 // paragraph that introduces it; a quote. A table and code stand in a bubble of their own with a rim, below the words that lead to them;
 // code in a list's item too: the list goes on in the next bubble. A rule between bubbles isn't drawn: the gap is one. A block that isn't a
@@ -91,8 +91,25 @@ const rim = (): Node => ({ type: "element", tagName: "div", properties: { classN
 /** Whether a block stands in the bubble of the block before it. */
 const joins = (before: Kind, kind: Kind): boolean => before === "heading" || kind === "rich" && (before === "paragraph" || before === "rich") || kind === "quote" && before === "quote";
 
+/** A line of its own stays one, as someone texting breaks it: Markdown reads a single line break in a paragraph as a space. A formula and code keep
+ *  their own; a break Markdown makes itself has its line's end after it, which isn't a second one. */
+function keepLines(n: Node, inside = false): void {
+  const kids = n.children;
+  if (kids === undefined || n.tagName === "code" || n.tagName === "pre" || n.properties?.["data-formula"] !== undefined) return;
+  const words = inside || n.tagName === "p";
+  n.children = kids.flatMap((c, i): Node[] => {
+    if (c.type !== "text") { keepLines(c, words); return [c]; }
+    // (Between an item's blocks a line's end is only the source's.)
+    if (!words && (n.tagName !== "li" || blank(c)) || !c.value!.includes("\n")) return [c];
+    const lines = c.value!.split("\n");
+    if (kids[i - 1]?.tagName === "br" && lines[0] === "") lines.shift();
+    return lines.flatMap((line, k): Node[] => [...(k === 0 ? [] : [{ type: "element", tagName: "br", properties: {}, children: [] }]), ...(line === "" ? [] : [{ type: "text", value: line }])]);
+  });
+}
+
 export function replyPieces() {
   return (root: Node): void => {
+    keepLines(root);
     const out: Node[] = [];
     let text: Node[] = [];
     let before: Kind | undefined;
