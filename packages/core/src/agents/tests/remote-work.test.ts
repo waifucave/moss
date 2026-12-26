@@ -141,9 +141,9 @@ describe("a session whose agent runs on another environment", () => {
     const s = await away();
     const there = s.p.b.host as unknown as DurableSessionHost;
     let stopped = 0;
-    there.taskStarted(s.id, "bash_1", { title: "bun dev", kind: "command", stop: () => { stopped++; there.taskEnded(s.id, "bash_1"); }, read: () => "ready\n" });
-    expect(await s.ask("session.tasks")).toMatchObject({ running: 1, finished: 0, tasks: [{ id: "bash_1", title: "bun dev", state: "running", canStop: true }] });
-    expect(await s.ask("session.taskOutput", { task: "bash_1" })).toEqual({ text: "ready\n", cut: false });
+    there.taskStarted(s.id, "bash_1", { title: "bun dev", kind: "command", step: "call-1", command: "bun run dev", stop: () => { stopped++; there.taskEnded(s.id, "bash_1"); }, read: () => "ready\n" });
+    expect(await s.ask("session.tasks")).toMatchObject({ running: 1, finished: 0, tasks: [{ id: "bash_1", title: "bun dev", state: "running", canStop: true, step: "call-1" }] });
+    expect(await s.ask("session.taskOutput", { task: "bash_1" })).toEqual({ text: "ready\n", cut: false, command: "bun run dev" });
     expect(await s.ask("session.stopTask", { task: "bash_1" })).toEqual({ stopped: 1 });
     expect([stopped, (await s.ask("session.tasks")).finished]).toEqual([1, 1]);
     await s.ask("session.clearTasks");
