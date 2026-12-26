@@ -148,9 +148,6 @@ reach, because it needs something that isn't in a test run.
 - **Clearing an unchecked folder from the apps** (the person-facing gap): a Windows folder another computer's command left
   unchecked is cleared only from the person's terminal today (`moss device folders clear <folder>`); the notice in the
   apps says what happened but has no button for it.
-- **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
-  sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
-  (on the holder, run as the person there) is not built. One backlog item for both.
 
 ## A known limit: a folder a bot's shell makes in `scratch/`
 
