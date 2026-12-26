@@ -8,7 +8,8 @@ import type { Cdp } from "./cdp";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Types a digit about every 90 ms, now and then a face, and a letter put together from an accent and its key; `stop` gives all that was typed. */
+/** Types a digit about every 90 ms, now and then a face, a letter put together from an accent and its key, one taken back again and a step to the left and
+ *  back; `stop` gives all that was typed. */
 export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
   const page = cdp.mainPage();
   if (page === undefined) throw new Error("the window has no page to type in");
@@ -27,6 +28,15 @@ export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
         await cdp.send("Input.insertText", { text: "🙂" }, page);
         typed += "🙂";
         await sleep(80);
+      }
+      if (n % 10 === 7) {
+        // Each counts, and once: a letter and Backspace; to the left and to the right again.
+        await key(8);
+        typed = typed.slice(0, -1);
+        for (const [k, code] of [["Backspace", 8], ["ArrowLeft", 37], ["ArrowRight", 39]] as const) {
+          for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, page);
+          await sleep(40);
+        }
       }
       if (n % 10 === 9) {
         await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, page);

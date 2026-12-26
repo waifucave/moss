@@ -219,7 +219,7 @@ function checkMarks(s: Ctx, where: string, marks: MarkRow[]): string {
 
 /** The plugins switched on later while somebody types, each with a line in the status bar, are put in and switched off again first: the window loads anew for a
  *  layer it doesn't know, and one that loads while a plugin is off doesn't know that one's. No card of theirs comes then, to take the keyboard from the person. */
-const TYPED_LINES = ["acceptance-line-typed", "acceptance-line-box"] as const;
+const TYPED_LINES = ["acceptance-line-typed", "acceptance-line-box", "acceptance-line-search", "acceptance-line-sent"] as const;
 
 /** What a box has: its words, the selection, whether it has the focus, and the files attached (`remove`: the buttons that take one away). */
 const boxHas = (field: string, remove: string) => `(() => { const f = document.querySelector(${JSON.stringify(field)}); return JSON.stringify([f?.value, f?.selectionStart, f?.selectionEnd, document.activeElement === f, [...document.querySelectorAll(${JSON.stringify(remove)})].map((b) => b.getAttribute("aria-label"))]); })()`;
@@ -268,6 +268,15 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
       if (typeof h === "number") tallest = Math.max(tallest, h);
     }
   })();
+  // The new page draws its box slowly, whenever words come from the old one: what is typed just then was lost, on a fast machine now and then only.
+  let slowed = false;
+  const slow = (async () => {
+    for (; !over && !slowed; await sleep(20)) for (const d of await s.cdp.documents().catch(() => [])) {
+      if (d.session === old) continue;
+      slowed ||= await s.cdp.evaluate(d.session, `(() => { if (globalThis.__mossLeaving !== undefined || document.querySelector(${JSON.stringify(field)}) === null) return false;
+        document.addEventListener("input", (e) => { if (!e.isTrusted) for (const t = performance.now(); performance.now() - t < 60;); }, true); return true; })()`).catch(() => false) === true;
+    }
+  })();
   await sleep(800);
   await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
   await s.x.until(`a window that loaded anew for ${line}`, 60_000, async () => {
@@ -278,7 +287,7 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   await sleep(1_000);
   const typed = await typist.stop();
   over = true;
-  await bar;
+  await Promise.all([bar, slow]);
   if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
   const at = from + typed.length;
   return { typed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
@@ -332,6 +341,62 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
   await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
   return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file`;
+}
+
+/** A window that is to load anew waits while somebody types, so all in it works on: the search keeps its words, a letter half put together is finished, Return
+ *  sends the message whole and once. */
+async function waitsForTyping(s: Ctx, session: string): Promise<string> {
+  const BOX = ".cl-composer textarea", FIND = ".cl-search__field", log = () => readFileSync(s.apps[0]!.log, "utf8");
+  const text = (t: string, d: Doc) => d.session().then((to) => s.cdp.send("Input.insertText", { text: t }, to));
+  const press = async (key: string, code: number, d: Doc) => { for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }, await d.session()); };
+  const on = (line: string) => s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
+  /** The same document stands, three seconds after a plugin was switched on that the window would load anew for, and it says what for. */
+  const stands = async (d: Doc, was: string, line: string, what: string) => {
+    await sleep(3_000);
+    if ((await d.session()) !== was || !log().includes(`is being typed in: ${line} is placed once it lets go`)) s.x.fail(`the window loaded anew ${what}, or never had a reason to`);
+  };
+  const anew = (line: string, was: string) => s.x.until(`the window that loaded anew for ${line} once nobody typed`, 40_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="${line}"]`) === undefined) return undefined;
+    const d = await anyDoc(s, BOX);
+    return d !== undefined && (await d.session()) !== was ? d : undefined;
+  }, 300);
+  let page = await waitDoc(s, "the session's message box", BOX, 30_000);
+  let was = await page.session();
+  // The search.
+  await page.click(".cl-sidebar__action", "Search");
+  await page.waitFor("the search", `document.querySelector(${JSON.stringify(FIND)}) !== null`, 10_000);
+  await page.click(FIND);
+  await text("find ", page);
+  await on("acceptance-line-search");
+  await text("me", page);
+  await stands(page, was, "acceptance-line-search", "while somebody typed in the search");
+  await page.waitFor("the search with all its words", `document.querySelector(${JSON.stringify(FIND)})?.value === "find me"`, 5_000);
+  await press("Escape", 27, page);
+  await page.waitFor("the search closed by Escape", `document.querySelector(${JSON.stringify(FIND)}) === null`, 5_000).catch((e: unknown) => { if (log().includes("loads again")) return; throw e; });
+  page = await anew("acceptance-line-search", was);
+  was = await page.session();
+  // A message, begun with an accent that waits for its letter.
+  const WORDS = "é whole message, written while the window waits";
+  await page.click(BOX);
+  await page.eval("(() => { addEventListener('compositionstart', () => { window.__half = true; }, true); return true; })()");
+  await s.cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, was).catch(() => undefined);
+  await sleep(200);
+  const half = await page.eval<boolean>("window.__half === true");
+  if (!half) await text("é", page);
+  await on("acceptance-line-sent");
+  if (half) { await stands(page, was, "acceptance-line-sent", "in the middle of a letter"); await text("é", page); }
+  for (const w of WORDS.slice(1).match(/.{1,4}/g)!) { await text(w, page); await sleep(150); }
+  await press("Enter", 13, page);
+  const sent = async () => (await s.c.request<{ events: { type: string; text?: string }[] }>("session.history", { id: session, limit: 200 })).events.filter((e) => e.type === "user_message" && (e.text ?? "").includes("written while")).map((e) => e.text);
+  await s.x.until("the message Return sent", 30_000, async () => ((await sent()).length > 0 ? true : undefined), 300);
+  if (!log().includes("is being typed in: acceptance-line-sent")) s.x.fail("the window didn't wait while the message was written");
+  page = await anew("acceptance-line-sent", was);
+  await sleep(1_500);
+  const all = await sent(), left = await page.eval<string>(`document.querySelector(${JSON.stringify(BOX)}).value`);
+  if (all.length !== 1 || all[0] !== WORDS || left !== "") s.x.fail(`Return sent ${JSON.stringify(all)}, and the box has ${JSON.stringify(left)}`);
+  for (const line of ["acceptance-line-search", "acceptance-line-sent"]) await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
+  await s.x.until("the session without the lines", 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="acceptance-line-sent"]`)) === undefined ? true : undefined, 400);
+  return `the window waited with loading anew while the search and a message were typed: the search kept its words, ${half ? "an accent was finished to its letter, " : "(no accent could be left half made here) "}and Return sent the message whole and once`;
 }
 
 async function startRow(s: Ctx): Promise<string> {
@@ -448,7 +513,7 @@ async function sessionRow(s: Ctx): Promise<string> {
   const recent = await c.request<{ backend?: string; model?: string; effort?: string; roots: { root: string }[] }>("agent.recent", {});
   if (recent.backend !== "moss-code" || recent.model !== wantModel.id || (wantEffort !== undefined && recent.effort !== wantEffort) || recent.roots[0]?.root !== `home/${computer}/canvas-work`) x.fail(`agent.recent doesn't offer the start: ${JSON.stringify(recent)}`);
   if (JSON.stringify(recent).includes(x.userHome)) x.fail("agent.recent carries an absolute path");
-  const box = await messageBoxKeeps(s);
+  const box = `${await messageBoxKeeps(s)}; ${await waitsForTyping(s, made.id)}`;
   return `${box}; the page's Start (model ${wantModel.id}, effort ${wantEffort ?? "none"}, a recent-folder token, a first message) started ${made.id} on ${detail.model} at ${detail.effort ?? "no effort"} in canvas-work; the window opened its tab; the first message arrived as the user's (${history.type}); agent.recent: ${recent.backend} ${recent.model} ${recent.effort ?? ""}, folders ${recent.roots.length}`;
 }
 
