@@ -2,6 +2,7 @@
 // drawn output is the one the script drew from them and every supplied file is the kit's own (outputs.json's hashes,
 // so a file edited by hand or a source changed without a run fails here), each container holds the sizes its
 // platform wants, and every place that wears the mark names a file that is there.
+import { Resvg } from "@resvg/resvg-js";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +51,27 @@ describe("the sources", () => {
       // The tile: a full-canvas rect in one of the gem's tile colours, seams included.
       expect(svg.match(/<rect[^>]*fill="(#[0-9A-Fa-f]{6})"/g)!.length).toBeGreaterThan(0);
       for (const colour of svg.match(/#[0-9A-Fa-f]{6}/g)!) expect([s, colours.includes(colour.toUpperCase())]).toEqual([s, true]);
+    }
+  });
+
+  test("the ball and gem leave 14% of the tile on each side, including the small faces", () => {
+    const family = join(REPO, "assets/brand/moss/family");
+    const masters = [
+      ...APP_ICONS.map((name) => sourcePath(`app-icon/${name}.svg`)),
+      ...Array.from({ length: 6 }, (_, index) =>
+        ["", "-dark", "-small"].map((suffix) => join(family, `icon-${index + 1}${suffix}.svg`))).flat(),
+    ];
+    for (const file of masters) {
+      const { pixels, width } = new Resvg(readFileSync(file), { fitTo: { mode: "width", value: 256 }, font: { loadSystemFonts: false } }).render();
+      let left = width, right = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i]! - pixels[i + 2]! < 36) continue; // Gold, excluding paper, ink and seams.
+        const x = (i / 4) % width;
+        left = Math.min(left, x);
+        right = Math.max(right, x + 1);
+      }
+      // The seam takes a few pixels off the gem's left point.
+      for (const margin of [left, width - right]) expect(Math.abs(margin / width - 0.14), rel(file)).toBeLessThan(0.015);
     }
   });
 
