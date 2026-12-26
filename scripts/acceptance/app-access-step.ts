@@ -142,6 +142,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
 
   // On Windows by its program's name: this run has a home of its own, and Windows then lists almost none of the Start menu, where the name is.
   const browse = `await cua.getApp("${process.platform === "win32" ? "chrome" : "Google Chrome"}"); nodeRepl.write("OPENED");`;
+  if (process.platform === "win32") { await answer(browse, "refuse").catch(() => undefined); console.error(`PROBE ${await windowsDriverTimes(ctx.home, "chrome")}`); await ctx.rpc.request("settings.set", { computer: (await rows()).computer, id: "opensky:chrome.exe", value: "ask" }).catch((e) => console.error(`PROBE ${e}`)); }
   const refused = await answer(browse, "refuse");
   // A Mac where MOSS Screen can't look at apps: it isn't in a run from source, or has none of macOS's permissions. Then the app can't be asked for yet, and the
   // one card says what the person can do instead. A Mac where it can goes on below.
