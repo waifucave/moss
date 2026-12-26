@@ -5,7 +5,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
@@ -904,6 +904,15 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
     expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
+  });
+
+  test("where this environment's level has no sandbox, a coding session and a subagent need none set up; at the other levels both say it is missing", async () => {
+    let open = true;
+    const deps = { home: tmpdir(), defaultModel: () => MODEL, sandboxReady: () => false, openHere: () => open };
+    const both = [new MossCodeBackend({ ...deps, clock: { now: () => 0 } as never } as never), inProcessAgentBackend({ ...deps, spawn, pauseGateFor: () => ({ mayAct: () => true }) })];
+    expect(await Promise.all(both.map(async (b) => (await b.detect()).installed))).toEqual([true, true]);
+    open = false;
+    expect(await Promise.all(both.map(async (b) => { const d = await b.detect(); return [d.installed, d.reason !== undefined]; }))).toEqual([[false, true], [false, true]]);
   });
 
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {

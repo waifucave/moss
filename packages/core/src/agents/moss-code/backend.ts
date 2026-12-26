@@ -205,6 +205,9 @@ export interface MossCodeDeps {
   /** Whether the embedded runtime's sandbox can run here (`inProcessSandboxReady`); on Windows, whether MOSS's fence is
    *  set up (the daemon's); a test seam. */
   sandboxReady?: () => boolean;
+  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): a session here then needs none set up. One held to a lower level of its own still
+   *  runs no command without it: the fence, or the runtime, refuses each one and says why. */
+  openHere?: () => boolean;
   /** Lane WS8, Windows: MOSS's fenced Bash and PowerShell for a session (`agentShellTools`), served under their plain
    *  names in place of the runtime's own, which has no Windows sandbox. Given, the runtime's `Bash` and `PowerShell` are
    *  left out of the session's tools. */
@@ -376,7 +379,7 @@ export class MossCodeBackend implements AgentBackend {
   async detect(): Promise<AgentDetection> {
     // Part of the daemon, at the SDK's version; its sandbox is the embedded runtime's, which every in-process session
     // runs in, and which only macOS has for now.
-    if (!(this.#deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
+    if (this.#deps.openHere?.() !== true && !(this.#deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 

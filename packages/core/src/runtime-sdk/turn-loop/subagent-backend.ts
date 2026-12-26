@@ -99,6 +99,9 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Whether the embedded runtime's sandbox can run here (lane K's `inProcessSandboxReady`: macOS with Seatbelt); a
    *  test seam. Where it can't, the backend says it isn't available, with the reason (`detect`). */
   sandboxReady?: () => boolean;
+  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): a session here then needs none set up. One held to a lower level of its own still
+   *  runs no command without it: the fence, or the runtime, refuses each one and says why. */
+  openHere?: () => boolean;
   /** Lane W8, Windows: MOSS's fenced Bash and PowerShell for a session (the daemon's `agentShellTools`, the one MOSS's coding
    *  agent has), served under their plain names in place of the runtime's own, which has no Windows sandbox. Given, the
    *  runtime's `Bash` and `PowerShell` are left out of the session's tools and the backend is available when `sandboxReady`
@@ -852,7 +855,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
+      if (deps.openHere?.() !== true && !(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

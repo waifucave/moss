@@ -169,6 +169,7 @@ import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, 
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { asPersonThere } from "./links/as-person";
+import { opensAt } from "./fence/open-level";
 import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { KeptFiles } from "./sessions/kept-files";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
@@ -1021,14 +1022,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
               tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), used: (s, t, n) => d.host.tasks.used(s, t, n), compacted: (s) => agents?.manager.compacted(s), retrying: (s, retry) => d.host.retrying(s, retry), gone: (s) => d.host.tasksGone(s) },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
-              ...(windowsAgent ?? {}),
+              ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
             },
             inProcess: {
               home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,
               // Windows: its Bash and PowerShell are MOSS's, on the fence MOSS's coding agent runs under (the one spawner).
-              ...(windowsAgent === undefined ? {} : { ...windowsAgent, windowsTask: answerWindowsTask }),
+              ...(windowsAgent === undefined ? {} : { ...windowsAgent, windowsTask: answerWindowsTask }), openHere: () => opensAt(d.levelOf(here)),
             },
             ...(a.backends ? { backends: a.backends } : {}),
             ...(a.adapterDownload ? { adapterDownload: a.adapterDownload } : {}),
