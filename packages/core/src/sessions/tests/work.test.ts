@@ -776,8 +776,11 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect((await p.call("session.changes")).label).toBe("fix");
     expect((await p.call("session.diff")).files.map((f: any) => f.path)).toEqual(["a.txt"]);
     expect((await p.call("session.diffLines", { path: "a.txt", from: 1, to: 1 })).lines).toEqual(["line 1"]);
-    p.studio.tasks.started("s_code", "cmd1", { kind: "command", title: "Server", stop: () => p.studio.tasks.ended("s_code", "cmd1") });
-    expect((await p.call("session.tasks")).running).toBe(1);
+    p.studio.tasks.started("s_code", "cmd1", { kind: "command", title: "Server", step: "call-1", command: "bun run dev", stop: () => p.studio.tasks.ended("s_code", "cmd1") });
+    // The step that started it and what it runs come with it: its step's line here leads to its output there.
+    const beside = await p.call("session.tasks");
+    expect([beside.running, beside.tasks[0].step]).toEqual([1, "call-1"]);
+    expect(await p.call("session.taskOutput", { task: "cmd1" })).toEqual({ text: "", cut: false, command: "bun run dev" });
     expect(await p.call("session.stopTask", { task: "cmd1" })).toEqual({ stopped: 1 });
     expect((await p.call("session.createPr")).pr.number).toBe(9);
     expect(await p.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });

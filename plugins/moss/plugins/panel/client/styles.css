@@ -920,8 +920,9 @@ button.cl-session__row[aria-current="true"] {
   border-top: 1px solid var(--moss-color-hairline);
 }
 
+/* Fourteen lines whole, so that read from its end no half of one stands under the line above. */
 .cl-tasks__output {
-  max-height: 280px;
+  max-height: calc(14 * 20.15px - 8px);
   padding: 8px 0 12px;
   overflow: auto;
 }

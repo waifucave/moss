@@ -2,7 +2,7 @@
 // client, and WebFetch over a fake core fetch (the dangerous-domain floor, https only, a page saved whole as a
 // document file).
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,7 +156,7 @@ describe("the web plugin", () => {
     expect(t).toContain("https://gone.example/ answered 404");
     expect(t).toContain("https://b.example/ saved as a document file");
     // No reader was wired in: one line says so, and both documents are named.
-    expect(t).toContain("The reader model was not available, so no answer was made over the documents");
+    expect(t).toContain("No shared reader answer. Read the saved files.");
     const docs = r.content.filter((c) => c.type === "resource_link") as { uri: string }[];
     expect(docs).toHaveLength(2);
     expect(readFileSync(fileURLToPath(docs[0]!.uri), "utf8")).toContain("body of https://a.example/");
@@ -170,6 +170,25 @@ describe("the web plugin", () => {
 });
 
 describe("the web plugin's reading limits", () => {
+  test("a cut snippet keeps the address and says how to read the page", async () => {
+    const hit = { title: "News", url: "https://news.example/", text: "x".repeat(1600) };
+    const results = formatResults({ ...await noSearch.search(), results: [hit, { ...hit, highlights: ["Excerpt"] }] });
+    expect(results).toContain(`   ${"x".repeat(1500)}\n   [cut at 1500 of 1600 characters. Use WebFetch on this address for the page.]`);
+    expect(results).toEndWith("   Excerpt");
+  });
+
+  test("WebFetch reports the source limit without claiming an exact fit lost text", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "web-plugin-limit-"));
+    const tools = webTools({ fetch: async () => new Response("x".repeat(5 * 1024 * 1024 + 1)), search: noSearch, tmpDir: () => tmp });
+    try {
+      const r = await tools.call("WebFetch", { url: "https://news.example/", video: false }, new AbortController().signal);
+      expect(r.content[0]!.text).toContain("Reached the 5 MiB source limit. The document may be incomplete.");
+    } finally {
+      await tools.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test("a body is read only up to the cap; a page's own <page> tags in any spelling are defused", async () => {
     const { readCapped } = await import("../src/tools");
     let pulled = 0;
@@ -177,7 +196,9 @@ describe("the web plugin's reading limits", () => {
       pull(c) { pulled += 1; if (pulled > 100) { c.close(); return; } c.enqueue(new Uint8Array(1024).fill(97)); },
     });
     const t = await readCapped(new Response(stream), 4096);
-    expect(t.length).toBe(4096);
+    expect(t.body.length).toBe(4096);
+    expect(t.atLimit).toBe(true);
+    expect(await readCapped(new Response("abc"), 4)).toEqual({ body: "abc", atLimit: false });
     expect(pulled).toBeLessThan(10);
     // The answer never carries the page's own text (it is in the saved document, whole): a title is the only
     // page words it repeats, and those are defused there. `defusePage` itself is held by the rows below.

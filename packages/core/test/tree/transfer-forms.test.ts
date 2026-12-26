@@ -135,6 +135,10 @@ describe("the line a failed command gets when it names another environment's pat
     expect(bashFailed("hi\n[exit 0]\n[sandbox]")).toBe(false);
     expect(bashFailed("cat: x: No such file\n\n[exit 2]\n")).toBe(true);
     expect(bashFailed("[timed out after 120000ms]\n[sandbox: sandboxed]")).toBe(true);
+    expect(bashFailed("[timed out after 120000ms, killed]\n[sandbox: sandboxed]")).toBe(true);
+    expect(bashFailed("[stopped after 2 min, its time limit]")).toBe(true);
+    expect(bashFailed("[stopped after 1 min 5 s, its time limit]\n[sandbox: config-disabled]")).toBe(true);
+    expect(bashFailed("[stopped after 2 min, its time limit]\n[exit 0]")).toBe(false);
     expect(bashFailed("done")).toBe(false);
     // Only the runtime's trailer: a line the command printed itself never counts (the review's nit).
     expect(bashFailed("[exit 1]\nok\n[exit 0]\n[sandbox]")).toBe(false);

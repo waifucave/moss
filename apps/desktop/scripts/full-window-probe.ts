@@ -140,6 +140,12 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
         { label: "Friday, as it was (Recommended)", description: "The sign stays as it is and nobody has to be told. The bus goes at half past two and at four." }, { label: "Wednesday, with two groups", description: "The small ones come at three and the big ones an hour later, with tea in between." }, { label: "Ask the parents first", description: "A sheet lies at the door for a week, and we count on Sunday." }] },
       { question: "What should lie on the table that day?", header: "The table", multiSelect: true, options: [{ label: "Paper and crayons", description: "Enough for twenty, in the drawer under the window." }, { label: "The big picture book", description: "It takes two people to turn its pages." }] },
     ] } }], pace: 0 }, { text: "Good, I’ll paint the sign.", pace: 0 }] },
+    ...([["Dry the last pages", 22], ["Dry the thick pages", 34]] as const).map(([phrase, rows]): Turn => ({ phrase, title: "Pages on the line", rounds: [
+      { text: "They hang on the line in the attic now, all of them by their corners.", calls: [bash("ls", "Count the pegs")], pace: 0 },
+      { text: "I look at them once every second and write down which one is dry.", calls: [bash(`for i in $(seq 1 ${rows}); do echo "Page $i is dry"; sleep 1; done`, "Wait for the pages to dry", { run_in_background: true })], pace: 0 },
+      { text: "It goes on beside us. I say so here once the last one is dry.", pace: 0 },
+      { text: "Every page is dry. They can go back between their covers.", pace: 0 },
+    ] })),
     { phrase: "please put a reading list in my home folder", title: "A reading list for the train", rounds: [
       { text: "I’ll begin it as an empty file, so you can write in it from anywhere. Your home folder isn’t part of this session, which means that you may get a question.", calls: [bash("touch ~/books-for-the-train.txt && ls -l ~/books-for-the-train.txt", "Begin the reading list in your home folder")], pace: 0 }, { text: "All right.", pace: 0 }] },
   ];
@@ -293,6 +299,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await scene("menu-session-more", 60_000, async () => shoot("menu-session-more", async () => { await dots(); await press("More", "[data-menu-item=more]"); await press("Nest under", "[data-menu-item=under]"); }));
 
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
+  if (ONLY.includes("whiteboard")) await scene("whiteboard", 180_000, async () => (await import("./whiteboard-scene")).whiteboardScene({ cdp, press, doc, shoot }));
   await scene("panel-start", 90_000, async () => { await press("the panel", panel); await sleep(1_200); await shoot("panel-start", end); });
   await scene("panel-browser", 90_000, async () => { await press("Browser", "[data-panel-option*=browser]"); await sleep(1_500); await shoot("panel-browser", end); });
   await scene("panel-tasks", 90_000, async () => {
@@ -366,6 +373,70 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await sleep(1_500);
     await shoot("pictures-sent", end, ["dark"]);
   });
+  // A command in the background, real from end to end: its step leads to what it prints, and once it is over it is a step like any other. Once a look,
+  // each in a session of its own, since it runs for twenty seconds only.
+  const LINK = ".cl-conv-tools__live", CARD = ".cl-tasks__card[data-open]";
+  const waits = () => page<{ words: string; link: boolean }[]>(`[...document.querySelectorAll('.cl-conv-tools')].map((e) => ({ words: e.querySelector('.cl-conv-tools__sentence')?.innerText ?? '', link: e.querySelector(${J(LINK)}) !== null }))`);
+  const card = () => page<{ under: string; name: string; command: string; lines: number; seen: boolean } | null>(`(() => { const c = document.querySelector(${J(CARD)}); if (!c) return null; const b = c.getBoundingClientRect(), out = c.querySelector('.cl-tasks__output')?.innerText.trim() ?? ''; return { under: c.closest('section')?.getAttribute('aria-label') ?? '', name: c.querySelector('.cl-tasks__name')?.innerText ?? '', command: c.querySelector('.cl-tasks__command')?.innerText ?? '', lines: out === '' ? 0 : out.split('\\n').length, seen: b.width > 0 && b.top >= 0 && b.top < innerHeight }; })()`);
+  const holds = (what: string, ok: boolean, saw: unknown) => { say(`${ok ? "holds" : "DOESN'T HOLD"}: ${what} (${J(saw).slice(0, 700)})`); if (!ok) throw new Error(`${what}: ${J(saw).slice(0, 250)}`); };
+  const dry = async (phrase: string): Promise<string> => {
+    const id = await start(shop);
+    await rpc.request("session.setLevel", { id, level: "automatic", confirmed: true }).catch((e: unknown) => say(`the level: ${why(e)}`));
+    await send(id, phrase);
+    await open(id);
+    await until("the way to what the command prints", 15_000, () => doc(LINK));
+    return id;
+  };
+  /** One press on the step's link opens the panel at its card. */
+  const toOutput = async () => {
+    await press("View live output", LINK, "View live output");
+    const c = await until("the command's card, unfolded, with a line of it", 10_000, async () => { const v = await card(); return v !== null && v.lines > 0 ? v : undefined; });
+    holds("the press opened that very command", c.seen && c.name === "Wait for the pages to dry" && c.command.startsWith("$ for i in $(seq 1 ") && c.under.startsWith("Running"), c);
+    return c;
+  };
+  const over = async () => {
+    await until("the command's end", 50_000, async () => ((await waits()).some((s) => s.link) ? undefined : true));
+    await sleep(2_500);
+    const steps = await waits(), c = await card();
+    holds("the step reads in the agent's own words, with no link", steps.some((s) => s.words === "Wait for the pages to dry") && steps.every((s) => !s.link && !s.words.startsWith("Waiting for")), steps);
+    holds("its card stays in sight, among the finished, with all it printed", c !== null && c.seen && c.under.startsWith("Finished") && c.lines >= 20, c);
+  };
+  for (const scheme of ["dark", "light"] as const) {
+    await scene("live-output", 150_000, async () => {
+      await rpc.request("ui.set", { patch: { appearance: scheme } });
+      const id = await dry("Dry the last pages");
+      const steps = await waits();
+      holds("the step says what it waits for, beside its link", steps.filter((s) => s.link).map((s) => s.words).join() === "Waiting for the pages to dry", steps);
+      await shoot("live-output-step", end, [scheme]);
+      const first = await toOutput();
+      const later = await until("two more lines while it stands open", 6_000, async () => { const v = await card(); return v !== null && v.lines >= first.lines + 2 ? v : undefined; });
+      holds("two lines came while it stood open", later.under.startsWith("Running"), [first.lines, later.lines]);
+      await shoot("live-output-open", end, [scheme]);
+      await over();
+      say(`its tasks: ${J(await rpc.request("session.tasks", { id })).slice(0, 700)}`);
+      await shoot("live-output-over", end, [scheme]);
+    });
+  }
+  await scene("live-output-reloaded", 180_000, async () => {
+    await dry("Dry the thick pages");
+    // (Its page is drawn inside the window's own document: that one is loaded again, as the app does it.)
+    let top = main.session;
+    for (let up = cdp.frames.get(top)?.parent; up !== undefined; up = cdp.frames.get(top)?.parent) top = up;
+    await page("(window.wasHere = true)");
+    await cdp.send("Page.reload", { ignoreCache: true }, top);
+    main = await until("the window's page again, a new one", 60_000, async () => {
+      const d = await doc(".cl-window");
+      return d !== undefined && await cdp.evaluate(d.session, "window.wasHere === undefined").catch(() => false) === true ? d : undefined;
+    });
+    say("the window's page was loaded anew");
+    await until("the step's link after the reload", 20_000, () => doc(LINK));
+    const steps = await waits();
+    holds("after the reload the step still waits, beside its link", steps.filter((s) => s.link).map((s) => s.words).join() === "Waiting for the pages to dry", steps);
+    await toOutput();
+    await shoot("live-output-reloaded", end);
+    await over();
+  });
+  if (await doc(`${panel}[aria-pressed=true]`) !== undefined) await press("the panel", `${panel}[aria-pressed=true]`);
   for (const [name, label, ready] of [["new-session", "New session", ".cv-start__field"], ["projects", "Projects", undefined], ["library", "Library", undefined], ["plugins", "Plugins", undefined], ["routines", "Routines", undefined]] as const) {
     await scene(name, 90_000, async () => { await press(label, ".cl-sidebar__action", label); if (ready !== undefined) await until(label, 20_000, () => doc(ready)); await sleep(2_500); await shoot(name, () => point(undefined)); });
   }
