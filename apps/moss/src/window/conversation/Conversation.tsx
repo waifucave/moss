@@ -411,7 +411,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
-  const shown = props.compact ? [] : all;
+  const shown = props.compact ? [] : withNewestError(all);
   const asking = messages.findLast((m) => m.from === "question" && m.question?.state === "pending")?.question;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
@@ -518,6 +518,14 @@ function Beside({ since, messages, asker, askerName, accent, line }: { since: st
 export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
+/** An error stays only while nothing was said after it, and only the newest: the engine's own words before the plain "ended with an error". */
+export function withNewestError(all: Shown[]): Shown[] {
+  if (!all.some((m) => m.failed === true)) return all;
+  const said = all.findLastIndex((m) => m.from === "user" || m.from === "bot"), open = all.filter((m, i) => m.failed === true && i > said);
+  const keep = open.findLast((m) => !m.id.endsWith(":failed")) ?? open.at(-1);
+  return all.filter((m) => m.failed !== true || m === keep);
+}
+
 export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {
   if (older.length === 0) return now as Shown[];
   const seen = new Set(now.map((m) => m.id));
@@ -961,7 +969,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
-/** A failed turn's note with Try again: one press sends the same words once more; the button goes once they are sent
+/** A failed turn's red card with Try again: one press sends the same words once more; the button goes once they are sent
  *  (the next message is no longer this note). */
 function FailedNote(props: { text: string; bot: string }) {
   const [state, setState] = useState<"ready" | "sending" | { why: string }>("ready");
@@ -971,8 +979,9 @@ function FailedNote(props: { text: string; bot: string }) {
     setState(r.ok ? "sending" : { why: r.why });
   };
   return (
-    <div className="note note--failed" data-bubble="note" data-failed>
-      <span>{props.text}</span>
+    <div className="error-card" role="alert" data-bubble="note" data-failed>
+      <MossIcon name="alert" size={18} />
+      <span className="error-card__words">{props.text}</span>
       {state === "ready" ? <button type="button" className="text-button" data-try-again onClick={() => void again()}>Try again</button> : null}
       {state === "sending" ? <span className="muted" data-try-again-sending>Sending…</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}

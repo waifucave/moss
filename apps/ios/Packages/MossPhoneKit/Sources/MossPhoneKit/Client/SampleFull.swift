@@ -100,7 +100,9 @@ extension SampleData {
                              said(42, "The colours of the new one.", 17, [doc(0, "Theme colours.json", 1_800)]),
                              ChatMessage(id: "s_wren#1", role: .bot, text: "The numbers for December.", at: ago(3 * day - 900), files: [doc(0, "Weekly numbers.xlsx", 88_000)]),
                              ChatMessage(id: "s_wren#2", role: .bot, text: "The broken links, with what I put in their place.", at: ago(day + 4_000), files: [doc(0, "Broken links.md", 6_200)])]
-        case "ember": return [said(41, "The birthdays of this year, for your calendar.", 10, [doc(0, "Birthdays.ics", 5_200)]),
+        case "ember": return [ChatMessage(id: "s_ember#51", role: .user, text: "Open my wallpaper app and find the picture of the harbour.", at: ago(240)),
+                              .turnError(id: "s_ember#52", text: "Anthropic refused this message. Try again, or choose another model.", at: ago(235)),
+                              said(41, "The birthdays of this year, for your calendar.", 10, [doc(0, "Birthdays.ics", 5_200)]),
                               said(42, "Your talk from Tuesday, written down.", 12, [doc(0, "Tuesday talk.m4a", 9_400_000), doc(1, "Tuesday talk.docx", 38_000)]),
                               ChatMessage(id: "s_ember#1", role: .bot, text: "The dentist's form, filled in as far as I could.", at: ago(4 * day), files: [doc(0, "Dentist form.pdf", 190_000)])]
         case "fig": return [said(41, "How the shelves go together, in slides.", 11, [doc(0, "Shelf steps.key", 6_300_000)]),

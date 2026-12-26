@@ -93,7 +93,7 @@ public struct ConversationScreen: View {
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
         if writing {
             place.after = 1
-            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.role, before: .bot)
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.stands, before: .bot)
         }
         for i in model.messages.indices.reversed() where below < sight {
             let m = model.messages[i]
@@ -106,7 +106,7 @@ public struct ConversationScreen: View {
             if i == model.messages.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
+            else if i > 0 { below += ChatRhythm.extra(after: model.messages[i - 1].stands, before: m.stands) }
         }
         return out
     }
@@ -197,7 +197,7 @@ public struct ConversationScreen: View {
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !model.messages.contains(where: { $0.question?.callId == q.callId }) {
                         HStack { answering(q); Spacer(minLength: 0) }
-                            .padding(.top, ChatRhythm.extra(after: model.messages.last?.role, before: .bot))
+                            .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
                     }
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
@@ -223,7 +223,7 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.role, before: .bot))
+                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -931,7 +931,7 @@ struct MessageRow: View, Equatable {
                 botReply.environment(\.heldPiece, HeldPiece(key: message.rowID, words: message.text))
             }
         case .note:
-            if let approval = message.approval, let said = approval.sentence(who: botName) {
+            if message.error { ErrorCard(words: message.text) } else if let approval = message.approval, let said = approval.sentence(who: botName) {
                 // A command that waited for the person: their own words for how it stands, and the command below in code.
                 VStack(spacing: 2) {
                     Text(said).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -994,6 +994,27 @@ struct FileSign: View {
             .frame(width: side, height: side)
             .background(quiet ? Theme.softButton : Theme.fileGround, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// A turn that failed: the bubble's shape in a thin red with a red rim, its words at the size of a message. As wide as the conversation on an
+/// iPhone; on an iPad as wide as a session's card.
+struct ErrorCard: View {
+    let words: String
+    private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
+            Text(verbatim: words).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(Theme.errorInk)
+        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+        .frame(maxWidth: wide)
+        .background(Theme.errorGround, in: BubbleRim.shape)
+        .overlay { BubbleRim.shape.strokeBorder(Theme.errorRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Error: \(words)")
+        .accessibilityIdentifier("turn-error")
     }
 }
 

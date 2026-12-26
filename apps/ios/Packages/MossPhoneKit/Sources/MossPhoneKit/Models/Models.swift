@@ -218,6 +218,28 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return message
     }
 
+    /// A turn that ended in an error, in the engine's words: a red card at a bot conversation's end, until something is said after it.
+    public var error = false
+    public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong. Try again." : text, at: at)
+        m.error = true
+        return m
+    }
+    /// The person stopped the turn: a line in a coding session, nothing in a bot's chat (they pressed Stop, or wrote on).
+    public static func interrupted(id: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: DeliveryWords.interrupted, at: at)
+        m.forBot = true
+        return m
+    }
+    /// Whose room it takes: an error stands where the bot's answer would.
+    var stands: MessageRole { error ? .bot : role }
+    /// Only the newest error stays, and only while nothing was said after it.
+    static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
+        guard all.contains(where: \.error) else { return all }
+        let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }
+        return all.enumerated().filter { !$1.error || $0 == last }.map(\.element)
+    }
+
     /// What the person answered on a card about an app, told to the one who asked: the person knows it, no chat shows it.
     public static let appAccess = "App access"
     /// A note under a label. The engine's own are written to the bot (a tab given back, a message that didn't arrive, a background

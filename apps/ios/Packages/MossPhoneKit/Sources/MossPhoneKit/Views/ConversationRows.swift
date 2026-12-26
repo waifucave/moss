@@ -301,7 +301,7 @@ struct ConversationRows: View, Equatable {
                         if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                     }
                     #endif
-                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
+                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.stands, before: m.stands, followsSeen: followsSeen))
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m) }
             }
         }

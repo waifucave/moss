@@ -397,7 +397,11 @@ public final class ConversationModel {
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
-    private func shown(_ all: [ChatMessage]) -> [ChatMessage] { kind == .bot ? all.filter { !$0.forBot } : AgentReport.named(all) }
+    private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
+        if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
+        // A coding session keeps its errors as lines.
+        return AgentReport.named(all.map { m in guard m.error else { return m }; var line = m; line.error = false; return line })
+    }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
     private func hear(_ message: ChatMessage) {

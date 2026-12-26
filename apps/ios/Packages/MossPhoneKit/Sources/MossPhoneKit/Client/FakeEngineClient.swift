@@ -915,6 +915,22 @@ public actor FakeEngineClient: EngineClient {
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
         emit(.statusLine(subject: session, line: line))
+        if session == "s_ember" { Task { await answerAfterErrors(session) } }
+    }
+
+    private var errorsShown = 0
+    /// Ember's sample turns: the next one fails again, for another reason; the one after answers.
+    private func answerAfterErrors(_ session: String) async {
+        errorsShown += 1
+        let n = errorsShown
+        try? await Task.sleep(for: .seconds(3))
+        guard n == errorsShown else { return }
+        guard n % 2 == 1 else { finishTurn(session: session, reply: "Found it: the harbour picture is the third of your uploads."); return }
+        let m = ChatMessage.turnError(id: UUID().uuidString, text: "Anthropic is overloaded right now. Try again in a minute.", at: clock())
+        conversations[session, default: []].append(m)
+        statusLines[session] = nil
+        emit(.statusLine(subject: session, line: nil))
+        emit(.message(subject: session, m))
     }
 
     private var threadAnswers: [String: Int] = [:]
@@ -1173,7 +1189,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
+        let m = ChatMessage.interrupted(id: "stop-\(stopped.count)", at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))

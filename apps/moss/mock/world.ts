@@ -108,6 +108,12 @@ const ANSWERS = [
   "I looked it up: it's open until seven today.",
 ];
 
+/** The bot whose turn failed. */
+const FAILS = "ember";
+let failing = 0;
+const lastSaid = new Map<string, string>();
+const fail = (fake: FakeEngine, message: string): void => { fake.say(FAILS, { type: "agent_error", message }); fake.say(FAILS, { type: "turn_completed", stopReason: "error" }); };
+
 /** What a bot says it is doing, and how long each stands (ms). */
 const STEPS: [text: string, ms: number][] = [
   ["Thinking", 2_200], ["Reading your calendar", 2_000], ["Looking up trains to the coast", 2_400], ["Comparing two timetables", 1_800],
@@ -151,6 +157,9 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   fake.say(ALL_OF_THEM, { type: "question_asked", callId: "ask_all", questions: [{ header: "Day", question: "Which day suits you?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday", description: "The later train" }] }] });
   fake.say("tansy", { type: "question_asked", callId: "ask_dinner", questions: [{ header: "Dinner", question: "Which one shall I write the shopping list for?", multiSelect: false, options: [{ label: "Something quick" }, { label: "Use my leftovers" }, { label: "Vegetable curry with rice" }] }] });
   for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
+  // A turn that failed; the next message fails too, for another reason, and the one after is answered.
+  fake.say(FAILS, { type: "user_message", text: "Open my wallpaper app and find the picture of the harbour.", clientName: "MOSS" });
+  fail(fake, "Anthropic refused this message. Try again, or choose another model.");
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
   fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too" });
@@ -220,6 +229,13 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     busy.delete(bot);
     await wait(500);
     mood("thinking");
+    if (bot === FAILS && ++failing % 2 === 1) {
+      await wait(2_500);
+      if (turn !== mine) return;
+      fail(fake, "Anthropic is overloaded right now. Try again in a minute.");
+      mood("done");
+      return;
+    }
     for (const [text, ms] of STEPS) {
       if (turn !== mine) return;
       fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text });
@@ -282,6 +298,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
         void answerSoon(bot);
         return { ok: true };
       }
+      lastSaid.set(bot, text);
       const sent = await engine.send(bot, text, crypto.randomUUID());
       if (sent.ok) void (replyTo !== undefined ? answerInThread(bot) : answerSoon(bot));
       return sent;
@@ -333,7 +350,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     signIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), accountSignOut: async () => ({ ok: false, why: "The mockup signs in nowhere." }),
     botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
     deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
-    retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: async (bot, call, answers, notes) => { const r = await engine.answerQuestion(bot, call, answers, notes); if (r.ok) void answerSoon(bot); return r; }, skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
+    // Try again sends the person's last words once more; the made-up engine doesn't know the call.
+    retry: async (bot) => { const r = await engine.send(bot, lastSaid.get(bot) ?? "Open my wallpaper app and find the picture of the harbour.", crypto.randomUUID()); if (r.ok) void answerSoon(bot); return r; }, stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: async (bot, call, answers, notes) => { const r = await engine.answerQuestion(bot, call, answers, notes); if (r.ok) void answerSoon(bot); return r; }, skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
     showPlaces: async () => true, openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), botAgents: (bot) => engine.botAgents(bot), openCodingSession: async () => false,
     models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
     sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),

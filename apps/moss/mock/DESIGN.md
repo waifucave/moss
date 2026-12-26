@@ -412,6 +412,19 @@ The engine's own notes to the bot are the same (the owner, 2026-12-26, on "App a
 
 To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is still shown, not decided; their tests.
 
+## A turn that failed (bots' chats, all devices, the owner's word, 2026-12-26)
+
+"The line earlier on anthropic refused make it instead a red warning with a red card in the same style with a red rim instead of normal rim, card lower opacity or so. Text idk what color figure out and normal text size. Message after clears that error, if it errors also shows its new error"; "fixed width on macOS and iPad but full width on iOS".
+
+- A card where the bot's answer would stand: the bubble's corners, a thin red ground, a red rim of 1, the `alert` sign, and the engine's own words at the size of a message. Width 340 on the Mac and the iPad (a session card's), the conversation's whole width on the iPhone.
+- Dark: words #FFA69E, rim rgb(255 69 58 / 60%), ground the same at 13%. Light: words #B02018, rim rgb(215 38 28 / 50%), ground at 7%. `--error-text`, `--error-rim`, `--error-bg`; `Theme.errorInk`, `errorRim`, `errorGround`.
+- It is the conversation's last thing or it isn't there: anything the person or the bot says after it takes it away, and a new failure shows its own. Only the newest stands. The rule is `ChatMessage.settled` and `withNewestError` (Conversation.tsx).
+- The engine's words (`agent_error`) stand before the plain "The turn ended with an error." (`turn_completed`, `error`): one card, never two.
+- The Mac keeps its "Try again" in the card, as plain text; the phones have no such call yet.
+- MOSS Code keeps its errors as lines. Samples: Ember; the next message fails for another reason, the one after is answered.
+
+"Interrupted" (the owner, 2026-12-26: "Don't show the interrupted"): a bot's chat doesn't show that a turn was stopped. A coding session still does.
+
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
 Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. As wide as the box on every device (the owner tried 420 in the middle and took it back), its sides and corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
