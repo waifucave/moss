@@ -181,6 +181,7 @@ test("the line on what a run that knows the conversation costs: only for one tha
   expect(quietCopyCost(100_000, prices)).toBeCloseTo(4.4, 1);
   expect(line(100_000, "every 6h")).toContain("a run that brings nothing costs about 4.4 times one without it, one with a report about the same");
   expect([line(100_000, "every 3m"), line(20_000, "every 6h"), line(100_000, "at 2026-12-27T08:00:00Z"), line(100_000, "every 30m", { lifeMs: HOUR }), line(100_000, "every 6h", { prices: undefined })]).toEqual(Array(5).fill(undefined));
+  expect(line(100_000, "every 6h", { lifeMs: HOUR })).toContain("about 4.7 times");
   // On another model nothing of the conversation is read already, however often it runs.
   expect(line(100_000, "every 3m", { ownModel: false })).toContain("anew");
 });

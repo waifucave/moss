@@ -41,7 +41,9 @@ export function copyCostLine(o: { chat: number; prices?: TokenPrices; lifeMs: nu
   const every = everyMs(o.spec);
   if (every === undefined || o.prices === undefined) return undefined;
   if (o.ownModel && every < o.lifeMs) return undefined;
-  const times = quietCopyCost(o.chat, o.prices);
+  // (Kept for an hour, a write costs twice the input where writes have a price of their own.)
+  const { input, cacheWrite = input } = o.prices, hour = o.lifeMs >= 3_600_000 && cacheWrite > input;
+  const times = quietCopyCost(o.chat, hour ? { ...o.prices, cacheWrite: 2 * input } : o.prices);
   if (times < WORTH_SAYING) return undefined;
   return `Each run reads this conversation anew (about ${Math.round(o.chat / 1_000)},000 tokens now): a run that brings nothing costs about ${times.toFixed(times < 10 ? 1 : 0)} times one without it, one with a report about the same. If most will bring nothing, or it needs nothing said here, change \`chat\` to false.`;
 }
