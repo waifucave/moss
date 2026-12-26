@@ -177,7 +177,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   await ctx.rpc.request("settings.set", { computer: (await rows()).computer, id: row, value: "ask" });
   const pending = async () => (await ctx.rpc.request<{ cards: (AccessCard & { id: string; session?: string })[] }>("card.list", {})).cards.find((c) => c.accessRow === row && c.session === bot);
   const its: AccessCard[] = [];
-  const before = ctx.requests().length;
+  const sentSoFar = ctx.requests().length;
   const told = await callTurn(ctx, bot, "js", { code: `try { ${browse} } catch (e) { nodeRepl.write("SAID:" + e.message); }` }, { answer: (card) => { its.push(card as unknown as AccessCard); return "refuse"; } });
   if (!/has not answered yet/.test(told.result.text)) fail(`a bot's call was not told that the answer is open: ${told.result.text.slice(0, 300)}`);
   if (its.length === 0) {
@@ -188,7 +188,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   one("a bot's call", its, told.result.text, row, question, "Allow until MOSS restarts");
   // It is said to the bot and not in the person's chat, so it is read where the bot reads it: in what its model is sent.
   const answered = "The person doesn't want you to use Google Chrome";
-  await until("the bot to hear the answer", 60_000, async () => (ctx.requests().slice(before).some((r) => JSON.stringify(r.body ?? r.lastUserText).includes(answered)) ? true : undefined));
+  await until("the bot to hear the answer", 60_000, async () => (ctx.requests().slice(sentSoFar).some((r) => JSON.stringify(r.body ?? r.lastUserText).includes(answered)) ? true : undefined));
   if (JSON.stringify(await ctx.history(bot)).includes(answered)) fail("the person's chat shows what only the bot is told");
   nothingOpened("a bot's call");
   lines.push("a bot: told at once that the answer is open, its card answered, and it heard the answer");
