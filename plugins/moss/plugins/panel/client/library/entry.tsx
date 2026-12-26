@@ -82,6 +82,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   useEffect(() => {
     if (core === undefined) return;
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
+    let emptyWait = 50;
     const read = () => {
       const again = (ms: number) => { if (live) timer = setTimeout(read, ms); };
       if (document.hidden) return again(AGAIN.open);
@@ -93,7 +94,11 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
           const first = new Set(p.items.map((i) => i.id)), known = new Map(was.items.map((i, n) => [i.id, n])), end = p.items.findLast((i) => known.has(i.id));
           return { ...was, asking: p.asking, items: [...p.items, ...was.items.slice(end === undefined ? PAGE : known.get(end.id)! + 1).filter((i) => !first.has(i.id))] };
         });
-        again(p.asking ? AGAIN.asking : AGAIN.open);
+        // The first local files can arrive long before the rest of the library.
+        if (p.asking && !p.items.length) {
+          again(Math.min(emptyWait, AGAIN.asking));
+          emptyWait *= 2;
+        } else again(p.asking ? AGAIN.asking : AGAIN.open);
       }, () => { if (live) setPage((was) => was ?? { of, items: [], more: false, asking: false }); again(AGAIN.open); });
     };
     read();

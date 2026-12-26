@@ -71,19 +71,31 @@ export class SaidWords {
   #cut = false;
   #forget: ReturnType<typeof setTimeout> | undefined;
   #asked = 0;
+  /** One short-lived listener per outstanding search. Only a new matching message wakes it. */
+  readonly #found = new Set<(low: string) => void>();
   #closed = false;
 
   constructor(private readonly o: { sessions(): SaidSession[]; waitMs?: number; keepMs?: number; heldMax?: number; log?(line: string): void }) {}
 
   /** The newest message of each session that holds every word, the lately used sessions first. */
-  async search(query: string, limit: number): Promise<{ hits: SaidHit[]; reading: boolean; cut: boolean }> {
+  async search(query: string, limit: number, progressive = false): Promise<{ hits: SaidHit[]; reading: boolean; cut: boolean }> {
     const words = wordsOf(query);
     const mine = ++this.#asked;
     if (words.length === 0) return { hits: [], reading: false, cut: false };
     this.#keep();
     this.#reading ??= this.#read().catch((err: unknown) => this.o.log?.(`search: a reading ended early: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { this.#reading = undefined; });
     let done = false;
-    await Promise.race([this.#reading.then(() => { done = true; }), new Promise<void>((r) => { setTimeout(r, this.o.waitMs ?? WAIT_MS); })]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let found: ((low: string) => void) | undefined;
+    const first = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.o.waitMs ?? WAIT_MS);
+      if (progressive) {
+        found = low => { if (words.every(w => low.includes(w))) resolve(); };
+        this.#found.add(found);
+      }
+    });
+    try { await Promise.race([this.#reading.then(() => { done = true; }), first]); }
+    finally { clearTimeout(timer); if (found) this.#found.delete(found); }
     const hits: SaidHit[] = [];
     const named = new Set<string>();
     let since = performance.now();
@@ -125,13 +137,16 @@ export class SaidWords {
     const all = this.#inOrder();
     const here = new Set(all.map((s) => s.id));
     for (const [id, h] of this.#held) if (!here.has(id)) { this.#held.delete(id); this.#chars -= h.chars; }
+    // The files are read in order (the character budget belongs to the newest sessions
+    // first). Only the tail that crosses a read is kept, so one buffer serves the whole pass.
+    const buf = Buffer.allocUnsafe(PIECE);
     for (const s of all) {
       if (this.#closed) return;
-      await this.#one(s).catch(() => { /* a log that is gone, or can't be read now, has nothing to find */ });
+      await this.#one(s, buf).catch(() => { /* a log that is gone, or can't be read now, has nothing to find */ });
     }
   }
 
-  async #one(s: SaidSession): Promise<void> {
+  async #one(s: SaidSession, buf: Buffer): Promise<void> {
     const st = await stat(s.path);
     let h = this.#held.get(s.id);
     // Another file, or a shorter one: a copy that was cut back is read anew.
@@ -142,7 +157,6 @@ export class SaidWords {
     if (this.#chars >= (this.o.heldMax ?? HELD_MAX)) { h.over = true; this.#cut = true; return; }
     const file = await open(s.path, "r");
     try {
-      const buf = Buffer.allocUnsafe(PIECE);
       let rest: Buffer[] = [];
       let kept = 0;
       let skip = false;
@@ -152,7 +166,8 @@ export class SaidWords {
         const { bytesRead } = await file.read(buf, 0, PIECE, at);
         if (bytesRead === 0 || this.#closed) break;
         let from = 0;
-        for (let nl = buf.indexOf(10); nl >= 0 && nl < bytesRead; nl = buf.indexOf(10, from)) {
+        const part = buf.subarray(0, bytesRead);
+        for (let nl = part.indexOf(10); nl >= 0; nl = part.indexOf(10, from)) {
           const tail = buf.subarray(from, nl);
           if (!skip && kept + tail.length <= LINE_MAX) this.#line(h, s, kept === 0 ? tail : Buffer.concat([...rest, tail]));
           rest = []; kept = 0; skip = false;
@@ -195,9 +210,11 @@ export class SaidWords {
       const by = Object.hasOwn(SPOKEN, e.type) ? SPOKEN[e.type]! : undefined;
       const text = e["text"];
       if (by === undefined || typeof text !== "string" || text.trim() === "") continue;
-      h.said.push({ seq: e.seq, at: record.ts, by, text, low: plainWords(text) });
+      const low = plainWords(text);
+      h.said.push({ seq: e.seq, at: record.ts, by, text, low });
       h.chars += text.length;
       this.#chars += text.length;
+      if (s.after === undefined || e.seq >= s.after) for (const notify of this.#found) notify(low);
     }
   }
 }
