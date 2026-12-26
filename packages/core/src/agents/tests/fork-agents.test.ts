@@ -27,6 +27,9 @@ import { agentGlossary } from "../plugin-reach";
 import { waitFor, World } from "./world";
 
 const BRIDGE = "moss_testbridge", SESSIONS = `mcp__${BRIDGE}__Sessions`, SECRET = "The secret word is walnut.";
+/** Where the stand-in's script begins. Words with a space between them, so that no random folder's name is taken for it: with "GO" the end of an agent whose
+ *  folder was called `moss-k-sGOcxL` began the script anew, for ever (lane-int/moss, 2026-12-26). */
+const BEGIN = "Begin now.";
 type Wire = "messages" | "responses" | "chat";
 const WIRES: [Wire, string, string][] = [["messages", "anthropic", "anthropic/claude-opus-5-5"], ["responses", "openai", "openai/gpt-6-astra"], ["chat", "deepseek", "deepseek/deepseek-v4-pro"]];
 type Call = [tool: string, input: object];
@@ -40,7 +43,7 @@ const isResult = (item: unknown): boolean => {
   return i.type === "function_call_output" || i.role === "tool" || (Array.isArray(i.content) && i.content.some((b) => (b as { type?: string }).type === "tool_result"));
 };
 
-/** `own`: what the session calls after the message that says GO; `copy`: what the copy calls; `hold`: the copy's first answer waits. */
+/** `own`: what the session calls after the message that says to begin; `copy`: what the copy calls; `hold`: the copy's first answer waits. */
 function provider(wire: Wire, own: Call[], copy: Call[], hold?: Promise<void>): { url: string; asked: Asked[]; ofCopy(): Asked[] } {
   const asked: Asked[] = [];
   let n = 0;
@@ -55,7 +58,7 @@ function provider(wire: Wire, own: Call[], copy: Call[], hold?: Promise<void>): 
         return { name: String(f["name"]), description: String(f["description"]), inputs: Object.keys(((f["input_schema"] ?? f["parameters"]) as { properties?: object } | undefined)?.properties ?? {}) };
       });
       const at = (word: string) => items.findLastIndex((i) => (i as { role?: string }).role === "user" && JSON.stringify(i).includes(word));
-      const isCopy = at("Your directive: ") >= 0, from = isCopy ? at("Your directive: ") : at("GO");
+      const isCopy = at("Your directive: ") >= 0, from = isCopy ? at("Your directive: ") : at(BEGIN);
       asked.push({ copy: isCopy, body, items, tools });
       if (isCopy) await hold;
       const call = from < 0 ? undefined : (isCopy ? copy : own)[items.slice(from + 1).filter(isResult).length];
@@ -115,7 +118,7 @@ test("a person's session and a bot's are given it; a lead, which sends its work 
 describeWithEmbeddedRuntime("a copy of the session that knows the whole conversation", (spawn) => {
   const host = () => world!.host as unknown as DurableSessionHost;
   const started: unknown[] = [];
-  /** A session of the person's (or a bot's), told the secret and GO, once its turn is over. */
+  /** A session of the person's (or a bot's), told the secret and to begin, once its turn is over. */
   const run = async (api: Pick<ReturnType<typeof provider>, "url" | "asked">, o: { by?: "bot"; level?: Level; model?: string; provider?: string; agents?: { name: string; pluginId: string; markdown: string }[]; tools?: BridgeToolSource } = {}): Promise<string> => {
     const model = o.model ?? WIRES[0]![2];
     started.length = 0;
@@ -140,7 +143,7 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
       })],
     });
     mkdirSync(join(w.mossHome, "sdk"), { recursive: true });
-    const prompt = `${SECRET} GO`;
+    const prompt = `${SECRET} ${BEGIN}`;
     const { sessionId } = o.by === "bot" ? await w.delegate(prompt, { backend: MOSS_CODE_ID, computer: "Studio", model })
       : await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project1", model, prompt } as never);
     // One that stands still says how far it came: what reached the provider, what the runtime told, and what the session's log holds.
@@ -261,7 +264,7 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
       await waitFor(() => ends() === 2 && host().get(id)?.status === "idle", "the next turn");
       gate.resolve();
       await over(id);
-      expect(read.map((c) => [c.method, c.asked])).toEqual([["tool.run", `The user, in their own last message: "${SECRET} GO"`]]);
+      expect(read.map((c) => [c.method, c.asked])).toEqual([["tool.run", `The user, in their own last message: "${SECRET} ${BEGIN}"`]]);
       expect(readFileSync(join(beta.home, "Projects", "app", "made.txt"), "utf8")).toBe("walnut");
     } finally { cluster.close(); }
   }, 60_000);
