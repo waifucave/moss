@@ -421,9 +421,13 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     // (Its page is drawn inside the window's own document: that one is loaded again, as the app does it.)
     let top = main.session;
     for (let up = cdp.frames.get(top)?.parent; up !== undefined; up = cdp.frames.get(top)?.parent) top = up;
+    await page("(window.wasHere = true)");
     await cdp.send("Page.reload", { ignoreCache: true }, top);
-    await sleep(1_500);
-    main = await until("the window's page again", 60_000, () => doc(".cl-window"));
+    main = await until("the window's page again, a new one", 60_000, async () => {
+      const d = await doc(".cl-window");
+      return d !== undefined && await cdp.evaluate(d.session, "window.wasHere === undefined").catch(() => false) === true ? d : undefined;
+    });
+    say("the window's page was loaded anew");
     await until("the step's link after the reload", 20_000, () => doc(LINK));
     const steps = await waits();
     holds("after the reload the step still waits, beside its link", steps.filter((s) => s.link).map((s) => s.words).join() === "Waiting for the pages to dry", steps);
