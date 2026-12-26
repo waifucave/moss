@@ -101,7 +101,7 @@ describe("the sidebar's places, as measured in the look reference (points)", () 
   });
 
   test("the foot is 44 under its line, and the plan's ring is 14 across", () => {
-    expect([decl(".cl-sidebar__footer", "height"), decl(".cl-sidebar__footer", "border-top")]).toEqual(["45px", "1px solid var(--moss-color-hairline)"]);
+    expect([decl(".cl-sidebar__footer", "height"), decl(".cl-sidebar__footer", "border-top")]).toEqual(["45px", "1px solid color-mix(in srgb, var(--moss-color-text) 13%, transparent)"]);
     const ring = readFileSync(join(import.meta.dir, "../client/AccountMenu.tsx"), "utf8");
     const r = [...ring.matchAll(/<circle [^>]* r="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(r.map((x) => 2 * x + Number.parseFloat(decl(".cl-sidebar__plan circle", "stroke-width")!))).toEqual([14, 14]);

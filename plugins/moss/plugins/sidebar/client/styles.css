@@ -988,7 +988,8 @@
   cursor: default;
 }
 
-/* The account and the settings gear, at the bottom, under a line across the whole sidebar. */
+/* The account and the settings gear, at the bottom, under a line across the whole sidebar: as far from its ground in light as in dark, a step
+   clearer than the window's other lines. */
 .cl-sidebar__footer {
   box-sizing: border-box;
   display: flex;
@@ -999,7 +1000,7 @@
   height: 45px;
   margin: 0 calc(-1 * var(--moss-space-s));
   padding: 0 var(--moss-space-s);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: 1px solid color-mix(in srgb, var(--moss-color-text) 13%, transparent);
 }
 
 .cl-sidebar__account {
