@@ -504,7 +504,7 @@ public actor FakeEngineClient: EngineClient {
                 for message in SampleData.found(for: bot.id) + SampleData.more(for: bot.id) where message.role != .user {
                     for file in message.files {
                         let id = "s." + message.id.replacingOccurrences(of: "#", with: ".") + ".\(file.n)"
-                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name))
+                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name, bot: bot.id))
                         libraryBytes[id] = replyFileBytes["\(message.id)#\(file.n)"]
                     }
                 }
@@ -1527,11 +1527,16 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
-    public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+    public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
-        let words = query.lowercased().split(separator: " ")
-        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        let words = ask.words.lowercased().split(separator: " ")
+        func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
+        var all = libraryItems.filter { i in
+            words.allSatisfy { i.name.lowercased().contains($0) } && (ask.kinds.isEmpty || ask.kinds.contains(i.kind)) && (ask.by == nil || ask.by == by(i)) && (ask.bot == nil || ask.bot == i.bot)
+        }
+        switch ask.sort { case .newest: break; case .oldest: all.sort { $0.at < $1.at }; case .name: all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
     public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }

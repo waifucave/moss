@@ -273,6 +273,16 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         ask.buttons["Delete"].tap()
         XCTAssertTrue(plan.waitForNonExistence(timeout: 10))
+        // A tab shows one kind alone; the search goes over the names.
+        app.buttons["Tables"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(budget.waitForExistence(timeout: 10))
+        app.buttons["All"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForExistence(timeout: 10))
+        // One of a session leads to it.
+        budget.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Go to session"].firstMatch.waitForExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
         let field = app.textFields["library-search"]
         field.tap()
         field.typeText("budget")

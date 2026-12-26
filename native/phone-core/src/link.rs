@@ -1749,8 +1749,8 @@ impl Connection {
         crate::runtime::spawn(async move { inner.piece("library.read", json!({ "id": id, "whole": true, "piece": FILE_PIECE }), offset).await }).await
     }
 
-    pub async fn library_list(&self, query: String, cursor: Option<String>) -> Result<crate::engine::LibraryPage, CoreError> {
-        typed!(self, |i| crate::engine::library_list(&*i, &query, cursor.as_deref()))
+    pub async fn library_list(&self, ask: crate::engine::LibraryAsk, cursor: Option<String>) -> Result<crate::engine::LibraryPage, CoreError> {
+        typed!(self, |i| crate::engine::library_list(&*i, &ask, cursor.as_deref()))
     }
 
     pub async fn library_space(&self) -> Result<crate::engine::LibrarySpace, CoreError> {

@@ -581,6 +581,11 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(LibraryLeads(client: client, hostID: paired.id, drafts: drafts, cards: cards) { id in
+                    guard let row = bots.rows.first(where: { $0.id == id }) else { return }
+                    select(row.bot, on: paired)
+                    botTab = .chat; sideFull = false
+                })
                 .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .fullScreenCover(isPresented: $showSettings) {
                     SettingsScreen(
