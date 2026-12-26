@@ -42,7 +42,7 @@ private struct SessionChangesList: View {
                     ContentUnavailableView { Label(response.notice ?? phoneText("No changes"), moss: .copy, size: 48) }
                 } else {
                     List {
-                        if let notice = response.notice { Text(notice).foregroundStyle(Theme.subtle) }
+                        if let notice = response.notice { Text(phoneText(notice)).foregroundStyle(Theme.subtle) }
                         ForEach(response.files) { file in
                             NavigationLink {
                                 SessionPatch(file: file)

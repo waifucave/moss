@@ -125,7 +125,10 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false
     // What can be done just now, once the environment says it.
-    val hint = dictationHint(dictation, model.hint?.words ?: model.placeholder)
+    val source = model.source
+    val placeholder = if (source is ConversationModel.Source.OfBot && model.openThread == null)
+        phoneText("Message {0}", source.bot.name) else phoneText(model.placeholder)
+    val hint = dictationHint(dictation, model.hint?.let { phoneText(it.words) } ?: placeholder)
     LaunchedEffect(model.opens) {
         val sheet = when (model.opens) { BoxPanel.Model -> Controls.MODEL; BoxPanel.Permissions -> Controls.LEVEL; else -> return@LaunchedEffect }
         model.opens = null
@@ -154,7 +157,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
                 }
-                    .semantics { contentDescription = model.placeholder },
+                    .semantics { contentDescription = placeholder },
             )
         }
     }

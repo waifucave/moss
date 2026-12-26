@@ -125,7 +125,7 @@ struct NewBotSheet: View {
                     }
                 } header: { FormHeader(phoneText("Model")) }
                 if let e = model.errorText {
-                    Section { Label(e, moss: .alert).foregroundStyle(Theme.subtle).cardNote() }
+                    Section { Label(phoneText(e), moss: .alert).foregroundStyle(Theme.subtle).cardNote() }
                 }
             }
             .navigationTitle("New bot")

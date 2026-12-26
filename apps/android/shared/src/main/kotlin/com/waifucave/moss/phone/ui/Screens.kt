@@ -200,7 +200,7 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).imePadding().padding(bottom = 24.dp)) {
             val note = model.note
             when {
-                note != null -> Text(note, style = MossType.body, color = c.text, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp).testTag("start-note"))
+                note != null -> Text(phoneText(note), style = MossType.body, color = c.text, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp).testTag("start-note"))
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
@@ -261,7 +261,7 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(e, style = MossType.line, color = c.secondary)
+                            Text(phoneText(e), style = MossType.line, color = c.secondary)
                         }
                     }
                 }
@@ -343,7 +343,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(e, style = MossType.footnote, color = c.secondary)
+                    Text(phoneText(e), style = MossType.footnote, color = c.secondary)
                 }
             }
             Spacer(Modifier.height(24.dp))

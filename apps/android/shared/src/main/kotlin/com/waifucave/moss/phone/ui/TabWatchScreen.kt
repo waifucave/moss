@@ -73,9 +73,9 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
                 model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             if (model.relayed) {
-                Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
+                Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
             } else if (model.pictures) {
-                Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
+                Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
             }
             val size = model.size
             val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
@@ -129,7 +129,7 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
             }
         }
         if (model.state != TabWatchModel.State.Live) TabStatus(model)
-        if (model.relayed) Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.quiet)
+        if (model.relayed) Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.quiet)
         TabControl(model)
         if (model.tab.heldByUser) Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.quiet)
     }
@@ -212,7 +212,7 @@ private fun TabControl(model: TabWatchModel) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.held) {
-            Text(TabWatchModel.holdingWords, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
+            Text(phoneText(TabWatchModel.holdingWords), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
             OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text(phoneText("Give back"), color = c.text) }
         } else if (model.canTakeOver) {
             OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }

@@ -91,8 +91,8 @@ struct CodeHome: View {
                 }
             }
             else {
-                if let error = model.errorText { Text(error).font(.footnote).foregroundStyle(Theme.subtle) }
-                if let note = model.note { Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).accessibilityIdentifier("start-note") }
+                if let error = model.errorText { Text(phoneText(error)).font(.footnote).foregroundStyle(Theme.subtle) }
+                if let note = model.note { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).accessibilityIdentifier("start-note") }
                 if let id = model.pendingID, model.note != nil, !sessions.sessions.contains(where: { $0.id == id }) {
                     Button("OK") { model.noted() }.frame(minHeight: 44)
                 } else if let id = model.pendingID {

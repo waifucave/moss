@@ -85,7 +85,7 @@ struct BotLookEditor: View {
                 }.scrollIndicators(.hidden)
             }
             if let failure {
-                Text(failure).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(phoneText(failure)).font(.footnote).foregroundStyle(Theme.subtle)
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
             if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: phoneText("Opening the bot’s look"), compact: true, retry: { await model.reloadSettings() }); Spacer() }
@@ -270,7 +270,7 @@ private struct BotInstructionsForm: View {
                     Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)
                 }
             } footer: {
-                if let note = model.note { Text(note).foregroundStyle(Theme.subtle).accessibilityIdentifier("bot-instructions-note").cardNote() }
+                if let note = model.note { Text(phoneText(note)).foregroundStyle(Theme.subtle).accessibilityIdentifier("bot-instructions-note").cardNote() }
                 else if model.saved != nil { Text(phoneText("{0} follows this from the next message.", name)).foregroundStyle(Theme.subtle).cardNote() }
             }
         }

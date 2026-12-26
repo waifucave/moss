@@ -100,14 +100,14 @@ public struct ScreenWatchScreen: View {
         let display = model.display.size
         let high = display.width > 0 ? (page.width - 24) * display.height / display.width * zoom.scale : page.height
         return VStack(spacing: 12) {
-            if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
+            if model.relayed { note(phoneText(ScreenWatchModel.relayWords), "screen-relay-note") }
             if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
             if let words = model.session?.words { note(words, "screen-session") }
             room(on: .clear).overlay(alignment: .bottom) { said }.frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
                 HStack(spacing: 12) { keyboardButton; buttons }
-                Text(ScreenWatchModel.inControlWords).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("screen-in-control")
+                Text(phoneText(ScreenWatchModel.inControlWords)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("screen-in-control")
                 if !typing { Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             }
             controlNote

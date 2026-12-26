@@ -128,7 +128,7 @@ struct LibraryScreen: View {
 
     var body: some View {
         PhoneList {
-            if let e = model.errorText { Text(e).font(.footnote).foregroundStyle(Theme.subtle) }
+            if let e = model.errorText { Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle) }
             ForEach(model.items) { item in
                 row(item)
                     .task { await model.more(after: item) }

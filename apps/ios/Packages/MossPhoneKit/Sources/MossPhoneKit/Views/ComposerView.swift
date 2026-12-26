@@ -155,7 +155,7 @@ struct ComposerView: View {
     /// The field's hint: in a coding session, where its work happens (a side chat only reads).
     private var hint: String { twoRow && !model.isSideChat && !model.isChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     /// What can be done just now takes that place once the environment says it (`BoxHint`).
-    private var shownHint: String { DictationButton.hint(dictation, else: model.hint?.words ?? hint) }
+    private var shownHint: String { DictationButton.hint(dictation, else: model.hint.map { phoneText($0.words) } ?? hint) }
     /// The agent works and what is typed can go to it.
     private var sendsWhileWorking: Bool { twoRow && isStreaming && model.box != nil && hasContent }
     private var canSend: Bool { model.canSend }
@@ -431,11 +431,11 @@ struct ComposerView: View {
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
                 if twoRow, attached, !listens, model.hint == .queue {
-                    HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text("to queue") }
+                    HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("to queue")) }
                         .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, wide ? 4 : 0).allowsHitTesting(false).accessibilityHidden(true)
                 } else if attached, !twoRow, typing, !listens {
                     // With the cursor in it and keys attached, the hint says how a new line is made.
-                    HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text("for new line") }
+                    HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("for new line")) }
                         .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
                 } else { FieldHint(text: shownHint).padding(.leading, twoRow && attached && wide ? 4 : 0) }
             }
@@ -465,7 +465,7 @@ struct ComposerView: View {
                         if canSend { send() }
                     }
                     .accessibilityLabel(hint)
-                    .accessibilityHint(model.hint?.words ?? "")
+                    .accessibilityHint(phoneText(model.hint?.words ?? ""))
             }
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)

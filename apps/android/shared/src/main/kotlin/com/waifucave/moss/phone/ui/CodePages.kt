@@ -72,8 +72,8 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
     }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
-            model.errorText?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
-            model.note?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
+            model.errorText?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
+            model.note?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
             if (model.note != null && sessions.sessions.none { it.id == model.made }) TextButton(onClick = noted) { Text("OK") }
             else if (pending && !starting) {
                 TextButton(onClick = start) { Text(if (model.chat) phoneText("Open created chat") else phoneText("Open created session")) }

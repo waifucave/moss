@@ -241,11 +241,11 @@ public struct SettingsScreen: View {
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
-                        if let error = model.hostError { Text(error).foregroundStyle(Theme.subtle) }
+                        if let error = model.hostError { Text(phoneText(error)).foregroundStyle(Theme.subtle) }
                     } header: { FormHeader(phoneText("Environments")) }
                 }
                 if model.olderMoss {
-                    Section { Text(model.olderMossLine).font(.subheadline).foregroundStyle(Theme.subtle) }
+                    Section { Text(phoneText(model.olderMossLine)).font(.subheadline).foregroundStyle(Theme.subtle) }
                 } else if model.waiting != nil {
                     Section { Waits(model: model) }
                 } else if !model.environments.isEmpty {
@@ -515,7 +515,7 @@ public struct SettingsScreen: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings-add-host-button")
             if let hostError = model.hostError {
-                Text(hostError)
+                Text(phoneText(hostError))
                     .font(.footnote)
                     .foregroundStyle(Theme.subtle)
             }
@@ -749,7 +749,7 @@ struct SettingEntryRow: View {
                     .foregroundStyle(Theme.subtle)
             }
             if let errorText {
-                Text(errorText)
+                Text(phoneText(errorText))
                     .font(.footnote)
                     .foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)

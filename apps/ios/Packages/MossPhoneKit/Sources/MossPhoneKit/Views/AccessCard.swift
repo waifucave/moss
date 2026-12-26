@@ -182,14 +182,14 @@ struct AccessCard: View {
             }
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(note.text, moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
+                    Label(phoneText(note.text), moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
                     Button { onSettle() } label: { Text(note == .failed ? phoneText("Try again") : phoneText("Dismiss")).frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
                 }
             } else {
                 CardAway(card: card)
                 if let unlock { entry(unlock) }
                 if sayWhy, let waitReason {
-                    Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    Label(phoneText(waitReason), moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 if several {
                     // Two answers in view and more behind: a row is too narrow for them.
@@ -239,7 +239,7 @@ struct AccessCard: View {
                 .tint(Theme.switchTint)
                 .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
             if let why = empty ? phoneText("Enter {0}'s password first.", unlock.computer) : unlock.said {
-                Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
+                Text(Sealed.visible(phoneText(why))).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
             }
         }
         .disabled(busy)

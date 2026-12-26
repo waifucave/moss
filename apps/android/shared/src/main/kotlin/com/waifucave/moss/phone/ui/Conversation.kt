@@ -629,7 +629,7 @@ fun ConversationScreen(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(e, style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
+                            Text(phoneText(e), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
                             if (model.failedSend != null) {
                                 FilledTonalButton(onClick = { scope.launch { model.retry() } }, contentPadding = PaddingValues(horizontal = 14.dp)) {
                                     Text(phoneText("Retry"), style = MossType.footnote, fontWeight = FontWeight.SemiBold)

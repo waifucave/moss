@@ -293,7 +293,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(16.dp))
                     SettingsGroup {
                         Text(
-                            model.olderMossLine,
+                            phoneText(model.olderMossLine),
                             style = MossType.line,
                             color = c.secondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

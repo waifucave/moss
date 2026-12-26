@@ -176,7 +176,7 @@ public struct CardView: View {
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(note.text, moss: note == .failed ? .alert : .timeout)
+                    Label(phoneText(note.text), moss: note == .failed ? .alert : .timeout)
                         .font(.footnote).foregroundStyle(Theme.subtle)
                     Button { onSettle() } label: { Text(note == .failed ? phoneText("Try again") : phoneText("Dismiss")).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).tint(.primary)
@@ -185,11 +185,11 @@ public struct CardView: View {
                 CardAway(card: card)
                 if let broken = card.broken {
                     // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
-                    Label(phoneText("This card can’t be approved. {0}", broken), moss: .alert)
+                    Label(phoneText("This card can’t be approved. {0}", phoneText(broken)), moss: .alert)
                         .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 } else if let why = (sayWhy ? waitReason : nil) ?? (unopened > 0 ? (unopened == 1 ? phoneText("Open the part cut short above first.") : phoneText("Open the {0} parts cut short above first.", unopened)) : nil) {
                     // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
-                    Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    Label(phoneText(why), moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 answers
             }

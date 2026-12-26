@@ -439,7 +439,7 @@ public struct ConversationScreen: View {
                             if let e = model.errorText {
                                 HStack(spacing: 8) {
                                     MossGlyph(.alert, size: 19).accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                                    Text(e).font(.footnote).foregroundStyle(Theme.subtle)
+                                    Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle)
                                     Spacer(minLength: 0)
                                     if model.failedSend != nil {
                                         // The button's own ink, not the line's grey: it is the thing to press.

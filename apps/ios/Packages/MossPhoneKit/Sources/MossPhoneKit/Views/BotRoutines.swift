@@ -95,7 +95,7 @@ struct BotRoutines: View {
                     Text(phoneText("{0}’s idea: {1}{2}", bot.name, Sealed.visible(own), did)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
                 }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
-                if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
+                if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)

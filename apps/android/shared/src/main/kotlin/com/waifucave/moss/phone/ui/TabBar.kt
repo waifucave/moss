@@ -242,7 +242,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                     item("on-bar") { GroupHeading(phoneText("On the bar"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     if (barItems.isEmpty()) item("nothing") { Text(phoneText("Nothing on the bar."), style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     items(barItems, key = { "bar-" + it.id }) { item -> BarEditRow(item, model) }
-                    if (model.isFull) item("full") { Text(TabBarModel.FULL_LINE, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+                    if (model.isFull) item("full") { Text(phoneText(TabBarModel.FULL_LINE), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
                 }
                 if (sections.isEmpty()) {
                     item("none") {

@@ -86,7 +86,7 @@ struct Dictates: ViewModifier {
             #if DEBUG
             .overlay(alignment: .top) { if LeaveTimes.enabled { LeaveTimesLabel() } }
             #endif
-            .alert(dictation?.refusal?.title ?? "", isPresented: Binding(get: { dictation?.refusal != nil }, set: { if !$0 { dictation?.refusal = nil } }),
+            .alert(phoneText(dictation?.refusal?.title ?? ""), isPresented: Binding(get: { dictation?.refusal != nil }, set: { if !$0 { dictation?.refusal = nil } }),
                    presenting: dictation?.refusal) { refusal in
                 if refusal == .microphone {
                     Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -94,7 +94,7 @@ struct Dictates: ViewModifier {
                 } else {
                     Button("OK", role: .cancel) {}
                 }
-            } message: { Text($0.text) }
+            } message: { Text(phoneText($0.text)) }
     }
 }
 

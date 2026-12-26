@@ -426,13 +426,13 @@ fun CardView(
                 else -> phoneText("More below. Scroll to the end to allow.")
             }, style = MossType.footnote, color = c.quiet)
         }
-        refusal?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.semantics { contentDescription = it }) }
+        refusal?.let { Text(phoneText(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.semantics { contentDescription = phoneText(it) }) }
         if (note == null) CardAway(card)
         if (changed) Text(phoneText("This card changed while it was shown. Read it again before you answer."), style = MossType.footnote, color = c.quiet)
         val broken = card.broken
         if (note == null && broken != null) {
             // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
-            Text(phoneText("This card can't be approved. {0}", broken), style = MossType.footnote, color = c.quiet)
+            Text(phoneText("This card can't be approved. {0}", phoneText(broken)), style = MossType.footnote, color = c.quiet)
         } else if (note == null && unopened.isNotEmpty()) {
             Text(phoneText("Some of this card is cut short. Open each \"Show all\" above to allow."), style = MossType.footnote, color = c.quiet,
                 modifier = Modifier.semantics { contentDescription = phoneText("Open each cut part to allow") })
@@ -443,7 +443,7 @@ fun CardView(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(note.text, style = MossType.footnote, color = c.quiet)
+                Text(phoneText(note.text), style = MossType.footnote, color = c.quiet)
             }
             OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) phoneText("Try again") else phoneText("Dismiss"), color = c.quiet) }
         } else if (broken != null && card.options.none { it.kind == CardOption.Kind.deny }) {

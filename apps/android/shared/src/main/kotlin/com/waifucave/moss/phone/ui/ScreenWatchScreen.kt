@@ -293,9 +293,9 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             val fits = !typing && scale.doubleValue <= 1.0
             Column(Modifier.weight(1f).fillMaxWidth().then(if (fits) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.relayed) {
-                    Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
+                    Text(phoneText(ScreenWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
                 } else if (model.pictures) {
-                    Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
+                    Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
                 }
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
@@ -478,7 +478,7 @@ private fun ScreenStatus(model: ScreenWatchModel) {
         ScreenWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text(if (model.canControl) ScreenWatchModel.inControlWords else phoneText("Live"), style = MossType.footnote, color = c.secondary)
+            Text(if (model.canControl) phoneText(ScreenWatchModel.inControlWords) else phoneText("Live"), style = MossType.footnote, color = c.secondary)
         }
         is ScreenWatchModel.State.Ended -> ScreenEnded(model, s.words)
         is ScreenWatchModel.State.Failed -> ScreenEnded(model, s.words)

@@ -48,7 +48,12 @@ fun ThinkingRow(block: ThinkingBlock, turnRunning: Boolean, modifier: Modifier =
     val c = MossTheme.colors
     val running = block.isRunning(turnRunning)
     val canOpen = block.canOpen(turnRunning)
-    val label = block.label(turnRunning)
+    val label = when {
+        !block.title.isNullOrBlank() -> block.label(turnRunning)
+        block.isRunning(turnRunning) -> phoneText(ThinkingBlock.RUNNING)
+        else -> block.durationMs?.let { phoneText("Thought it through · {0}", ThinkingBlock.duration(it)) }
+            ?: phoneText(ThinkingBlock.DONE)
+    }
     var open by rememberSaveable(block.blockId) { mutableStateOf(false) }
     val still = LocalStill.current
     val breath = if (running && !still) {
@@ -90,8 +95,8 @@ fun ThinkingRow(block: ThinkingBlock, turnRunning: Boolean, modifier: Modifier =
                     .padding(start = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SelectionContainer { Text(block.body, style = MossType.footnote, color = c.secondary) }
-                if (block.truncated && !block.hidden) Text(ThinkingBlock.TRUNCATED, style = MossType.small, color = c.secondary)
+                SelectionContainer { Text(if (block.hidden) phoneText(ThinkingBlock.HIDDEN) else block.body, style = MossType.footnote, color = c.secondary) }
+                if (block.truncated && !block.hidden) Text(phoneText(ThinkingBlock.TRUNCATED), style = MossType.small, color = c.secondary)
             }
         }
     }

@@ -159,12 +159,12 @@ internal fun AccessCard(
                 for (line in if (about.does == null) about.lines else about.open) Text(Sealed.visible(line), style = MossType.footnote, color = c.quiet)
             }
         }
-        refusal?.let { Text(it, style = MossType.footnote, color = c.quiet) }
+        refusal?.let { Text(phoneText(it), style = MossType.footnote, color = c.quiet) }
         if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(note.text, style = MossType.footnote, color = c.quiet)
+                Text(phoneText(note.text), style = MossType.footnote, color = c.quiet)
             }
             OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) phoneText("Try again") else phoneText("Dismiss"), color = c.quiet) }
             return@Column
@@ -181,7 +181,7 @@ internal fun AccessCard(
                     Text(save, Modifier.weight(1f), style = MossType.line, color = c.text)
                     SettingsSwitch(keep, !busy, Modifier.testTag("unlock-keep").semantics { contentDescription = save }) { keep = it }
                 }
-                entry.said?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
+                entry.said?.let { Text(Sealed.visible(phoneText(it)), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
             }
         } else if (entry != null && entry.about == null && model != null) {
             TextButton(onClick = { scope.launch { model.readUnlock(card) } }) { Text(phoneText("Couldn’t load the request. Try again.")) }

@@ -48,12 +48,12 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
     if (listed || open == null) ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("side-chats")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NameText(if (chats.isEmpty() && ask != null) phoneText("Side chat") else SideAsk.MENU, MossType.title, c.text, Modifier.weight(1f))
+                NameText(if (chats.isEmpty() && ask != null) phoneText("Side chat") else phoneText(SideAsk.MENU), MossType.title, c.text, Modifier.weight(1f))
                 TextButton(onClick = close) { Text(phoneText("Done")) }
             }
-            if (chats.isEmpty() && ask != null) Text(SideAsk.HINT, style = MossType.line, color = c.secondary, modifier = Modifier.padding(vertical = 16.dp).testTag("side-chat-hint"))
+            if (chats.isEmpty() && ask != null) Text(phoneText(SideAsk.HINT), style = MossType.line, color = c.secondary, modifier = Modifier.padding(vertical = 16.dp).testTag("side-chat-hint"))
             else if (chats.isEmpty()) Text(phoneText("No side chats"), style = MossType.body, color = c.secondary, modifier = Modifier.padding(vertical = 24.dp))
-            if (chats.isNotEmpty() && ask != null) Text(SideAsk.EARLIER, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+            if (chats.isNotEmpty() && ask != null) Text(phoneText(SideAsk.EARLIER), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(chats, key = { it.id }) { row -> SideChatRow(row, Modifier.testTag("side-chat-" + row.id)) { shown = row.id } }
             }
@@ -82,7 +82,7 @@ private fun AskBeside(ask: SideAskModel, begun: suspend (SideAskModel.Begun) -> 
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ask.note?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 4.dp).testTag("side-ask-refused")) }
+        ask.note?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 4.dp).testTag("side-ask-refused")) }
         Column(Modifier.fillMaxWidth().background(c.softButton, RoundedCornerShape(24.dp)).padding(top = if (ask.about == null) 0.dp else 6.dp)) {
             ask.about?.let { about ->
                 Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -93,8 +93,8 @@ private fun AskBeside(ask: SideAskModel, begun: suspend (SideAskModel.Begun) -> 
             }
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                    if (ask.draft.isEmpty()) Text(SideAsk.PLACEHOLDER, style = MossType.body, color = c.secondary, modifier = Modifier.clearAndSetSemantics {})
-                    BasicTextField(ask.draft, { ask.draft = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("side-ask-field").semantics { contentDescription = SideAsk.PLACEHOLDER },
+                    if (ask.draft.isEmpty()) Text(phoneText(SideAsk.PLACEHOLDER), style = MossType.body, color = c.secondary, modifier = Modifier.clearAndSetSemantics {})
+                    BasicTextField(ask.draft, { ask.draft = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("side-ask-field").semantics { contentDescription = phoneText(SideAsk.PLACEHOLDER) },
                         enabled = !ask.going, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 6)
                 }
                 IconButton({ scope.launch { ask.send()?.let { begun(it) } } }, enabled = ask.canSend, modifier = Modifier.testTag("side-ask-send")) {
@@ -135,7 +135,7 @@ internal fun SideChatWaits(chat: SessionRow, open: () -> Unit) {
             Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(MossIcon.Chat.vector, null, tint = c.text)
                 NameText(chat.sideTitle, MossType.name, c.text, Modifier.weight(1f))
-                NameText(SessionBadge.needsYou.text, MossType.caption, c.destructive)
+                NameText(phoneText(SessionBadge.needsYou.text), MossType.caption, c.destructive)
             }
         }
     }

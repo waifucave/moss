@@ -51,7 +51,7 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if kind != nil || from != nil { chips.padding(.bottom, 14) }
-                if let said = model.errorText { Text(said).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
+                if let said = model.errorText { Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
                 if !tiles.isEmpty {
                     LazyVGrid(columns: strip ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3) : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12, alignment: .top)],
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }

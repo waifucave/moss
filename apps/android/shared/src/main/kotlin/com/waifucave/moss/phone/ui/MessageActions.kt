@@ -82,7 +82,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
     Box(Modifier.semantics {
             customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction(phoneText("Edit")) { e(); true } }, CustomAccessibilityAction(phoneText("Reply")) { startReply(message); true },
-                CustomAccessibilityAction(phoneText("Copy")) { copy(); true }, ask?.let { a -> CustomAccessibilityAction(SideAsk.ABOUT) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(Branches.TITLE) { b(); true } })
+                CustomAccessibilityAction(phoneText("Copy")) { copy(); true }, ask?.let { a -> CustomAccessibilityAction(phoneText(SideAsk.ABOUT)) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(phoneText(Branches.TITLE)) { b(); true } })
         }
         .then(if (holds) Modifier else Modifier.pointerInput(message.id, message.text, "menu") {
             awaitEachGesture {
@@ -125,8 +125,8 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
             if (edit != null) DropdownMenuItem(text = { Text(phoneText("Edit")) }, onClick = { menu = false; edit() })
             DropdownMenuItem(text = { Text(phoneText("Reply")) }, onClick = { menu = false; startReply(message) })
             DropdownMenuItem(text = { Text(phoneText("Copy")) }, onClick = { menu = false; copy() })
-            if (ask != null) DropdownMenuItem(text = { Text(SideAsk.ABOUT) }, onClick = { menu = false; ask() })
-            if (branch != null) DropdownMenuItem(text = { Text(Branches.TITLE) }, onClick = { menu = false; branch() })
+            if (ask != null) DropdownMenuItem(text = { Text(phoneText(SideAsk.ABOUT)) }, onClick = { menu = false; ask() })
+            if (branch != null) DropdownMenuItem(text = { Text(phoneText(Branches.TITLE)) }, onClick = { menu = false; branch() })
         }
     }
 }

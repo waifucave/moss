@@ -35,7 +35,7 @@ public struct TabWatchScreen: View {
             .accessibilityElement(children: .combine)
 
             if model.relayed {
-                Text(TabWatchModel.relayWords).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(phoneText(TabWatchModel.relayWords)).font(.footnote).foregroundStyle(Theme.subtle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tab-relay-note")
             }
@@ -97,7 +97,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var control: some View {
         VStack(spacing: 8) {
             if model.held {
-                Text(TabWatchModel.holdingWords).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
                 Button("Give back") { Task { await model.giveBack() } }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)

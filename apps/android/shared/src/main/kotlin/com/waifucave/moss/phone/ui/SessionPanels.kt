@@ -107,7 +107,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (error) RetryPanel { retry++ }
                     else if (result == null) CircularProgressIndicator()
                     else LazyColumn {
-                        result.notice?.let { item { Text(it, color = c.secondary) } }
+                        result.notice?.let { item { Text(phoneText(it), color = c.secondary) } }
                         if (result.files.isEmpty() && result.notice == null) item { Text(phoneText("No changes")) }
                         items(result.files) { change ->
                             ListItem(headlineContent = { FadingText(change.path, MossType.body, c.text, maxLines = 2) },

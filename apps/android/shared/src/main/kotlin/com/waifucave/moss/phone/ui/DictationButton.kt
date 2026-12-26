@@ -82,7 +82,7 @@ fun rememberDictation(key: Any?, covered: Boolean, keyboard: Boolean = WindowIns
         onDispose { lifecycle?.removeObserver(watch); dictation.off() }
     }
     dictation.refusal?.let { why ->
-        AlertDialog(onDismissRequest = { dictation.refusal = null }, title = { Text(why.title) }, text = { Text(why.text) },
+        AlertDialog(onDismissRequest = { dictation.refusal = null }, title = { Text(phoneText(why.title)) }, text = { Text(phoneText(why.text)) },
             confirmButton = {
                 if (why == DictationRefusal.microphone) TextButton(onClick = {
                     dictation.refusal = null

@@ -103,12 +103,12 @@ struct MessageActions: ViewModifier {
                 .contentShape(Rectangle())
                 .contextMenu {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
-                    if model.asksBeside { Button(SideAsk.about, moss: .chat) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(Branches.title, moss: .branch) { model.branch(from: message) } }
+                    if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
                 }
                 .accessibilityActions {
-                    if model.asksBeside { Button(SideAsk.about) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(Branches.title) { model.branch(from: message) } }
+                    if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
                 }
         } else { content }
     }

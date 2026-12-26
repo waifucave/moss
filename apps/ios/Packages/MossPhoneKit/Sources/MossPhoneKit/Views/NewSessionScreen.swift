@@ -86,7 +86,7 @@ public struct NewSessionScreen: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
                     } header: { FormHeader(phoneText("Folder")) } footer: { Text(model.creatingProject ? phoneText("Choose a recent folder or enter a path relative to your home folder.") : phoneText("Folders of your existing sessions come first. A path is the folder's place on your environment.")).foregroundStyle(Theme.subtle) }
-                    if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
+                    if let e = model.errorText { Section { Label(phoneText(e), moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's

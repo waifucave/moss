@@ -48,7 +48,7 @@ struct SideChatsSheet: View {
 
     @ViewBuilder private var list: some View {
         if chats.isEmpty, ask != nil {
-            Text(SideAsk.hint).font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            Text(phoneText(SideAsk.hint)).font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                 .padding(.horizontal, 40).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("side-chat-hint")
         } else if chats.isEmpty {
             // The last one was deleted on a computer while this was open.
@@ -67,7 +67,7 @@ struct SideChatsSheet: View {
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
                 .accessibilityLabel(row.sideTitle).accessibilityValue(row.badge.rawValue)
                 .accessibilityIdentifier("side-chat-" + row.id)
-            } } header: { if ask != nil { Text(SideAsk.earlier) } } }
+            } } header: { if ask != nil { Text(phoneText(SideAsk.earlier)) } } }
             .listStyle(.plain)
         }
     }
@@ -99,7 +99,7 @@ struct AskBeside: View {
                     .padding(.leading, 16).padding(.trailing, 4)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField(SideAsk.placeholder, text: $ask.draft, prompt: Text(SideAsk.placeholder).foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(1...6).focused($focused)
+                    TextField(phoneText(SideAsk.placeholder), text: $ask.draft, prompt: Text(phoneText(SideAsk.placeholder)).foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(1...6).focused($focused)
                         .padding(.vertical, 11).accessibilityIdentifier("side-ask-field")
                     Button { Task { if let made = await ask.send() { await begun(made) } } } label: {
                         Group { if ask.going { ProgressView() } else { MossGlyph(.arrowUp, size: 20).foregroundStyle(Color(uiColor: .systemBackground)) } }
