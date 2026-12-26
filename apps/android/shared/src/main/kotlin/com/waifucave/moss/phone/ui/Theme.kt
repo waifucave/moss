@@ -8,7 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +106,9 @@ fun nowMs(): Long = LocalNow.current ?: System.currentTimeMillis()
 
 @Composable
 fun MossTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val system = LocalConfiguration.current.locales[0].toLanguageTag()
+    remember(context, system) { PhoneWords.bind(context, system) }
     val c = if (dark) Dark else Light
     val scheme = if (dark) darkColorScheme(
         primary = c.text, onPrimary = c.background, primaryContainer = c.softButton, onPrimaryContainer = c.text,

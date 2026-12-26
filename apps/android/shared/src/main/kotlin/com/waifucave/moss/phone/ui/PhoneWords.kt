@@ -1,0 +1,60 @@
+package com.waifucave.moss.phone.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+import java.util.Locale
+
+/** This app's words only. Messages, names, tool arguments and identifiers are never looked up. */
+internal object PhoneWords {
+    private const val KEY = "language"
+    private val slots = Regex("""\{([0-9]+)\}""")
+    private var preferences: SharedPreferences? = null
+    private var japanese: Map<String, String> = emptyMap()
+    private var system by mutableStateOf("en")
+    var choice by mutableStateOf("system")
+        private set
+
+    fun resolve(preference: String, systemTag: String): String = when (preference) {
+        "ja", "en" -> preference
+        else -> if (Locale.forLanguageTag(systemTag).language == "ja") "ja" else "en"
+    }
+
+    val language get() = resolve(choice, system)
+    val locale: Locale get() = when {
+        choice == "system" && Locale.getDefault().language == language -> Locale.getDefault()
+        language == "ja" -> Locale.JAPAN
+        else -> Locale.US
+    }
+
+    fun bind(context: Context, systemTag: String) {
+        val prefs = context.applicationContext.getSharedPreferences("moss.phone", Context.MODE_PRIVATE)
+        if (prefs !== preferences) {
+            preferences = prefs
+            choice = prefs.getString(KEY, null) ?: "system"
+            val entries = context.assets.open("locales/ja.json").bufferedReader().use { JSONObject(it.readText()) }
+            japanese = entries.keys().asSequence().associateWith { entries.getString(it) }
+        }
+        system = systemTag
+    }
+
+    fun choose(value: String) {
+        choice = if (value == "ja" || value == "en") value else "system"
+        preferences?.edit()?.putString(KEY, choice)?.apply()
+    }
+
+    fun text(english: String, args: Array<out Any?>): String {
+        val pattern = if (language == "ja") japanese[english] ?: english else english
+        if (args.isEmpty()) return pattern
+        // Replace slots in the pattern only. A name containing "{1}" or a percent sign is literal.
+        return slots.replace(pattern) {
+            val index = it.groupValues[1].toIntOrNull()
+            if (index != null && index in args.indices) args[index].toString() else it.value
+        }
+    }
+}
+
+internal fun phoneText(english: String, vararg args: Any?): String = PhoneWords.text(english, args)
