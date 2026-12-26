@@ -76,6 +76,8 @@
 /* One column that can shrink: a plain grid's auto column grows to its widest item (a long model name in a menu) and pushes the
    rows' controls past the panel's edge. */
 .ma2-bot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* The tool type is a row of Settings among a bot's own cards: it wears theirs. */
+[data-app-settings] .ma2-bot > .cl-settings__row { border: 1px solid var(--line); border-radius: var(--radius); corner-shape: round; background: var(--surface); }
 .ma2-bot__head { display: flex; align-items: center; gap: 16px; padding: 4px 2px; }
 .ma2-bot__who { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .ma2-bot__head p { margin: 0; }
