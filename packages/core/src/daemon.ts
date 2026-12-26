@@ -264,6 +264,7 @@ import { pluginSignInsOf } from "./sync/key-items";
 import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide, BotSideOptions } from "./bots/wiring";
+import { sessionListMethod } from "./bots/rpc";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
@@ -4172,6 +4173,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const storeWarning = secretStoreWarning(contractSecrets.status());
   if (storeWarning) console.error(`[secrets] warning: ${storeWarning}`);
   const mossLaneHandlers: Record<string, MossHandler> = {};
+  const restoredList = Promise.withResolvers<void>();
+  let restoredSessions: BotSide["host"] | undefined;
+  let listWhileStarting: MossHandler | undefined;
   // The activity feed and the live pictures (spec revision 19, §3.6): one of each per daemon. The feed is read from the
   // session host once the bot side is up (`activityTracker`), a picture is published by a tool through the plugin host.
   const activityFeed = new EngineActivityFeed();
@@ -4979,6 +4983,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
     lateDoors,
+    restoredList: { ready: restoredList.promise, current: () => listWhileStarting },
     codeAgent: agentDoors.codeAgent,
     bridge: agentDoors.bridge,
     tokens: mossTokens,
@@ -5667,7 +5672,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
       areas: {
-        starting: () => (partsStarted ? undefined : partsStart.promise),
+        starting: path => partsStarted ? undefined : path === "sessions.list" || path === "sessions.watch"
+          ? Promise.race([restoredList.promise, partsStart.promise]) : partsStart.promise,
+        restoredSessions: () => restoredSessions,
         bots: () => daemonParts?.bots, node: () => daemonParts?.node, links: () => daemonLinks?.links ?? undefined, browser: () => daemonParts?.browser?.service,
         browserDrives: browserDrives,
         pageAvailable: () => browserSetting()?.setting !== "deny",
@@ -7526,6 +7533,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
+        sessionsRestored: host => {
+          restoredSessions = host;
+          const method = SESSIONS_METHODS.sessionList.name;
+          listWhileStarting = laneMethodHandlers({ [method]: sessionListMethod(host) })[method]!;
+          restoredList.resolve();
+        },
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
         ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
@@ -7850,7 +7863,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsStartEnded(); partsDoorsIn(); }));
+    .finally(() => blocking("parts: the doors let in", () => {
+      restoredSessions = undefined;
+      listWhileStarting = undefined;
+      settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsStartEnded(); partsDoorsIn();
+    }));
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {

@@ -49,7 +49,9 @@ import { listenerArg, stringArg, type ApiCallContext, type ApiHandler, type ApiH
 export interface AreaServices {
   bots(): BotSide | undefined;
   /** While these services are still coming up: settles when their start has ended. Undefined once it has. */
-  starting?(): Promise<unknown> | undefined;
+  starting?(path?: string): Promise<unknown> | undefined;
+  /** Only the coding list and its live changes are available during agent reattachment. */
+  restoredSessions?(): Pick<BotSide["host"], "list" | "watch"> | undefined;
   node(): ComputerNode | undefined;
   /** Brings the conversation of a session that is only listed here, which the person opens in a page (`KeptThere.whole`). */
   whole?(session: string): Promise<void>;
@@ -218,6 +220,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
 
   /** The sessions of one kind only (`dataKindOfSession`): a session of the other kind is `not_found`. */
   const readsOf = (kind: DataKind): Record<"list" | "get" | "watch" | "history" | "follow", ApiHandler> => {
+    const listing = () => (kind === "sessions" ? s.restoredSessions?.() : undefined) ?? side().host;
     const sessionOfKind = (id: string) => {
       const v = sessionOf(id);
       if (dataKindOfSession(v) !== kind) throw new ContractError("not_found", `no session ${id}`);
@@ -227,12 +230,12 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     list: (_ctx, args) => {
       const f = opt(args[0]);
       const kinds = Array.isArray(f.kinds) ? (f.kinds as string[]) : undefined;
-      return side().host.list(typeof f.bot === "string" ? { bot: f.bot } : {}).filter((v) => dataKindOfSession(v) === kind && (kinds === undefined || kinds.includes(v.kind)));
+      return listing().list(typeof f.bot === "string" ? { bot: f.bot } : {}).filter((v) => dataKindOfSession(v) === kind && (kinds === undefined || kinds.includes(v.kind)));
     },
     get: (_ctx, args) => sessionOfKind(stringArg(args, 0, "the session")),
     watch: (ctx, args) => {
       const listener = listenerArg<SessionView>(args, 0);
-      const host = side().host;
+      const host = listing();
       return watch(ctx, () => host.watch((view) => { if (dataKindOfSession(view) === kind) listener(view); }));
     },
     history: async (ctx, args) => {

@@ -240,6 +240,8 @@ export interface MossServerDeps {
    *  handler yet waits for it, so a client that connects the moment the socket answers is answered when its door is
    *  in, never "not served yet" in between; after it, a method with no handler is one this daemon doesn't serve. */
   readonly lateDoors?: () => Promise<void>;
+  /** The desktop can list coding sessions as soon as recovery has finished. */
+  readonly restoredList?: { ready: Promise<void>; current(): MossHandler | undefined };
   /** M-M2: whether the app may leave for an update now (`pair.exiting{update}`): the update gate closed and idle, and
    *  then committed to the restart. */
   acceptUpdateExit?(): boolean;
@@ -565,8 +567,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     let handler = own[method] ?? deps.handlers?.[method];
     if (handler === undefined && deps.lateDoors !== undefined) {
       // A door that comes up after the socket listens: this call waits for it rather than racing the daemon's start.
-      await deps.lateDoors();
-      handler = own[method] ?? deps.handlers?.[method];
+      const kinds = method === "session.list" && conn.role === "app" ? (p.data as { kinds?: string[] }).kinds : undefined;
+      const early = kinds?.length && kinds.every(k => k === "coding" || k === "agent") ? deps.restoredList : undefined;
+      if (early) await Promise.race([early.ready, deps.lateDoors()]);
+      else await deps.lateDoors();
+      handler = own[method] ?? deps.handlers?.[method] ?? early?.current();
     }
     if (handler === undefined) throw new MossRpcError(ERR.METHOD_NOT_FOUND, `${method} is not served yet`);
     const serve = handler;

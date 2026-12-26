@@ -275,6 +275,8 @@ export type BotPluginHost = NonNullable<NonNullable<BotSideOptions["routines"]>[
 };
 
 export interface DaemonPartsInput {
+  /** After the logs and pending deletions have been replayed, before agent reattachment. */
+  sessionsRestored?(host: BotSide["host"]): void;
   /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
   personReads?: () => PersonReadRules;
   /** The person's GitHub CLI, for the pull requests of coding sessions (`personGh`); left out, there are none. */
@@ -1236,7 +1238,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => live.close());
         }
       });
-      await during("parts: the bot side started", () => s.start());
+      await during("parts: the bot side started", () => s.start(() => input.sessionsRestored?.(s.host)));
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
         const isUp = (computer: string): boolean => links != null && links.transport.links().some((l) => l.up && links!.registry.get(l.peer)?.computer?.toLowerCase() === computer.toLowerCase());

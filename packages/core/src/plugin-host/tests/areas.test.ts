@@ -75,6 +75,28 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
 const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as ContractError);
 
 describe("the API's areas", () => {
+  test("the coding list and watch use the recovered sessions while agents are still attaching", async () => {
+    let up = false;
+    const changed: string[] = [];
+    const handlers = areasApi({
+      bots: () => undefined, links: () => undefined, node: () => undefined,
+      starting: () => new Promise(() => {}),
+      restoredSessions: () => !up ? undefined : {
+        list: () => [{ id: "s_1", kind: "coding" }, { id: "s_2", kind: "bot" }] as never,
+        watch: listener => { listener({ id: "s_3", kind: "coding" } as never); return () => {}; },
+      },
+    });
+    const router = createApiRouter({
+      registry: { get: id => record(id, ["sessions.read"]) }, handlers: [handlers],
+      starting: async path => { expect(path).toBe("sessions.list"); up = true; },
+    });
+    const call = (path: string, args: unknown[]) => router({ process: "ui", pluginId: "tarot", path, args, caller: { kind: "plugin", pluginId: "tarot" } });
+    expect(await call("sessions.list", [])).toEqual([{ id: "s_1", kind: "coding" }]);
+    await call("sessions.watch", [(v: { id: string }) => changed.push(v.id)]);
+    expect(changed).toEqual(["s_3"]);
+    expect((await failure(call("conversation.list", [])))?.code).toBe("refused");
+  });
+
   test("conversation: reads and posts as the plugin, into a reachable session only; each needs its grant", async () => {
     const w = world();
     expect(await w.call("conversation.list", [{ kinds: ["bot"] }])).toEqual([{ id: "s_2", kind: "bot", bot: "luna" }]);
