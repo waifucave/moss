@@ -294,7 +294,7 @@ describe("the new session page", () => {
   });
 
   test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {
-    const line = () => screen.queryByText("Chats can't run commands on Windows yet. A session in a folder can.");
+    const line = () => screen.queryByText("On Windows, use a session in a folder to run commands because chats can’t limit them to your chosen files.");
     show(door(), { windows: true });
     await pill(/^Folder: web-app/);
     expect(line()).toBeNull();

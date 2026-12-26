@@ -22,7 +22,7 @@ export const MEMORY_INDEX_MAX_BYTES = 25_000;
 /** The first `MEMORY_INDEX_MAX_BYTES` of the bot's memory index, or undefined when there is none or it can't be read
  *  safely: a link at its name or on the way (one the bot planted toward another bot's memory included), a folder
  *  swapped for a link, a file with a second name (`readOwnFile`, the fence review). */
-export function readMemoryIndex(paths: BotPaths): { text: string; cut: boolean } | undefined {
+export function readMemoryIndex(paths: BotPaths): { text: string; cut: boolean; bytes: number } | undefined {
   // The MOSS home, which no bot writes: `<home>/bots/<bot>` is `paths.root`.
   const home = dirname(dirname(paths.root));
   const read = readOwnFile(home, join(paths.memory, MEMORY_INDEX), { maxBytes: MEMORY_INDEX_MAX_BYTES + 4 });
@@ -36,7 +36,7 @@ export function readMemoryIndex(paths: BotPaths): { text: string; cut: boolean }
     text = lines.slice(0, MEMORY_INDEX_MAX_LINES).join("\n");
     cut = true;
   }
-  return { text, cut };
+  return { text, cut, bytes: read.size };
 }
 
 /** No tag written in the bot's file is a tag in the prompt: any `<` or `</` before a tag-like name, spaces between them
@@ -77,15 +77,17 @@ export function memoryBlock(o: { paths: BotPaths; computer: string; shell?: "att
     "<memory>",
     "You keep a persistent memory of your own, across every conversation and restart, kept the same in all of the user's environments: Markdown files in one folder of your folder tree. Read them with Read, and write and edit them with Write and Edit; only your own conversation and side threads can reach it.",
     `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/: the shell doesn't know folder-tree paths other than a leading \`cd\`.`,
-    `  ${MEMORY_INDEX} there is its index: one line for each memory file, with a link to it. Read the files it links to when they bear on what you are doing. When you learn something worth keeping (about the user, what they want, how they work, what you agreed), write it to a memory file and link it from ${MEMORY_INDEX}; when a memory turns out wrong, fix or remove it. Keep ${MEMORY_INDEX} short: only its first ${MEMORY_INDEX_MAX_LINES} lines are shown to you here.`,
+    `  ${MEMORY_INDEX} links to each memory file, one line per file. Read relevant files. Save lasting facts and agreements in a file and link it here. Correct or remove mistakes. Only the first ${MEMORY_INDEX_MAX_LINES} lines (up to ${MEMORY_INDEX_MAX_BYTES} bytes) appear here.`,
     `- Your background agents' transcripts: ${paths.agents}/ (each task notification names its file).`,
     `- Scratch, for working files: ${paths.scratch}/ on ${o.computer}. It is never synced and isn't memory.`,
     // Lane XC (the controller's ruling: file tools never follow the shell's tree folder).
     otherComputersLine({ computer: o.computer, scratch: paths.scratch, ...(o.shell === undefined ? {} : { shell: o.shell }), ...(o.mount ? { mount: o.mount } : {}) }),
   ];
-  if (index === undefined || index.text.trim() === "") lines.push(`${MEMORY_INDEX} is empty so far.`);
+  if (index === undefined || (!index.cut && index.text.trim() === "")) lines.push(`${MEMORY_INDEX} is empty so far.`);
   else {
-    lines.push(`${MEMORY_INDEX} now${index.cut ? " (cut here; read the file for the rest)" : ""}:`, "<memory-index>", escapeTags(index.text.trimEnd()), "</memory-index>");
+    const text = index.text.trimEnd();
+    const cut = index.cut ? ` (cut at ${Buffer.byteLength(text)} of ${index.bytes} bytes. Read ${MEMORY_TREE_PATH}/${MEMORY_INDEX} for the rest)` : "";
+    lines.push(`${MEMORY_INDEX} now${cut}:`, "<memory-index>", escapeTags(text), "</memory-index>");
   }
   lines.push("</memory>");
   return lines.join("\n");

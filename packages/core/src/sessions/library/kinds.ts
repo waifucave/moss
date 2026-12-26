@@ -2,8 +2,8 @@ import type { LibraryKind } from "@waifucave/moss-protocol";
 
 const KINDS: Record<Exclude<LibraryKind, "file">, string> = {
   page: "html htm",
-  document: "md markdown pdf txt rtf doc docx odt pages",
-  sheet: "csv tsv xls xlsx ods numbers",
+  document: "md markdown pdf txt rtf doc docx odt pages whiteboard",
+  sheet: "csv tsv xls xlsx ods numbers datapage",
   slides: "ppt pptx odp key",
   picture: "png jpg jpeg gif webp svg heic avif bmp tif tiff",
   video: "mp4 mov webm mkv m4v avi",

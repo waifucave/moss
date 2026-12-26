@@ -162,14 +162,34 @@ const diffOf = (c: Comparison): string[] => ["diff", c.from, ...(c.to === undefi
 const untrackedIn = async (dir: string, c: Comparison, spec = "."): Promise<string[]> =>
   c.to !== undefined ? [] : ((await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", spec]))?.out.split("\0").filter((p) => p !== "") ?? []);
 
+/** Get the counts and the patch from the same scan of the working tree. With -z Git
+ *  separates them by an empty field (a rename has two nonempty names). A combined
+ *  answer over the limit still gets the full, separate budgets for each part. */
+async function changesIn(dir: string, args: string[], paths: string[]) {
+  if (!paths.length) return { rows: [], sections: [] };
+  const both = await git(dir, [...args, "--numstat", "-z", "--patch", "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
+  if (both && !both.cut) {
+    if (!both.out) return { rows: [], sections: [] };
+    const split = both.out.indexOf("\0\0");
+    if (split >= 0) return { rows: parseNumstat(both.out.slice(0, split)), sections: parsePatch(both.out.slice(split + 2)) };
+  }
+  const counts = await git(dir, [...args, "--numstat", "-z", "--", ...paths]);
+  if (!counts) return undefined;
+  const rows = parseNumstat(counts.out);
+  const patch = rows.length === 0 ? undefined : await git(dir, [...args, "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
+  return { rows, sections: patch === undefined || patch.cut ? undefined : parsePatch(patch.out) };
+}
+
 /** What the changes panel opens with, as counts, and how many of the files hold something not committed. */
 export async function folderCounts(dir: string, repo: Repo): Promise<{ base: string; added: number; removed: number; files: number; uncommitted: number } | undefined> {
   const c = await comparisonOf(dir, repo);
   if (c === undefined) return undefined;
-  const numstat = await git(dir, [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "--", "."]);
+  const [numstat, untracked] = await Promise.all([
+    git(dir, [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "--", "."]),
+    untrackedIn(dir, c),
+  ]);
   if (numstat === undefined) return undefined;
   const rows = parseNumstat(numstat.out);
-  const untracked = await untrackedIn(dir, c);
   let added = rows.reduce((n, r) => n + r.added, 0);
   for (const path of untracked.slice(0, DIFF_FILES_MAX)) added += untrackedFile(dir, path, false).file.added;
   let uncommitted = rows.length;
@@ -227,14 +247,11 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
       if (await allowed(name)) paths.push(":(literal)" + name);
     }
   }
-  const numstat = paths.length ? await git(dir, [...diffArgs, "--numstat", "-z", "--", ...paths]) : { out: "", cut: false };
-  if (numstat === undefined) return empty("git couldn't read this folder's changes.", label);
-  const rows = parseNumstat(numstat.out);
-  const untracked = await untrackedIn(dir, c);
+  const [changes, untracked] = await Promise.all([changesIn(dir, diffArgs, paths), untrackedIn(dir, c)]);
+  if (changes === undefined) return empty("git couldn't read this folder's changes.", label);
+  const { rows, sections } = changes;
   const totalFiles = allowed ? 0 : rows.length + untracked.length;
   const cuts: string[] = [];
-  const patch = rows.length === 0 ? { out: "", cut: false } : await git(dir, [...diffArgs, "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
-  const sections = patch === undefined || patch.cut ? undefined : parsePatch(patch.out);
   if (rows.length > 0 && sections === undefined) cuts.push("the changes are too large to read whole, so no file's lines are shown");
   const files: SessionDiffFile[] = [];
   let total = 0;

@@ -76,7 +76,7 @@ export interface AgentMethodsOptions {
 }
 
 /** `from`: another of the person's environments carried it here. `by`, `named`: what the engine starts for an agent (`MethodContext`). */
-export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "once" | "window">) => Promise<unknown>;
+export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "copyOf" | "once" | "window">) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -247,6 +247,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     checkHeldStart(def?.held, { backend: p.backend, ...(p.computer === o.computer ? {} : { elsewhere: p.computer }) });
     if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
     if (p.worktree !== undefined && ctx.from !== undefined) place().makes();
+    const { copyOf } = ctx;
+    if (copyOf !== undefined) o.manager.checkKnowing(copyOf, { ...p, root });
     const brief = p.prompt ?? "";
     // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
     const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
@@ -287,7 +289,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }), title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
-      ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
+      ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }), ...(copyOf === undefined ? {} : { copyOf, ...(tree === undefined ? {} : { inWorktree: true as const }) }),
       // Both native phone clients draw the same coding catalogue as the desktop.
       ...(ctx.caller.client === "app" || fromPhone ? { visual: true } : {}),
     }).catch(async (err: unknown) => {

@@ -40,18 +40,25 @@ export function pausedFile(home: string): string {
 }
 
 /** The switch as the file says: missing, off; there but unreadable or not the switch, on. */
-export function readPaused(file: string): { paused: boolean; unreadable?: true } {
+export function readPaused(file: string, keep?: (v: object) => void): { paused: boolean; unreadable?: true } {
   if (!existsSync(file)) return { paused: false };
   try {
     const v = JSON.parse(readFileSync(file, "utf8")) as { paused?: unknown };
-    if (v !== null && typeof v === "object" && typeof v.paused === "boolean") return { paused: v.paused };
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+      keep?.(v);
+      if (typeof v.paused === "boolean") return { paused: v.paused };
+    }
   } catch {
     // Read as paused below.
   }
   return { paused: true, unreadable: true };
 }
 
-function writePaused(file: string, paused: boolean, at: number): void { writeJsonAtomic(file, { paused, at }); }
+function writePaused(file: string, paused: boolean, at: number): void {
+  let prior: object = {};
+  readPaused(file, (doc) => { prior = doc; });
+  writeJsonAtomic(file, { ...prior, paused, at });
+}
 
 /** The switch as the person's environments tell each other of it: nothing while it was never moved here, or can't be read (this one is paused then, and
  *  says nothing of it). Moved elsewhere it moves here, in its file until the bot side is up. */

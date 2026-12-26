@@ -953,12 +953,30 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     }
   });
 
-  test("the list changes before the session's FIRST turn (a server finished listing as it began): the reopen starts it afresh, there is no transcript to resume, and the first message is answered", async () => {
+  test("a server finishes listing as the first message arrives: a cold coding session opens once with the settled tools", async () => {
     let flip: (() => Promise<void>) | undefined;
-    const { w, p } = await setup({ ...codeBackend(spawn), level: "automatic", settle: async () => { const f = flip; flip = undefined; await f?.(); } });
-    // Started with the plugin's tool listed; as the first turn begins, the plugin is gone from the list.
+    const lines: string[] = [];
+    const { w, p } = await setup({ ...codeBackend(spawn), level: "automatic", log: line => lines.push(line),
+      settle: async () => { const f = flip; flip = undefined; await f?.(); } });
     flip = async () => { await p.registry.setEnabled("toolbox", false); await p.mcp.refresh(); };
     const r = await code(w, `mcp__${CODE_BRIDGE}__Glossary {}`);
+    await waitFor(() => w.host.history(r.sessionId).some(x => x.type === "turn_ended"), "the first answer", 60_000);
+    expect(flip).toBeUndefined();
+    expect(lines.filter(l => l.includes(r.sessionId) && l.includes("moss-code start took"))).toHaveLength(1);
+    expect(w.host.history(r.sessionId).find(x => x.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn" } });
+    expect((await w.manager.bridgeHandlers().tools(r.sessionId)).tools.map(t => t.name)).not.toContain(TOOL);
+  });
+
+  test("the list changes before a warm session's FIRST turn: the reopen starts it afresh, there is no transcript to resume, and the first message is answered", async () => {
+    let flip: (() => Promise<void>) | undefined;
+    const lines: string[] = [];
+    const { w, p } = await setup({ ...codeBackend(spawn), level: "automatic", log: line => lines.push(line), settle: async () => { const f = flip; flip = undefined; await f?.(); } });
+    const r = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "warm", sentAt: w.clock.now() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", model: CODE_MODEL, prompt: "" });
+    await waitFor(() => lines.some(l => l.includes(r.sessionId) && l.includes("moss-code warm start took")), "the agent open before typing", 60_000);
+    // Started with the plugin's tool listed; as the first turn begins, the plugin is gone from the list.
+    flip = async () => { await p.registry.setEnabled("toolbox", false); await p.mcp.refresh(); };
+    await w.host.sendUser(r.sessionId, { text: `CALL mcp__${CODE_BRIDGE}__Glossary {}`, device: "d".repeat(16), clientMessageId: "first", sentAt: w.clock.now() });
     await waitFor(() => w.host.history(r.sessionId).some((x) => x.type === "turn_ended"), "the first turn's end", 60_000);
     const end = (w.host.history(r.sessionId).find((x) => x.type === "turn_ended") as unknown as { end: { reason: string } }).end;
     expect(end.reason).toBe("end_turn");

@@ -1856,6 +1856,8 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   effort: utf16(32, 1).optional(),
   /** In a git worktree of its own, made at the start. */
   worktree: z.literal(true).optional(),
+  /** It would begin with the whole conversation of this session, as it is at the start; without it, with the task alone. */
+  conversation: z.literal(true).optional(),
   session: SessionId.optional(),
 });
 
@@ -2114,7 +2116,7 @@ export const SESSIONS_EVENTS = {
   }),
   sessionProposal: defineEvent({
     type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
-    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true, conversation: true },
     doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({

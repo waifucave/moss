@@ -63,6 +63,15 @@ function ownPart(providerId: string): OwnPart {
   return own;
 }
 
+/** Claude on Bedrock has a row for each place it can run in (`global.`, `eu.`, a single region ...). A person sees each model once: the row that
+ *  picks the place by itself, else the global one, else the only one there is. The others stay in the SDK's catalog and work by their full name. */
+export function oncePerModel<T extends { key: string; displayName: string }>(rows: readonly T[]): T[] {
+  const placed = / \(Bedrock · ([^)]+)\)$/, rank = (r: T): number => ["Automatic", "Global"].indexOf(placed.exec(r.displayName)?.[1] ?? "") >>> 0;
+  const best = new Map<string, T>();
+  for (const r of rows) if (placed.test(r.displayName)) { const name = r.displayName.replace(placed, ""), was = best.get(name); if (was === undefined || rank(r) < rank(was)) best.set(name, r); }
+  return rows.flatMap((r) => (!placed.test(r.displayName) ? [r] : best.get(r.displayName.replace(placed, "")) === r ? [{ ...r, displayName: r.displayName.replace(placed, " (Bedrock)") }] : []));
+}
+
 /** One provider's plugin files. */
 export function modelPluginFiles(catalog: WinterCatalog, providerId: string): GeneratedFiles {
   const provider = catalog.providers.find((p) => p.id === providerId);
@@ -103,7 +112,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...own.contributes },
     };
   }
-  return { "moss.json": json(manifest), "catalog.json": json(file) };
+  return { "moss.json": json(manifest), "catalog.json": json(providerId === "bedrock" ? { ...file, rows: oncePerModel(file.rows) } : file) };
 }
 
 /** Every provider's plugin files, by folder name. */

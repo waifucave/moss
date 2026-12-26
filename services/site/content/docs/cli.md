@@ -88,7 +88,9 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 | Command | What it does |
 | :- | :- |
 | `moss task start --bot <name or id> "<text>"` | Sends the text to the bot's conversation. `--file <path in the folder tree>`, as often as you like, attaches files. |
-| `moss task start --agent <agent> --folder <path> "<prompt>"` | Starts a coding session with that agent in that folder. `--model`, `--effort` and `--level` set the rest. |
+| `moss task start --agent <agent> --folder <path> "<prompt>"` | Starts a coding session in that folder. You can set `--environment`, `--model`, `--effort` and `--level`. |
+| `moss task edit <id> "<new instructions>"` | Sends a follow-up to the same conversation. Use the new task ID to read its reply. The previous ID still refers to the original task. |
+| `moss task edit <id> --level <level>` | Changes a coding session's level and tells you when it applies. You can include new instructions in the same command. |
 | `moss task status <id>` | Says whether the task is running, waiting for you, done, failed or cancelled, without waiting |
 | `moss task result <id>` | The reply of a finished task |
 | `moss task wait <id>` | Waits for it to finish, 600 seconds unless `--timeout <seconds>` says otherwise |
@@ -98,9 +100,11 @@ Use `--agent moss-code` (or `--agent moss`) for MOSS Code's built-in agent. An u
 
 `moss task wait` follows changes on one connection. If the wait times out, the task keeps running.
 
-An agent task runs on this environment when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation, which `moss task` never gives: the task starts at the level it has and says so, and you set fully automatic in the session's level control in MOSS. A bot task takes no `--level`: a bot uses its environment's level.
+An agent task runs on this environment when it is your only one. With several, name one with `--environment <name>` (also `--computer <name>`) or give the folder as `home/<Name>/…`. Without either, the command lists their names.
 
-Each command takes `--json` and then prints one JSON object. Given `-` as its text, `start` reads it from standard input. `moss task` never answers a card: a task waiting on one waits until you answer it in MOSS or on your phone.
+Choose `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` with `--level`. Fully automatic needs your confirmation in the session's level control in MOSS. If you request it with `start`, the task starts at its existing level. With `edit`, the command leaves the level alone and sends nothing. A bot uses its main environment and that environment's level.
+
+Each command takes `--json` and then prints one JSON object. Both `start` and `edit` read from standard input when you give `-` as the text. A task waiting for a card waits until you answer it in MOSS or on your phone.
 
 It exits with 0 when the task is done, and 1 when it failed, was refused or was cancelled. It exits with 2 when `wait` ran out of time or `result` found the task unfinished. `start` exits 0 once the task has started. `status` exits 0 while the task is still going, and `cancel` exits 0 whether or not it was.
 

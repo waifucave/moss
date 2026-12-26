@@ -14,6 +14,8 @@ const FIND = typeof navigator !== "undefined" && /mac/i.test(navigator.platform)
 const ICONS: Record<LibraryKind, "browser" | "file-text" | "sheet" | "presenter-view" | "image" | "file-video" | "file-audio" | "file"> = {
   page: "browser", document: "file-text", sheet: "sheet", slides: "presenter-view", picture: "image", video: "file-video", sound: "file-audio", file: "file",
 };
+/** A board and a data page have their own signs. */
+const iconOf = (item: LibraryItem) => (/\.whiteboard$/i.test(item.name) ? "board" : /\.datapage$/i.test(item.name) ? "chart" : ICONS[item.kind]) satisfies Parameters<typeof MossIcon>[0]["name"];
 const Icon = ({ name, size = 16 }: { name: Parameters<typeof MossIcon>[0]["name"]; size?: number }) => <MossIcon name={name} size={size} className="cl-library__icon" />;
 
 /** True once the element has come near the view (at once where that can't be told). */
@@ -48,7 +50,7 @@ function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryPro
     <span className="cl-library__thumb" ref={box} aria-hidden="true">
       {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" draggable={false} decoding="async" />
         : got?.text !== undefined && got.text.trim() !== "" ? <Paper item={item} text={got.text} draw={draw} />
-          : <span className="cl-library__blank"><Icon name={ICONS[item.kind]} size={24} /></span>}
+          : <span className="cl-library__blank"><Icon name={iconOf(item)} size={24} /></span>}
     </span>
   );
 }
@@ -63,7 +65,7 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
   return (
     <li className="cl-library__cell">
       <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} {...(item.off === true ? {} : props.drag?.(item))} onClick={() => props.onSelect(item)}>
-        {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
+        {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={iconOf(item)} />}
         <span className="cl-library__name">{item.name}</span>
         <span className="cl-library__under"><span className="cl-library__from">{props.made ? L.kind[item.kind] : from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
       </button>
@@ -80,7 +82,7 @@ function Body({ item, shown, viewer }: { item: LibraryItem; shown: LibraryShown 
   if (shown.url !== undefined && shown.mediaType?.startsWith("image/")) return <img className="cl-library__whole" src={shown.url} alt={item.name} />;
   if (shown.url !== undefined && shown.mediaType?.startsWith("video/")) return <video className="cl-library__whole" src={shown.url} controls />;
   if (shown.url !== undefined && shown.mediaType?.startsWith("audio/")) return <audio className="cl-library__sound" src={shown.url} controls />;
-  return <div className="cl-library__nothing"><Icon name={ICONS[item.kind]} size={32} /><p className="cl-library__say">{L.noView}</p></div>;
+  return <div className="cl-library__nothing"><Icon name={iconOf(item)} size={32} /><p className="cl-library__say">{L.noView}</p></div>;
 }
 
 /** Before a file with changes that aren't saved is left: save it, let them go, or stay. A new one without a name is given one here. */

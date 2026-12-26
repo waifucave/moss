@@ -26,6 +26,7 @@ import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord, type
 /** The records' file: `<home>/settings/settings-lists.json`, one text per environment by device id. Never a secret. */
 export function fileRecordStore(home: string): SettingsRecordStore {
   const file = join(home, "settings", "settings-lists.json");
+  const apart = new Map<string, unknown>();
   return {
     read() {
       try {
@@ -33,9 +34,11 @@ export function fileRecordStore(home: string): SettingsRecordStore {
         const v: unknown = JSON.parse(queued === undefined ? readFileSync(file, "utf8") : String(queued.text));
         if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
         const out: Record<string, StoredSettingsRecord> = {};
+        apart.clear();
         for (const [id, r] of Object.entries(v as Record<string, unknown>)) {
           const x = r as { text?: unknown; at?: unknown } | null;
-          if (x !== null && typeof x === "object" && typeof x.text === "string" && typeof x.at === "number" && Number.isSafeInteger(x.at) && x.at >= 0) out[id] = { text: x.text, at: x.at };
+          if (x !== null && typeof x === "object" && typeof x.text === "string" && typeof x.at === "number" && Number.isSafeInteger(x.at) && x.at >= 0) out[id] = { ...x, text: x.text, at: x.at };
+          else apart.set(id, r);
         }
         return out;
       } catch {
@@ -43,7 +46,7 @@ export function fileRecordStore(home: string): SettingsRecordStore {
       }
     },
     write(all) {
-      return queueFileWrite(file, `${JSON.stringify(all)}\n`, { dirMode: 0o700, what: "the environments' settings lists" });
+      return queueFileWrite(file, `${JSON.stringify({ ...Object.fromEntries(apart), ...all })}\n`, { dirMode: 0o700, what: "the environments' settings lists" });
     },
   };
 }
@@ -78,7 +81,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -183,7 +186,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.unlockKept && o.forgetUnlock ? { unlockKept: o.unlockKept, forgetUnlock: o.forgetUnlock } : {}),
     alerts: o.alerts,
     ...(o.coding ? { coding: o.coding } : {}),
-    toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
+    toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, helperLimit: o.helperLimit, setHelperLimit: o.setHelperLimit, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),

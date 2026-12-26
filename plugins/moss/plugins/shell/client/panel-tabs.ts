@@ -47,7 +47,7 @@ export interface PanelTabs {
 }
 
 /** Each document gets a separate Spot instance and thus its own editor frame and canvas. */
-export const DOCUMENT_KINDS = ["office#documents", "office#sheets", "office#slides", "creative#pdf", "creative#vector", "creative#design", "media#video", "media#motion"];
+export const DOCUMENT_KINDS = ["office#documents", "office#sheets", "office#slides", "creative#pdf", "creative#vector", "creative#design", "media#video", "media#motion", "whiteboard#whiteboard", "whiteboard#datapage"];
 export const MULTI_KINDS: readonly string[] = ["browser", "terminal", "side-chat", ...DOCUMENT_KINDS];
 /** Of those, the kinds whose tabs share ONE drawn view, because the view is a native one two tabs must not hold (the browser's live view). */
 export const SHARED_VIEW_KINDS: readonly string[] = ["browser"];

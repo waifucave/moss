@@ -209,6 +209,8 @@ export interface SessionSpec {
   transcript?: "short" | "all";
   /** A private one (`SessionView.private`). */
   private?: true;
+  /** The session whose conversation it begins with (`SessionView.branchOf`), recorded when a coding session is first made. */
+  branchOf?: string;
 }
 
 export interface TurnEnd {
@@ -281,6 +283,8 @@ export interface SessionDriver {
   steer?(input: UserInput): Promise<"delivered" | "refused" | "unclear">;
   /** Stops the current step; the turn then ends `interrupted`. */
   interrupt(): Promise<void>;
+  /** Between two turns: something the session started still runs, and its end will bring the next turn. */
+  goesOn?(): boolean;
   /** Ends the session: for an agent, ACP's cancel, then the end of its process group (§9.3). */
   stop(): Promise<void>;
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's

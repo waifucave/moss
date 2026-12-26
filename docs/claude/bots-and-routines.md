@@ -44,6 +44,14 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 - A routine can have an approval level of its own. One above its environment's level waits for the person's OK, and one that a routine makes never gets more than that routine has.
 - A webhook trigger comes in through `services/forwarder`. Its key stays in the secret store and never reaches the model.
 
+## A task for a copy of the bot
+
+`Fork` (`bots/fork-tool.ts`, `BotService.fork`) opens a side thread with `backend: "fork"` that begins as a copy of the conversation, by the routines' own way (`turn-loop/copied-chat.ts`).
+
+- **Where it is cut.** The runtime keeps a step's answers only when all its calls are over. The copy waits for that (`CopyPoint`) and is cut after the step with the call (`agents/saved-fork.ts`), so its first request is the conversation's next one. `fork.e2e.test.ts` compares the two.
+- **Its end is told once**, by one delivery id (`#oweFork` in `sessions/durable-host.ts`), whether it was done, stopped, failed or cut off.
+- **Refuse, don't remove.** What a copy may not do is refused when it is called. A tool missing from its list would empty the cache.
+
 ## What to watch for
 
 - **A change to a bot's stored files or prompt touches every existing bot.** Read what is there in the old form too; the one-time moves are in `bots/move.ts` and `bots/default-bot-refresh.ts`.

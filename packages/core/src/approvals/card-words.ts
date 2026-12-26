@@ -100,6 +100,8 @@ export interface CardWordsInput {
   session?: string;
   /** The bot's name as the person sees it. */
   name?: string;
+  /** The task a copy of the bot is at, by its title. */
+  task?: string;
   computers: readonly string[];
   paths?: readonly string[];
   /** The stored rule's shape, where the card offers an "always" (`ruleShapeOf`, its target as it is displayed). */
@@ -113,6 +115,7 @@ function whoOf(i: CardWordsInput): string {
   const name = i.name !== undefined && i.name.trim() !== "" ? plainOf(i.name) : undefined;
   if (i.words?.asker === "page") return "A page a plugin shows";
   if (i.card.kind === "agent-permission" || i.words?.asker === "agent") return name === undefined ? "A coding agent" : `${name}'s agent`;
+  if (name !== undefined && i.task !== undefined) { const task = nameInLine(i.task); return task === undefined ? `A task of ${name}` : `${name}, at the task ${task},`; }
   return name ?? (i.session !== undefined ? "A session of yours" : "MOSS");
 }
 

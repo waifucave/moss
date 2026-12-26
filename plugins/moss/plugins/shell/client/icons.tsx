@@ -60,7 +60,8 @@ export const IconScreen = iconComponent("monitor", 18, "cl-panel-icon");
 export const IconClock = iconComponent("clock", 18, "cl-panel-icon");
 export const IconMemory = iconComponent("notebook", 18, "cl-panel-icon");
 export function documentIcon(name: string, size = 16) {
-  const icon = /\.(xlsx?|ods|csv)$/i.test(name) ? "sheet" : /\.(pptx?|odp)$/i.test(name) ? "slides"
+  const icon = /\.whiteboard$/i.test(name) ? "board" : /\.datapage$/i.test(name) ? "chart"
+    : /\.(xlsx?|ods|csv)$/i.test(name) ? "sheet" : /\.(pptx?|odp)$/i.test(name) ? "slides"
     : /\.(jpe?g|png|gif|webp|svg)$/i.test(name) ? "file-image" : "file-text";
   return <MossIcon name={icon} size={size} />;
 }

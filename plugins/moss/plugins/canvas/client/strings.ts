@@ -95,7 +95,7 @@ export const S = {
   withoutFolder: "No folder",
   /** The switch under a new chat's box. */
   privateChat: "Private",
-  chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
+  chatNoCommands: "On Windows, use a session in a folder to run commands because chats can’t limit them to your chosen files.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,
   levelPill: (level: string) => `Permission mode: ${level}`,
