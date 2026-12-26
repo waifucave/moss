@@ -268,7 +268,7 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } })
+        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } }, b.sideChats)
     }
 
     fun options(o: COptions) = BackendOptions(

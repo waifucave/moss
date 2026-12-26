@@ -9,7 +9,7 @@ struct CodeSessionHeader: View {
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
-    private struct Side: Identifiable { let id = UUID(); let chat: String? }
+    private struct Side: Identifiable { let id = UUID(); let chat: String?; var about: String? }
     @State private var side: Side?
     @State private var moving = false
     @State private var foldering = false
@@ -56,7 +56,7 @@ struct CodeSessionHeader: View {
         panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
         panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
-        if session.cards != nil, !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: "Side chats", icon: .chat) { side = Side(chat: nil) }) }
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
         return [
             .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
             .init(id: 1, title: name, entries: own),
@@ -69,6 +69,7 @@ struct CodeSessionHeader: View {
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     var branchOff: (() -> Void)?
+    var asksBeside = false
 
     var body: some View {
         let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
@@ -130,13 +131,19 @@ struct CodeSessionHeader: View {
             if let client = session.client { MoveSheet(row: row, client: client) { session.opens(.version($0, at: nil, unsent: nil)) } }
         }
         .sheet(item: $side) { item in
-            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }
+            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat,
+                               ask: asksBeside ? session.client.map { SideAsk(session: row.id, about: item.about, client: $0) } : nil).environment(sessions) }
         }
         // Once the list that names it is there, too.
         .onChange(of: sessions.openingSideChat.flatMap { sessions.beside.session(of: $0) == row.id ? $0 : nil }, initial: true) { _, chat in
             guard let chat else { return }
             sessions.openingSideChat = nil
             side = Side(chat: chat)
+        }
+        .onChange(of: sessions.askingBeside?.session == row.id, initial: true) { _, asks in
+            guard asks, let asking = sessions.askingBeside else { return }
+            sessions.askingBeside = nil
+            side = Side(chat: nil, about: asking.about)
         }
         .onChange(of: sessions.openingChanges == row.id, initial: true) { _, opens in
             guard opens else { return }

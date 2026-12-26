@@ -271,7 +271,7 @@ public struct ConversationScreen: View {
                         working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                         siteIcon: model.browserTab?.icon,
-                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }), reconnecting: model.reconnecting)
+                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
