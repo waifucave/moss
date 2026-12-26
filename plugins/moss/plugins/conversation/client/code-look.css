@@ -557,6 +557,12 @@ button.cl-conv-working__beside > span {
   line-height: 20px;
 }
 
+/* After the seconds and the dot between, its ground leaves the dot free. */
+:is(.cl-conv-elapsed, .cl-conv-working__tokens) + button.cl-conv-working__beside > span {
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+
 button.cl-conv-working__beside[aria-expanded="true"] > span {
   background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 12%, transparent);
   color: var(--cl-person-line, var(--moss-color-text));
