@@ -1,0 +1,50 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.island.label": "MOSSのアイランド。",
+    "moss.island.nothingNeedsYou": "確認待ちはありません",
+    "moss.island.lines": "プラグインからの更新",
+    "moss.island.stripLine": "{from}：{text}。アイランドを開く。",
+    "moss.island.lineProgress": "{percent}パーセント",
+    "moss.island.linesMore": {
+      "other": "他{count}件"
+    },
+    "moss.island.needsYouCount": {
+      "other": "確認待ちが{count}件あります。"
+    },
+    "moss.island.workingCount": {
+      "other": "ボット{count}件が作業中です。"
+    },
+    "moss.island.needsYou": "確認待ち",
+    "moss.island.pluginTab": "{title} · {plugin}",
+    "moss.island.aPlugin": "プラグイン",
+    "moss.island.question": "質問",
+    "moss.island.questionFrom": "質問・{name}",
+    "moss.island.asks": "{name}からの質問",
+    "moss.island.aQuestion": "あなたへの質問",
+    "moss.island.otherPlaceholder": "その他",
+    "moss.island.typeAnswer": "回答を入力",
+    "moss.island.next": "次の質問",
+    "moss.island.showEverything": "すべて表示",
+    "moss.island.environmentAway": "現在{environment}に接続できません。再接続すると回答できます。",
+    "moss.island.moreOptions": "その他のオプション",
+    "moss.island.showLess": "表示を減らす",
+    "moss.island.openSession": "セッションを開く",
+    "moss.island.openingSession": "MOSS Codeを開いています",
+    "moss.island.openSessionFailed": "MOSS Codeを開けませんでした。",
+    "moss.island.previous": "前の質問",
+    "moss.island.send": "送信",
+    "moss.island.showWaiting": "確認待ち：{line}。表示する。",
+    "moss.island.tabs": "アイランドのタブ",
+    "moss.island.onComputer": "{computer}上",
+    "moss.island.notSent": "送信できませんでした。もう一度お試しください。",
+    "moss.island.approval": "承認",
+    "moss.island.linkRequest": "リンクのリクエスト",
+    "moss.island.moreBelow": "下に続きます",
+    "moss.island.declineLink": "リンクを拒否",
+    "moss.island.openLink": "リンクを開く",
+    "moss.island.deny": "拒否",
+    "moss.island.allowOnce": "今回のみ許可"
+  }
+}
