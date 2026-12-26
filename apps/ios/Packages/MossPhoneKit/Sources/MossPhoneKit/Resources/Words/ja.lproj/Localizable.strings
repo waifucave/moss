@@ -49,10 +49,12 @@
 ", side chat" = "、サイドチャット";
 ", unread" = "、未読";
 ". If it is yours, pair it again on the environment." = "。ご自分のデバイスなら、環境で再度ペアリングしてください。";
+"1 background command" = "バックグラウンドコマンド1件";
 "1 file" = "ファイル1件";
 "1 more" = "ほか1件";
 "1 more it only read or named" = "読み取りまたは参照のみ、ほか1件";
 "1 new reply" = "新しい返信1件";
+"1 running task" = "実行中のタスク1件";
 "1 step" = "1ステップ";
 "1 thing needs you" = "確認待ちが1件あります";
 "24 hours" = "24時間";
@@ -298,6 +300,7 @@
 "Automatic" = "自動";
 "Automatic summary" = "自動要約";
 "Available" = "利用可能";
+"Available on demand" = "必要時に利用可能";
 "Available to" = "利用できる相手";
 "Avatar" = "アバター";
 "Average" = "平均";
@@ -314,6 +317,7 @@
 "Background command" = "バックグラウンドコマンド";
 "Background tasks" = "バックグラウンドタスク";
 "Balances reasoning time and detail." = "思考時間と詳しさのバランスを取ります。";
+"Balances reasoning time and speed." = "考える時間と応答速度のバランスを取ります。";
 "Ball" = "ボール";
 "Bar" = "棒";
 "Bars" = "棒グラフ";
@@ -547,6 +551,7 @@
 "Contains" = "含む";
 "Contents" = "内容";
 "Context" = "コンテキスト";
+"Context used" = "使用中のコンテキスト";
 "Continue" = "続ける";
 "Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
@@ -625,6 +630,7 @@
 "Couldn’t open folder" = "フォルダを開けませんでした";
 "Couldn’t open it" = "開けませんでした";
 "Couldn’t open it." = "開けませんでした。";
+"Couldn’t open or save these settings." = "設定を開くか保存することができませんでした。";
 "Couldn’t open the file." = "ファイルを開けませんでした。";
 "Couldn’t open the new file." = "新しいファイルを開けませんでした。";
 "Couldn’t open the project." = "プロジェクトを開けませんでした。";
@@ -696,6 +702,7 @@
 "Creation wasn’t confirmed. Check the Library before trying again." = "作成を確認できませんでした。再試行の前にライブラリを確認してください。";
 "Cup" = "カップ";
 "Curious" = "好奇心旺盛";
+"Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings." = "接続先の環境にあるMOSS Codeの現在の設定です。秘密情報とデバイスの状態は含まれません。変更するには設定を開いてください。";
 "Current branch" = "現在のブランチ";
 "Current commit" = "現在のコミット";
 "Custom" = "カスタム";
@@ -747,6 +754,7 @@
 "Details" = "詳細";
 "Development servers" = "開発サーバー";
 "Device" = "デバイス";
+"Device preview" = "デバイスプレビュー";
 "Devices" = "デバイス";
 "Dialog" = "ダイアログ";
 "Diamond" = "ひし形";
@@ -762,6 +770,7 @@
 "Disconnected" = "切断済み";
 "Dismiss" = "閉じる";
 "Dismiss all" = "すべて閉じる";
+"Dismiss reminder" = "リマインダーを閉じる";
 "Dispatch" = "ディスパッチ";
 "Display" = "ディスプレイ";
 "Distance" = "距離";
@@ -792,6 +801,7 @@
 "Earlier" = "以前";
 "Earlier conversation" = "以前の会話";
 "Earlier conversations" = "以前の会話";
+"Earlier messages" = "以前のメッセージ";
 "Earlier output omitted" = "以前の出力を省略";
 "Earlier side chats" = "以前のサイドチャット";
 "Edit" = "編集";
@@ -1012,9 +1022,11 @@
 "Go on only if this code is on your own environment's screen." = "自分の環境の画面にこのコードが表示されている場合のみ続けてください。";
 "Go on with a copy" = "コピーで続ける";
 "Go to chat" = "チャットを開く";
+"Go to message" = "メッセージに移動";
 "Go to session" = "セッションを開く";
 "Go to the agent’s question" = "エージェントの質問へ移動";
 "Go to the end" = "最新のメッセージへ";
+"Go to the question" = "質問に移動";
 "Goal" = "目標";
 "Goes along with the folder" = "フォルダと一緒に移動";
 "Goes on with" = "続行時の設定";
@@ -1036,6 +1048,7 @@
 "Guests · %lld" = "%1$lld名";
 "HTTPS index address" = "索引のHTTPSアドレス";
 "Happy" = "うれしい";
+"Has access" = "アクセス可";
 "Header" = "ヘッダー";
 "Heading" = "見出し";
 "Heart" = "ハート";
@@ -1049,6 +1062,9 @@
 "Hide entries" = "項目を隠す";
 "Hide keyboard" = "キーボードを隠す";
 "Hide password" = "パスワードを隠す";
+"Hide sessions in {0}" = "{0}のセッションを隠す";
+"Hide sessions in %@" = "%1$@のセッションを隠す";
+"Hide sessions in %lld" = "%1$lldのセッションを隠す";
 "Hide steps" = "ステップを隠す";
 "Hide the reasoning" = "推論を隠す";
 "Hides the reasoning" = "推論を非表示にします";
@@ -1200,6 +1216,7 @@
 "Large" = "大";
 "Larger" = "拡大";
 "Largest first" = "大きい順";
+"Last answer" = "最後の回答";
 "Last connected {0}." = "最終接続：{0}。";
 "Last connected %@." = "最終接続：%1$@。";
 "Last connected %lld." = "最終接続：%1$lld。";
@@ -1230,6 +1247,7 @@
 "Light" = "ライト";
 "Lilac" = "ライラック";
 "Lime" = "ライム";
+"Limit" = "上限";
 "Line" = "折れ線";
 "Link" = "リンク";
 "Linked" = "連携済み";
@@ -1242,6 +1260,9 @@
 "Listing…" = "一覧を読み込み中…";
 "Little is moving on the screen" = "画面にほとんど動きがありません";
 "Live" = "ライブ";
+"Live simulator preview, {0}" = "{0}のシミュレータをライブ表示";
+"Live simulator preview, %@" = "%1$@のシミュレータをライブ表示";
+"Live simulator preview, %lld" = "%1$lldのシミュレータをライブ表示";
 "Live view of {0}" = "{0}のライブ表示";
 "Live view of %@" = "%1$@のライブ表示";
 "Live view of %lld" = "%1$lldのライブ表示";
@@ -1249,6 +1270,7 @@
 "Live view of %@'s screen" = "%1$@の画面を表示中";
 "Live view of %lld's screen" = "%1$lldの画面を表示中";
 "Load earlier answers" = "以前の回答を読み込む";
+"Load earlier messages" = "以前のメッセージを読み込む";
 "Load more" = "さらに読み込む";
 "Load the newer shard" = "新しいシャードを読み込む";
 "Loading" = "読み込み中";
@@ -1269,6 +1291,7 @@
 "Logs" = "ログ";
 "Look for the card to confirm." = "カードを開いて確認してください。";
 "Looking at how large the chat is" = "チャットのサイズを確認中";
+"Looking for simulators" = "シミュレータを検索中";
 "Looking now" = "確認中";
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
@@ -1321,6 +1344,7 @@
 "Microphone muted" = "マイクをミュート中";
 "Microphone off" = "マイクオフ";
 "Microphone on" = "マイクオン";
+"Microphone permission is required" = "マイクの使用許可が必要です";
 "Minimal" = "最小限";
 "Minimal reasoning for quick, direct answers." = "短い思考で素早く端的に回答します。";
 "Mint" = "ミント";
@@ -1350,6 +1374,7 @@
 "More outputs" = "他の出力";
 "More results" = "他の結果";
 "More time to reason through complex tasks." = "複雑な作業に時間をかけて考えます。";
+"Most recent" = "最新";
 "Move" = "移動";
 "Move a file?" = "ファイルを移動しますか？";
 "Move a session here" = "セッションをここに移動";
@@ -1448,6 +1473,7 @@
 "Next turn" = "次のターン";
 "Next version" = "次のバージョン";
 "No" = "いいえ";
+"No access" = "アクセス不可";
 "No answer" = "未回答";
 "No answer to copy." = "コピーできる回答はありません。";
 "No app can open this file." = "このファイルを開けるアプリがありません。";
@@ -1481,6 +1507,7 @@
 "No longer listed" = "一覧から削除済み";
 "No matches" = "一致するものはありません";
 "No matches." = "該当する項目がありません。";
+"No matching models" = "一致するモデルがありません";
 "No matching models." = "該当するモデルがありません。";
 "No matching plugins" = "該当するプラグインがありません";
 "No matching projects." = "該当するプロジェクトがありません。";
@@ -1515,6 +1542,7 @@
 "No results." = "結果がありません。";
 "No routines yet." = "ルーチンはまだありません。";
 "No running servers found." = "実行中のサーバーはありません。";
+"No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there." = "実行中のシミュレータがありません。このセッションを実行しているMacに接続し、デバイスプレビューをオンにしてシミュレータを起動してください。";
 "No saved edits for this turn." = "このターンの編集は保存されていません。";
 "No saved sessions" = "保存済みセッションなし";
 "No session matches." = "該当するセッションはありません。";
@@ -1702,6 +1730,7 @@
 "Opening displays" = "ディスプレイを開いています";
 "Opening file" = "ファイルを開いています";
 "Opening plugins" = "プラグインを開いています";
+"Opening preview" = "プレビューを開いています";
 "Opening project" = "プロジェクトを開いています";
 "Opening routines" = "ルーチンを開いています";
 "Opening sessions" = "セッションを開いています";
@@ -1859,6 +1888,7 @@
 "Private request from %@" = "%1$@からの非公開リクエスト";
 "Private request from %lld" = "%1$lldからの非公開リクエスト";
 "Private value" = "非公開の値";
+"Profile" = "プロフィール";
 "Progress" = "進捗";
 "Project" = "プロジェクト";
 "Project created" = "プロジェクトを作成しました";
@@ -1909,6 +1939,7 @@
 "Read a web page?" = "ウェブページを読み取りますか？";
 "Read aloud" = "読み上げる";
 "Read aloud isn’t available." = "読み上げを利用できません。";
+"Read answer aloud" = "回答を読み上げる";
 "Read files?" = "複数のファイルを読み取りますか？";
 "Read only" = "読み取り専用";
 "Read web pages?" = "複数のウェブページを読み取りますか？";
@@ -2079,7 +2110,7 @@
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "メッセージと回答をMarkdownで保存または共有します。ファイルとツールの手順はセッションに残ります。";
 "Save project" = "プロジェクトを保存";
 "Save routine" = "ルーチンを保存";
-"Save to Files" = "「ファイル」に保存";
+"Save to Files" = "ファイルに保存";
 "Save what {0} should do?" = "{0}への指示を保存しますか？";
 "Save what %@ should do?" = "%1$@への指示を保存しますか？";
 "Save what %lld should do?" = "%1$lldへの指示を保存しますか？";
@@ -2114,6 +2145,7 @@
 "Search images" = "画像を検索";
 "Search is unavailable on this connection." = "この接続では検索できません。";
 "Search links" = "リンクを検索";
+"Search messages" = "メッセージを検索";
 "Search more sessions" = "さらにセッションを検索";
 "Search routines" = "ルーチンを検索";
 "Search sessions" = "セッションを検索";
@@ -2181,6 +2213,7 @@
 "Set up plugins" = "プラグインを設定";
 "Settings" = "設定";
 "Settings and tools" = "設定とツール";
+"Settings as JSON" = "設定をJSONで表示";
 "Settings…" = "設定…";
 "Shape" = "形";
 "Shard" = "シャード";
@@ -2215,6 +2248,9 @@
 "Show less" = "表示を減らす";
 "Show more" = "もっと見る";
 "Show password" = "パスワードを表示";
+"Show sessions in {0}" = "{0}のセッションを表示";
+"Show sessions in %@" = "%1$@のセッションを表示";
+"Show sessions in %lld" = "%1$lldのセッションを表示";
 "Show streets with OpenStreetMap" = "OpenStreetMapで道路を表示";
 "Show the buttons" = "ボタンを表示";
 "Show the page again" = "もう一度ページを表示";
@@ -2296,6 +2332,7 @@
 "Speed · {0} m/s" = "速度・{0} m/s";
 "Speed · %@ m/s" = "速度・%1$@ m/s";
 "Speed · %lld m/s" = "速度・%1$lld m/s";
+"Spends more time checking complex work." = "複雑な作業の確認に時間をかけます。";
 "Split" = "左右に分割";
 "Spreadsheet · XLSX" = "表計算 · XLSX";
 "Square" = "正方形";
@@ -2327,6 +2364,7 @@
 "Status" = "状態";
 "Status unknown" = "状態不明";
 "Steady" = "落ち着き";
+"Step" = "ステップ";
 "Steps" = "手順";
 "Still awake?" = "まだ起きていますか？";
 "Still pictures: that environment can't make video" = "環境で動画を生成できないため静止画のみです";
@@ -2509,6 +2547,7 @@
 "The oldest changes are no longer available." = "最初の変更はすでに削除されています。";
 "The password couldn’t be sent. Try again." = "パスワードを送信できませんでした。もう一度お試しください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
+"The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider kept this reasoning hidden." = "プロバイダーがこの推論を非公開にしました。";
 "The pull request stays open on GitHub." = "プルリクエストはGitHubで開いたままです。";
@@ -2670,6 +2709,7 @@
 "Type / for commands" = "/ でコマンドを表示";
 "Type a folder or file, like ~/Private." = "~/Private などのフォルダ名またはファイル名を入力してください。";
 "Type your answer" = "回答を入力";
+"Unassigned" = "未割り当て";
 "Unavailable" = "利用不可";
 "Undo" = "取り消す";
 "Ungroup" = "グループを解除";
@@ -2756,6 +2796,8 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Uses less reasoning for quick, straightforward tasks." = "簡単な作業向けに、考える時間を短くします。";
+"Uses the most reasoning for difficult tasks. This can take longer and cost more." = "難しい作業のために最も深く考えます。時間と費用が増えることがあります。";
 "Value" = "値";
 "Vector drawing" = "ベクター画像";
 "Vector drawing · SVG" = "ベクター画像 · SVG";
@@ -3097,6 +3139,9 @@
 "%@ at %lld" = "%1$@ %2$lld";
 "%lld at %@" = "%1$lld %2$@";
 "%lld at %lld" = "%1$lld %2$lld";
+"{0} background commands" = "バックグラウンドコマンド{0}件";
+"%@ background commands" = "バックグラウンドコマンド%1$@件";
+"%lld background commands" = "バックグラウンドコマンド%1$lld件";
 "{0} can't be reached right now." = "現在{0}に接続できません。";
 "%@ can't be reached right now." = "現在%1$@に接続できません。";
 "%lld can't be reached right now." = "現在%1$lldに接続できません。";
@@ -3178,6 +3223,12 @@
 "{0} is offline" = "{0}はオフラインです";
 "%@ is offline" = "%1$@はオフラインです";
 "%lld is offline" = "%1$lldはオフラインです";
+"{0} is waiting" = "{0}は待機中です";
+"%@ is waiting" = "%1$@は待機中です";
+"%lld is waiting" = "%1$lldは待機中です";
+"{0} is working" = "{0}は作業中です";
+"%@ is working" = "%1$@は作業中です";
+"%lld is working" = "%1$lldは作業中です";
 "{0} is {1}" = "{0}の状態：{1}";
 "%@ is %@" = "%1$@の状態：%2$@";
 "%@ is %lld" = "%1$@の状態：%2$lld";
@@ -3276,6 +3327,9 @@
 "{0} remaining" = "残り{0}件";
 "%@ remaining" = "残り%1$@件";
 "%lld remaining" = "残り%1$lld件";
+"{0} running tasks" = "実行中のタスク{0}件";
+"%@ running tasks" = "実行中のタスク%1$@件";
+"%lld running tasks" = "実行中のタスク%1$lld件";
 "{0} running · {1} finished" = "実行中{0}件・完了{1}件";
 "%@ running · %@ finished" = "実行中%1$@件・完了%2$@件";
 "%@ running · %lld finished" = "実行中%1$@件・完了%2$lld件";
@@ -3320,6 +3374,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} working" = "作業中{0}件";
+"%@ working" = "作業中%1$@件";
+"%lld working" = "作業中%1$lld件";
 "{0} · Not confirmed, so it isn't let in" = "{0}・未確認のため参加できません";
 "%@ · Not confirmed, so it isn't let in" = "%1$@・未確認のため参加できません";
 "%lld · Not confirmed, so it isn't let in" = "%1$lld・未確認のため参加できません";

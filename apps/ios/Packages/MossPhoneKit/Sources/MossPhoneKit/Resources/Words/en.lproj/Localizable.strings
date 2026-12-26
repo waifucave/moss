@@ -49,10 +49,12 @@
 ", side chat" = ", side chat";
 ", unread" = ", unread";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
+"1 background command" = "1 background command";
 "1 file" = "1 file";
 "1 more" = "1 more";
 "1 more it only read or named" = "1 more it only read or named";
 "1 new reply" = "1 new reply";
+"1 running task" = "1 running task";
 "1 step" = "1 step";
 "1 thing needs you" = "1 thing needs you";
 "24 hours" = "24 hours";
@@ -298,6 +300,7 @@
 "Automatic" = "Automatic";
 "Automatic summary" = "Automatic summary";
 "Available" = "Available";
+"Available on demand" = "Available on demand";
 "Available to" = "Available to";
 "Avatar" = "Avatar";
 "Average" = "Average";
@@ -314,6 +317,7 @@
 "Background command" = "Background command";
 "Background tasks" = "Background tasks";
 "Balances reasoning time and detail." = "Balances reasoning time and detail.";
+"Balances reasoning time and speed." = "Balances reasoning time and speed.";
 "Ball" = "Ball";
 "Bar" = "Bar";
 "Bars" = "Bars";
@@ -547,6 +551,7 @@
 "Contains" = "Contains";
 "Contents" = "Contents";
 "Context" = "Context";
+"Context used" = "Context used";
 "Continue" = "Continue";
 "Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
@@ -625,6 +630,7 @@
 "Couldn’t open folder" = "Couldn’t open folder";
 "Couldn’t open it" = "Couldn’t open it";
 "Couldn’t open it." = "Couldn’t open it.";
+"Couldn’t open or save these settings." = "Couldn’t open or save these settings.";
 "Couldn’t open the file." = "Couldn’t open the file.";
 "Couldn’t open the new file." = "Couldn’t open the new file.";
 "Couldn’t open the project." = "Couldn’t open the project.";
@@ -696,6 +702,7 @@
 "Creation wasn’t confirmed. Check the Library before trying again." = "Creation wasn’t confirmed. Check the Library before trying again.";
 "Cup" = "Cup";
 "Curious" = "Curious";
+"Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings." = "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings.";
 "Current branch" = "Current branch";
 "Current commit" = "Current commit";
 "Custom" = "Custom";
@@ -747,6 +754,7 @@
 "Details" = "Details";
 "Development servers" = "Development servers";
 "Device" = "Device";
+"Device preview" = "Device preview";
 "Devices" = "Devices";
 "Dialog" = "Dialog";
 "Diamond" = "Diamond";
@@ -762,6 +770,7 @@
 "Disconnected" = "Disconnected";
 "Dismiss" = "Dismiss";
 "Dismiss all" = "Dismiss all";
+"Dismiss reminder" = "Dismiss reminder";
 "Dispatch" = "Dispatch";
 "Display" = "Display";
 "Distance" = "Distance";
@@ -792,6 +801,7 @@
 "Earlier" = "Earlier";
 "Earlier conversation" = "Earlier conversation";
 "Earlier conversations" = "Earlier conversations";
+"Earlier messages" = "Earlier messages";
 "Earlier output omitted" = "Earlier output omitted";
 "Earlier side chats" = "Earlier side chats";
 "Edit" = "Edit";
@@ -1012,9 +1022,11 @@
 "Go on only if this code is on your own environment's screen." = "Go on only if this code is on your own environment's screen.";
 "Go on with a copy" = "Go on with a copy";
 "Go to chat" = "Go to chat";
+"Go to message" = "Go to message";
 "Go to session" = "Go to session";
 "Go to the agent’s question" = "Go to the agent’s question";
 "Go to the end" = "Go to the end";
+"Go to the question" = "Go to the question";
 "Goal" = "Goal";
 "Goes along with the folder" = "Goes along with the folder";
 "Goes on with" = "Goes on with";
@@ -1036,6 +1048,7 @@
 "Guests · %lld" = "Guests · %1$lld";
 "HTTPS index address" = "HTTPS index address";
 "Happy" = "Happy";
+"Has access" = "Has access";
 "Header" = "Header";
 "Heading" = "Heading";
 "Heart" = "Heart";
@@ -1049,6 +1062,9 @@
 "Hide entries" = "Hide entries";
 "Hide keyboard" = "Hide keyboard";
 "Hide password" = "Hide password";
+"Hide sessions in {0}" = "Hide sessions in {0}";
+"Hide sessions in %@" = "Hide sessions in %1$@";
+"Hide sessions in %lld" = "Hide sessions in %1$lld";
 "Hide steps" = "Hide steps";
 "Hide the reasoning" = "Hide the reasoning";
 "Hides the reasoning" = "Hides the reasoning";
@@ -1200,6 +1216,7 @@
 "Large" = "Large";
 "Larger" = "Larger";
 "Largest first" = "Largest first";
+"Last answer" = "Last answer";
 "Last connected {0}." = "Last connected {0}.";
 "Last connected %@." = "Last connected %1$@.";
 "Last connected %lld." = "Last connected %1$lld.";
@@ -1230,6 +1247,7 @@
 "Light" = "Light";
 "Lilac" = "Lilac";
 "Lime" = "Lime";
+"Limit" = "Limit";
 "Line" = "Line";
 "Link" = "Link";
 "Linked" = "Linked";
@@ -1242,6 +1260,9 @@
 "Listing…" = "Listing…";
 "Little is moving on the screen" = "Little is moving on the screen";
 "Live" = "Live";
+"Live simulator preview, {0}" = "Live simulator preview, {0}";
+"Live simulator preview, %@" = "Live simulator preview, %1$@";
+"Live simulator preview, %lld" = "Live simulator preview, %1$lld";
 "Live view of {0}" = "Live view of {0}";
 "Live view of %@" = "Live view of %1$@";
 "Live view of %lld" = "Live view of %1$lld";
@@ -1249,6 +1270,7 @@
 "Live view of %@'s screen" = "Live view of %1$@'s screen";
 "Live view of %lld's screen" = "Live view of %1$lld's screen";
 "Load earlier answers" = "Load earlier answers";
+"Load earlier messages" = "Load earlier messages";
 "Load more" = "Load more";
 "Load the newer shard" = "Load the newer shard";
 "Loading" = "Loading";
@@ -1269,6 +1291,7 @@
 "Logs" = "Logs";
 "Look for the card to confirm." = "Look for the card to confirm.";
 "Looking at how large the chat is" = "Looking at how large the chat is";
+"Looking for simulators" = "Looking for simulators";
 "Looking now" = "Looking now";
 "Looking…" = "Looking…";
 "Looks around and writes a plan; nothing changes until you start it" = "Looks around and writes a plan; nothing changes until you start it";
@@ -1321,6 +1344,7 @@
 "Microphone muted" = "Microphone muted";
 "Microphone off" = "Microphone off";
 "Microphone on" = "Microphone on";
+"Microphone permission is required" = "Microphone permission is required";
 "Minimal" = "Minimal";
 "Minimal reasoning for quick, direct answers." = "Minimal reasoning for quick, direct answers.";
 "Mint" = "Mint";
@@ -1350,6 +1374,7 @@
 "More outputs" = "More outputs";
 "More results" = "More results";
 "More time to reason through complex tasks." = "More time to reason through complex tasks.";
+"Most recent" = "Most recent";
 "Move" = "Move";
 "Move a file?" = "Move a file?";
 "Move a session here" = "Move a session here";
@@ -1448,6 +1473,7 @@
 "Next turn" = "Next turn";
 "Next version" = "Next version";
 "No" = "No";
+"No access" = "No access";
 "No answer" = "No answer";
 "No answer to copy." = "No answer to copy.";
 "No app can open this file." = "No app can open this file.";
@@ -1481,6 +1507,7 @@
 "No longer listed" = "No longer listed";
 "No matches" = "No matches";
 "No matches." = "No matches.";
+"No matching models" = "No matching models";
 "No matching models." = "No matching models.";
 "No matching plugins" = "No matching plugins";
 "No matching projects." = "No matching projects.";
@@ -1515,6 +1542,7 @@
 "No results." = "No results.";
 "No routines yet." = "No routines yet.";
 "No running servers found." = "No running servers found.";
+"No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there." = "No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there.";
 "No saved edits for this turn." = "No saved edits for this turn.";
 "No saved sessions" = "No saved sessions";
 "No session matches." = "No session matches.";
@@ -1702,6 +1730,7 @@
 "Opening displays" = "Opening displays";
 "Opening file" = "Opening file";
 "Opening plugins" = "Opening plugins";
+"Opening preview" = "Opening preview";
 "Opening project" = "Opening project";
 "Opening routines" = "Opening routines";
 "Opening sessions" = "Opening sessions";
@@ -1859,6 +1888,7 @@
 "Private request from %@" = "Private request from %1$@";
 "Private request from %lld" = "Private request from %1$lld";
 "Private value" = "Private value";
+"Profile" = "Profile";
 "Progress" = "Progress";
 "Project" = "Project";
 "Project created" = "Project created";
@@ -1909,6 +1939,7 @@
 "Read a web page?" = "Read a web page?";
 "Read aloud" = "Read aloud";
 "Read aloud isn’t available." = "Read aloud isn’t available.";
+"Read answer aloud" = "Read answer aloud";
 "Read files?" = "Read files?";
 "Read only" = "Read only";
 "Read web pages?" = "Read web pages?";
@@ -2114,6 +2145,7 @@
 "Search images" = "Search images";
 "Search is unavailable on this connection." = "Search is unavailable on this connection.";
 "Search links" = "Search links";
+"Search messages" = "Search messages";
 "Search more sessions" = "Search more sessions";
 "Search routines" = "Search routines";
 "Search sessions" = "Search sessions";
@@ -2181,6 +2213,7 @@
 "Set up plugins" = "Set up plugins";
 "Settings" = "Settings";
 "Settings and tools" = "Settings and tools";
+"Settings as JSON" = "Settings as JSON";
 "Settings…" = "Settings…";
 "Shape" = "Shape";
 "Shard" = "Shard";
@@ -2215,6 +2248,9 @@
 "Show less" = "Show less";
 "Show more" = "Show more";
 "Show password" = "Show password";
+"Show sessions in {0}" = "Show sessions in {0}";
+"Show sessions in %@" = "Show sessions in %1$@";
+"Show sessions in %lld" = "Show sessions in %1$lld";
 "Show streets with OpenStreetMap" = "Show streets with OpenStreetMap";
 "Show the buttons" = "Show the buttons";
 "Show the page again" = "Show the page again";
@@ -2296,6 +2332,7 @@
 "Speed · {0} m/s" = "Speed · {0} m/s";
 "Speed · %@ m/s" = "Speed · %1$@ m/s";
 "Speed · %lld m/s" = "Speed · %1$lld m/s";
+"Spends more time checking complex work." = "Spends more time checking complex work.";
 "Split" = "Split";
 "Spreadsheet · XLSX" = "Spreadsheet · XLSX";
 "Square" = "Square";
@@ -2327,6 +2364,7 @@
 "Status" = "Status";
 "Status unknown" = "Status unknown";
 "Steady" = "Steady";
+"Step" = "Step";
 "Steps" = "Steps";
 "Still awake?" = "Still awake?";
 "Still pictures: that environment can't make video" = "Still pictures: that environment can't make video";
@@ -2509,6 +2547,7 @@
 "The oldest changes are no longer available." = "The oldest changes are no longer available.";
 "The password couldn’t be sent. Try again." = "The password couldn’t be sent. Try again.";
 "The plugin couldn’t be updated." = "The plugin couldn’t be updated.";
+"The preview ended. Check that Device Preview is available on the linked Mac." = "The preview ended. Check that Device Preview is available on the linked Mac.";
 "The project environment is offline." = "The project environment is offline.";
 "The provider kept this reasoning hidden." = "The provider kept this reasoning hidden.";
 "The pull request stays open on GitHub." = "The pull request stays open on GitHub.";
@@ -2670,6 +2709,7 @@
 "Type / for commands" = "Type / for commands";
 "Type a folder or file, like ~/Private." = "Type a folder or file, like ~/Private.";
 "Type your answer" = "Type your answer";
+"Unassigned" = "Unassigned";
 "Unavailable" = "Unavailable";
 "Undo" = "Undo";
 "Ungroup" = "Ungroup";
@@ -2756,6 +2796,8 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
+"Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";
 "Value" = "Value";
 "Vector drawing" = "Vector drawing";
 "Vector drawing · SVG" = "Vector drawing · SVG";
@@ -3097,6 +3139,9 @@
 "%@ at %lld" = "%1$@ at %2$lld";
 "%lld at %@" = "%1$lld at %2$@";
 "%lld at %lld" = "%1$lld at %2$lld";
+"{0} background commands" = "{0} background commands";
+"%@ background commands" = "%1$@ background commands";
+"%lld background commands" = "%1$lld background commands";
 "{0} can't be reached right now." = "{0} can't be reached right now.";
 "%@ can't be reached right now." = "%1$@ can't be reached right now.";
 "%lld can't be reached right now." = "%1$lld can't be reached right now.";
@@ -3178,6 +3223,12 @@
 "{0} is offline" = "{0} is offline";
 "%@ is offline" = "%1$@ is offline";
 "%lld is offline" = "%1$lld is offline";
+"{0} is waiting" = "{0} is waiting";
+"%@ is waiting" = "%1$@ is waiting";
+"%lld is waiting" = "%1$lld is waiting";
+"{0} is working" = "{0} is working";
+"%@ is working" = "%1$@ is working";
+"%lld is working" = "%1$lld is working";
 "{0} is {1}" = "{0} is {1}";
 "%@ is %@" = "%1$@ is %2$@";
 "%@ is %lld" = "%1$@ is %2$lld";
@@ -3276,6 +3327,9 @@
 "{0} remaining" = "{0} remaining";
 "%@ remaining" = "%1$@ remaining";
 "%lld remaining" = "%1$lld remaining";
+"{0} running tasks" = "{0} running tasks";
+"%@ running tasks" = "%1$@ running tasks";
+"%lld running tasks" = "%1$lld running tasks";
 "{0} running · {1} finished" = "{0} running · {1} finished";
 "%@ running · %@ finished" = "%1$@ running · %2$@ finished";
 "%@ running · %lld finished" = "%1$@ running · %2$lld finished";
@@ -3320,6 +3374,9 @@
 "{0} unseen" = "{0} unseen";
 "%@ unseen" = "%1$@ unseen";
 "%lld unseen" = "%1$lld unseen";
+"{0} working" = "{0} working";
+"%@ working" = "%1$@ working";
+"%lld working" = "%1$lld working";
 "{0} · Not confirmed, so it isn't let in" = "{0} · Not confirmed, so it isn't let in";
 "%@ · Not confirmed, so it isn't let in" = "%1$@ · Not confirmed, so it isn't let in";
 "%lld · Not confirmed, so it isn't let in" = "%1$lld · Not confirmed, so it isn't let in";
