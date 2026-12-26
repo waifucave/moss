@@ -269,7 +269,7 @@ async function typesHere(s: Ctx, page: Doc, field: string, from: number, to: num
 }
 
 /** `line` is switched on while somebody types over the selection: all of it arrives, in order and once, with the cursor behind it; the file stays. */
-async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string; slowed: boolean }> {
+async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string; slowed: number }> {
   const old = await page.session();
   if (process.platform === "linux") await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
   const typist = typesOn(s.cdp);
@@ -282,15 +282,13 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
     }
   })();
   // The new page draws its box slowly whenever words come from the old one, slower than one letter follows the other: so the next always falls into the very
-  // moment in which what was typed was lost, which on a fast machine happened now and then only.
-  let slowed = false;
-  const slow = (async () => {
-    for (; !over && !slowed; await sleep(20)) for (const d of await s.cdp.documents().catch(() => [])) {
-      if (d.session === old) continue;
-      slowed ||= await s.cdp.evaluate(d.session, `(() => { if (globalThis.__mossLeaving !== undefined || document.querySelector(${JSON.stringify(field)}) === null) return false;
-        document.addEventListener("input", (e) => { if (!e.isTrusted) for (const t = performance.now(); performance.now() - t < 150;); }, true); return true; })()`).catch(() => false) === true;
-    }
-  })();
+  // moment in which what was typed was lost, which on a fast machine happened now and then only. The old page sees to it, beside the new one from its first
+  // moment (from out here it came too late); how often it was so while the old one stood is counted.
+  await page.eval(`(() => { sessionStorage.setItem("acceptance.slow", "0"); setInterval(() => { for (let i = 0; i < parent.length; i++) try {
+    const w = parent[i]; if (w === window || w.__slow || !w.document.URL.startsWith(location.origin)) continue;
+    w.__slow = true;
+    w.document.addEventListener("input", (e) => { if (e.isTrusted || w.parent.length < 2) return; sessionStorage.setItem("acceptance.slow", String(Number(sessionStorage.getItem("acceptance.slow")) + 1)); for (const t = w.performance.now(); w.performance.now() - t < 150;); }, true);
+  } catch { /* another origin's */ } }, 2); return true; })()`);
   await sleep(800);
   await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
   await s.x.until(`a window that loaded anew for ${line}`, 60_000, async () => {
@@ -301,10 +299,13 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   await sleep(1_000);
   const typed = await typist.stop();
   over = true;
-  await Promise.all([bar, slow]);
+  await bar;
   if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
   const at = from + typed.length;
-  return { typed, slowed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
+  const now = await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`);
+  const slowed = await now.eval<number>("Number(sessionStorage.getItem('acceptance.slow'))");
+  if (slowed === 0) s.x.fail("the new page's box was never drawn slowly while the old one stood, so the moment this row is for never came");
+  return { typed, slowed, page: now };
 }
 
 /** The box left empty for the rows after. */
@@ -331,12 +332,12 @@ async function startPageKeeps(s: Ctx): Promise<string> {
   const old = await page.session();
   await s.x.installFixture(s.c, s.cdp, log, "acceptance-line-start");
   let anew = await boxAnew(s, old, "acceptance-line-start", FIELD, REMOVE, JSON.stringify([WORDS, 7, 11, true, [NOTES]]), "the start page in a window that loaded anew, with its words, their selection and the file");
-  let typed = "", slowed = false;
+  let typed = "", slowed = 0;
   if (await typesHere(s, anew, FIELD, 7, 11)) ({ page: anew, typed, slowed } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
   await emptyBox(s, anew, FIELD, REMOVE);
   // Taking them out loads no window anew: their frames go, and the page stands.
   for (const line of ["acceptance-line-start", "acceptance-line-typed"]) { await s.x.removeFixture(s.c, s.cdp, log, line); await withoutLine(line); }
-  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order${slowed ? " (its box drawn slowly on purpose)" : ""}`;
+  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order (its box drawn slowly on purpose ${slowed} time(s) before the change)`;
 }
 
 /** The same in a session's message box, in the tab that shows. */
@@ -345,7 +346,7 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   const page = await waitDoc(s, "the session's message box", FIELD, 30_000);
   await beginIn(s, page, FIELD, REMOVE, WORDS, 7, 14);
   const old = await page.session();
-  let anew: Doc, typed = "", slowed = false;
+  let anew: Doc, typed = "", slowed = 0;
   if (await typesHere(s, page, FIELD, 7, 14)) ({ page: anew, typed, slowed } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
   else {
     await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
@@ -354,7 +355,7 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   await emptyBox(s, anew, FIELD, REMOVE);
   await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
   await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
-  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file${slowed ? " (the new box drawn slowly on purpose)" : ""}`;
+  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file (the new box drawn slowly on purpose ${slowed} time(s) before the change)`;
 }
 
 /** A window that is to load anew waits while somebody types, so all in it works on: the search keeps its words, a letter half put together is finished, Return
