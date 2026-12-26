@@ -1,0 +1,25 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.character.noFigure": "表示できるアバターがありません。「プラグイン」でアバターパックを追加してください。",
+    "moss.character.noRenderer": "{format}に対応するプラグインを追加するか、オンにしてください。",
+    "moss.character.settingsDetail": "セッションの横や画面上に1体ずつ表示できます。アバターパックから選んでください。",
+    "moss.character.pick": "アバター",
+    "moss.character.none": "アバターパックがありません。「プラグイン」で探してください。",
+    "moss.character.from": "提供元：{by}",
+    "moss.character.own": "自分のモデル",
+    "moss.character.notDrawn": "現在{format}のアバターを表示できません",
+    "moss.character.onScreen": "画面上に表示",
+    "moss.character.onScreenDetail": "MOSSの実行中、他のウィンドウの上にアバターを表示します。",
+    "moss.character.followBots": "ボットにも追従",
+    "moss.character.yours": "自分のモデル一覧",
+    "moss.character.yoursDetail": "フォルダやファイルから自分のモデルを追加します。コピーは自分専用としてこのプラグインに保存されます。",
+    "moss.character.addFolder": "モデルのフォルダを追加…",
+    "moss.character.addFile": "モデルファイルを追加…",
+    "moss.character.remove": "{name}を削除",
+    "moss.character.adding": "モデルをコピー中…",
+    "moss.character.added": "{name}を追加しました。",
+    "moss.character.license": "ライセンス"
+  }
+}
