@@ -482,6 +482,7 @@ fun ConversationScreen(
     val side = if (bot == null) 24.dp else 22.dp
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
     // The list was read again after a gap: what another device saw meanwhile.
     LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
@@ -516,7 +517,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+    CompositionLocalProvider(LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
@@ -565,9 +566,20 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = if (bot == null) MossType.footnote else MossType.caption, color = if (bot == null) c.secondary else c.quiet,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.moves(room, after + 1).fillMaxWidth().then(if (bot == null) Modifier.padding(vertical = 6.dp) else Modifier.padding(top = if (item === rows.first()) 4.dp else 20.dp, bottom = 12.dp)).goesBefore(headerHeight).semantics { heading() })
-                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
-                                running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
-                                expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            is Item.Msg -> if (item.m.action != null) {
+                                val action = item.m.action
+                                val job = work?.list?.live(action.callId)
+                                val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
+                                Column {
+                                    ActionRow(action, item.m.id in expandedActions,
+                                        running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions) {
+                                        expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                                    }
+                                    if (job != null && work != null) TextButton(onClick = { work.open(job) }) { Text("View live output") }
+                                    if (started != null) TextButton(onClick = { onOpenSession(started) }) { Text(started.title ?: started.untitled) }
+                                }
+                            } else if (item.m.proposal != null && work != null && sessions != null) {
+                                ProposalLine(work, item.m.proposal, sessions, row?.archived == true, onOpenSession)
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -896,6 +908,11 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
                     // A chat has files of its own, and no changes to a project.
+                    val work = LocalWork.current
+                    if (work != null && work.list != null) {
+                        DropdownMenuItem({ Text("Overview") }, leadingIcon = { Icon(MossIcon.Panel.vector, null) }, onClick = { menu = false; work.open(overview = true) })
+                        DropdownMenuItem({ Text("Background tasks") }, leadingIcon = { Icon(MossIcon.Terminal.vector, null) }, onClick = { menu = false; work.open() })
+                    }
                     if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text("Folders") }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
@@ -1043,6 +1060,15 @@ internal fun MessageRow(
                             context.startActivity(Intent.createChooser(send, "Share answer"))
                         }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
                         if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
+                        val work = LocalWork.current
+                        val seq = EarlierShown.seqOfMessage(message.id)
+                        if (work != null && work.pins != null && seq != null && !EarlierShown.isShown(seq)) {
+                            val pinned = work.pins.orEmpty().any { it.seq == seq }
+                            IconButton(onClick = { work.pin(seq, !pinned) }, enabled = !work.busy) {
+                                Icon(if (pinned) MossIcon.Unpin.vector else MossIcon.Pin.vector, if (pinned) "Unpin answer" else "Pin answer",
+                                    tint = ink, modifier = Modifier.offset(x = (-10).dp).size(20.dp))
+                            }
+                        }
                         Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
                     }
                 }
@@ -1360,9 +1386,13 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
         else if (action.depth > 0) Spacer(Modifier.width(24.dp))
         ToolGlyph(remember(action.name) { toolIcon(action.name.orEmpty()) }, running && action.failed == null)
         Spacer(Modifier.width(6.dp))
-        NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
-        val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
-        Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+        if (action.starts) Text(action.words, style = MossType.line, color = c.text, modifier = Modifier.weight(1f))
+        else {
+            if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
+            else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
+            val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
+            Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+        }
     }
 }
 

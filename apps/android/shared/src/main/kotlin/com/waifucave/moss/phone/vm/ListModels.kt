@@ -274,7 +274,7 @@ val SessionRow.badge: SessionBadge
     }
 
 /** The sessions list, grouped as the desktop's sidebar groups it: by project folder, a session's own title and mark on each row. */
-class SessionsListModel(private val client: EngineClient) {
+class SessionsListModel(internal val client: EngineClient) {
     /** Every row as the environment lists it. */
     private var listed by mutableStateOf<List<SessionRow>>(emptyList())
     val beside: SideChats by derivedStateOf { SideChats(listed) }

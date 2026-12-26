@@ -126,7 +126,7 @@ class FakeEngineClient(
         /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
         shortChat,
         /** Paired; the coding session c3's answer has commands, paths and links inside its sentences. */
-        codeWords,
+        codeWords, work,
         /** Paired; the coding session c2 runs on "6.3 Astra" with six efforts (high now) and its own approval level (ask before risky actions). */
         composerControls,
         /** Paired; an older engine: no session carries a level (they follow their computer's) and `session.setLevel` is not there. */
@@ -300,6 +300,16 @@ class FakeEngineClient(
                     ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
             }
             Scenario.quiet -> cardList = mutableListOf()
+            Scenario.work -> {
+                cardList = mutableListOf()
+                sessionList.replaceAll { if (it.id == "c3") it.copy(title = "Check the folder picker", backend = "moss-code") else it }
+                conversations["c3"] = mutableListOf(
+                    ChatMessage("c3#1", MessageRole.user, "Run the folder picker tests and keep watching for changes.", SampleData.ago(75)),
+                    ChatMessage("c3#2", MessageRole.note, "", SampleData.ago(60), action = ToolAction("watch", null, "Bash", null, longLabel = true)),
+                    ChatMessage("c3#3", MessageRole.note, "", SampleData.ago(55), action = ToolAction("watch", null, null, false)),
+                    ChatMessage("c3#4", MessageRole.agent, "All 12 tests passed. I’ll run them again when a file changes.", SampleData.ago(12)),
+                )
+            }
             Scenario.composerControls -> {}
             Scenario.noLevel -> sessionList.replaceAll { it.copy(level = null) }
             Scenario.idle, Scenario.loading, Scenario.sendFails, Scenario.browserTab, Scenario.screenShare -> {}
@@ -902,6 +912,52 @@ class FakeEngineClient(
             is SessionOption.Awake -> now.copy(awake = change.on)
             is SessionOption.Connector -> now.copy(connectors = now.connectors.map { if (it.id == change.id) it.copy(on = change.on) else it })
         }
+    }
+
+    private val watchCommand = "npm test -- --watch --filter folder-picker --reporter verbose"
+    private val jobs = mutableListOf(
+        WorkRow("tests", "command", watchCommand, "running", SampleData.ago(60), canStop = true, step = "watch", output = true),
+        WorkRow("review", "agent", "Check keyboard navigation", "running", SampleData.ago(44), canStop = true, steps = true),
+        WorkRow("types", "command", "Check types", "done", SampleData.ago(120), endedAt = SampleData.ago(88)),
+    )
+    private val pinnedAnswers = mutableListOf<AnswerPin>()
+    var outputReads = 0
+        private set
+    override suspend fun work(id: String): SessionWork {
+        if (scenario != Scenario.work) throw UnsupportedOperationException()
+        val rows = if (id == "c3") jobs.toList() else emptyList()
+        val count = rows.count { it.running }
+        return SessionWork(rows, count, rows.size - count)
+    }
+    override suspend fun taskPrint(id: String, task: String): TaskPrint {
+        require(id == "c3" && task == "tests")
+        outputReads++
+        return TaskPrint(watchCommand, "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", false)
+    }
+    override suspend fun taskSteps(id: String, task: String) = TaskSteps(listOf(
+        TaskSteps.Step("Read the focus order", "done"), TaskSteps.Step("Test each arrow key", "running")), 0)
+    override suspend fun labels(id: String, of: List<String>, make: Boolean) =
+        WorkLabels(of.filter { it == "task:tests" || it == "call:watch" }.associateWith { "Watch folder picker tests" }, emptyList())
+    override suspend fun stopTask(id: String, task: String?): Int {
+        var count = 0
+        jobs.replaceAll {
+            if (it.canStop && (task == null || task == it.id)) {
+                count++
+                it.copy(state = "done", endedAt = clock(), canStop = false)
+            } else it
+        }
+        return count
+    }
+    override suspend fun clearTasks(id: String) { jobs.removeAll { !it.running } }
+    override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = if (start) "c1" else null
+    override suspend fun outputs(id: String) = SessionOutputs(listOf(SessionOutputs.Item("report", "Test report.html", "page")), 0)
+    override suspend fun pins(id: String): List<AnswerPin> {
+        if (scenario != Scenario.work) throw UnsupportedOperationException()
+        return pinnedAnswers.toList()
+    }
+    override suspend fun pin(id: String, seq: Long, on: Boolean) {
+        pinnedAnswers.removeAll { it.seq == seq }
+        if (on) pinnedAnswers.add(AnswerPin(seq, conversations[id]?.firstOrNull { it.id == "$id#$seq" }?.text.orEmpty()))
     }
 
     override suspend fun sessionChanges(id: String) = SessionChanges(listOf(

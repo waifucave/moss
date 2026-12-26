@@ -93,6 +93,10 @@ private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenar
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-work-step", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "Watch folder picker tests"),
+    Picture("code-work-output", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-output"),
+    Picture("code-work-tasks", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-tasks"),
+    Picture("code-work-overview", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-overview"),
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
@@ -700,6 +704,16 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "work-output" -> {
+                    compose.onNodeWithText("View live output").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("12 passed · 0 failed", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                }
+                "work-tasks", "work-overview" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText(if (it == "work-tasks") "Background tasks" else "Overview").performClick()
+                    val ready = if (it == "work-tasks") "Clear finished" else "Reorder"
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText(ready).fetchSemanticsNodes().isNotEmpty() }
+                }
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
