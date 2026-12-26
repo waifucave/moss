@@ -464,10 +464,11 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
-  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+  test("the script choice stays the person's and Settings explains when this environment lacks its Windows worker", async () => {
+    const windows = process.platform === "win32";
     const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
     expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
-      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+      .toEqual([[true, true, false], [true, true, false], [windows, windows, false]]);
     for (const os of ["macos", "windows"] as const) {
       const w = world();
       const self = w.sources.self;
@@ -475,7 +476,7 @@ describe("settings.set on this environment", () => {
       w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
       w.sources.setToolType = async () => {};
       const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
-      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+      expect([os, row.value, row.help?.includes("MOSS uses normal tools")]).toEqual([os, "script", os === "windows" && !windows]);
     }
   });
 

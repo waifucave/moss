@@ -147,7 +147,7 @@ export { runAutomationWorker, AUTOMATION_WORKER_ARG } from "./computer-use/worke
 export { processSatisfiesRequirement } from "./computer-use/helper-verify";
 // WS-23: the RUNTIME's workflow worker (an embedded chat/dispatch session's Workflow tool), reached by
 // the CLI's positional `__runtime-workflow-worker` route — the same static-barrel shape as above.
-export { runRuntimeWorkflowWorker } from "./runtime-sdk/runtime-workflow-worker-entry";
+export { inWindowsScriptWorker, runRuntimeWorkflowWorker } from "./runtime-sdk/runtime-workflow-worker-entry";
 export { RUNTIME_WORKFLOW_WORKER_ARG } from "./runtime-sdk/embedded";
 // WS-27: the child side of the one-time dev Keychain transition (`scripts/dev-daemon.ts --transition`),
 // reached by the CLI's positional `__dev-keychain-adopt` route.

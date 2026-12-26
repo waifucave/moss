@@ -9,7 +9,7 @@
 // died on its "/tmp" temp base and on `process.getuid()`). The spawner is a recording fake; the fence itself is proven
 // by win-fenced.e2e.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
@@ -36,12 +36,12 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { name: string | null; isError: boolean; content: string }[];
 
 (onWindows ? describeWithEmbeddedRuntime : (name: string, fn: (spawn: never) => void) => describe.skip(name, () => fn(undefined as never)))("the Windows shell tools through the bot driver (windows-latest)", (spawn) => {
-  test("Windows keeps normal tools without a script worker sandbox, and chats offer only file tools for local work", async () => {
+  test("the Windows script worker is available for bots and coding agents, while chats keep their file tools only", async () => {
     const { execCellAvailable } = await import("@waifucave/clover-agent-runtime");
     const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { luna: "script" } } });
-    expect(execCellAvailable()).toBe(false);
+    expect(execCellAvailable()).toBe(true);
     expect(keychainSandboxState().ok).toBe(false);
-    expect([scriptToolFrom(settings), scriptToolFrom(settings, "luna")]).toEqual([false, false]);
+    expect([scriptToolFrom(settings), scriptToolFrom(settings, "luna")]).toEqual([true, true]);
     expect(chatTools("windows")).toContain("Write");
     expect(chatTools("windows").filter((tool) => ["Bash", "PowerShell", "Monitor", "TaskOutput", "TaskStop"].includes(tool))).toEqual([]);
   });
@@ -63,8 +63,10 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
     const SANDBOX = { filesystem: { allowWrite: [paths.scratch], denyWrite: [join(home, "settings.json")], denyRead: [join(home, "run")] } };
     const core = windowsShellTools({ spawner, caller: ctx.caller, kind: "bot", cwd: () => paths.scratch, sandbox: () => SANDBOX, userHome: home, temp: tmpdir(), mossHome: home });
     const asked: { name: string; input: Record<string, unknown>; agentID?: string }[] = [];
+    let scripts = false;
     const deps: BotDriverDeps = {
       home, spawn,
+      execTool: () => scripts,
       canUseTool: () => async (name, input, opts) => { asked.push({ name, input: input as Record<string, unknown>, ...(opts?.agentID === undefined ? {} : { agentID: opts.agentID }) }); return { behavior: "allow", updatedInput: input as Record<string, unknown> }; },
       sandbox: () => ({ enabled: false }),
       stopGraceMs: 5_000,
@@ -112,6 +114,15 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
       const detection = await inProcessAgentBackend({ spawn } as unknown as Parameters<typeof inProcessAgentBackend>[0]).detect();
       console.log(`[driver] in-process agents on Windows: ${JSON.stringify(detection)}`);
       expect(detection.installed).toBe(false);
+      // Changing the choice reopens the next turn with the SDK's real Windows script worker.
+      scripts = true;
+      writeFileSync(join(paths.scratch, "first.txt"), "spring");
+      writeFileSync(join(paths.scratch, "second.txt"), "ocean");
+      const code = 'text(await tools.read_file({path: "first.txt"})); text(await tools.read_file({path: "second.txt"}));';
+      const script = results(await driver.turn(user(`CALL exec ${JSON.stringify({ code })}`), control())).find((r) => r.name === "exec");
+      expect(script?.content).toContain("spring");
+      expect(script?.content).toContain("ocean");
+      expect(script?.isError).toBe(false);
     } finally {
       await driver.stop();
     }

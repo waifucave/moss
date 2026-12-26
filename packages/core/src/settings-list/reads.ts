@@ -4,7 +4,7 @@
 // asks the person first where Settings takes their press.
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, win32 } from "node:path";
 import { SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -12,6 +12,7 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { escapeRulePath } from "../runtime-sdk/host/run-home/types";
 import { sdkDenyRules } from "../settings";
 import { updateSdkSettings } from "../sdk-files";
+import { uncPath } from "../agents/memory";
 
 export const ReadRule = z.string().max(2048).regex(/^Read(?:\(.+\))?$/);
 
@@ -30,14 +31,15 @@ export function setReadRule(home: string, rule: string, denied: boolean): void {
 /** What the person typed as a rule: a rule as written, a pattern (`~/Work/*.pem`) as its rule, or one folder or file by
  *  its path. A folder that exists covers everything in it. (Looked at off the engine's own thread: the place may be on
  *  a drive that answers slowly.) */
-export async function readRuleOf(typed: string, userHome = homedir()): Promise<string> {
+export async function readRuleOf(typed: string, userHome = homedir(), platform: NodeJS.Platform = process.platform): Promise<string> {
   const place = typed.trim();
   if (ReadRule.safeParse(place).success) return place;
-  const fwd = process.platform === "win32" ? place.replaceAll("\\", "/") : place;
+  const windows = platform === "win32";
+  const fwd = windows ? place.replaceAll("\\", "/").replace(/^\/\/[?.]\/UNC\//i, "//") : place;
   const home = fwd === "~" || fwd.startsWith("~/");
-  if (!home && !isAbsolute(place)) throw new ContractError("invalid", "Type a folder or file, like ~/Private");
+  if (!home && !(windows ? win32.isAbsolute(place) : isAbsolute(place))) throw new ContractError("invalid", "Type a folder or file, like ~/Private");
   // `~/x` is the person's home and `//x` the disk's root, as the rules spell them (fence/person-reads.ts).
-  const [start, rest] = home ? ["~", fwd.slice(1)] : ["//", fwd.replace(/^\/+/, "")];
+  const [start, rest] = home ? ["~", fwd.slice(1)] : [windows && uncPath(fwd, "windows") ? "//UNC/" : "//", fwd.replace(/^\/+/, "")];
   let inner = rest;
   if (!/[*?]/.test(rest)) {
     let folder = rest === "" || rest.endsWith("/");

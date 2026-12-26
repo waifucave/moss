@@ -32,6 +32,16 @@ describe("which rules count", () => {
 });
 
 describe("spelled absolute, never against the bot's scratch folder", () => {
+  test("a Windows share is the same rule by its network path and the SDK's share anchor", () => {
+    const r = personReadRules({
+      user: ["Read(\\\\storage\\team\\private\\**)", "Read(//UNC/storage/team/private/**)", "Read(//UNC/storage/team/notes/*.txt)"],
+      userHome: "C:\\Users\\pat", sdkHome: "C:\\Users\\pat\\.moss\\sdk", os: "windows",
+    });
+    expect(r.managedSettings?.permissions.deny).toEqual(["Read(//UNC/storage/team/private/**)", "Read(//UNC/storage/team/notes/*.txt)"]);
+    expect(r.literal).toEqual(["//storage/team/private"]);
+    expect(r.patterns).toEqual(["//storage/team/notes/*.txt"]);
+    expect(r.unmapped).toEqual([]);
+  });
   test("`~/x` is the user's home; `//x` as written; `/x` is the settings source's own root", () => {
     const r = rules(["Read(~/.ssh/**)", "Read(//etc/secret/**)", "Read(/private/**)"]);
     expect(r.held.map((h) => h.held)).toEqual(["Read(//Users/pat/.ssh/**)", "Read(//etc/secret/**)", "Read(//Users/pat/.moss/sdk/private/**)"]);
