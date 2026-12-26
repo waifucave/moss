@@ -1236,7 +1236,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .window[data-small], .window[data-small].has-panel { grid-template-columns: 0 minmax(0, 1fr) 0; transition: none; }
 .window[data-small].has-panel { grid-template-columns: 0 minmax(0, 1fr) 0 0; }
 .window[data-small] > :is(.list, .side, .panel, .cl-panel-resizer) { visibility: hidden; }
-.window[data-small] > .middle { border-left: 0; border-radius: 0; box-shadow: none; }
+:root .window[data-small] > .middle, :root[data-os="mac"] .window[data-small] > .middle { border-left: 0; border-radius: 0; box-shadow: none; }
 /* Stop stands at the top, whatever is in the box: once is enough. */
 .window[data-small] .composer .stop { display: none; }
 .small-stop { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border: 0; border-radius: 9px; background: var(--hover); color: var(--text); font: inherit; font-size: 13px; }

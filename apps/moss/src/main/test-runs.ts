@@ -861,7 +861,7 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "end" },
   { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
   // The window small in a corner while the bot works with the screen: its size is the small one at every size of the round.
-  { name: "small-window", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
+  { name: "small-window", go: { bot: "juniper", panel: false, strip: false, calm: false } },
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
