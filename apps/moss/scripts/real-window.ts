@@ -34,6 +34,8 @@ if (failures) {
   screen.stdout.on("data", (chunk) => { if (String(chunk).includes("READY")) ready = true; });
   for (let i = 0; i < 150 && !ready; i++) await sleep(200);
   if (!ready) throw new Error("No laptop display");
+  const dock = spawnSync("osascript", ["-e", 'tell application "System Events" to set autohide of dock preferences to true'], { encoding: "utf8", timeout: 15_000 });
+  if (dock.status !== 0) console.log("The runner's Dock could not be hidden", dock.stderr);
 }
 let bad = 0;
 for (const theme of ["light", "dark"] as const) {
@@ -43,7 +45,7 @@ for (const theme of ["light", "dark"] as const) {
   const engine = await startFakeEngine({ home, world: "strip", appearance: theme, noCards: true, peerPid: () => pid });
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_RENDER_SCENES: "native-day" };
   if (failures) {
-    env.MOSS_PROVIDER_PICTURE = "1";
+    env.MOSS_PROVIDER_PICTURE = theme;
     const bot = "luna";
     engine.setTalk(bot, []);
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: "Luna", since: Date.now() });
@@ -69,7 +71,9 @@ for (const theme of ["light", "dark"] as const) {
       const marker = join(home, "native-words");
       for (let i = 0; i < 150 && !existsSync(marker); i++) await sleep(200);
       if (!existsSync(marker)) throw new Error("The failure line was not shown");
-      const { x, y } = JSON.parse(readFileSync(marker, "utf8"));
+      const { x, y, width, height } = JSON.parse(readFileSync(marker, "utf8"));
+      console.log("Chat ready", theme, x, y, width, height);
+      if (width !== 1512 || height !== 949) throw new Error("The app did not fill the laptop display");
       const shot = spawnSync("screencapture", ["-x", "-t", "png", "-R" + x + "," + y + ",1512,949", join(out, "provider-words-" + theme + ".png")], { timeout: 30_000 });
       if (shot.status !== 0) throw new Error("Could not capture the chat");
       continue;
