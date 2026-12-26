@@ -311,8 +311,17 @@ export class PhoneBrowsers {
   port(device: string): AppTabPort {
     const ask = async (method: "tab.open" | "tab.command" | "tab.list", params: Record<string, unknown>) => {
       const stream = await this.stream(device);
-      await stream.requireApp();
-      return stream.ask(method, params);
+      try {
+        await stream.requireApp();
+        return await stream.ask(method, params);
+      } catch (e) {
+        // A background app can still hold the tab. A no_app on a lost stream forgets all its tabs;
+        // a refusal on the same live stream must leave them there for the return to the foreground.
+        if (method === "tab.command" && stream.live && e instanceof BrowserError && e.code === "no_app") {
+          throw new BrowserError("method_refused", e.message);
+        }
+        throw e;
+      }
     };
     return {
       open: async (args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView> => {
