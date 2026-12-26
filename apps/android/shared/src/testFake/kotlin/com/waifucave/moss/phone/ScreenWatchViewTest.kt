@@ -42,6 +42,7 @@ import com.waifucave.moss.phone.ui.ScreenClipboard
 import com.waifucave.moss.phone.ui.ScreenFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +60,8 @@ class ScreenWatchViewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val client = FakeEngineClient(Scenario.screenShare)
     private val watch: FakeScreenWatch get() = client.screens.watches.last()
+
+    @Before fun begin() = forgetTheSharedFolder()
 
     private fun open() {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }

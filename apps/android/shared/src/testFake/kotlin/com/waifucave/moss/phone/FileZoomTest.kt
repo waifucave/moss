@@ -27,6 +27,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.*
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -35,12 +36,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** An app shares its files out of one folder for life, and Android's own door for them remembers it. Here each test is an app of its own with a new
+ *  folder: what a test before left remembered refused the next one's file. */
+internal fun forgetTheSharedFolder() {
+    val kept = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as HashMap<*, *>
+    synchronized(kept) { kept.clear() }
+}
+
 /** Pictures and films open out of their place over the whole window, and go back. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileZoomTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @After fun leave() = forgetTheSharedFolder()
     private fun open() = compose.onAllNodesWithTag("zoom").fetchSemanticsNodes().isNotEmpty()
 
     @Test fun picturesAndFilmsAreToldFromOtherFiles() {
