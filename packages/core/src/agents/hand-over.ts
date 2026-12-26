@@ -15,6 +15,7 @@ import { HandedRecord } from "./records";
 const upTo = (max: number) => z.string().max(max).optional();
 /** The settings that go along (`HANDED_META`): what this version doesn't know is left out. */
 export const Meta = z.object({
+  inputHint: z.union([z.object({ seq: z.number().int().nonnegative(), closed: z.literal(true) }), SessionView.shape.inputQuestion.unwrap()]).optional(),
   project: z.object({ id: SessionId, name: z.string().max(400) }).optional(),
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), label: upTo(200), under: SessionId.nullable().optional(), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
   attachedComputer: upTo(200), level: upTo(32), planning: SessionPlanning.optional(), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), linkedPrs: z.array(z.string().max(500)).max(50).optional(),

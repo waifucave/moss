@@ -316,6 +316,9 @@ export const SessionView = z.object({
   /** What waits for the user in it: pending cards and unanswered questions, as counts only (the shell's needs-you
    *  marks; a card's content stays behind `approvals` and the sealed frames). */
   needsYou: z.object({ cards: z.number().int().nonnegative(), questions: z.number().int().nonnegative() }).optional(),
+  /** A question in the agent's own words. Half-open UTF-16 range of the exact sentence in assistant_message at seq.
+   *  No reply text in the session list, and no card, notification or change to the agent's running state. */
+  inputQuestion: z.object({ seq: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
   /** When this computer's copy last forked from the computer running the session and was cut back to follow it: what
    *  this computer held from there was kept aside and went to that computer, which shows it after its own, marked late
    *  ("Earlier on <computer>"). A client reads the history again when it changes. */
@@ -1239,8 +1242,8 @@ export const SESSIONS_METHODS = {
   sessionRead: defineMethod({
     name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, upTo: z.number().int().nonnegative().optional() }), result: Ok,
-    doc: "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is.",
+    params: z.object({ id: SessionId, upTo: z.number().int().nonnegative().optional(), dismissQuestion: z.number().int().nonnegative().optional() }), result: Ok,
+    doc: "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is. `dismissQuestion` puts away the plain text reminder for that message number only. It never answers a card.",
   }),
   sessionKeepAwake: defineMethod({
     name: "session.keepAwake", owner: "D", roles: ["app", "remote"], userOnly: true,

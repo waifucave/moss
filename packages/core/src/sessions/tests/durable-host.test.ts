@@ -322,6 +322,57 @@ describe("DurableSessionHost on disk", () => {
     expect(resolvedOf(again, "b_alpha")).toEqual([]);
   });
 
+  test("a reminder reaches the other window, survives a restart and ends when the person writes", async () => {
+    const { host, home } = durable();
+    const d = new FakeSessionDriver();
+    const id = "s_code";
+    host.open({ id, kind: "coding", computer: "Studio", backend: "fake" }, d);
+    await host.sendUser(id, user("Make a list"));
+    await flush();
+    d.emit({ type: "agent_text", text: "Ready. Shall I sort it?" });
+    d.end();
+    await flush();
+    const seq = host.history(id).find((r) => r.type === "driver" && r.event.type === "agent_text")!.seq;
+    const question = { seq, start: 7, end: 23 };
+    const seen: SessionView[] = [];
+    host.watch((v) => seen.push(v));
+    host.rememberInput(id, question);
+    await flush();
+    expect(seen.at(-1)).toMatchObject({ inputQuestion: question, needsYou: { cards: 0, questions: 0 } });
+    host.showInputQuestions(false);
+    expect(host.get(id)?.inputQuestion).toBeUndefined();
+    host.showInputQuestions(true);
+    expect(host.list()[0]?.inputQuestion).toEqual(question);
+    expect(durable(home).host.get(id)?.inputQuestion).toEqual(question);
+    await host.deliver(id, fromBot);
+    await flush();
+    expect(host.get(id)?.inputQuestion).toEqual(question);
+    await host.sendUser(id, user("Sort by date", 2));
+    await flush();
+    expect(host.get(id)?.inputQuestion).toBeUndefined();
+    expect(durable(home).host.get(id)?.inputQuestion).toBeUndefined();
+  });
+
+  test("putting a reminder away names that reply alone and an old judgement can't restore it", async () => {
+    const { host, home } = durable();
+    const id = "s_code", driver = new FakeSessionDriver();
+    host.open({ id, kind: "coding", computer: "Studio", backend: "fake" }, driver);
+    await host.sendUser(id, user("Check the two copies"));
+    await flush();
+    driver.emit({ type: "agent_text", text: "Which copy?" });
+    driver.end();
+    await flush();
+    const seq = host.history(id).find((r) => r.type === "driver" && r.event.type === "agent_text")!.seq;
+    const question = { seq, start: 0, end: 11 };
+    host.rememberInput(id, question);
+    host.setOwn(id, { dismissQuestion: seq - 1 });
+    expect(host.get(id)?.inputQuestion).toEqual(question);
+    host.setOwn(id, { dismissQuestion: seq });
+    const again = durable(home).host;
+    again.rememberInput(id, question);
+    expect(again.get(id)?.inputQuestion).toBeUndefined();
+  });
+
   test("a coding session's blocking question: an engine stop or a crash resolves it with its cause and \"Needs you\" stops counting it; the person's Stop does not set the cause", async () => {
     const { home, host } = durable();
     const d = new FakeSessionDriver();

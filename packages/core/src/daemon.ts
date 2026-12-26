@@ -6189,6 +6189,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const editFolderGrants = new EditFolderGrants();
     return {
       sideUp: (side) => {
+        // The same switch governs both parts of the light writer's one request, including an answer still on its way.
+        const suggestions = () => {
+          let on = false;
+          try { on = internalRouter !== null && host.settings.get("moss/composer", "nextMessages") === true; } catch { /* no composer */ }
+          side.host.showInputQuestions(on);
+        };
+        suggestions();
+        const offSuggestions = host.settings.watch((c) => { if (c.pluginId === "moss/composer" && c.key === "nextMessages") suggestions(); });
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
         const offBots = side.bots.onEvent((e) => {
@@ -6220,7 +6228,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
         const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
-        return () => { offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
+        return () => { offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's

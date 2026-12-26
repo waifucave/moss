@@ -1344,6 +1344,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
           ...(b.lightWriter === undefined ? {} : { nextMessages: new NextMessages({
+            enabled: () => s.host.inputQuestions,
+            remember: (id, hint) => s.host.rememberInput(id, hint),
             view: (id) => s.host.get(id), history: (id, o) => s.host.history(id, o), length: (id) => s.host.length(id), now: () => input.clock.now(), light: b.lightWriter, warn: (line) => log(`[sessions] ${line}`),
             modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
           }) }),
