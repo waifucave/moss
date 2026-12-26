@@ -43,6 +43,8 @@ const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = 
 const { startLaptop } = await import(join(import.meta.dir, "laptop"));
 const { chatAgent } = await import(join(import.meta.dir, "chat-agent"));
 const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"));
+const { ConnectorPageHarness } = await import(join(import.meta.dir, "connector-page"));
+const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
 
 const args = process.argv.slice(2);
@@ -81,9 +83,10 @@ let asked = 0;
 class ReplyDriver {
   readonly canFold = true;
   constructor(private readonly sessionId: string, private readonly askTool: () => AskTool | undefined) {}
-  async turn(input: { text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
+  async turn(input: { from?: string; text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
     await Bun.sleep(150);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (await connectorPage.turn(input, { session: this.sessionId, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (String(input.text ?? "").trim() === "ask me") {
       asked += 1;
       const notThisTool: ToolGate = async () => ({ behavior: "deny", message: "only the question tool here" });
@@ -299,6 +302,9 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "appSend":
       // The computer's person sends in a session (to try the fake brains without a phone).
       return ok("session.send", { id: cmd.session, message: { text: cmd.text, clientMessageId: `app-${Date.now()}` } });
+    case "pageTold":
+      // How often a connector's page told a bot something (`connector-page.ts`).
+      return connectorPage.told();
     case "history":
       return ok("session.history", { id: cmd.session, limit: 50 });
     case "openTab": {
@@ -398,6 +404,7 @@ async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   await laptop?.stop();
+  connectorPage.stop();
   try { app.close(); await daemon.stop(); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 process.on("SIGTERM", () => void stop().then(() => process.exit(0)));

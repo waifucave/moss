@@ -164,7 +164,7 @@ jobs:
         working-directory: apps/ios
         run: |
           Scripts/real-project.sh project-real.yml
-          for s in MOSSEngineTests MOSSCodeEngineTests; do
+          for s in MOSSEngineTests MOSSCodeEngineTests MOSSPageUITests; do
             xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
             test ${PIPESTATUS[0]} -eq 0
           done
@@ -252,6 +252,7 @@ jobs:
           - { part: timing, name: "MOSS, the way back", results: timing }
           - { part: again, name: "MOSS, installed again", results: again1 again2 }
           - { part: code, name: MOSS Code, results: code }
+          - { part: page, name: "MOSS, a connector's page", results: page }
     steps:
       - *checkout
       - *xcode
@@ -338,6 +339,20 @@ jobs:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      # The app a person runs, driven from outside: the page's button takes a touch.
+      - name: A bot's message with a connector's page, drawn and used (UI test)
+        if: matrix.part == 'page'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          status=0
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/page.xcresult" > "$RUNNER_TEMP/page.log" 2>&1 || status=$?
+          # (What it types is the pairing code: only these lines are shown.)
+          grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/page.log" | grep -v "Type '" | cut -c1-400 || true
+          echo "How far the page came:"; xcrun simctl spawn "$SIM" log show --style compact --last 10m --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "page"' 2>&1 | cut -c1-200 | tail -20 || true
+          png="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp/moss-engine-page.png"
+          if [ -f "$png" ]; then echo "@@BEGIN after moss-engine-page.png $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END moss-engine-page.png"; fi
+          exit "$status"
       - name: No test was skipped
         if: always()
         run: |

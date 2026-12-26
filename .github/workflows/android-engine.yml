@@ -257,6 +257,12 @@ jobs:
             n=$((n + 1))
           done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-page-*.png' -type f)
           test "$n" -eq 10
+          # The same with a real engine behind it (ConnectorPageOnEngine.kt).
+          png=$(find apps/android/moss/build/outputs/connected_android_test_additional_output -name moss-engine-page.png -type f -print -quit)
+          test -s "$png"
+          echo "@@BEGIN after moss-engine-page.png $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+          base64 -w 76 "$png" | sed 's/^/@@D /'
+          echo "@@END moss-engine-page.png"
       - name: Logs
         if: always()
         run: |
