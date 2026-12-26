@@ -247,7 +247,7 @@ import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
 import type { HelperLauncher } from "./registry/plugin-helper";
-import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
+import { desktopSessionFrom, readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -319,7 +319,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -4301,7 +4301,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const waitsForUnlock = (session: string, computer: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, computer, true); };
   /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
    *  list is, at most once a minute, as the desktop can start after the engine. */
-  const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
+  const desktop = { wayland: process.platform === "linux" && desktopSessionFrom("", process.env)?.type === "wayland", readAt: Number.NEGATIVE_INFINITY };
   const waylandHere = (): boolean => {
     if (process.platform === "linux" && performance.now() - desktop.readAt > 60_000) {
       desktop.readAt = performance.now();
@@ -4556,6 +4556,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // (On Wayland no agent has the screen, so there is nothing to switch.)
     smallWindow: () => (waylandHere() ? undefined : settings?.smallWindow !== false),
     setSmallWindow: async (on) => { writeSettings((s) => ({ ...s, smallWindow: on })); screenUse.told(); settingsListWire.settingsChanged(); },
+    attachedPointer: () => (waylandHere() ? undefined : attachedPointerFrom(settings)),
+    setAttachedPointer: async (on) => { writeSettings((s) => ({ ...s, attachedPointer: on })); settingsListWire.settingsChanged(); },
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -6149,7 +6151,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const asker = as.kind === "peer" ? accessLink?.asker(as.device, session) : undefined;
           const id = as.kind === "session" ? as.bot : (await Promise.race([asker, Bun.sleep(1_000)]))?.bot, bots = daemonParts?.bots?.bots;
           const bot = id === undefined ? undefined : bots?.records?.get(id);
-          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }) };
+          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }, attachedPointerFrom(settings)) };
         },
         notice: (said, ask) => {
           const stop = StoppedNotice.safeParse(said);

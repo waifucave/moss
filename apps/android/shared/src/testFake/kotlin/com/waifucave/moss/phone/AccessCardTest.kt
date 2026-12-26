@@ -106,7 +106,12 @@ class AccessCardTest {
         model.load(); model.host.refresh()
         val tab = model.tabs.first { it.id == "opensky" }
         assertEquals("OpenSky", tab.title)
-        assertEquals(listOf("Your mouse and keyboard", "Your own browser", "Notebook", "Shell"), tab.entries.map { it.title })
+        assertEquals(listOf("Small window while an agent uses your screen", "Show a pointer in attached apps",
+            "Your mouse and keyboard", "Your own browser", "Notebook", "Shell"), tab.entries.map { it.title })
+        val pointer = tab.entries.single { it.id == "computer.attachedPointer" }
+        assertEquals("toggle", pointer.kind)
+        assertEquals(listOf("moss", "moss-code"), pointer.apps)
+        assertEquals(SettingValue.Bool(true), pointer.value)
         // Before the first answer the place is there and says so.
         val none = SettingsModel(FakeEngineClient(Scenario.idle), "1.0 (1)", PhoneApp.moss)
         none.load(); none.host.refresh()

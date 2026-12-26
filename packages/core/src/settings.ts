@@ -686,6 +686,8 @@ export const Settings = z.object({
   /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);
    *  unset is on. */
   smallWindow: z.boolean().optional(),
+  /** Show the agent's pointer in attached apps on this environment. */
+  attachedPointer: z.boolean().optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -1004,6 +1006,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "talks",
   // How a window stands on this environment's own screen.
   "smallWindow",
+  "attachedPointer",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1084,6 +1087,10 @@ export function pinsFor(settings: Settings | null | undefined): {
     research: settings?.pins?.research ?? luna,
     researchFallback: settings?.pins?.researchFallback ?? terra,
   };
+}
+
+export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
+  return settings?.attachedPointer !== false;
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */

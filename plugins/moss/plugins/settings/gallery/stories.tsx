@@ -197,6 +197,8 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
       entry("model.localFiles", "Local model download", "choice", "coming", { choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }] }),
       entry("model.offline", "When there is no internet", "choice", "ask", { choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Use the local model" }, { value: "never", title: "Never" }] }),
+      entry("computer.smallWindow", "Small window while an agent uses your screen", "toggle", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
+      entry("computer.attachedPointer", "Show a pointer in attached apps", "toggle", true),
       entry("opensky:foreground", "Your mouse and keyboard", "choice", "ask", { choices: APP_CHOICES }),
       entry("opensky:com.example.notebook", "Notebook", "choice", "always", { choices: APP_CHOICES }),
       entry("opensky:com.example.mail", "Mail", "choice", "refuse", { choices: APP_CHOICES }),

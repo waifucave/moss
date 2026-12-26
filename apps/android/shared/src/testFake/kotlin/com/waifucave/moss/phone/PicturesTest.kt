@@ -115,7 +115,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
-    host("opensky", "tab-opensky"),
+    host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),
     host("devices-largest", "tab-devices").copy(fontScale = 2f),
