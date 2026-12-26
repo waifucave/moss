@@ -1944,6 +1944,7 @@ export class AgentManager {
     } as Entry;
     if (backend.id === MOSS_CODE_ID && !peer) {
       entry.background = new AgentBackground({
+        id,
         live: async () => { if (await this.#holdForBridge(id) !== entry) throw new ContractError("closed", "This agent session ended."); },
         model: () => entry.model,
         offered: (name) => entry.bridgeTools.includes(name),
@@ -2968,10 +2969,13 @@ export class AgentManager {
     if ((e.backend as { inProcess?: boolean }).inProcess === true || (e.toldNow ??= new Set()).has(text)) return;
     e.toldNow.add(text);
     const later = () => { if ((e.untold ??= []).length < 8) e.untold.push(text); };
+    // It waits for the next message from now on: that one may be put together before the moment below comes.
+    later();
     // After the answer it belongs to is on its way.
     setTimeout(() => {
-      const session = e.session;
-      if (session?.steer === undefined || session.canSteer?.() !== true) return later();
+      const session = e.session, at = e.untold?.indexOf(text) ?? -1;
+      if (at < 0 || session?.steer === undefined || session.canSteer?.() !== true) return;
+      e.untold!.splice(at, 1);
       void session.steer({ text }).then((took) => { if (took === "refused") later(); }, later);
     }, 0);
   }

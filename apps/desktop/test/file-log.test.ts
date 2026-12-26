@@ -193,6 +193,8 @@ const KEPT: string[] = [
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
   "layers: m2 holds unsaved work or an open dialog: acc-mic is placed once it lets go",
   "layers: m74 loaded again, but hasn't drawn all it shows after 5 s: it takes the window all the same",
+  "notify: a click goes to MOSS",
+  "notify: a click goes to MOSS Code, what it was about is gone",
   "test: quit seam asks for a Quit (cancel)",
   "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
@@ -341,6 +343,8 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} ${BOT} wants ${SECRET}`, "card: a card (text not kept)"],
   [`router: ${CARD} placed window (moss ${SECRET}) from island`, "router: a card was placed (window)"],
   [`notify: closed (${CARD})`, "notify: closed"],
+  [`notify: a click opened nothing: ${SECRET}`, "notify: a click opened nothing"],
+  [`test: notification ${CARD} pressed`, "test: a notification pressed"],
   [`notify: a headless run shows no notification (${CARD})`, "notify: a headless run shows no notification"],
   [`browser: the tab events refused (${SECRET}); the host's state only`, "browser: the tab events refused; the host's state only"],
   [`browser: shutdown failed: ${SECRET}`, "browser: shutdown failed"],
@@ -500,7 +504,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 220, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 223, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

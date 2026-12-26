@@ -69,7 +69,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { Notifications } from "./notify";
+import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -1341,6 +1341,14 @@ async function ready(): Promise<void> {
         else if ((command === "front" || command === "back") && program === "host") hostDeps().front?.(command === "front");
         // The owner's Quit, as the Quit menu runs it (the engine told, the windows closed): Windows has no SIGTERM an app can answer, so a test's quit is a line here.
         else if (command === "quit") void requestQuit("menu");
+        // A notification as the engine asks for one, and the person's press on one this run kept instead of showing it (`notifications`).
+        else if (command === "notify") { const asked = JSON.parse(m[3] ?? "{}") as Parameters<typeof notifications.notify>[0]; rememberAbout(asked.id, asked.session); notifications.notify(asked, front()); }
+        else if (command === "notify-click") {
+          const press = heldNotifications.get(m[3] ?? "");
+          heldNotifications.delete(m[3] ?? "");
+          log(`test: notification ${m[3]} ${press === undefined ? "isn't there" : "pressed"}`);
+          press?.();
+        }
         else continue;
         log(`test: screen seam ${command}`);
       }
@@ -1826,6 +1834,7 @@ function isOwnChange(cardId: string): boolean {
 /** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
+const ownChangeNotices = new KeptNotices<Notification>();
 const ownChangeNotifier = new OwnChangeNotifier({
   headless,
   notificationsSupported: () => Notification.isSupported(),
@@ -1843,7 +1852,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
     bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
   },
   showNotification: (payload, onClick) => {
-    const n = new Notification(payload);
+    const n = ownChangeNotices.keep(new Notification(payload));
     n.on("click", onClick);
     n.show();
   },
@@ -2252,6 +2261,7 @@ function makePair(): Pair {
     const raw = (params ?? {}) as Record<string, unknown>;
     const parsed = APP_METHODS.appNotify.params.safeParse(raw);
     if (!parsed.success) throw new Error("app.notify needs an id and a title");
+    rememberAbout(parsed.data.id, parsed.data.session);
     const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
@@ -2585,7 +2595,7 @@ async function openFromAnywhere(target: MenuDestination): Promise<void> {
   if (program !== "host") return openMenuDestination(target);
   const client = pair?.client;
   if (!client) throw new Error("Not connected");
-  await client.request("host.menu", { action: "open-code", ...target }, 30000);
+  await client.request("host.menu", { action: "open-code", ...target }, 60_000);
 }
 
 const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
@@ -4586,9 +4596,12 @@ function front(): { focused: boolean; session?: string | null } {
   return { focused: true, session: activeSessions.get(w.id) ?? null };
 }
 
+/** The seam's: what a press on each notification a headless test run didn't show would do (`notify-click`). */
+const heldNotifications = new Map<string, () => void>();
 const notifications = new Notifications((req, onClick) => {
   // A headless run shows nothing and plays nothing.
   if (quiet || !Notification.isSupported()) {
+    if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") heldNotifications.set(req.id, onClick);
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
@@ -4596,15 +4609,34 @@ const notifications = new Notifications((req, onClick) => {
   n.on("click", onClick);
   n.show();
   return n;
-}, (session) => {
-  void (async () => {
-    // A session in a window of its own: that window comes forward (one place at a time).
-    const own = session !== undefined ? sessionWindows.windowOf(session) : undefined;
-    if (liveWin(own)) { bringSessionWindow(own); return; }
-    const win = await openMainWindow();
-    if (win !== undefined && session !== undefined) runtime.command(win.id, "open-session", { session });
-  })();
-});
+}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); });
+/** What each notification was about when it was shown, by its id: the last 200. */
+const aboutThen = new Map<string, Promise<AboutSession | undefined>>();
+const sessionNow = async (id: string): Promise<AboutSession | undefined> => {
+  try { return (await pair?.client?.request<{ session?: AboutSession }>("session.get", { id }, 5_000))?.session; } catch { return undefined; }
+};
+function rememberAbout(id: string, session: string | undefined): void {
+  aboutThen.delete(id);
+  if (session === undefined) return;
+  aboutThen.set(id, sessionNow(session));
+  if (aboutThen.size > 200) aboutThen.delete(aboutThen.keys().next().value!);
+}
+
+/** The person's click on a notification. A session of MOSS Code's opens there (a window of its own comes forward, `openMenuDestination`), a bot's in MOSS; the engine starts
+ *  an app that isn't running. What was deleted since, or was never of one session, brings the app forward and leaves it where it was. */
+async function notificationPressed(session: string | undefined, then: Promise<AboutSession | undefined> | undefined): Promise<void> {
+  const at = clickPlace(session, session === undefined ? undefined : await sessionNow(session), await then, program === "host" ? "moss" : "code");
+  log(`notify: a click goes to ${at.program === "moss" ? "MOSS" : "MOSS Code"}${session !== undefined && at.session === undefined ? ", what it was about is gone" : ""}`);
+  if (at.program === "code") {
+    if (at.session !== undefined) return openFromAnywhere({ session: at.session });
+    if (program !== "host") return void (await openMainWindow());
+  }
+  const client = pair?.client;
+  if (client === undefined) throw new Error("not connected");
+  if (program === "host") return void (await client.request("host.menu", { action: at.program === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
+  const ask = (what: Record<string, unknown>) => client.request<{ opened: boolean }>("app.openIn", { program: "moss", what }, 60_000);
+  if (at.bot === undefined || !(await ask({ kind: "bot", bot: at.bot })).opened) await ask({ kind: "window" });
+}
 
 /** Web page entries' views (§5.5 "Web pages"), each in its plugin's own session. */
 const webViews = new WebViews((windowId) => {

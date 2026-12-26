@@ -28,8 +28,34 @@ export function shouldShow(req: Pick<NotifyRequest, "session">, front: Front): b
   return req.session === undefined || front.session === undefined || front.session === null || front.session !== req.session;
 }
 
+/** What the click needs of a session, as the engine has it (`session.get`). */
+export interface AboutSession { kind?: string; bot?: string }
+
+/** Where a click leads: a bot's own conversation and its side threads are MOSS's, any other session (a coding session, a bot's coding agent) MOSS Code's; a
+ *  session that is gone, or a notification that names none, only brings the app forward (`session` absent), where it was. */
+export type ClickPlace = { program: "moss" | "code"; bot?: string; session?: string };
+
+/** `now` is the session at the click and `then` as it was when the notification was shown: a deleted one is told apart by the app it was in. */
+export function clickPlace(session: string | undefined, now: AboutSession | undefined, then: AboutSession | undefined, own: "moss" | "code"): ClickPlace {
+  const about = now ?? then;
+  const program = about === undefined ? own : about.bot !== undefined && (about.kind === "bot" || about.kind === "side-thread") ? "moss" : "code";
+  if (session === undefined || now === undefined) return { program };
+  return { program, session, ...(program === "moss" ? { bot: now.bot! } : {}) };
+}
+
 export interface Shown {
   close(): void;
+}
+
+/** Notifications kept while they can still be pressed: one nobody holds is collected, and its click with it. A closed one may lie in the system's list and be pressed
+ *  there, so they go by number, not by their closing. */
+export class KeptNotices<N> {
+  readonly #kept: N[] = [];
+  keep(n: N): N {
+    this.#kept.push(n);
+    if (this.#kept.length > 20) this.#kept.shift();
+    return n;
+  }
 }
 
 /** The notifications the app shows, by the daemon's id: a new one with the same id replaces the old. */
@@ -38,7 +64,7 @@ export class Notifications {
 
   constructor(
     private readonly show: (req: NotifyRequest, onClick: () => void) => Shown | undefined,
-    private readonly open: (session: string | undefined) => void,
+    private readonly open: (session: string | undefined, id: string) => void,
   ) {}
 
   notify(req: NotifyRequest, front: Front): { shown: boolean } {
@@ -46,7 +72,7 @@ export class Notifications {
     this.close(req.id);
     const n = this.show(req, () => {
       this.shown.delete(req.id);
-      this.open(req.session);
+      this.open(req.session, req.id);
     });
     if (n === undefined) return { shown: false };
     this.shown.set(req.id, n);

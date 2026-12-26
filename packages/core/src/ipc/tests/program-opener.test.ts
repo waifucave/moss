@@ -3,9 +3,15 @@
 import { describe, expect, test } from "bun:test";
 import { runProgramOpenerConformance } from "../../contracts/conformance/program-opener";
 import type { ProgramOpenerWorld } from "../../contracts/program-opener";
-import { EngineProgramOpener } from "../program-opener";
+import { EngineProgramOpener, opensPlaces } from "../program-opener";
 
 runProgramOpenerConformance((world) => new EngineProgramOpener(world));
+
+test("a program runs, to be sent to a place, once a connection of it opens places; one that draws no window is no app of it", () => {
+  const c = (program: string, ...features: string[]) => ({ role: "app", program, features });
+  expect(opensPlaces([c("code"), c("moss", "app.show")], "code")).toBe(false);
+  expect(opensPlaces([c("code", "app.show"), c("code")], "code")).toBe(true);
+});
 
 describe("EngineProgramOpener", () => {
   test("two presses while MOSS starts wait for one start, and each place is shown once", async () => {

@@ -4590,7 +4590,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // This computer's app, for the desktop notifier's door (`app.notify`): every app connection here, none remote.
   const desktopPort: DesktopPort = {
     notify: (params) => {
-      const apps = (mossServer?.connections() ?? []).filter((c) => c.role === "app");
+      // One program shows it: the background host while it runs, else the window that takes its place.
+      const host = hostSupervision?.door.hostConn();
+      const apps = host !== undefined ? [host] : (mossServer?.connections() ?? []).filter((c) => c.role === "app");
       for (const c of apps) c.send("app.notify", params);
       return apps.length > 0;
     },
@@ -5153,6 +5155,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     quitEverything: () => { if (pairSide) pairSide.pair.quit("quit"); else if (!stopping) { server.stopAccepting(); setTimeout(() => resolvePairStopped("quit everything"), 50); } },
     // Lane RL's one source of the app that carries the host (its records, checked against the bundles, with its grace).
     source: () => releaseHome.hostSource(),
+    openPlace: (program, what) => (mossServer === undefined ? Promise.reject(new Error("the daemon's endpoint isn't open")) : mossServer.openPlace(program, what)),
+    botOf: (session) => { const side = offlineParts?.side(), bot = side?.host.get(session)?.bot; return bot !== undefined && side?.bots.has(bot) === true ? bot : undefined; },
     notice: (n) => void engineNotices.add(n),
     // The windows' mounts (and the router's island) and the pair follow the host's state.
     screenChanged: (owns) => mossServer?.hostScreen(owns),

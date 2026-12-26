@@ -191,12 +191,15 @@ function stats(png: Buffer, r: Rect, dpr: number): { mean: number; variance: num
   return { mean, variance: v / n, colours: seen.size, lum, w, h };
 }
 
-/** The mean absolute change of luminance in the middle third of two same-sized regions. */
+/** The mean absolute change of luminance in the middle third of two regions, each measured from its own centre: in a small window the box's row
+ *  in the list brings a scroll bar, and the view is some pixels narrower than before (379 to 369, run 51847686995). */
 function middleChange(a: ReturnType<typeof stats>, b: ReturnType<typeof stats>): number {
-  if (a.w !== b.w || a.h !== b.h || a.w === 0) return 0;
-  let d = 0, n = 0;
-  for (let y = Math.floor(a.h / 3); y < Math.floor((2 * a.h) / 3); y++) for (let x = Math.floor(a.w / 3); x < Math.floor((2 * a.w) / 3); x++) { d += Math.abs(a.lum[y * a.w + x]! - b.lum[y * a.w + x]!); n++; }
-  return n === 0 ? 0 : d / n;
+  const w = Math.floor(Math.min(a.w, b.w) / 3), h = Math.floor(Math.min(a.h, b.h) / 3);
+  if (w === 0 || h === 0) return 0;
+  const at = (s: typeof a, x: number, y: number) => s.lum[(Math.floor((s.h - h) / 2) + y) * s.w + Math.floor((s.w - w) / 2) + x]!;
+  let d = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d += Math.abs(at(a, x, y) - at(b, x, y));
+  return d / (w * h);
 }
 
 /** The variance a canvas showing a shape must pass (luminance, 0-255 squared) and the change its middle must show when the shape comes. */
