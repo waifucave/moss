@@ -21,6 +21,16 @@ class MacBusy(unittest.TestCase):
         now = busy.programs("  10   0:09.00 /usr/libexec/mds stores\n  11   0:01.00 /A/MOSS\n  12   0:02.00 /A/MOSS\n")
         self.assertEqual(busy.took(before, now), {"mds stores": 4.0, "MOSS": 2.0})
 
+    def test_the_wallpaper_programs_are_known_and_the_home_screens_own_are_not_among_them(self):
+        root = "/x/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot"
+        self.assertEqual(busy.wallpapers("\n".join([
+            "  71 %s/Applications/EmojiPoster.app/Extensions/EmojiPosterExtension.appex/EmojiPosterExtension" % root,
+            "  72 %s/System/Library/ExtensionKit/Extensions/PhotosPosterProvider.appex/PhotosPosterProvider" % root,
+            "  73 %s/System/Library/CoreServices/PosterBoard.app/PosterBoard" % root,
+            "  74 %s/System/Library/CoreServices/SpringBoard.app/SpringBoard" % root,
+            "  75 %s/Applications/MobileCal.app/PlugIns/CalendarWidgetExtension.appex/CalendarWidgetExtension" % root,
+        ])), {71: "EmojiPosterExtension", 72: "PhotosPosterProvider"})
+
     def test_the_tests_that_failed_or_have_no_result_are_found_with_their_times(self):
         log = "\n".join([
             "Test Case '-[U.A testGood]' started.", "    t =     0.00s Start Test at 2026-12-26 10:00:00.100", "Test Case '-[U.A testGood]' passed (5.000 seconds).",
