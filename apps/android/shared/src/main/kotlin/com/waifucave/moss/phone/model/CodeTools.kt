@@ -76,7 +76,37 @@ data class TerminalLine(val seq: Long, val at: Int, val text: String)
 data class PanelRequest(val at: Long, val what: String, val tab: String?, val path: String?, val url: String?)
 data class PreviewImage(val name: String, val bytes: ByteArray)
 
+sealed interface PluginSourceChoice {
+    data class Indexed(val id: String, val index: String) : PluginSourceChoice
+    data class Package(val name: String) : PluginSourceChoice
+    data class Connector(val address: String) : PluginSourceChoice
+    data class BuiltIn(val id: String) : PluginSourceChoice
+}
+data class PluginListing(val title: String, val about: String, val source: PluginSourceChoice?, val installed: String? = null)
+data class PluginInfo(val version: String, val description: String, val scope: String, val pinned: Boolean, val tools: List<String>,
+    val computers: Map<String, List<String>>)
+data class PluginIndex(val name: String, val url: String, val error: String?)
+data class PluginUpgrade(val id: String, val version: String, val note: String)
+enum class PluginResult(val words: String) {
+    Applied("Updated."), Card("Review the request in Needs you."), Waiting("Check the plugin on your environment.")
+}
+
 interface CodeTools {
+    suspend fun catalog(query: String): List<PluginListing>
+    suspend fun connectors(): List<PluginListing>
+    suspend fun plugin(id: String): PluginInfo
+    suspend fun indexes(): List<PluginIndex>
+    suspend fun addIndex(url: String): PluginResult
+    suspend fun removeIndex(url: String): PluginResult
+    suspend fun install(source: PluginSourceChoice): PluginResult
+    suspend fun upgrades(): List<PluginUpgrade>
+    suspend fun updatePlugin(id: String): PluginResult
+    suspend fun pinPlugin(id: String, pinned: Boolean): PluginResult
+    suspend fun pluginScope(id: String, scope: String?): PluginResult
+    suspend fun pluginComputers(id: String, target: String, computers: List<String>): PluginResult
+    suspend fun optOut(id: String, computer: String, out: Boolean): PluginResult
+    suspend fun signOut(id: String, index: Int): PluginResult
+    suspend fun connectorSignIn(id: String, plugin: String)
     val terminalText: kotlinx.coroutines.flow.StateFlow<Map<String, TerminalText>>
     suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int): String
     suspend fun joinTerminal(id: String, tab: String)

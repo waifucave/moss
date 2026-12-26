@@ -26,7 +26,7 @@ fun SessionRow.edited(edit: SessionEdit) = when (edit) {
 }
 
 /** One session's own switches: its environment stays awake for it, and which connectors it may use. */
-data class SessionConnector(val id: String, val name: String, val on: Boolean)
+data class SessionConnector(val id: String, val name: String, val on: Boolean, val signIn: Boolean = false)
 data class SessionOptions(val awake: Boolean, val connectors: List<SessionConnector>)
 sealed interface SessionOption {
     data class Awake(val on: Boolean) : SessionOption

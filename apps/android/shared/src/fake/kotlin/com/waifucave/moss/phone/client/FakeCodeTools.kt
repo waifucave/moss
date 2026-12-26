@@ -3,6 +3,22 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    override suspend fun catalog(query: String) = listOf(PluginListing("Notebook", "Project notes", PluginSourceChoice.Package("notes"))).filter { it.title.contains(query, true) }
+    override suspend fun connectors() = listOf(PluginListing("Calendar", "Read events", null, "calendar"))
+    override suspend fun plugin(id: String) = PluginInfo("1.0", "Project notes", "agents", false, emptyList(), emptyMap())
+    override suspend fun indexes() = emptyList<PluginIndex>()
+    override suspend fun addIndex(url: String) = PluginResult.Applied
+    override suspend fun removeIndex(url: String) = PluginResult.Card
+    override suspend fun install(source: PluginSourceChoice) = PluginResult.Card
+    override suspend fun upgrades() = listOf(PluginUpgrade("notes", "2.0", "New version"))
+    override suspend fun updatePlugin(id: String) = PluginResult.Card
+    override suspend fun pinPlugin(id: String, pinned: Boolean) = PluginResult.Applied
+    override suspend fun pluginScope(id: String, scope: String?) = PluginResult.Applied
+    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = PluginResult.Applied
+    override suspend fun optOut(id: String, computer: String, out: Boolean) = PluginResult.Applied
+    override suspend fun signOut(id: String, index: Int) = PluginResult.Card
+    override suspend fun connectorSignIn(id: String, plugin: String) {}
+
     override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
     override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int): String {
         val tab = java.util.UUID.randomUUID().toString()

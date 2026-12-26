@@ -67,7 +67,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
     }
     if (page == CodePage.Plugins) {
         Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            val settings = remember(id) { SettingsModel(model.engine, "", PhoneApp.code, there = row.computer) }
+            val settings = remember(id) { SettingsModel(model.engine, appVersion(context), PhoneApp.code) }
             SettingsScreen(settings, "MOSS Code", {}, ::close, only = "plugins")
         }
         return
@@ -146,7 +146,16 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 SheetRow("Set up plugins", row.computer, false, "setup-plugins") { show(CodePage.Plugins) }
                 SheetRow("Session switches", null, false, "connector-switches") { show(CodePage.Options) }
                 CodeRead(id, { model.engine.sessionOptions(id) }) { options ->
-                    options.connectors.forEach { item -> CodeNote(item.name + if (item.on) " · On" else " · Off") }
+                    val features = code.controls.collectAsState().value.features
+                    options.connectors.forEach { item ->
+                        CodeNote(item.name + if (item.on) " · On" else " · Off")
+                        if (item.signIn && "plugins" in features) TextButton(enabled = !action.busy, onClick = {
+                            action.run("Finish sign-in on ${row.computer}.") {
+                                code.connectorSignIn(id, item.id)
+                                action.notice = "Finish sign-in on ${row.computer}."
+                            }
+                        }) { Text("Sign in to ${item.name}") }
+                    }
                 }
             }
             CodePage.Help -> {

@@ -414,6 +414,71 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             val bytes = runCatching { java.util.Base64.getDecoder().decode(encoded) }.getOrNull() ?: return@mapNotNull null
             PreviewImage(clean(image["name"].str().orEmpty()), bytes)
         }
+    override suspend fun catalog(query: String) = call("plugin.index.search", p("query" to query, "limit" to 60))["entries"].arr().mapNotNull { item ->
+        val id = item["id"].str() ?: return@mapNotNull null
+        PluginListing(clean(Decode.text(item["name"]) ?: id), clean(Decode.text(item["description"]).orEmpty()),
+            PluginSourceChoice.Indexed(id, item["index"].str() ?: return@mapNotNull null), id.takeIf { item["installed"].str() != null })
+    }
+    override suspend fun connectors(): List<PluginListing> {
+        val o = call("plugin.connector.list", p())
+        return o["parts"].arr().mapNotNull { item ->
+            val plugin = item["plugin"].str() ?: return@mapNotNull null
+            PluginListing(clean(item["name"].str().orEmpty()), clean(item["about"].str().orEmpty()),
+                PluginSourceChoice.BuiltIn(plugin), plugin.takeIf { item["on"].bool() == true })
+        } + o["connectors"].arr().mapNotNull { item ->
+            val url = item["address"].str() ?: return@mapNotNull null
+            PluginListing(clean(item["name"].str().orEmpty()), clean(item["about"].str().orEmpty()),
+                PluginSourceChoice.Connector(url), item["plugin"].str())
+        }
+    }
+    override suspend fun plugin(id: String): PluginInfo {
+        val item = requireNotNull(call("plugin.get", p("id" to id))["plugin"].obj())
+        return PluginInfo(clean(item["version"].str().orEmpty()), clean(Decode.text(item["description"]).orEmpty()),
+            item["scope"].str().orEmpty(), item["pinned"].bool() == true, item["capabilities"].arr().mapNotNull { it.str()?.let(clean) },
+            item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } })
+    }
+    private fun pluginResult(o: JsonElement?) = when {
+        o["card"].str() != null || o["more"].arr().any { it["card"].str() != null } -> PluginResult.Card
+        o["applied"].bool() == true || o["ok"].bool() == true || o["state"].str() == "running" -> PluginResult.Applied
+        else -> PluginResult.Waiting
+    }
+    override suspend fun indexes() = call("plugin.index.list", p())["indexes"].arr().mapNotNull {
+        val url = it["url"].str() ?: return@mapNotNull null
+        PluginIndex(clean(it["name"].str() ?: java.net.URI(url).host.orEmpty()), url, it["error"].str()?.let(clean))
+    }
+    override suspend fun addIndex(url: String) = pluginResult(call("plugin.index.add", p("url" to url)))
+    override suspend fun removeIndex(url: String) = pluginResult(call("plugin.index.remove", p("url" to url, "card" to true)))
+    override suspend fun install(source: PluginSourceChoice): PluginResult {
+        val from = when (source) {
+            is PluginSourceChoice.Indexed -> p("from" to "index", "id" to source.id, "index" to source.index)
+            is PluginSourceChoice.Package -> p("from" to "npm", "name" to source.name)
+            is PluginSourceChoice.BuiltIn -> p("from" to "part", "id" to source.id)
+            is PluginSourceChoice.Connector -> p("from" to "wrap", "kind" to "mcp-url", "value" to source.address)
+        }
+        return pluginResult(call("plugin.install", p("source" to from)))
+    }
+    override suspend fun upgrades() = call("plugin.update", p("list" to true))["offered"].arr().mapNotNull {
+        PluginUpgrade(it["id"].str() ?: return@mapNotNull null, clean(it["to"].str().orEmpty()), clean(it["why"].str().orEmpty()))
+    }
+    override suspend fun updatePlugin(id: String): PluginResult {
+        val result = call("plugin.update", p("id" to id, "card" to true))
+        return when {
+            result["updated"].arr().isNotEmpty() -> PluginResult.Applied
+            result["offered"].arr().any { it["why"].str()?.contains("card") == true } -> PluginResult.Card
+            else -> PluginResult.Waiting
+        }
+    }
+    override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(call("plugin.pin", p("id" to id, "pinned" to pinned)))
+    override suspend fun pluginScope(id: String, scope: String?) = pluginResult(call("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
+    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(call("plugin.setComputers",
+        p("id" to id, "target" to target, "computers" to JsonArray(computers.map { JsonPrimitive(it) }))))
+    override suspend fun optOut(id: String, computer: String, out: Boolean) =
+        pluginResult(call("plugin.setOptedOut", p("id" to id, "computer" to computer, "out" to out)))
+    override suspend fun signOut(id: String, index: Int) =
+        pluginResult(call("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
+    override suspend fun connectorSignIn(id: String, plugin: String) {
+        check(call("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
+    }
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
@@ -542,7 +607,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val shown = call("session.get", p("id" to id))["session"]
         val items = call("session.connectors", p("id" to id))["items"].arr().mapNotNull { item ->
             val plugin = item["plugin"].str() ?: return@mapNotNull null
-            SessionConnector(plugin, clean(item["name"].str() ?: plugin), item["off"].bool() != true)
+            SessionConnector(plugin, clean(Decode.text(item["name"]) ?: plugin), item["off"].bool() != true,
+                item["needSignIn"].bool() == true && item["canSignIn"].bool() == true)
         }
         return SessionOptions(shown["awake"].bool() == true, items)
     }

@@ -101,6 +101,22 @@ class CodeToolsTest {
         assertEquals(listOf("terminal.open", "terminal.resize", "terminal.write", "terminal.close"), methods)
     }
 
+    @Test fun installAndSignOutUseTheExistingCardPaths() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "plugin.install" -> {
+                    assertEquals("part", p["source"]["from"].str())
+                    assertEquals("moss/notes", p["source"]["id"].str())
+                }
+                "plugin.auth.signOut" -> assertEquals(true, p["card"].bool())
+                else -> error(method)
+            }
+            Decode.parse("""{"applied":false,"card":"pending"}""")
+        }) { it }
+        assertEquals(PluginResult.Card, calls.install(PluginSourceChoice.BuiltIn("moss/notes")))
+        assertEquals(PluginResult.Card, calls.signOut("notes", 0))
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())
