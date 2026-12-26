@@ -9,6 +9,8 @@ export const IconMore = iconComponent("more", 16, "cl-panel-icon");
 export const IconClose = iconComponent("close", 18, "cl-panel-icon");
 export const IconExpand = iconComponent("expand", 16, "cl-panel-icon");
 export const IconPlugin = iconComponent("plugin", 18, "cl-panel-icon");
+/** What a section is moved by. */
+export const IconGrip = iconComponent("grip", 14, "cl-panel-icon");
 // Rows.
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-panel-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-panel-icon");

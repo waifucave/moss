@@ -283,9 +283,9 @@ interface ScreenConfig {
    *  time on a page). Named on the holder as `data-focus-edge`. */
   focusEdge?: boolean;
   /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, press it, or press and drag it.
-   *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
+   *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` and `dy` drag that far.
    *  Named on the holder as `data-act`. */
-  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number; closes?: string };
+  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number; dy?: number; closes?: string };
   /** A session window (`app.root`'s `session`): the window shows this one session. */
   windowSession?: string;
   /** The sessions in windows of their own, as the app tells the main window's shell. */
@@ -467,6 +467,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-tab-cross": ".cl-tabs__scroll", "look-note": ".cl-conv-approval__note", "look-note-left": ".cl-conv-left-note", "look-note-left-long": ".cl-conv-left-note", "look-note-open": ".cl-conv__unit[data-pending]", "look-tab-cross-panel": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-agent-terminal": ".cl-term", "look-agent-terminal-closed": ".cl-panel-toggle[data-news]", "look-proposed": ".cl-conv-proposal", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
+  "sections-grip": '[data-section="outputs"] .cl-session__grip', "sections-held": '[data-section="outputs"]', "sections-own": '.cl-session__section:first-child[data-section="changes"]',
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -760,12 +761,17 @@ const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig =>
     ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
   };
 };
+/** The overview beside a conversation, its sections in an order of the person's. */
+const sections = (more: Partial<ScreenConfig> = {}, order?: string): ScreenConfig => { const c = code(["session"], LONG_ITEMS); return { ...c, world: { ...c.world, ...(order === undefined ? {} : { settings: { sections: order } }) }, ...more }; };
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
   { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
   { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
   { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: { ...code(["session"], LONG_ITEMS), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }] } },
+  { id: "sections-grip", title: "The pointer on a section's heading", notes: "1512 × 950. The grip at the heading's end, which moves the section.", config: sections({ act: { kind: "hover", target: '[data-section="outputs"] .cl-session__heading' } }) },
+  { id: "sections-held", title: "A section on its way", notes: "1512 × 950. Outputs is dragged down by its grip: it lies over the others, and the changes made room.", config: sections({ act: { kind: "drag", target: '[data-section="outputs"] .cl-session__grip', dy: 190, closes: "Escape" } }) },
+  { id: "sections-own", title: "The sections in the person's own order", notes: "1512 × 950. The changes and the background tasks first, where it runs last.", config: sections({}, "changes,tasks,outputs,connectors,pins,agents,environment") },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
   ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
     { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),

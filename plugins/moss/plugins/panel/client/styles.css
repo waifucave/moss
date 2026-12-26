@@ -71,6 +71,67 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* What a section is moved by: at its heading's end, seen while the pointer or the keyboard is there, or where no pointer can hover. */
+.cl-session__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -5px 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.cl-session__grip + .cl-session__summary {
+  margin-left: 0;
+}
+
+.cl-session__grip:hover {
+  color: var(--moss-color-text);
+}
+
+@media (hover: hover) {
+  .cl-session__section:not([data-held]) .cl-session__heading:not(:hover) > .cl-session__grip:not(:focus-visible) > svg {
+    visibility: hidden;
+  }
+}
+
+/* While one is held it lies over the others, and they slide as it passes. */
+.cl-session[data-moving] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.cl-session[data-moving] .cl-session__grip {
+  cursor: grabbing;
+}
+
+.cl-session[data-moving] > .cl-session__section:not([data-held=""]) {
+  transition: transform 0.18s ease;
+}
+
+.cl-session > .cl-session__section[data-held] {
+  z-index: 1;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  box-shadow: 0 0 0 1px var(--moss-color-hairline-raised);
+}
+
+/* Said to a screen reader alone. */
+.cl-session__said {
+  width: 1px;
+  height: 1px;
+  margin: 0 0 -1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .cl-session__list {
   display: flex;
   flex-direction: column;
@@ -856,7 +917,8 @@ button.cl-session__row[aria-current="true"] {
 
 @media (prefers-reduced-motion: reduce) {
   .cl-panel *,
-  .cl-session * {
+  .cl-session *,
+  .cl-session[data-moving] > .cl-session__section:not([data-held=""]) {
     transition: none;
   }
 }

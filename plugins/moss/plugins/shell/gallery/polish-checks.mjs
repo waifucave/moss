@@ -281,6 +281,7 @@ export const BRINGS = [
   [/cl-panel-tabs__new$/, () => "[data-new-tab-menu]"],
   [/-resizer$/, (target) => `${target} .cl-divider__knob`],
   [/__actions(:has\([^)]*\))?$/, (target) => `${target}:hover`],
+  [/cl-session__heading$/, (target) => `${target} .cl-session__grip svg`],
   [/cl-turns__tick(:nth-child\(\d+\))?$/, () => ".cl-turns__card"],
 ];
 
@@ -344,10 +345,12 @@ export async function perform(page, id, act) {
     return { x, y, release: () => (act.closes === "Escape" ? page.keyboard.press("Escape") : press(act.closes ?? act.target)) };
   }
   await page.mouse.down();
-  const dx = act.dx ?? 0;
-  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (dx * i) / 6, y, { steps: 2 });
+  const dx = act.dx ?? 0, dy = act.dy ?? 0;
+  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (dx * i) / 6, y + (dy * i) / 6, { steps: 2 });
   await page.waitForTimeout(150);
-  return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
+  if (act.dy !== undefined) await landed(page, id);
+  // `closes: "Escape"`: let go of without having moved, for the other theme's picture on this page.
+  return { x: x + dx, y: y + dy, release: async () => { if (act.closes === "Escape") await page.keyboard.press("Escape"); await page.mouse.up(); await page.waitForTimeout(300); await page.mouse.move(0, 0); } };
 }
 
 /** "Add note" on a card: the note has the cursor as it is first drawn, and doesn't move in the half second after (the answers make room under it). */

@@ -8,7 +8,8 @@
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keptOf, orderOf } from "./order";
 import { SessionView } from "./SessionView";
 import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
@@ -117,6 +118,33 @@ function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: n
   return pins !== undefined && pins.of === id ? pins.pins : [];
 }
 
+/** The plugin's own account setting that keeps the sections' order: account settings go to the person's other environments. */
+const ORDER_KEY = "sections";
+
+/** The sections' order, the same in every session, and what keeps a new one. While one is on its way to the engine nothing older is read over it. */
+function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
+  const [kept, setKept] = useState<unknown>(undefined);
+  const writing = useRef(0), turn = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++turn.current;
+    void Promise.resolve().then(() => api.settings.get(ORDER_KEY)).then((v) => { if (mine === turn.current && writing.current === 0) setKept(v); }, () => undefined);
+  }, [api]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    try { stop = api.settings.watch(ORDER_KEY, read); } catch { /* no watch: the start's read is enough */ }
+    read();
+    return () => { turn.current++; stop?.(); };
+  }, [api, read]);
+  const keep = useCallback((order: string[]) => {
+    const value = keptOf(order);
+    setKept(value);
+    writing.current++;
+    // Kept or refused: what the engine has then is what shows.
+    void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+  }, [api, read]);
+  return [useMemo(() => orderOf(kept), [kept]), keep];
+}
+
 /** A coding session's or an agent's column: `panel` keyed `session`. */
 export function SessionColumn({ props }: { props: ColumnProps }) {
   const api = usePluginApi();
@@ -125,6 +153,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
+  const [order, setOrder] = useOrder(api);
   const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
@@ -173,6 +202,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   return (
     <SessionView
       kind={kind}
+      order={order} onOrder={setOrder}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
       {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}

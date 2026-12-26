@@ -16,7 +16,6 @@ import {
   IconCommand,
   IconRepository,
   IconChevronDown,
-  IconChevronRight,
   IconComputer,
   IconDiffRow,
   IconAwake,
@@ -35,43 +34,10 @@ import {
   IconTasks,
 } from "./icons";
 import { isOver } from "./tasks";
+import { SECTIONS, type SectionId } from "./order";
+import { Section, Sections } from "./Sections";
 import { S } from "./strings";
 import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
-
-function Section({
-  title,
-  summary,
-  initiallyOpen = true,
-  children,
-}: {
-  title: string;
-  /** Shown at the end of the heading, open or folded. */
-  summary?: ReactNode;
-  initiallyOpen?: boolean;
-  children?: ReactNode;
-}) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const canOpen = children !== undefined && children !== null && children !== false;
-  return (
-    <section className="cl-session__section" data-open={(open && canOpen) || undefined}>
-      <h3 className="cl-session__heading">
-        <button
-          type="button"
-          className="cl-session__toggle"
-          aria-expanded={canOpen ? open : undefined}
-          disabled={!canOpen}
-          aria-label={canOpen ? (open ? S.fold(title) : S.unfold(title)) : title}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <span>{title}</span>
-          {canOpen && (open ? <IconChevronDown /> : <IconChevronRight />)}
-        </button>
-        {summary !== undefined && <span className="cl-session__summary">{summary}</span>}
-      </h3>
-      {open && canOpen && <div className="cl-session__content">{children}</div>}
-    </section>
-  );
-}
 
 /** The rows drawn before "Show more". */
 const FEW = 3;
@@ -200,191 +166,184 @@ export function SessionView(props: SessionViewProps) {
       {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
     </li>
   );
-  return (
-    <div className="cl-session" data-kind={kind}>
-      {environment && (
-        <Section title={S.environment}>
-          <ul className="cl-session__list">
+  const parts: Record<SectionId, ReactNode> = {
+    environment: environment && (
+      <Section key="environment" id="environment" title={S.environment}>
+        <ul className="cl-session__list">
+          <li className="cl-session__row cl-session__row--static">
+            <IconComputer />
+            <span className="cl-session__name">{environment.here ? S.here : environment.computer}</span>
+          </li>
+          {environment.folders.map((f) => (
+            <li key={f.path} className="cl-session__row cl-session__row--static" title={f.path}>
+              <IconFolderRow />
+              <span className="cl-session__name">{f.name}{f.at !== undefined && <span className="cl-session__at"> · {f.at}</span>}</span>
+            </li>
+          ))}
+          {environment.branch && (environment.branches ? (
+            <li>
+              <BranchMenu branch={environment.branch} {...environment.branches} />
+            </li>
+          ) : (
             <li className="cl-session__row cl-session__row--static">
-              <IconComputer />
-              <span className="cl-session__name">{environment.here ? S.here : environment.computer}</span>
+              <IconBranch />
+              <span className="cl-session__name">{environment.branch}</span>
             </li>
-            {environment.folders.map((f) => (
-              <li key={f.path} className="cl-session__row cl-session__row--static" title={f.path}>
-                <IconFolderRow />
-                <span className="cl-session__name">{f.name}{f.at !== undefined && <span className="cl-session__at"> · {f.at}</span>}</span>
-              </li>
-            ))}
-            {environment.branch && (environment.branches ? (
-              <li>
-                <BranchMenu branch={environment.branch} {...environment.branches} />
-              </li>
-            ) : (
-              <li className="cl-session__row cl-session__row--static">
-                <IconBranch />
-                <span className="cl-session__name">{environment.branch}</span>
-              </li>
-            ))}
-            {environment.repositories?.map((name) => (
-              <li key={name} className="cl-session__row cl-session__row--static">
-                <IconRepository />
-                <span className="cl-session__name">{name}</span>
-              </li>
-            ))}
-            {environment.onInstructions && (
-              <li>
-                <button type="button" className="cl-session__row" onClick={environment.onInstructions}>
-                  <IconInstructions />
-                  <span className="cl-session__name">{S.instructions}</span>
-                </button>
-              </li>
-            )}
-            {environment.onMemory && (
-              <li>
-                <button type="button" className="cl-session__row" onClick={environment.onMemory}>
-                  <IconMemory />
-                  <span className="cl-session__name">{S.memory}</span>
-                </button>
-              </li>
-            )}
-            {environment.awake && (
-              <li className="cl-session__row cl-session__row--static" title={S.keepAwakeTitle}>
-                <IconAwake />
-                <span className="cl-session__name">{S.keepAwake}</span>
-                <Switch on={environment.awake.on} label={S.keepAwake} onSwitch={environment.awake.onSwitch} />
-              </li>
-            )}
-          </ul>
-        </Section>
-      )}
-
-      {agents && agents.length > 0 && !openTasks && (
-        <Section title={S.agents}>
-          <ul className="cl-session__list">{agents.map(task)}</ul>
-        </Section>
-      )}
-
-      {connectors && (connectors.total > 0 || (connectors.items?.length ?? 0) > 0) && (connectors.items && connectors.items.length > 0 ? (
-        <Section title={S.connectors}>
-          <Some items={connectors.items} few={FEW} row={(c) => (
-            <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
-              <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
-                <ConnectorTile name={c.name} picture={c.icon ? `/_icon/${encodeURIComponent(c.plugin)}` : undefined} />
-                <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+          ))}
+          {environment.repositories?.map((name) => (
+            <li key={name} className="cl-session__row cl-session__row--static">
+              <IconRepository />
+              <span className="cl-session__name">{name}</span>
+            </li>
+          ))}
+          {environment.onInstructions && (
+            <li>
+              <button type="button" className="cl-session__row" onClick={environment.onInstructions}>
+                <IconInstructions />
+                <span className="cl-session__name">{S.instructions}</span>
               </button>
-              {c.canSignIn && !c.off && connectors.onSignIn && (
-                <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
-              )}
-              {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
             </li>
-          )} />
-          {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
-        </Section>
-      ) : (
-        <Section title={S.connectors} summary={
-          <button type="button" className="cl-session__link" data-attention={connectors.needSignIn > 0 || undefined} onClick={() => connectors.onOpen?.()}>
-            {S.connectorsState(connectors.total, connectors.needSignIn)}
+          )}
+          {environment.onMemory && (
+            <li>
+              <button type="button" className="cl-session__row" onClick={environment.onMemory}>
+                <IconMemory />
+                <span className="cl-session__name">{S.memory}</span>
+              </button>
+            </li>
+          )}
+          {environment.awake && (
+            <li className="cl-session__row cl-session__row--static" title={S.keepAwakeTitle}>
+              <IconAwake />
+              <span className="cl-session__name">{S.keepAwake}</span>
+              <Switch on={environment.awake.on} label={S.keepAwake} onSwitch={environment.awake.onSwitch} />
+            </li>
+          )}
+        </ul>
+      </Section>
+    ),
+    agents: agents && agents.length > 0 && !openTasks && (
+      <Section key="agents" id="agents" title={S.agents}>
+        <ul className="cl-session__list">{agents.map(task)}</ul>
+      </Section>
+    ),
+    connectors: connectors && (connectors.total > 0 || (connectors.items?.length ?? 0) > 0) && (connectors.items && connectors.items.length > 0 ? (
+      <Section key="connectors" id="connectors" title={S.connectors}>
+        <Some items={connectors.items} few={FEW} row={(c) => (
+          <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
+            <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
+              <ConnectorTile name={c.name} picture={c.icon ? `/_icon/${encodeURIComponent(c.plugin)}` : undefined} />
+              <span className="cl-session__name">{c.name}</span>
+              {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+            </button>
+            {c.canSignIn && !c.off && connectors.onSignIn && (
+              <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
+            )}
+            {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
+          </li>
+        )} />
+        {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
+      </Section>
+    ) : (
+      <Section key="connectors" id="connectors" title={S.connectors} summary={
+        <button type="button" className="cl-session__link" data-attention={connectors.needSignIn > 0 || undefined} onClick={() => connectors.onOpen?.()}>
+          {S.connectorsState(connectors.total, connectors.needSignIn)}
+        </button>
+      } />
+    )),
+    outputs: outputs && outputs.items.length > 0 && (
+      <Section key="outputs" id="outputs" title={S.outputs}>
+        <ul className="cl-session__list">
+          {outputs.items.map((o) => (
+            <li key={o.id}>
+              <button type="button" className="cl-session__row" onClick={() => outputs.onOpen(o.id)} title={o.name}>
+                {o.kind === "page" ? <IconPage /> : o.kind === "image" ? <IconImage /> : <IconFile />}
+                <span className="cl-session__name">{o.name}</span>
+                <span className="cl-session__meta">{S.outputKind[o.kind]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
+        {outputs.more && outputs.onShowMore ? (
+          <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
+            {S.showMore}
           </button>
-        } />
-      ))}
-
-      {outputs && outputs.items.length > 0 && (
-        <Section title={S.outputs}>
+        ) : null}
+      </Section>
+    ),
+    // Nothing changed is no row ("+0 −0" says nothing), and with nothing else to say no section.
+    changes: changes && (changed || changes.onCreatePr !== undefined || changes.problem !== undefined || changes.prs.length > 0) && (
+      <Section key="changes" id="changes" title={S.changes}>
+        <div className="cl-session__changes">
+          {changed && <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
+            <IconDiffRow />
+            {/* The folder's name; the branch is in the tooltip, and in its own row above. */}
+            <span className="cl-session__name">{changes.name ?? changes.label}</span>
+            <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
+            <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
+          </button>}
+          {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
+        </div>
+        {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}
+        {changes.prs.length > 0 && (
           <ul className="cl-session__list">
-            {outputs.items.map((o) => (
-              <li key={o.id}>
-                <button type="button" className="cl-session__row" onClick={() => outputs.onOpen(o.id)} title={o.name}>
-                  {o.kind === "page" ? <IconPage /> : o.kind === "image" ? <IconImage /> : <IconFile />}
-                  <span className="cl-session__name">{o.name}</span>
-                  <span className="cl-session__meta">{S.outputKind[o.kind]}</span>
+            {(allPrs ? changes.prs : changes.prs.slice(0, PRS_FIRST)).map((pr) => (
+              <li key={pr.id} className="cl-session__with">
+                <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={`${pr.title} · ${S.prState[pr.state]}`} aria-label={`${pr.title}, ${S.pr(pr.repo, pr.number)}, ${S.prState[pr.state]}${pr.checks ? `, ${S.prChecks[pr.checks]}` : ""}`}>
+                  <span className="cl-session__pr-icon" data-state={pr.state}>
+                    {pr.state === "merged" ? <IconMerged /> : <IconPullRequest />}
+                  </span>
+                  <span className="cl-session__pr-text">
+                    <span className="cl-session__name">{pr.title}</span>
+                    <span className="cl-session__meta">
+                      <span className="cl-session__pr-where">{S.pr(pr.repo.split("/").pop()!, pr.number)}</span>
+                      {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString("en-US")}</span>}
+                      {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString("en-US")}</span>}
+                      <span className="cl-session__push" />
+                      <PrChecks pr={pr} />
+                    </span>
+                  </span>
                 </button>
+                {(changes.onOpenPr || changes.onCopyPr) && <PrMenu pr={pr} {...(changes.onOpenPr ? { onOpen: () => changes.onOpenPr!(pr.id) } : {})} {...(changes.onCopyPr ? { onCopy: () => changes.onCopyPr!(pr.id) } : {})} />}
+                {pr.linkedBy !== undefined && <LinkedBy pr={pr} {...(changes.onUnlinkPr ? { onUnlink: () => changes.onUnlinkPr!(pr.id) } : {})} />}
               </li>
             ))}
           </ul>
-          {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
-          {outputs.more && outputs.onShowMore ? (
-            <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
-              {S.showMore}
-            </button>
-          ) : null}
-        </Section>
-      )}
-
-      {/* Nothing changed is no row ("+0 −0" says nothing), and with nothing else to say no section. */}
-      {changes && (changed || changes.onCreatePr !== undefined || changes.problem !== undefined || changes.prs.length > 0) && (
-        <Section title={S.changes}>
-          <div className="cl-session__changes">
-            {changed && <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
-              <IconDiffRow />
-              {/* The folder's name; the branch is in the tooltip, and in its own row above. */}
-              <span className="cl-session__name">{changes.name ?? changes.label}</span>
-              <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
-              <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
-            </button>}
-            {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
-          </div>
-          {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}
-          {changes.prs.length > 0 && (
-            <ul className="cl-session__list">
-              {(allPrs ? changes.prs : changes.prs.slice(0, PRS_FIRST)).map((pr) => (
-                <li key={pr.id} className="cl-session__with">
-                  <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={`${pr.title} · ${S.prState[pr.state]}`} aria-label={`${pr.title}, ${S.pr(pr.repo, pr.number)}, ${S.prState[pr.state]}${pr.checks ? `, ${S.prChecks[pr.checks]}` : ""}`}>
-                    <span className="cl-session__pr-icon" data-state={pr.state}>
-                      {pr.state === "merged" ? <IconMerged /> : <IconPullRequest />}
-                    </span>
-                    <span className="cl-session__pr-text">
-                      <span className="cl-session__name">{pr.title}</span>
-                      <span className="cl-session__meta">
-                        <span className="cl-session__pr-where">{S.pr(pr.repo.split("/").pop()!, pr.number)}</span>
-                        {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString("en-US")}</span>}
-                        {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString("en-US")}</span>}
-                        <span className="cl-session__push" />
-                        <PrChecks pr={pr} />
-                      </span>
-                    </span>
-                  </button>
-                  {(changes.onOpenPr || changes.onCopyPr) && <PrMenu pr={pr} {...(changes.onOpenPr ? { onOpen: () => changes.onOpenPr!(pr.id) } : {})} {...(changes.onCopyPr ? { onCopy: () => changes.onCopyPr!(pr.id) } : {})} />}
-                  {pr.linkedBy !== undefined && <LinkedBy pr={pr} {...(changes.onUnlinkPr ? { onUnlink: () => changes.onUnlinkPr!(pr.id) } : {})} />}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!allPrs && changes.prs.length > PRS_FIRST && <button type="button" className="cl-session__more" onClick={() => setAllPrs(true)}>{S.showMore}</button>}
-        </Section>
-      )}
-
-      {props.pins && props.pins.items.length > 0 && (
-        <Section title={S.pinned}>
-          <ul className="cl-session__list">
-            {props.pins.items.map((p) => (
-              <li key={p.seq} className="cl-session__connector cl-session__pin">
-                <button type="button" className="cl-session__row" title={p.text} onClick={() => props.pins!.onShow?.(p.seq)}>
-                  <IconPinRow />
-                  <span className="cl-session__name">{p.text}</span>
-                </button>
-                <button type="button" className="cl-session__unpin" aria-label={S.unpin(p.text)} title={S.unpinShort} onClick={() => props.pins!.onUnpin(p.seq)}><IconClose /></button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {agents && openTasks && (agents.length > 0 || (props.finishedTasks ?? 0) > 0) && (
-        <Section title={S.tasks}>
-          <ul className="cl-session__list">
-            {agents.slice(0, FEW_TASKS).map(task)}
-          </ul>
-          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
-          {(props.finishedTasks ?? 0) > 0 && (
-            <button type="button" className="cl-session__row" onClick={openTasks}>
-              <IconTasks />
-              <span className="cl-session__name">{S.finishedSteps(props.finishedTasks!)}</span>
-              {props.failedTasks ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(props.failedTasks)}</span> : null}
-            </button>
-          )}
-        </Section>
-      )}
-    </div>
-  );
+        )}
+        {!allPrs && changes.prs.length > PRS_FIRST && <button type="button" className="cl-session__more" onClick={() => setAllPrs(true)}>{S.showMore}</button>}
+      </Section>
+    ),
+    pins: props.pins && props.pins.items.length > 0 && (
+      <Section key="pins" id="pins" title={S.pinned}>
+        <ul className="cl-session__list">
+          {props.pins.items.map((p) => (
+            <li key={p.seq} className="cl-session__connector cl-session__pin">
+              <button type="button" className="cl-session__row" title={p.text} onClick={() => props.pins!.onShow?.(p.seq)}>
+                <IconPinRow />
+                <span className="cl-session__name">{p.text}</span>
+              </button>
+              <button type="button" className="cl-session__unpin" aria-label={S.unpin(p.text)} title={S.unpinShort} onClick={() => props.pins!.onUnpin(p.seq)}><IconClose /></button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    ),
+    tasks: agents && openTasks && (agents.length > 0 || (props.finishedTasks ?? 0) > 0) && (
+      <Section key="tasks" id="tasks" title={S.tasks}>
+        <ul className="cl-session__list">
+          {agents.slice(0, FEW_TASKS).map(task)}
+        </ul>
+        {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
+        {(props.finishedTasks ?? 0) > 0 && (
+          <button type="button" className="cl-session__row" onClick={openTasks}>
+            <IconTasks />
+            <span className="cl-session__name">{S.finishedSteps(props.finishedTasks!)}</span>
+            {props.failedTasks ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(props.failedTasks)}</span> : null}
+          </button>
+        )}
+      </Section>
+    ),
+  };
+  return <Sections kind={kind} parts={parts} order={props.order ?? SECTIONS} onOrder={props.onOrder} />;
 }

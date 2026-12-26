@@ -84,6 +84,9 @@ export interface SessionViewProps {
   /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents
    *  and outputs. */
   kind?: SessionKind;
+  /** The order of its sections, by their names (`order.ts`), and where a new one is kept; without that none can be moved. */
+  order?: readonly string[];
+  onOrder?: (order: string[]) => void;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
   /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */

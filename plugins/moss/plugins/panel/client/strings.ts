@@ -126,4 +126,7 @@ export const S = {
   } as const,
   fold: (title: string) => `Fold ${title}`,
   unfold: (title: string) => `Unfold ${title}`,
+  moveSection: (title: string) => `Move ${title}`,
+  moveHow: "Drag to move, or use the arrow keys",
+  movedSection: (title: string, place: number, of: number) => `${title} is now ${place} of ${of}`,
 };
