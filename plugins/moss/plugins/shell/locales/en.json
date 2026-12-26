@@ -247,6 +247,13 @@
     "moss.shell.missed": {
       "one": "{got} got it. This one may not have:",
       "other": "{got} got it. These may not have:"
-    }
+    },
+    "moss.shell.ui.whereShallWeWork": "Where shall we work?",
+    "moss.shell.ui.newProject": "New project",
+    "moss.shell.ui.projectName": "Project name",
+    "moss.shell.ui.chooseAFolderYouTrustOtherAgents": "Choose a folder you trust. Other agents may need their own sign-in.",
+    "moss.shell.ui.createProject": "Create project",
+    "moss.shell.ui.projects": "Projects",
+    "moss.shell.ui.skipForNow": "Skip for now"
   }
 }

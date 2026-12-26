@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // A new session (spec §9.4): the person picks a coding agent, any installed one (an `agentBackends` entry a plugin
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
@@ -158,15 +159,15 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
     <section className="cl-new-session" data-layout={layout} aria-label={S.newSession}>
       <div className="cl-new-session__page">
         {firstProject && <div className="cl-first-sun"><SessionShard size={76} /></div>}
-        <h1 className="cl-new-session__title">{firstProject ? "Where shall we work?" : project ? "New project" : S.newSession}</h1>
+        <h1 className="cl-new-session__title">{firstProject ? windowText("moss.shell.ui.whereShallWeWork") : project ? windowText("moss.shell.ui.newProject") : S.newSession}</h1>
         {!firstProject && <button className="cl-new-session__button" type="button" onClick={() => {
           if (!project && !agents?.some((a) => a.id === agent && a.canOrchestrate)) setAgent(agents?.find((a) => a.installed && a.canOrchestrate)?.id);
           setProject(!project);
-        }}>{project ? S.newSession : "New project"}</button>}
-        {project && <label className="cl-new-session__section">Project name
+        }}>{project ? S.newSession : windowText("moss.shell.ui.newProject")}</button>}
+        {project && <label className="cl-new-session__section">{windowText("moss.shell.ui.projectName")}
           <input className="cl-new-session__select" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </label>}
-        <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : project ? `Main agent on ${here ?? "this environment"}` : S.newSessionDetail}</p>
+        <p className="cl-new-session__detail">{firstProject ? windowText("moss.shell.ui.chooseAFolderYouTrustOtherAgents") : project ? `Main agent on ${here ?? "this environment"}` : S.newSessionDetail}</p>
         {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <AgentList agents={project ? agents?.filter((a) => a.canOrchestrate) : agents} value={agent} onChange={setAgent} />
         {project && agent && <p className="cl-new-session__detail" role="status">{projectLeadHint(agent)}</p>}
@@ -180,16 +181,16 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
           : !firstProject && agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, own: true, ...v })} />}
         {!firstProject && placed.current && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         {!firstProject && <div className="cl-new-session__actions">
-          {project ? <button className="cl-new-session__button cl-new-session__start" type="button" disabled={!ready} onClick={() => void start()}>Create project</button> : <StartButton disabled={!ready} onStart={() => void start()} />}
+          {project ? <button className="cl-new-session__button cl-new-session__start" type="button" disabled={!ready} onClick={() => void start()}>{windowText("moss.shell.ui.createProject")}</button> : <StartButton disabled={!ready} onStart={() => void start()} />}
         </div>}
         {!firstProject && !!projects?.length && <div className="cl-new-session__section">
-          <h2 className="cl-new-session__label">Projects</h2>
+          <h2 className="cl-new-session__label">{windowText("moss.shell.ui.projects")}</h2>
           {projects.map((x) => <button key={x.id} className="cl-new-session__button" type="button" onClick={() => onStarted(x.id)}>{x.name}</button>)}
         </div>}
         {error !== undefined && <p className="cl-new-session__error" role="alert">{error}</p>}
       </div>
       {firstProject && <div className="cl-new-session__actions">
-          {onSkip && <button type="button" className="cl-new-session__button" data-skip-project="" onClick={onSkip}>Skip for now</button>}
+          {onSkip && <button type="button" className="cl-new-session__button" data-skip-project="" onClick={onSkip}>{windowText("moss.shell.ui.skipForNow")}</button>}
           <StartButton disabled={!ready} onStart={() => void start()} />
       </div>}
     </section>
