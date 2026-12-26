@@ -35,7 +35,10 @@ function claudeRulesFor(mossRule: string): string[] {
 }
 
 function withAllowed(allow: unknown, rules: readonly string[]): string[] {
-  const out = Array.isArray(allow) ? allow.filter((r): r is string => typeof r === "string") : [];
+  if (allow !== undefined && (!Array.isArray(allow) || allow.some((r) => typeof r !== "string"))) {
+    throw new SavedAnswerRefused("These saved answers need another version of MOSS. They were left untouched.");
+  }
+  const out: string[] = allow === undefined ? [] : [...allow];
   for (const r of rules) if (!out.includes(r)) out.push(r);
   return out;
 }

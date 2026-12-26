@@ -134,6 +134,28 @@ async function push(from: Computer, to: Computer, entries: unknown[], bot = BOT)
 }
 
 describe("a bot's memory across environments", () => {
+  test("memory travels as written and newer bookkeeping stays through another file's edit", async () => {
+    const w = await world(["Studio", "Laptop"]), a = w.at("Studio"), b = w.at("Laptop");
+    await w.linkAll();
+    const body = "---\nlater: next\n---\nA note.\n";
+    a.write("note.md", body);
+    await waitFor(() => b.read("note.md") === body);
+    const path = join(b.home, "sync", "memory", "alpha.json");
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    saved.next = true;
+    saved.files[0].annotation = "later";
+    saved.files.push({ nextKind: 1 });
+    writeFileSync(path, JSON.stringify(saved));
+    await b.restart();
+    b.write("second.md", "More");
+    b.sync.scanAll();
+    const after = JSON.parse(readFileSync(path, "utf8"));
+    expect(after.next).toBe(true);
+    expect(after.files).toContainEqual(saved.files[0]);
+    expect(after.files).toContainEqual({ nextKind: 1 });
+    expect(after.files).toHaveLength(3);
+  });
+
   test("a write on one environment appears on the others, two and three environments, edits and removals alike", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();

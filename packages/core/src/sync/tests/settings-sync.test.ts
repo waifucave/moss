@@ -2,11 +2,11 @@
 // network: computers with their own settings.json, plugin settings and plugin stores. Throwaway folders, dummy values only.
 import { SYNCED_STORE_LIMIT_BYTES, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
-import { memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
+import { filePluginSettings, memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
 import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
 import { computersModeFrom, DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
 import { shellModeOf } from "../../tree/route";
@@ -208,6 +208,23 @@ describe("settings.json", () => {
     a.edit((s) => ({ ...s, titles: { enabled: false } }));
     await waitFor(() => loadSettings(b.path).titles?.enabled === false);
     for (const c of [a, b]) expect(c.sync.stream.meta("s:titles.enabled")).toMatchObject({ by: a.d.id, deleted: false });
+  });
+
+  test("a signed setting keeps its new fields and choices across an older environment's edit and scan", async () => {
+    const { a, b } = await pair2();
+    const provider = { model: "openai/gpt-x", reasoningEffort: "later", extra: { style: "new" } };
+    const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+    writeFileSync(a.path, JSON.stringify({ schemaVersion: 3, provider, worktree: { baseRef: "later" }, next: true }));
+    a.fire();
+    await waitFor(() => read(b.path).worktree?.baseRef === "later" && read(b.path).provider?.extra?.style === "new");
+    expect(loadSettings(b.path).provider as unknown).toEqual({ model: provider.model });
+    expect(read(b.path)).not.toHaveProperty("next");
+    b.edit((s) => ({ ...s, provider: { ...s.provider!, model: "openai/gpt-y" } }) as Settings);
+    await waitFor(() => read(a.path).provider?.model === "openai/gpt-y");
+    await b.sync.stream.scan();
+    expect(read(a.path).provider).toEqual({ ...provider, model: "openai/gpt-y" });
+    expect(b.sync.stream.meta("s:worktree.baseRef")?.by).toBe(a.d.id);
+    expect(read(a.path).next).toBe(true);
   });
 
   test("a removed key goes away on the other environment; a value that isn't valid here is refused", async () => {
@@ -443,6 +460,38 @@ describe("plugin settings that arrive before their plugin", () => {
     } as Partial<Manifest>),
   });
   const id = (key: string) => JSON.stringify(["late", "account", key]);
+
+  test("a new choice travels unchanged while the older plugin waits for a manifest that offers it", async () => {
+    const { a, b } = await pair2();
+    const version = (options: string[]) => ({ id: "late", manifest: manifest({ id: "late", settings: {
+      style: { type: "enum", title: "Style", options, default: "plain" },
+    } } as Partial<Manifest>) });
+    a.registry.put(version(["plain", "later"]) as never);
+    b.registry.put(version(["plain"]) as never);
+    a.host.set("late", "style", "later");
+    const key = `p:${id("style")}`;
+    await waitFor(() => b.sync.stream.meta(key) !== undefined);
+    expect(b.host.get("late", "style")).toBe("plain");
+    await b.sync.stream.scan();
+    expect(b.sync.stream.meta(key)).toMatchObject({ by: a.d.id, deleted: false });
+    b.registry.put(version(["plain", "later"]) as never);
+    await waitFor(() => b.host.get("late", "style") === "later");
+  });
+
+  test("a local plugin edit leaves an unrecognised settings section on disk and outside the plugin view", async () => {
+    const home = tmp(), path = join(home, "settings", "plugins", "late.json");
+    const extra = { rows: [{ next: 1 }] };
+    await Bun.write(path, JSON.stringify({ extra, account: { greeting: "First", style: "later" } }));
+    const backend = filePluginSettings(home);
+    const item = late();
+    item.manifest.settings!.style = { type: "enum", title: "Style", options: ["plain"], default: "plain" };
+    const registry = new FakePluginRegistry({ plugins: [item] } as never);
+    const host = new PluginSettings({ registry, backend });
+    expect(host.valuesOf("late")).not.toHaveProperty("extra");
+    expect(host.get("late", "style")).toBe("plain");
+    host.set("late", "greeting", "Next");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ extra, account: { greeting: "Next", style: "later" } });
+  });
 
   test("values wait apart, never in the plugin's own file; a device, templated or secret field never lands when the plugin comes", () => {
     const home = tmp();

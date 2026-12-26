@@ -55,19 +55,38 @@ function readNoFollow(path: string): string | undefined {
 export function fileRuleStore(mossHome: string): RuleStore {
   const dir = join(mossHome, "rules");
   const path = savedRulesPath(mossHome);
+  let extra: object = {};
+  let apart: unknown[] = [];
+  let newer = false;
   return {
     load() {
       const text = readNoFollow(path);
       if (text === undefined) return [];
-      const doc = JSON.parse(text) as { version?: unknown; rules?: unknown };
-      if (doc.version !== SAVED_RULES_VERSION || !Array.isArray(doc.rules) || !doc.rules.every(isRule)) throw new Error("saved rules aren't ones this broker wrote");
-      return doc.rules.map((r) => ({ keyHash: r.keyHash, display: r.display, computers: [...r.computers], cardId: r.cardId, savedAt: r.savedAt, ...(r.bot === undefined ? {} : { bot: r.bot }) }));
+      const { version, rules, ...rest } = JSON.parse(text) as { version?: unknown; rules?: unknown };
+      newer = typeof version === "number" && version > SAVED_RULES_VERSION;
+      if (version !== SAVED_RULES_VERSION || !Array.isArray(rules)) throw new Error("saved rules aren't ones this broker wrote");
+      extra = rest;
+      apart = [];
+      // A damaged list still authorises nothing, including any readable neighbours.
+      if (!rules.every(isRule)) {
+        newer = true;
+        throw new Error("saved rules aren't ones this broker wrote");
+      }
+      const known: StoredRule[] = [];
+      for (const r of rules) {
+        // A new condition on an answer might narrow it. Keep the whole answer
+        // for its writer, without ever offering it to the broker as a match.
+        if (Object.keys(r).every((k) => ["keyHash", "display", "computers", "cardId", "savedAt", "bot"].includes(k))) known.push(r);
+        else apart.push(r);
+      }
+      return known;
     },
     save(rules) {
+      if (newer) throw new Error("saving these rules needs a newer MOSS");
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       if (lstatSync(dir).isSymbolicLink()) throw new Error("the rules folder is a link");
       if (process.platform !== "win32") chmodSync(dir, 0o700);
-      const doc = { version: SAVED_RULES_VERSION, rules: rules.map((r) => ({ keyHash: r.keyHash, display: r.display, computers: r.computers, cardId: r.cardId, savedAt: r.savedAt, ...(r.bot === undefined ? {} : { bot: r.bot }) })) };
+      const doc = { ...extra, version: SAVED_RULES_VERSION, rules: [...apart, ...rules.map((r) => ({ keyHash: r.keyHash, display: r.display, computers: r.computers, cardId: r.cardId, savedAt: r.savedAt, ...(r.bot === undefined ? {} : { bot: r.bot }) }))] };
       const tmp = join(dir, `.saved-rules.${randomBytes(6).toString("hex")}.tmp`);
       const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
       try {

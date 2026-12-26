@@ -172,7 +172,7 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r === null || typeof r !== "object") return { kind: "malformed" };
   if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return { kind: "malformed" };
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
-  if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
+  if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) return { kind: "malformed" };
   if (r.first !== undefined && typeof r.first !== "string") delete r.first;
   if (r.cacheOf !== undefined && typeof r.cacheOf !== "string") delete r.cacheOf;
   // (A list that can't be read holds it to nothing, never to everything.)
