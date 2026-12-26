@@ -169,15 +169,23 @@ export class SessionRecordSync {
         }
         return heads;
       },
-      pull: (raw, from) => {
+      pull: async (raw, from) => {
         this.#mustBeComputer(from);
         const p = raw as { stream?: unknown; after?: unknown; limit?: unknown } | undefined;
         const id = sessionOf(p?.stream);
         if (!id || typeof p?.after !== "number" || typeof p.limit !== "number") throw new ContractError("invalid", "sync.pull: bad params");
-        const view = o.host.get(id);
+        let view = o.host.get(id);
         if (!view || this.#apart(id)) return { entries: [], more: false };
+        // The link-up list can name a just-opened session before the first flush. A read of it must
+        // get that opening, not an empty page that leaves the reader listed and ignoring live pushes.
+        if (this.#told(id) === 0 && o.host.head(id) > 0) {
+          await o.host.settled?.(id);
+          this.#mustBeComputer(from);
+          view = o.host.get(id);
+          if (!view || this.#apart(id)) return { entries: [], more: false };
+        }
         // Whoever reads a listed session's conversation follows it from then on.
-        if (this.#o.host.handed?.(id)?.own === true) { const its = this.#followers.get(from) ?? new Set(); its.add(id); this.#followers.set(from, its); }
+        if (this.#onDemand(id)) { const its = this.#followers.get(from) ?? new Set(); its.add(id); this.#followers.set(from, its); }
         const limit = Math.min(Math.max(1, Math.floor(p.limit)), BATCH);
         const records = o.host.history(id, { afterSeq: p.after, limit: limit + 1 });
         const page = records.slice(0, limit);
@@ -385,8 +393,10 @@ export class SessionRecordSync {
     const k = this.#o.host.handed?.(id);
     return k === undefined || k.listed !== undefined;
   }
-  /** Whether `peer` is sent this session: always, but for one it only lists until it asks for the conversation. */
-  #follows(peer: string, id: string): boolean { return this.#o.host.handed?.(id)?.own !== true || this.#followers.get(peer)?.has(id) === true; }
+  /** Only agent_ conversations are fetched on open and subscribed again on reconnect. The list also
+   *  marks the host's c_ and a_ sessions as own, but their transcripts follow from the first record. */
+  #onDemand(id: string): boolean { return AGENT_STREAM_ID.test(id) && this.#o.host.handed?.(id)?.own === true; }
+  #follows(peer: string, id: string): boolean { return !this.#onDemand(id) || this.#followers.get(peer)?.has(id) === true; }
 
   async #flush(): Promise<void> {
     this.#flushing = false;
@@ -530,6 +540,8 @@ export class SessionRecordSync {
       void this.#resolveFork(from, id, senderHead + 1, true);
       return { ok: false, reason: "fork" };
     }
+    // The list reached us before the host's own stream. Its records now supply the view, as when they arrived first.
+    if (v.listed && !AGENT_STREAM_ID.test(id)) this.#o.host.hasWhole?.(id);
     return { ok: true, head: now };
   }
 
