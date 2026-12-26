@@ -115,10 +115,15 @@ const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(m
 type Ctl = { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal };
 /** The scripted "provider": each message is answered with "Echo: <its text>", after a short think. */
 class EchoDriver {
+  constructor(private failOnce = false) {}
   readonly canFold = false;
   async turn(input: { text?: string }, ctl: Ctl) {
     await Bun.sleep(300);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (this.failOnce) {
+      this.failOnce = false;
+      return { reason: "failed" as const, failure: "error" as const };
+    }
     ctl.record({ type: "assistant_message", threadId: "main", text: `Echo: ${input.text ?? ""}` });
     return { reason: "end_turn" as const };
   }
@@ -382,6 +387,12 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/retry-session": {
+          const session = daemon.mossParts.bots()!.host.open({
+            kind: "coding", computer: "Studio", title: "Retry a turn", backend: "moss-code", root: "home/Studio/project1",
+          }, new EchoDriver(true));
+          return json({ id: session.id });
+        }
         case "/propose": return json(await propose(u.searchParams.get("session")!, u.searchParams.get("conversation")));
         case "/agentcoding": return json({ id: await agentCoding() });
         case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));

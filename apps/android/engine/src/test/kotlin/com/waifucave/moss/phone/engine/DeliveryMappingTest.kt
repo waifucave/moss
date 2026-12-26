@@ -32,6 +32,15 @@ class DeliveryMappingTest {
     /** Feeds items in order as the client does (`Typed.observe`); returns the changes each made. */
     private fun feed(t: DeliveryTracker, vararg items: SessionItem): List<MarkChange> = items.flatMap { Typed.observe(it, t) }
 
+    @Test fun onlyTheLatestFailedTurnWithNoFollowingInputIsRetryable() {
+        val failed = item(4, ItemKind.TurnEnded("error"))
+        val page = listOf(user(1, Disposition.Turn), failed)
+        assertEquals(4L, Typed.lastFailure(page))
+        assertNull(Typed.lastFailure(page + user(5, Disposition.Queued)))
+        assertNull(Typed.lastFailure(page + item(6, ItemKind.TurnEnded("end_turn"))))
+        assertNull(Typed.lastFailure(page + item(7, ItemKind.TurnEnded("aborted"))))
+    }
+
     @Test fun aQueuedMessageIsMarkedAndAnyOtherIsNot() {
         assertEquals(Delivery.Queued, message(user(1, Disposition.Queued))!!.delivery)
         assertNull(message(user(2, Disposition.Turn))!!.delivery)

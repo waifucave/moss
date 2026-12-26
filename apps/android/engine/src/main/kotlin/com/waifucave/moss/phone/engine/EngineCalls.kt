@@ -485,6 +485,10 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun connectorSignIn(id: String, plugin: String) {
         check(call("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
     }
+    override suspend fun resend(id: String): Long {
+        check(controls.value.features.isNotEmpty())
+        return requireNotNull(call("session.resend", p("session" to id))["seq"].long())
+    }
     override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {
         check("fileSearch" in controls.value.features)
         val o = call("session.findFiles", p("id" to id, "query" to query, "mode" to mode.wire, "cursor" to cursor, "limit" to 30))

@@ -602,7 +602,7 @@ class CoreEngineClient(
         synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
         val end = i.kind as? ItemKind.TurnEnded
         if (end != null) {
-            events.tryEmit(EngineEvent.StatusLine(i.session, null))
+            events.tryEmit(EngineEvent.StatusLine(i.session, null, i.seq.toLong().takeUnless { i.late }, end.reason == "error"))
             val bot = synchronized(this) { bots.values.firstOrNull { it.mainSession == i.session } }
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
@@ -706,7 +706,8 @@ class CoreEngineClient(
         }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
         val stretch = PageReach.Read(p.items, p.hasMore) { it.seq.toLong() }
-        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high)
+        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high,
+            if (app == PhoneApp.code && again != null) Typed.lastFailure(p.items) else null)
     }
 
     /** Looks back at most two older pages for the questions answered on this page (bounded, never looping). */

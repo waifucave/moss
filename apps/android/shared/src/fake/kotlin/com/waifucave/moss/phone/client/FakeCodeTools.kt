@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    val resent = mutableListOf<String>()
+    override suspend fun resend(id: String): Long { resent += id; return 100L + resent.size }
     var createInLibrary: (String, NewLibraryFile) -> CreatedFile = { _, _ -> error("Library unavailable") }
     override suspend fun createFile(name: String, kind: NewLibraryFile) = createInLibrary(name, kind)
     override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {

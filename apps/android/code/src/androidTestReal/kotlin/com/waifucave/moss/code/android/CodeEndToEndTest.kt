@@ -129,6 +129,29 @@ class CodeEndToEndTest {
         Log.i(TAG, "a side chat was refused for an agent that can't hold one")
     }
 
+    private suspend fun retryFailedTurn(client: EngineClient) {
+        val id = Runner.json("/retry-session").getString("id")
+        client.send(id, "Review the garden plan", java.util.UUID.randomUUID().toString())
+        eventually("the failed coding turn in history") {
+            client.sessions().any { it.id == id && it.status == SessionStatus.idle } &&
+                client.history(id, null, 60).failedTurn != null
+        }
+        val row = client.sessions().first { it.id == id }
+        val model = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        model.load()
+        model.draft = "A separate draft"
+        assertTrue(model.canRetryTurn)
+        model.retryTurn()
+        assertFalse(model.canRetryTurn)
+        assertEquals("A separate draft", model.draft)
+        eventually("one successful retry from the original message") {
+            val page = client.history(id, null, 60)
+            page.failedTurn == null && page.messages.count { it.role == MessageRole.user && it.text == "Review the garden plan" } == 2 &&
+                page.messages.count { it.role == MessageRole.agent && it.text == "Echo: Review the garden plan" } == 1
+        }
+        Log.i(TAG, "the environment retried the failed turn and the draft stayed")
+    }
+
     private suspend fun proposedSessions(client: EngineClient, like: SessionRow) {
         val id = client.startSession(StartRequest("moss-code", like.computer, requireNotNull(like.root)))
         client.send(id, "Review the keyboard controls.", java.util.UUID.randomUUID().toString())
@@ -289,6 +312,7 @@ class CodeEndToEndTest {
             Log.i(TAG, "the app's screen shows the session, and no extra reached the engine")
             asksBeside(ctx, client, coding, cannot = levelSession)
             proposedSessions(client, coding)
+            retryFailedTurn(client)
 
             Runner.text("/restart")
             eventually("the sessions again after the restart", 180_000) {

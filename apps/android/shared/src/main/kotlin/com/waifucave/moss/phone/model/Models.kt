@@ -646,7 +646,7 @@ sealed class EngineEvent {
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
-    data class StatusLine(val subject: String, val line: String?) : EngineEvent()
+    data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */

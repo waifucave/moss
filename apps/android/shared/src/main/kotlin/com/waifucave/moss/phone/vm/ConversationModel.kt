@@ -102,6 +102,34 @@ class ConversationModel(
     var failedSend by mutableStateOf<Pair<String, String>?>(null)
         private set
     private var failedWaits = false
+    private var failedTurn by mutableStateOf<Long?>(null)
+    private var retriedThrough = -1L
+    var retryingTurn by mutableStateOf(false)
+        private set
+    var retryNotice by mutableStateOf<String?>(null)
+        private set
+    val canRetryTurn: Boolean get() {
+        val row = currentSession ?: return false
+        return row.kind == "coding" && row.sideOf == null && row.bot == null && row.archived != true &&
+            row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && sending == 0 &&
+            box?.waiting.isNullOrEmpty() && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
+    }
+
+    /** The environment identifies the original input. Never replay a phone draft or any attachments. */
+    suspend fun retryTurn() {
+        val at = failedTurn ?: return
+        if (!canRetryTurn) return
+        retryingTurn = true
+        retryNotice = null
+        try {
+            val seq = client.code.resend(sessionID)
+            retriedThrough = maxOf(at, seq)
+            if (failedTurn == at) failedTurn = null
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            if (failedTurn == at) retryNotice = "The environment couldn’t retry this turn. Check the conversation before sending again."
+        } finally { retryingTurn = false }
+    }
     private val draftSessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
@@ -267,6 +295,8 @@ class ConversationModel(
             else -> kept.take(kept.indexOfFirst { it.id == first }.coerceAtLeast(0))
         }
         sessionID = p.session
+        failedTurn = p.failedTurn?.takeIf { it > retriedThrough }
+        retryNotice = null
         kept = ChatMessage.named(foldQuestions(before + if (coming) withComing(p.messages) else p.messages))
         if (before.isEmpty()) { hasEarlier = p.hasMore; low = from }
         whole = to
@@ -487,6 +517,10 @@ class ConversationModel(
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> { setBack = low ?: setBack; reread() }
                     else -> {
                         whole?.let { if (place != null && place > it && !behind) whole = place }
+                        if (m.role == MessageRole.user || m.role == MessageRole.agent) {
+                            failedTurn = null
+                            retryNotice = null
+                        }
                         hear(m)
                         if (isRunning) m.action?.let {
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
@@ -517,6 +551,10 @@ class ConversationModel(
             is EngineEvent.Corrected -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.corrected(event.text) else it }
             is EngineEvent.Reacted -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.reacted(event.mine, event.piece, event.emoji) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                if (event.completed != null || event.line != null) {
+                    failedTurn = event.completed?.takeIf { event.failed && it > retriedThrough }
+                    retryNotice = null
+                }
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
                 else if (!heard) { heard = true; think { step("Thinking", it) } }
@@ -698,6 +736,8 @@ class ConversationModel(
             val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
             if (waits) client.sendWaiting(sessionID, text, id, images, files)
             else if (answered != null) client.send(sessionID, text, id, images, files, answered, on) else client.send(sessionID, text, id, images, files)
+            failedTurn = null
+            retryNotice = null
             if (answering == to) { answering = null; answeringOn = null }
             sentRevision++
             if (draft.trim() == body) draft = ""

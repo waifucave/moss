@@ -716,6 +716,13 @@ fun ConversationScreen(
                             }
                         }
                     }
+                    if (bot == null && sessions != null && offered.isNotEmpty() && waitingCards.isEmpty() && (model.canRetryTurn || model.retryingTurn)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(model.retryNotice ?: "The last turn failed.", style = MossType.footnote, modifier = Modifier.weight(1f))
+                            TextButton(enabled = model.canRetryTurn, modifier = Modifier.testTag("retry-turn"),
+                                onClick = { scope.launch { model.retryTurn() } }) { Text("Try again") }
+                        }
+                    }
                     if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
                     val q = drawn.question.takeIf { bot == null }
                     // The draft stays out of sight while a question or a permission card has the field's place.

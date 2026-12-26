@@ -115,6 +115,7 @@ enum class NewLibraryFile(val extension: String, val title: String) {
 data class CreatedFile(val id: String, val name: String)
 
 interface CodeTools {
+    suspend fun resend(id: String): Long
     suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage
     suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile
     suspend fun catalog(query: String): List<PluginListing>

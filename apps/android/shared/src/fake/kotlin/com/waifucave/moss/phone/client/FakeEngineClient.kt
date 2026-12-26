@@ -1078,10 +1078,12 @@ class FakeEngineClient(
         return page(session, before, limit)
     }
 
+    val failures = mutableMapOf<String, Long>()
     private fun page(session: String, before: Long?, limit: Int): MessagePage {
         var all: List<ChatMessage> = conversations[session] ?: emptyList()
         if (before != null) all = all.filter { it.at < before }
-        return MessagePage(session, all.takeLast(limit).map(::named), hasMore = all.size > limit)
+        return MessagePage(session, all.takeLast(limit).map(::named), hasMore = all.size > limit,
+            failedTurn = if (before == null) failures[session] else null)
     }
 
     // Sending

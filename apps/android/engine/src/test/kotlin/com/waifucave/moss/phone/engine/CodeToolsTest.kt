@@ -224,6 +224,20 @@ class CodeToolsTest {
         assertEquals(listOf("talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd"), sent)
     }
 
+    @Test fun theHostChoosesTheMessageToRetry() = runBlocking {
+        var requests = 0
+        val calls = EngineCalls({ method, params ->
+            requests++
+            assertEquals("session.resend", method)
+            assertEquals("""{"session":"c1"}""", params.toString())
+            Decode.parse("""{"seq":42}""")
+        }) { it }
+        assertTrue(runCatching { calls.resend("c1") }.isFailure)
+        calls.controls.value = PhoneControls(setOf("private"))
+        assertEquals(42L, calls.resend("c1"))
+        assertEquals(1, requests)
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

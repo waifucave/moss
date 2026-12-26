@@ -60,6 +60,31 @@ class MessageBoxTest {
         assertTrue(client.sent.isEmpty())
     }
 
+    @Test fun retryingAFailedTurnKeepsTheDraftAndDoesNotReplayIt() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
+        client.failures[row.id] = 90L
+        val m = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        m.load()
+        m.draft = "A later thought"
+        assertTrue(m.canRetryTurn)
+        m.retryTurn()
+        assertFalse(m.canRetryTurn)
+        m.retryTurn()
+        assertEquals(listOf(row.id), client.code.resent)
+        assertTrue(client.sent.isEmpty())
+        assertEquals("A later thought", m.draft)
+        m.apply(EngineEvent.StatusLine(row.id, null, 102, true))
+        assertTrue(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, "Working"))
+        assertFalse(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, null, 103, false))
+        assertFalse(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, null, 104, true))
+        m.apply(EngineEvent.Message(row.id, ChatMessage("c3#105", MessageRole.user, "New message", 20)))
+        assertFalse(m.canRetryTurn)
+    }
+
     @Test fun anOlderEnvironmentShowsNoListAndNoHint() = runTest {
         val client = FakeEngineClient(Scenario.midTurn).also { it.boxSays = null }
         val m = model("c1", client)

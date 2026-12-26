@@ -108,6 +108,20 @@ object Typed {
             .answers(n.replyTo?.let { link(it, i.session) })
     }
 
+    /** Ignore historical rows from before a move. A later turn or input supersedes the failure. */
+    fun lastFailure(items: List<SessionItem>): Long? {
+        for (i in items.asReversed()) {
+            if (i.late) continue
+            when (val k = i.kind) {
+                is ItemKind.TurnEnded -> return i.seq.toLong().takeIf { k.reason == "error" }
+                is ItemKind.User, is ItemKind.Assistant, is ItemKind.FromSession, is ItemKind.FromBot,
+                is ItemKind.FromPlugin, is ItemKind.Routine, is ItemKind.TurnStep -> return null
+                else -> Unit
+            }
+        }
+        return null
+    }
+
     /** The person's words and files, or their bot's or agent's: what a page is read back to. */
     fun isSaid(i: SessionItem, bot: Boolean): Boolean {
         val m = message(i, bot) { null } ?: return false

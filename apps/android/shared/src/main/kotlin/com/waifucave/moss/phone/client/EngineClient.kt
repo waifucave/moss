@@ -8,6 +8,8 @@ data class MessagePage(
     val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false,
     /** The stretch of the log it covers, its first and last place; `null` where the client doesn't say. */
     val low: Long? = null, val high: Long? = null,
+    /** Set only on a newest page whose last turn ended in error and has no later input. */
+    val failedTurn: Long? = null,
 )
 
 /**
