@@ -2141,11 +2141,11 @@ export class AgentManager {
   }
 
   /** The approval level the person chose for this session (`session.setLevel`), when it has one: its view's `level` (a session
-   *  run here for another computer: what that computer was told). A value this release doesn't know reads as none. */
+   *  run here for another computer: what that computer was told). Only an absent value follows the environment. */
   #chosenOf(e: Entry): Level | undefined {
     if (e.bot !== undefined) return undefined;   // a bot's agent follows its bot and its computer
     const v = e.peer === undefined ? (this.#o.host.get(e.id) ?? e.opening)?.level : e.chosen;
-    return v !== undefined && (LEVELS as readonly string[]).includes(v) ? (v as Level) : undefined;
+    return sessionLevel(v);
   }
 
   /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
@@ -3645,7 +3645,7 @@ export class AgentManager {
     const was = view.planning;
     const rest = e ?? this.#sized(sessionId);
     if (was === undefined && (this.#remote.has(sessionId) || rest === undefined || !this.#canPlan({ ...rest, id: sessionId }))) throw new ContractError("refused", "this session's agent has no plan mode");
-    const own = view.level !== undefined && (LEVELS as readonly string[]).includes(view.level) ? view.level as Level : undefined;
+    const own = sessionLevel(view.level);
     const now = e === undefined ? own ?? this.#o.levelOf?.(view.computer) ?? "read-only" : this.#levelOf(e);
     const follows = planning.then === undefined && (was === undefined ? own === undefined : was.follows === true);
     this.#recordLevel(sessionId, "read-only", { then: planning.then ?? was?.then ?? now, ...(follows ? { follows: true as const } : {}) });
@@ -4306,6 +4306,11 @@ export class AgentManager {
     if ("refused" in r) throw new ContractError("refused", r.refused);
     return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }
+}
+
+/** Keep an unfamiliar choice recorded, without taking it for permission to follow a higher level. */
+function sessionLevel(value: string | undefined): Level | undefined {
+  return value === undefined ? undefined : LEVELS.find((level) => level === value) ?? "read-only";
 }
 
 /** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it, or made the routine it is a run of. */

@@ -917,12 +917,34 @@ describe("DurableSessionHost when things go wrong", () => {
     await again.close();
   });
 
-  test("a meta written by a newer MOSS stops the start rather than be skipped", async () => {
+  test("metadata keeps additions and unfamiliar choices on an unrelated edit", async () => {
+    const { home, clock, host } = durable();
+    const id = "c_saved";
+    host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await host.close();
+    const path = sessionMetaPath(home, undefined, id);
+    const extra = { transcript: "later", level: "later", extra: { choices: [1, 2] } };
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...extra }));
+    const again = new DurableSessionHost({ home, clock });
+    expect(again.get(id)?.transcript).toBeUndefined();
+    again.update(id, { title: "Still here" });
+    await again.close();
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ title: "Still here", ...extra });
+  });
+
+  test("a session in a newer format stays intact and the others open", async () => {
     const { home, clock, host } = durable();
     open(host);
+    host.open({ id: "agent_known", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
     await host.close();
-    writeFileSync(sessionMetaPath(home, "alpha", "b_alpha"), JSON.stringify({ meta: 2, id: "b_alpha" }));
-    expect(() => new DurableSessionHost({ home, clock })).toThrow("newer MOSS");
+    const path = sessionMetaPath(home, "alpha", "b_alpha");
+    const future = JSON.stringify({ meta: 2, id: "b_alpha", extra: [1, 2] });
+    writeFileSync(path, future);
+    const again = new DurableSessionHost({ home, clock });
+    expect(again.get("agent_known")?.computer).toBe("Studio");
+    expect(() => open(again)).toThrow("newer MOSS");
+    await again.close();
+    expect(readFileSync(path, "utf8")).toBe(future);
   });
 
   test("when the disk refuses a turn's start, the input stays first in line and runs once the disk is back", async () => {

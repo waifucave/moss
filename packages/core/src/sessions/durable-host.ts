@@ -103,7 +103,7 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
-import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
+import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
@@ -175,7 +175,7 @@ export const PUMP_RETRY_MS = 5_000;
 /** How long the user's message waits for a compaction the runtime started inside a turn before it interrupts anyway:
  *  a runtime that said "started" and never "ended" can't hold the user back. */
 export const COMPACTION_HOLD_MAX_MS = 120_000;
-/** The meta format this host writes; a newer one stops the start. */
+/** The meta format this host writes. Other formats stay on disk, unopened. */
 export const SESSION_META_VERSION = 1;
 /** How far back from a log's end `catchUp` looks for the turn the computer before it never ended. */
 export const CATCH_UP_SCAN_MAX = 20_000;
@@ -1144,12 +1144,11 @@ function isGrantRecord(r: Partial<SessionRecord>): boolean {
   return r.type === "driver" && (r.event?.type === "session_grant" || r.event?.type === COPIED_GRANT_EVENT_TYPE);
 }
 
-function readMeta(path: string): SessionMeta | undefined {
+function readMeta(path: string): SessionMeta | "newer" | undefined {
   const v = readJson(path) as Partial<SessionMeta> | undefined;
-  if (v !== undefined && typeof v.meta === "number" && v.meta > SESSION_META_VERSION) {
-    throw new ContractError("conflict", `${path} was written by a newer MOSS (meta ${v.meta}); start that version, since this one would lose what it can't read`);
-  }
-  if (v === undefined || v.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
+  if (typeof v?.meta === "number" && v.meta > SESSION_META_VERSION) return "newer";
+  if (v?.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
+  if (!Object.hasOwn(SESSION_ID_PREFIX, v.kind)) return "newer";
   const meta = v as SessionMeta;
   // How its calls pick their computer: a short plain string, kept as it is (a value a later release wrote stays); anything
   // else is dropped, which reads as by-folder (a view never carries what it can't parse).
@@ -1201,6 +1200,13 @@ export class DurableSessionHost implements SessionHost {
   readonly #warn: (message: string) => void;
   readonly #log: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
+  // Reserve the filename, even if a future format no longer has an id field. Neither a
+  // local reattach nor a copy from another environment may replace the files in its place.
+  readonly #newer = new Set<string>();
+
+  #checkFormat(id: string): void {
+    if (this.#newer.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} needs a newer MOSS`);
+  }
   #projectEnds: Promise<void> = Promise.resolve();
   /** `close` ran: nothing owed is delivered after it. */
   #closed = false;
@@ -1284,6 +1290,7 @@ export class DurableSessionHost implements SessionHost {
   /** Opens a new session, or reattaches a restored one (the same id, kind, bot and parent) with this driver. */
   open(spec: SessionSpec, driver: SessionDriver): SessionView {
     const id = spec.id ?? mintSessionId(spec.kind, { home: this.#home });
+    this.#checkFormat(id);
     let existing = this.#sessions.get(id);
     if (!existing && existsSync(sessionLogPath(this.#home, spec.bot, id))) {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.
@@ -1335,6 +1342,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   #newMeta(spec: SessionSpec, id: string): SessionMeta {
+    this.#checkFormat(id);
     const now = this.#clock.now();
     const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: now, ...specPatchOf(spec) };
     if (spec.bot !== undefined) meta.bot = spec.bot;
@@ -2992,6 +3000,7 @@ export class DurableSessionHost implements SessionHost {
    *  are kept as a restart would read them, so a takeover runs what waits and catches the open turn up. A known
    *  session's runner follows `view`. */
   ingest(view: SessionView, records: SessionRecord[], opts: { from: string; late: boolean; arriving?: true }): void {
+    this.#checkFormat(view.id);
     let s = this.#sessions.get(view.id);
     this.#checkCopiedView(view, opts.arriving === true || s?.meta.kept !== undefined);
     if (s !== undefined && (s.meta.kind !== view.kind || s.meta.bot !== view.bot || s.meta.parent !== view.parent)) {
@@ -3306,6 +3315,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
     if (s.meta.private === true) throw new ContractError("refused", "A private chat has no side chats, copies or other versions.");
+    this.#checkFormat(as);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
     const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
@@ -4425,6 +4435,11 @@ export class DurableSessionHost implements SessionHost {
         if (!file.endsWith(".meta.json")) continue;
         const path = join(root, folder.name, file);
         const meta = readMeta(path);
+        if (meta === "newer") {
+          this.#newer.add(file.slice(0, -".meta.json".length));
+          this.#warn(`skipped ${path}: this session needs a newer MOSS`);
+          continue;
+        }
         if (!meta) {
           this.#warn(`skipped ${path}: not a session's meta`);
           continue;
@@ -5166,7 +5181,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
     ...(meta.label === undefined ? {} : { label: meta.label }),
     ...(meta.under === undefined ? {} : { under: meta.under }),
-    ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
+    ...(meta.transcript === "short" || meta.transcript === "all" ? { transcript: meta.transcript } : {}),
     ...(meta.pins === undefined ? {} : { pins: meta.organizedAt?.pins ?? 0 }),
     ...(meta.unread === undefined ? {} : { unread: meta.unread }),
     ...(meta.seen === undefined ? {} : { seen: meta.seen }),

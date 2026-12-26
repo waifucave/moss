@@ -231,6 +231,8 @@ function isSessionDirs(x: unknown): x is SessionDirs {
 
 export class SessionStore {
   private db: Database;
+  // Only the running version's projection can be judged empty. Rebuilt on each open, never synced.
+  private readonly partlyUnderstood = new Set<string>();
   private readonly hostAuthorityEpochs = new Map<string, number>();
   hostAuthorityRevision(sessionId: string): number {
     return this.hostAuthorityEpochs.get(sessionId) ?? 0;
@@ -445,7 +447,7 @@ export class SessionStore {
       known.add(r.session_id);
       const path = this.logPath(r.scope, r.session_id);
       if (!existsSync(path)) continue;
-      const { good, parsed, sawBad } = this.readGoodLines(path);
+      const { good, parsed, sawBad } = this.readGoodLines(path, r.session_id);
       if (sawBad) {
         const tmp = path + ".repair";
         writeFileSync(tmp, good.map((l) => l + "\n").join(""));
@@ -475,7 +477,7 @@ export class SessionStore {
         const sessionId = file.slice(0, -6); // strip .jsonl
         if (known.has(sessionId)) continue;
         const path = join(scopeDir, file);
-        const { good, parsed, sawBad } = this.readGoodLines(path);
+        const { good, parsed, sawBad } = this.readGoodLines(path, sessionId);
         if (good.length === 0) continue;
         if (sawBad) {
           const tmp = path + ".repair";
@@ -491,8 +493,8 @@ export class SessionStore {
         // (parsed[0], already validated by readGoodLines above) specifically so the
         // dispatch-singleton invariant (dispatchSessionId's SELECT WHERE mode='dispatch') survives
         // a full index rebuild. Absent on old-format logs → NULL, same as before this feature.
-        const firstParsed = parsed[0];
-        const mode = firstParsed?.type === "session_created" ? (firstParsed.mode ?? null) : null;
+        // A newer mode must stay unrecognised, never become the default runnable mode.
+        const mode = firstEvent.type === "session_created" && typeof firstEvent.mode === "string" ? firstEvent.mode : null;
         // cwd/approval_policy are index-only metadata: after index loss they reset to defaults.
         this.db.run(
           "INSERT INTO sessions (session_id, scope, created_at, last_seq, cwd, approval_policy, mode, title, first_message, message_count) VALUES (?, ?, ?, ?, NULL, 'ask', ?, ?, ?, ?)",
@@ -537,19 +539,26 @@ export class SessionStore {
     return seen;
   }
 
-  /** Parse all lines, skipping (not stopping at) unparseable ones. Returns both the raw
-   *  good lines (used by recoverAll to rewrite the log verbatim) and the already-parsed
-   *  events (used by read(), so callers don't have to re-parse JSON they already parsed here). */
-  private readGoodLines(path: string): { good: string[]; parsed: SessionEvent[]; sawBad: boolean } {
+  /** Repair only broken lines. A new event or enum still has an envelope and occupies its seq.
+   *  It travels verbatim in readRawTail, but never enters replay, the index or a permission decision. */
+  private readGoodLines(path: string, sessionId: string): { good: string[]; parsed: SessionEvent[]; sawBad: boolean } {
     const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.length > 0);
     const good: string[] = [];
     const parsed: SessionEvent[] = [];
     let sawBad = false;
     for (const line of lines) {
       try {
-        const event = SessionEvent.parse(JSON.parse(line));
+        const raw = JSON.parse(line);
+        const event = SessionEvent.safeParse(raw);
+        if (event.success) parsed.push(event.data);
+        else if (raw?.sessionId === sessionId && Number.isSafeInteger(raw.seq) && raw.seq >= 0 &&
+          Number.isSafeInteger(raw.ts) && raw.ts >= 0 && typeof raw.type === "string" && raw.type !== "") {
+          this.partlyUnderstood.add(sessionId);
+        } else {
+          sawBad = true;
+          continue;
+        }
         good.push(line);
-        parsed.push(event);
       }
       catch { sawBad = true; } // skip: a parseable line is a valid event regardless of position
     }
@@ -807,7 +816,7 @@ export class SessionStore {
     if (!row) throw new Error(`unknown session: ${sessionId}`);
     const path = this.logPath(row.scope, sessionId);
     if (!existsSync(path)) return [];
-    return this.readGoodLines(path).parsed.filter((e) => e.seq > fromSeq);
+    return this.readGoodLines(path, sessionId).parsed.filter((e) => e.seq > fromSeq);
   }
 
   /** The session's LAST events, from at most the final `maxBytes` of its log — one bounded read for a
@@ -1176,6 +1185,7 @@ export class SessionStore {
     for (const { session_id: sessionId } of rows) {
       if (attachedCount(sessionId) !== 0) continue;
       const events = this.read(sessionId);
+      if (this.partlyUnderstood.has(sessionId)) continue;
       if (events.some((e) => e.type === "user_message" || e.type === "assistant_message")) continue;
       // Tab-only: protected by its open tab until it has sat untouched for `TAB_ONLY_SESSION_GRACE_MS`
       // (see that constant). A stat failure reads as "just touched" — the conservative direction.
@@ -1212,7 +1222,7 @@ export class SessionStore {
       `SELECT session_id FROM sessions
        WHERE judged IS NULL AND created_at <= ? AND (mode IS NULL OR mode NOT IN ('dispatch','cowork'))
        ORDER BY created_at`,
-    ).all(createdBeforeMs) as { session_id: string }[]).map((r) => r.session_id);
+    ).all(createdBeforeMs) as { session_id: string }[]).map((r) => r.session_id).filter((id) => !this.partlyUnderstood.has(id));
   }
 
   /** session-activity-hygiene T7: when an LLM judgment KEPT this session, or null if it was never
