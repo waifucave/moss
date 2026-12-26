@@ -285,7 +285,7 @@ private fun RewindPanel(code: CodeTools, id: String, idle: Boolean, action: Shee
 @Composable
 private fun BrowserPanel(row: SessionRow, model: ConversationModel, action: SheetOperation, watch: () -> Unit) {
     val code = model.engine.code
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(model.requestedPanel?.takeIf { it.what == "page" }?.url.orEmpty()) }
     fun open(address: String, tab: String? = null) = action.run("Couldn’t open this page on ${row.computer}.") {
         val wanted = code.openPage(row.id, address, tab)
         model.refreshBrowser(wanted)

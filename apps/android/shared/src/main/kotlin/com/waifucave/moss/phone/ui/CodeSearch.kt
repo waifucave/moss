@@ -152,3 +152,33 @@ private fun UsageLine(amount: TokenAmount) {
         Text("${amount.input} in · ${amount.output} out" + (amount.usd?.let { " · USD %.4f".format(it) } ?: ""), style = MossType.footnote)
     }
 }
+
+@Composable
+internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage: () -> Unit, settings: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var plan by remember(sessions) { mutableStateOf<PlanAmount?>(null) }
+    LaunchedEffect(visible, sessions.connection) {
+        if (visible) plan = workReply { sessions.client.code.plans(null).firstOrNull() }
+    }
+    fun visit(address: String) {
+        menu = false
+        if (runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address))) }.isFailure)
+            android.widget.Toast.makeText(context, "Couldn’t open this page.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Box {
+        TextButton({ menu = true }) {
+            plan?.let { amount ->
+                CircularProgressIndicator(progress = { (amount.percent / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text("Account")
+        }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Settings") }, { menu = false; settings() })
+            DropdownMenuItem({ Text(plan?.let { "Usage · ${it.percent}% used" } ?: "Usage") }, { menu = false; usage() })
+            DropdownMenuItem({ Text("Help") }, { visit("https://moss.waifucave.com/docs/") })
+            DropdownMenuItem({ Text("Feedback") }, { visit("https://github.com/waifucave/moss/issues") })
+        }
+    }
+}

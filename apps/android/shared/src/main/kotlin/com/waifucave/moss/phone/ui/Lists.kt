@@ -752,7 +752,10 @@ fun SessionsScreen(
                     ListWithTop(bottom = {
                         if (showSearch) BottomSearch(query, "Search sessions") { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
-                        ProfileButton(onSettings)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProfileButton(onSettings)
+                            AccountActions(model, drawer.isOpen, { workspace = CodePage.Usage }, onSettings)
+                        }
                     }, top = {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundButton(MossIcon.ArrowLeft.vector, "Back") { back() }

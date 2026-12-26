@@ -118,6 +118,7 @@ private sealed class Item {
     data object Status : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
+    data class Completed(val row: WorkRow) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
     data object New : Item()
 }
@@ -129,6 +130,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    is Item.Completed -> "finished-" + item.row.id
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -261,12 +263,18 @@ fun ConversationScreen(
     val boxCard = boxHold.shown(asking)
     var boxed by remember(model) { mutableStateOf(boxCard != null) }
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
+    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
     val actions = remember(read, expandedActions, mode) {
         visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
     }
-    val runs = remember(actions, mode) { if (bot == null) stepRuns(actions, mode) else emptyMap() }
+    val runs = remember(actions, mode, work?.list) {
+        if (bot == null) stepRuns(actions, mode).filterValues { run -> run.none { m -> m.action?.let { work?.list?.live(it.callId) } != null } }
+        else emptyMap()
+    }
     val visible = remember(actions, runs, unfolded) {
         val hidden = runs.filterKeys { it !in unfolded }.values.flatMap { it.drop(1) }.mapTo(hashSetOf()) { it.id }
         if (hidden.isEmpty()) actions else actions.filterNot { it.id in hidden }
@@ -291,6 +299,7 @@ fun ConversationScreen(
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
+        work?.finished?.forEach { add(Item.Completed(it)) }
         drawn.cards.forEach { add(Item.CardItem(it)) }
         there?.let { add(Item.There(it)) }
         if (writing) add(Item.Status)
@@ -489,9 +498,7 @@ fun ConversationScreen(
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = if (bot == null) 24.dp else 22.dp
-    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
-    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
-    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+
     val front = inFront() && !model.reconnecting
     val offered = model.engine.code.controls.collectAsState().value.features
     LaunchedEffect(model, offered) {
@@ -666,6 +673,7 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
+                            is Item.Completed -> if (work != null) TaskLink(work, work, item.row)
                             Item.New -> NewLine()
                             is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
@@ -930,8 +938,11 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var foldering by remember(session.id) { mutableStateOf(false) }
     if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
+    var requestedFile by remember(session.id) { mutableStateOf<String?>(null) }
+    val request = model.turnInfo.request?.takeIf { it.at != model.requestedPanel?.at && it.what in setOf("terminal", "file", "page", "changes", "tasks") }
+    val boardHere = LocalWork.current
     if (sessions != null) key(session.id) {
-        SessionActionPanel(session, sessions, action, onArchived) { action = null }
+        SessionActionPanel(session, sessions, action, onArchived, requestedFile) { action = null; requestedFile = null }
         val board = LocalWork.current
         model.page?.let { page ->
             when (page) {
@@ -960,6 +971,24 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) session.untitled else "Session", MossType.name, c.text, Modifier.testTag("session-title"))
             NameText(if (privateChat) "Private chat" else if (side) "Side chat" else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
+        }
+        if (request != null && sessions != null) RoundButton(MossIcon.Panel.vector, "Review " + request.what) {
+            when (request.what) {
+                "file" -> {
+                    requestedFile = request.path?.removePrefix(session.root.orEmpty().trimEnd('/') + "/")?.takeIf { path ->
+                        path.isNotBlank() && path.split('/').all { runCatching { childPath("", it) }.isSuccess }
+                    }
+                    action = CodeAction.Files
+                }
+                "changes" -> action = CodeAction.Changes
+                "tasks" -> boardHere?.open()
+                "terminal" -> if (model.terminalOffered) {
+                    model.terminal = null
+                    model.page = CodePage.Terminal
+                }
+                "page" -> model.page = CodePage.Browser
+            }
+            model.requestedPanel = request
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
         Box {

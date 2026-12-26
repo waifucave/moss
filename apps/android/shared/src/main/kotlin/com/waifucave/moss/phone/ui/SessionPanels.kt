@@ -29,7 +29,7 @@ import java.io.RandomAccessFile
 internal enum class CodeAction { Unread, Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
-internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
+internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null, close: () -> Unit) {
     if (action == null) return
     if (action == CodeAction.FinishProject) {
         if (row.isProjectLead) FinishProjectDialog(row, sessions, close)
@@ -62,14 +62,14 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text("Save") } })
         action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
-        else -> ReadPanel(row.id, sessions, action, close)
+        else -> ReadPanel(row.id, sessions, action, initialPath, close)
     }
 }
 
 @Composable
-private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, close: () -> Unit) {
-    var path by remember { mutableStateOf("") }
-    var file by remember { mutableStateOf(false) }
+private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, close: () -> Unit) {
+    var path by remember { mutableStateOf(initialPath.orEmpty()) }
+    var file by remember { mutableStateOf(initialPath != null) }
     var patch by remember { mutableStateOf<FileChange?>(null) }
     var base by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<String?>(null) }
@@ -100,7 +100,13 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
             val shown = patch
             when {
                 action == CodeAction.Files -> key(path, file) {
-                    if (file) FilePreview(id, path, sessions)
+                    if (file) {
+                        val tabs = sessions.recentFiles(id)
+                        if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            tabs.forEach { tab -> FilterChip(path == tab, { path = tab }, { Text(tab.substringAfterLast('/')) }) }
+                        }
+                        FilePreview(id, path, sessions)
+                    }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)

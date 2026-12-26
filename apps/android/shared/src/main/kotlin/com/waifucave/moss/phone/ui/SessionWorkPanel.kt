@@ -26,6 +26,7 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
 internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
     var jump by mutableStateOf<Long?>(null)
+    var finished by mutableStateOf(emptyList<WorkRow>())
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
     var busy by mutableStateOf(false)
@@ -35,7 +36,14 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     suspend fun refresh() {
         val n = ++reading
         val got = workReply { client.work(id) }
-        if (reading == n) list = got
+        if (reading == n) {
+            val wasRunning = list?.tasks?.filter { it.running }?.map { it.id }.orEmpty()
+            if (got != null) {
+                val completed = got.tasks.filter { it.id in wasRunning && !it.running }
+                finished = (completed + finished).distinctBy { it.id }.filter { ended -> got.tasks.any { it.id == ended.id && !it.running } }.take(8)
+            }
+            list = got
+        }
     }
     fun change(action: suspend () -> Unit) {
         if (busy) return

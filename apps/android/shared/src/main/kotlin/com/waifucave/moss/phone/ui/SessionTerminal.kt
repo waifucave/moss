@@ -77,8 +77,9 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
             SheetRow("Terminal ${n + 1}", if (all[tab]?.ended == true) "Ended" else row.computer, false, "own-terminal") { model.terminal = tab }
         }
         CodeRead(id, { code.turnInfo(id) }) { details ->
-            details.tabs.forEach { tab ->
-                SheetRow(tab.title, if (tab.away) "Offline" else if (tab.running) "Running" else "Ended", false,
+            val highlighted = model.requestedPanel?.takeIf { it.what == "terminal" }?.tab
+            details.tabs.sortedByDescending { it.id == highlighted }.forEach { tab ->
+                SheetRow(if (tab.id == highlighted) "For review · " + tab.title else tab.title, if (tab.away) "Offline" else if (tab.running) "Running" else "Ended", false,
                     "join-terminal", enabled = !op.busy && !tab.away) {
                     op.run("Couldn’t join that terminal.") { code.joinTerminal(id, tab.id); model.terminal = tab.id }
                 }
