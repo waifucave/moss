@@ -1,7 +1,7 @@
 // Who works with the whole screen here now (approvals/screen-use.ts): when the apps hear that it was taken and let go.
 import { describe, expect, test } from "bun:test";
-import { ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
-import { AsideQuestion, asideAnswer, ScreenUseList } from "../../src/approvals/screen-use";
+import { BOT_FACE_COLORS, ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
+import { AsideQuestion, asideAnswer, ScreenUseList, StoppedNotice, whoOnScreen } from "../../src/approvals/screen-use";
 
 const ALPHA: Omit<ScreenUse, "since"> = { session: "alpha:main", kind: "bots", bot: "alpha", name: "Alpha" };
 const CODE: Omit<ScreenUse, "since"> = { session: "s_code", kind: "sessions", name: "The invitation" };
@@ -67,6 +67,28 @@ describe("who works with the screen", () => {
     await w.use.used("s_code", CODE);
     w.turn(false);
     expect(w.told.at(-1)).toEqual({ list: [{ ...CODE, since: 1 }], small: false });
+  });
+});
+
+describe("the sign that names who works with the screen", () => {
+  test("a coding session is MOSS, in blue", () => { expect(whoOnScreen()).toEqual({ name: "MOSS", color: "#1767D2" }); });
+
+  test("a bot is named in its own colour: the one it was given, one the person picked, and the one its name gives", () => {
+    expect(whoOnScreen({ name: "Maple", face: { color: "ember" } })).toEqual({ name: "Maple", color: "#D15F0C" });
+    expect(whoOnScreen({ name: "Fig", face: { color: "#33aa77" } })).toEqual({ name: "Fig", color: "#33aa77" });
+    expect(whoOnScreen({ name: "Alpha" }).color).toMatch(/^#[0-9A-F]{6}$/);
+  });
+
+  test("a black bot is white in dark", () => { expect(whoOnScreen({ name: "Juniper", face: { color: "ink" } })).toEqual({ name: "Juniper", color: "#141414", darkColor: "#FAFAFA" }); });
+
+  test("every colour a bot can have by name has its own", () => {
+    const all = BOT_FACE_COLORS.map((color) => whoOnScreen({ name: "Alpha", face: { color } }).color);
+    expect(new Set(all).size).toBe(BOT_FACE_COLORS.length);
+  });
+
+  test("the person's Stop on it is read as OpenSky says it", () => {
+    expect(StoppedNotice.safeParse({ version: 1, kind: "stopped", session: "s_code" }).success).toBe(true);
+    expect(StoppedNotice.safeParse({ version: 1, kind: "stopped" }).success).toBe(false);
   });
 });
 
