@@ -1,8 +1,9 @@
 // The generated usage store and rewind points belong only to this probe. They never enter either app.
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { UsageDb } from "../../packages/core/src/usage/db";
-import { FolderPoints } from "../../packages/core/src/sessions/work/points";
+import { FolderPoints, pointsDir } from "../../packages/core/src/sessions/work/points";
 import { millis, report, time } from "./meter";
 
 export async function profile(root: string) {
@@ -49,5 +50,17 @@ export async function profile(root: string) {
       const kept = await points.list("measure", folder);
       if (kept?.length !== i + 1) throw new Error("missing rewind point");
     }
+    // Check the snapshot itself against the repo, independently of rewind's own comparison.
+    const dir = pointsDir(home, "measure");
+    const saved = JSON.parse(readFileSync(join(dir, "points.json"), "utf8")) as { tree: string }[];
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8", env: {
+      PATH: process.env.PATH, HOME: userHome, GIT_OBJECT_DIRECTORY: join(dir, "objects"),
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: join(folder, ".git", "objects"),
+    } });
+    for (const [i, p] of saved.entries()) {
+      if (git("diff-tree", "-r", "--name-only", "HEAD", p.tree).trim() !== "part-0/page-0.txt" ||
+          git("show", p.tree + ":part-0/page-0.txt") !== (i === 2 ? "Another version\n" : old)) throw new Error("wrong snapshot");
+    }
+    report("snapshots", { verified: saved.length, unchangedTree: saved[0]!.tree === saved[1]!.tree });
   } finally { writeFileSync(file, old); }
 }

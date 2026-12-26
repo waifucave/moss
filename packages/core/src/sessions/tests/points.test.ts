@@ -35,6 +35,27 @@ function setup(repo = true, keepMs?: number, room?: PointsRoom) {
   return { dir, write, read, points, back, userHome, takes };
 }
 
+test("a point in a linked worktree keeps literal names, additions and deletions without changing either index", async () => {
+  const s = setup();
+  const tree = join(s.userHome, "linked");
+  git(s.dir, "worktree", "add", "-q", "-b", "other", tree);
+  const file = join(tree, "a [1].txt");
+  writeFileSync(file, "first");
+  rmSync(join(tree, "a.txt"));
+  const before = git(tree, "write-tree");
+  await s.points.keep("s_1", tree, "One change");
+  const [point] = (await s.points.list("s_1", tree))!;
+  writeFileSync(file, "second");
+  writeFileSync(join(tree, "a.txt"), "back");
+  const look = await s.points.look("s_1", tree, point!.id);
+  expect(look.total).toBe(2);
+  await s.points.back("s_1", tree, point!.id, look.now);
+  expect(readFileSync(file, "utf8")).toBe("first");
+  expect(existsSync(join(tree, "a.txt"))).toBe(false);
+  expect([git(tree, "write-tree"), git(s.dir, "write-tree")]).toEqual([before, before]);
+  expect(s.read("a.txt")).toBe("one\ntwo\n");
+});
+
 test("the files go back to before a message: changed ones, new ones and removed ones; what git ignores and git's own state stay", async () => {
   const s = setup();
   s.write("draft.txt", "not committed");

@@ -21,8 +21,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { SessionPoint, SessionPointLook } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { writeJsonAtomic } from "../atomic-file";
-import { personGit } from "./git";
-import { repoOf, type Repo } from "./repo";
+import { personGit, readGit } from "./git";
 
 const POINTS_MAX = 50;
 const FILES_MAX = 500;
@@ -208,24 +207,26 @@ export class FolderPoints {
   }
 
   /** The folder's repository; one over the whole home (someone's settings) isn't this folder's. */
-  async #repo(folder: string): Promise<Repo | undefined> {
-    const repo = await repoOf(folder);
-    if (repo === undefined) return undefined;
-    const [top, home] = [resolve(repo.top), resolve(this.deps.userHome)];
-    return top === home || home.startsWith(top + sep) ? undefined : repo;
+  async #repo(folder: string): Promise<{ top: string; gitDir: string; common: string } | undefined> {
+    // A snapshot needs the work tree, its index and the common object store, never
+    // the branches and remotes. One Git invocation also handles linked worktrees.
+    const where = await readGit(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]);
+    if (!where || where.cut) return undefined;
+    const [top, gitDir, common, extra] = where.out.trimEnd().split(/\r?\n/);
+    if (!top || !gitDir || !common || extra !== undefined) return undefined;
+    const home = resolve(this.deps.userHome), at = resolve(top);
+    return at === home || home.startsWith(at + sep) ? undefined : { top, gitDir, common };
   }
 
   async #place(session: string, folder: string): Promise<Place | undefined> {
     const repo = await this.#repo(folder);
     if (repo === undefined) return undefined;
-    const common = await personGit(repo.top, [...SAFE, "rev-parse", "--path-format=absolute", "--git-common-dir"], LOOK_MS);
-    if (!common.ok) return undefined;
     const dir = pointsDir(this.deps.home, session);
     await mkdir(join(dir, "objects"), { recursive: true, mode: 0o700 });
     const index = join(dir, "index");
     // The person's own index knows which files are as they were: with a copy of it only the others are read.
     await copyFile(join(repo.gitDir, "index"), index, constants.COPYFILE_EXCL).catch(() => { /* there already, or a repository with nothing in it yet */ });
-    return { top: repo.top, dir, own: join(repo.gitDir, "index"), env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(common.out.trim(), "objects") } };
+    return { top: repo.top, dir, own: join(repo.gitDir, "index"), env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(repo.common, "objects") } };
   }
 
   async #git(place: Place, args: string[], ms: number, more: { env?: Record<string, string>; input?: string; /** All it says is needed: refused where it says more than is read. */ whole?: true } = {}): Promise<string> {
@@ -250,7 +251,15 @@ export class FolderPoints {
     if (now.length > 0) {
       left = await tooLarge(place.top, now, this.#room, async () => new Set(await changed({ ...place.env, GIT_INDEX_FILE: place.own })));
       if (left.length > LEFT_MAX) throw refuse("Too much in the folder is new to be kept.");
-      await this.#git(place, ["add", "-A", ...(left.length === 0 ? ["--", "."] : ["--pathspec-from-file=-", "--pathspec-file-nul"])], rest(), left.length === 0 ? {} : { input: [".", ...left.map((f) => `:(exclude,literal)${f.path}`)].join("\0") });
+      // ls-files has already checked the whole index, including deletions. For a small
+      // change, give add those literal names instead of walking the entire tree again.
+      // Keep the whole-tree form for exclusions, nested repositories and non-UTF8 names.
+      const named = left.length === 0 && now.length <= 64 && now.every(p => !p.endsWith("/") && !p.includes("\ufffd"));
+      if (named) {
+        await this.#git(place, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], rest(), { input: now.map(p => `:(literal)${p}`).join("\0") });
+      } else {
+        await this.#git(place, ["add", "-A", ...(left.length === 0 ? ["--", "."] : ["--pathspec-from-file=-", "--pathspec-file-nul"])], rest(), left.length === 0 ? {} : { input: [".", ...left.map((f) => `:(exclude,literal)${f.path}`)].join("\0") });
+      }
     }
     return { tree: (await this.#git(place, ["write-tree"], rest())).trim(), left };
   }
