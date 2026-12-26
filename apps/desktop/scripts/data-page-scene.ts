@@ -12,12 +12,13 @@ const records = Array.from({ length: 10_000 }, (_, i) => [titles[i % titles.leng
 const total = (rows: typeof records) => rows.reduce((n, row) => n + Number(row[1]), 0);
 const format = (n: number) => n.toLocaleString("en-US");
 const load = { calls: [{ tool: "Glossary", input: { load: "whiteboard" } }], pace: 0 };
-export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, computer }: {
+export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, computer, history }: {
   cdp: Cdp; turns: Turn[]; shop: string; computer: string;
   press(what: string, selector: string, text?: string): Promise<void>;
   shoot(name: string, ready?: () => Promise<unknown>): Promise<void>;
   doc(selector: string): Promise<{ session: string } | undefined>;
   ask(words: string, turn: number): Promise<void>;
+  history(): Promise<{ type: string; name?: string; callId?: string; isError?: boolean }[]>;
 }) {
   const flow = "draw this flow", question = "how many per title?";
   writeFileSync(join(shop, "loans.csv"), [["Title", "Copies", title, "Year"], ...records].map(row => row.join(",")).join("\n") + "\n");
@@ -54,6 +55,13 @@ export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, 
   };
   const button = (label: string) => click(`button[aria-label="${label}"]`);
   const check = async (js: string, message: string) => { if (!await read<boolean>(js)) throw new Error(message); };
+  const called = async (tool: string) => {
+    const events = await history();
+    const call = events.find(e => e.type === "tool_call" && e.name?.includes(tool));
+    const result = call && events.find(e => e.type === "tool_result" && e.callId === call.callId);
+    if (!result || result.isError) throw new Error(tool + (result ? " returned an error" : " did not return a result"));
+    console.log("Session tool completed", tool);
+  };
   const choose = async (label: string, value: string) => {
     await read(`(() => { const el = document.querySelector('select[aria-label="${label}"]'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   };
@@ -63,6 +71,7 @@ export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, 
   for (let i = 0; i < 32 && await read<boolean>("!!document.querySelector('.wb .moss-quiet__dot')"); i++) await button("Undo");
   await check("!document.querySelector('[data-object]')", "The flow needs an empty board");
   await ask(flow + " on the whiteboard, from Book returns to Front desk to Shelves", 2);
+  await called("WhiteboardEdit");
   await until('.wb-plane [aria-label="Front desk"]');
   await check("document.querySelectorAll('[data-object]').length === 5", "The flow needs three objects and two arrows");
   await click('[data-object][aria-label="Front desk"]');
@@ -94,6 +103,8 @@ export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, 
   await shoot("data-empty-wide", report);
   await press("Split", "[data-panel-expand]");
   await ask("Of all the copies in loans.csv, " + question, 3);
+  await called("DataPageRead");
+  await called("DataPageEdit");
   await until(".dp-chart svg rect");
   const figures = async (rows: typeof records) => {
     const got = await read<string[]>("Array.from(document.querySelectorAll('.dp-report dd'), el => el.textContent)");

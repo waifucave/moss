@@ -294,7 +294,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
 
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
   if (ONLY.includes("whiteboard")) await scene("whiteboard", 180_000, async () => (await import("./whiteboard-scene")).whiteboardScene({ cdp, press, doc, shoot }));
-  if (ONLY.includes("data-page")) await scene("data-page", 240_000, async () => (await import("./data-page-scene")).dataPageScene({ cdp, press, doc, shoot, turns, shop, computer, ask: async (words, n) => { await send(work, words); await ended(work, n); await end(); } }));
+  if (ONLY.includes("data-page")) await scene("data-page", 240_000, async () => (await import("./data-page-scene")).dataPageScene({
+    cdp, press, doc, shoot, turns, shop, computer, ask: async (words, n) => { await send(work, words); await ended(work, n); await end(); },
+    history: async () => (await rpc.request<{ events: { type: string; name?: string; callId?: string; isError?: boolean }[] }>("session.history", { id: work, limit: 500 })).events,
+  }));
   await scene("panel-start", 90_000, async () => { await press("the panel", panel); await sleep(1_200); await shoot("panel-start", end); });
   await scene("panel-browser", 90_000, async () => { await press("Browser", "[data-panel-option*=browser]"); await sleep(1_500); await shoot("panel-browser", end); });
   await scene("panel-tasks", 90_000, async () => {
