@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import { listedWords } from "../client/listed-words";
 import { SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import { S } from "../client/strings";
 import { VALUES } from "../gallery/fixtures";
@@ -33,4 +34,12 @@ test("the open page and its search follow the language in both directions", () =
 test("a partial pack leaves missing words in English", () => {
   setWindowStrings({ lang: "pt-BR", strings: { "moss.settings.title": "Configurações" } });
   expect([S.title, S.close, S.codingNoteCount(2)]).toEqual(["Configurações", "Close settings", "2 notes"]);
+});
+
+test("settings translate built-in labels without translating a model, a typed value or a plugin field", () => {
+  setWindowStrings(ja);
+  const entry = { id: "model.default", section: "models", title: "Default model", kind: "choice", choices: [{ value: "my-model", title: "Save" }], change: "yes", value: "Save" };
+  const row = listedWords(entry);
+  expect([row.title, row.value, row.choices?.[0]?.title]).toEqual(["既定のモデル", "Save", "Save"]);
+  expect(listedWords({ ...entry, id: "plugin:sample.model" }).title).toBe("Default model");
 });

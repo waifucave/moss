@@ -443,6 +443,7 @@
     "moss.bots.menu.settings": "設定…",
     "moss.bots.menu.quit": "{app}を終了",
     "moss.bots.menu.bot": "{bot}のメニュー",
-    "moss.bots.menu.botSettings": "{bot}の設定"
+    "moss.bots.menu.botSettings": "{bot}の設定",
+    "moss.bots.pluginAddress": "リンク（https://… または npm:name）"
   }
 }

@@ -444,6 +444,7 @@
     "moss.bots.menu.settings": "Settings…",
     "moss.bots.menu.quit": "Quit {app}",
     "moss.bots.menu.bot": "{bot}'s menu",
-    "moss.bots.menu.botSettings": "{bot}'s settings"
+    "moss.bots.menu.botSettings": "{bot}'s settings",
+    "moss.bots.pluginAddress": "A link (https://… or npm:name)"
   }
 }

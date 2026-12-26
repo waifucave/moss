@@ -61,7 +61,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <h2>{windowText("moss.bots.addAPlugin")}</h2>
           <p className="muted">{windowText("moss.bots.toolsModelsVoicesOrSomethingThatShows")}</p>
           <div className="add__row">
-            <input type="url" placeholder="A link (https://… or npm:name)" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label={windowText("moss.bots.aPluginSLink")} spellCheck={false} />
+            <input type="url" placeholder={windowText("moss.bots.pluginAddress")} value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label={windowText("moss.bots.aPluginSLink")} spellCheck={false} />
             <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>{windowText("moss.bots.add")}</button>
             <button type="button" className="text-button" onClick={() => void add({ folder: true })}>{windowText("moss.bots.fromAFolder")}</button>
             <button type="button" className="text-button" onClick={() => void add({ file: true })}>{windowText("moss.bots.fromAFile")}</button>

@@ -1,3 +1,4 @@
+import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
@@ -160,7 +161,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     const connected = r.state === "signed-in";
     return {
       id: `${r.pluginId}#${r.index}`, name: r.name, method: r.method, connected,
-      status: r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in"),
+      status: r.account ?? (r.method === "api-key" ? S.keysSaved : S.keysSignedIn),
       ...(r.method === "core" && !connected ? { byAccount: { signedIn: r.account !== undefined, waiting: r.state === "refreshing", ...(r.reason !== undefined ? { why: r.reason } : {}) } } : {}),
       lines: r.method === "core" ? <TodayLine text={connected ? todayLine(plans.find((p) => r.pluginId.endsWith(`/model-${p.source}`) && p.window === "other@1440"), Date.now()) : undefined} /> : <KeyLines row={r} onChanged={load} />,
     };
@@ -524,11 +525,11 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);
   useEffect(() => { void readTools().catch(() => undefined); }, [readTools, section]);
   const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, {
-    environments, changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
+    environments: environments.map(listedEnvironment), changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
     // MOSS opens a sign-in's page itself, right after the press.
     signIn: async (id, index) => { const r = await bridge().signIn(id, index); if ("ok" in r) throw new Error(r.why); return r.state === "signed-in" ? undefined : S.setUpFinish; },
     signOut: async (id, index) => { if (!(await bridge().signOut(id, index))) throw new Error(""); return S.cardNote; },
-  })), [call, environments, reload]);
+  })), [call, environments, reload, windowLanguage()]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && toolsView(raw, nameOf);
   return { call, door, plugins, tools, oneAtATime: points, reload };
@@ -631,7 +632,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method={r.method}>
       <span className="ma2-key__who">
         <span>{r.name}</span>
-        <span className={`chip${signedIn ? " chip--on" : " chip--paused"}`}>{signedIn ? (r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in")) : r.method === "api-key" ? windowText("moss.bots.noKey") : windowText("moss.bots.signedOut")}</span>
+        <span className={`chip${signedIn ? " chip--on" : " chip--paused"}`}>{signedIn ? (r.account ?? (r.method === "api-key" ? S.keysSaved : S.keysSignedIn)) : r.method === "api-key" ? windowText("moss.bots.noKey") : windowText("moss.bots.signedOut")}</span>
       </span>
       <span className="ma2-key__do">
         {askKey ? (

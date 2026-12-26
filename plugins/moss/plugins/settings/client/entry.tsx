@@ -1,3 +1,4 @@
+import { listedEnvironment } from "./listed-words";
 import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
@@ -372,8 +373,9 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       .finally(() => { for (const done of listRead.current.splice(0)) done(); })
       .then((r) => {
         if (!live) return;
-        setEnvironments((r.computers ?? []).map((c) => ({ ...c, entries: c.entries ?? [] })));
-        const mine = (r.computers ?? []).find((c) => c.self);
+        const listed = (r.computers ?? []).map(c => listedEnvironment({ ...c, entries: c.entries ?? [] }));
+        setEnvironments(listed);
+        const mine = listed.find(c => c.self);
         setWaitingForList(false);
         setPhoneAlerts(mine && { computer: mine.computer, rows: mine.entries?.flatMap(e =>
           e.id.startsWith("push.") && !e.id.startsWith("push.bot.") && e.change === "yes" && typeof e.value === "boolean"
