@@ -1,7 +1,7 @@
 // The window that goes small while an agent works with the screen the person sits at (packages/app-release/src/small-window.ts), on the real path: a coding
 // session's js takes a picture of the whole screen through OpenSky, the engine says who has the screen, and MOSS Code's window, which shows that session, is
 // measured before, meanwhile and after. On a runner of Linux or Windows: on a Mac a picture of the screen needs the person's own permission, which none has.
-import { callTurn, clickTree, fail, pluginsListing, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, pluginsListing, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
@@ -11,7 +11,8 @@ const ROW = "opensky:foreground", SWITCH = "computer.smallWindow";
 /** One look at the screen, and then the turn's own work for a while. */
 const lookFor = (ms: number) => `await cua.screen.getScreenshot({ emit: false }); await new Promise((r) => setTimeout(r, ${ms})); nodeRepl.write("LOOKED");`;
 
-export async function smallWindowStep(ctx: ExampleCtx): Promise<string> {
+/** `first`: the run's own coding session, whose tab is in front again afterwards, as the rows that follow expect. */
+export async function smallWindowStep(ctx: ExampleCtx, first: string): Promise<string> {
   if (process.platform === "darwin" || process.env.CI !== "true") return "not run: a picture of the whole screen is taken only on a runner of Linux or Windows";
   try { await until("a plugin to list js (tool.permissions)", scaled(20_000), async () => ((await pluginsListing(ctx, "js").catch(() => [])).length > 0 ? true : undefined)); } catch { return "not run: no OpenSky plugin lists js in this run"; }
   const session = (await ensureCodingSession(ctx)) ?? fail("this run could not start a coding session");
@@ -66,5 +67,6 @@ export async function smallWindowStep(ctx: ExampleCtx): Promise<string> {
   } finally {
     await set(SWITCH, true).catch(() => undefined);
     await set(ROW, "ask").catch(() => undefined);
+    await toSessionTab(ctx, first).catch(() => undefined);
   }
 }

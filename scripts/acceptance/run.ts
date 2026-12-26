@@ -7219,7 +7219,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // OpenSky's question app by app, answered each way.
     [APP_ACCESS_STEP, () => appAccessStep(ctx, session, bot)],
     // The window that shows a session goes small while its agent works with the whole screen.
-    [SMALL_WINDOW_STEP, () => smallWindowStep(ctx)],
+    [SMALL_WINDOW_STEP, () => smallWindowStep(ctx, session)],
     // The Browser panel's device menu in a code session's window, the page read from itself and from the fixture's server.
     [DEVICE_STEP, () => (browserFixture !== undefined ? browserDeviceStep(ctx, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // A plugin copied into the plugins folder by hand, a bare skill folder and a bare agent file (checklist 3.1, 1.32).
