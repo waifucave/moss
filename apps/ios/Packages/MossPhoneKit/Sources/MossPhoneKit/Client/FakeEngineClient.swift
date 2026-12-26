@@ -364,12 +364,16 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
-            if replyPage == "provider-words" {
-                var failure = ChatMessage(id: "s_alpha#4", role: .note, text: "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.", at: SampleData.ago(10))
-                failure.shortenChat = true
+            if replyPage == "provider-words" || replyPage == "provider-words-long" {
+                let long = replyPage == "provider-words-long"
+                let text = long ? "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call."
+                    : "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
+                var failure = ChatMessage.turnError(id: "s_alpha#4", text: text, at: SampleData.ago(10))
+                if !long { failure.failureDetails = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." }
+                failure.shortenChat = !long
                 conversations["s_alpha"] = [
                     ChatMessage(id: "s_alpha#1", role: .user, text: "Check the receipts for April.", at: SampleData.ago(90)),
-                    ChatMessage(id: "s_alpha#2", role: .note, text: "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.", at: SampleData.ago(80)),
+                    ChatMessage(id: "s_alpha#2", role: .bot, text: "I found six receipts in the April folder.", at: SampleData.ago(80)),
                     ChatMessage(id: "s_alpha#3", role: .user, text: "Which ones are still missing?", at: SampleData.ago(20)),
                     failure,
                 ]
@@ -1344,7 +1348,7 @@ public actor FakeEngineClient: EngineClient {
         switch act {
         case .takeBack(let seq): return try leaves(seq, .takenBack).text
         case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
-        case .compact: return nil
+        case .compact, .resend: return nil
         case .folder(let path, let on):
             if let refusal { throw EnvironmentRefused(words: refusal) }
             addedFolders[session, default: []].removeAll { $0 == path }
@@ -1735,7 +1739,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
+        let m = ChatMessage.interrupted(id: "stop-\(stopped.count)", at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))

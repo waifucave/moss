@@ -206,9 +206,11 @@ enum Records {
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text): return m(.note, text)
-        case .turnError(let text, let shorten):
-            var note = ChatMessage(id: i.id, role: .note, text: text, at: i.at)
+        case .turnError(let text, let shorten, let retry, let details):
+            var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
             note.shortenChat = shorten
+            note.retryTurn = retry
+            note.failureDetails = details
             return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
@@ -216,7 +218,7 @@ enum Records {
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
             // Ended by the person's Stop: the "Interrupted" note.
-            return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
+            return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })

@@ -547,7 +547,7 @@ pub enum ItemKind {
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String, shorten: bool },
+    TurnError { text: String, shorten: bool, retry: bool, details: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -1281,6 +1281,8 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "agent_error" => ItemKind::TurnError {
             text: text(v, "message", 2000).unwrap_or_default(),
             shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
+            retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),
+            details: if matches!(raw_str(v, "code"), Some("malformed_request" | "history_still_invalid")) { text(v, "detail", 300) } else { None },
         },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },

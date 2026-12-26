@@ -25,7 +25,9 @@ import org.junit.Test
 class DeliveryMappingTest {
     @Test fun onlyAHistoryFailureOffersShortening() {
         for (shorten in listOf(true, false)) {
-            val m = message(item(5, ItemKind.TurnError("Chat", shorten)))!!
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null)))!!
+            assertTrue(m.turnError)
+            assertEquals(!shorten, m.retryTurn)
             assertEquals(MessageRole.note, m.role)
             assertEquals(shorten, m.shortenChat)
         }
@@ -117,6 +119,7 @@ class DeliveryMappingTest {
     }
 
     @Test fun anAbortedTurnIsInterruptedAndAnotherEndIsNothing() {
+        assertNull(Typed.message(item(3, ItemKind.TurnEnded("aborted")), true) { null })
         val m = message(item(4, ItemKind.TurnEnded("aborted")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Interrupted", m.text)

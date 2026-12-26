@@ -154,8 +154,9 @@ object Typed {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
-            is ItemKind.TurnError -> note(k.text)?.copy(shortenChat = k.shorten)
-            is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
+            is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text.ifBlank { "Something went wrong." }, i.at,
+                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details)
+            is ItemKind.TurnEnded -> if (k.reason == "aborted" && !bot) note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
             // A coding agent the bot started is up: its session's block.

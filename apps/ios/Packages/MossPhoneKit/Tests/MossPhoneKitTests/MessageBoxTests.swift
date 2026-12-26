@@ -4,6 +4,30 @@ import XCTest
 /// A coding session's message box on the phone: the commands of a typed `/`, the messages that wait, the side chat, and the hints.
 @MainActor
 final class MessageBoxTests: XCTestCase {
+    func testOneFailureAtTheEndOfABotChatAndNoInterruptedLine() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)
+        let a = ChatMessage.turnError(id: "one", text: "First", at: 1)
+        var b = ChatMessage.turnError(id: "two", text: "Second", at: 2)
+        b.retryTurn = true
+        await client.setConversation("s_alpha", [a, b])
+        await m.load()
+        XCTAssertEqual(m.messages.map(\.text), ["Second"])
+        await m.retryTurn(after: b.id)
+        let acts = await client.acts
+        XCTAssertEqual(acts, [.resend])
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 3)))
+        m.apply(.message(subject: "s_alpha", .interrupted(id: "stop", at: 4)))
+        XCTAssertEqual(m.messages.map(\.text), ["Hi"])
+        m.apply(.message(subject: "s_alpha", a))
+        XCTAssertEqual(m.messages.filter(\.error).map(\.text), ["First"])
+        m.apply(.replyBubble(subject: "s_alpha", text: "Here", first: true, answers: nil))
+        XCTAssertFalse(m.messages.contains(where: \.error))
+        let code = await model("c3", client)
+        code.apply(.message(subject: "c3", .interrupted(id: "stop", at: 4)))
+        XCTAssertEqual(code.messages.last?.text, "Interrupted")
+    }
+
     func testShortenDoesNotResendOrReplaceTheDraft() async {
         let client = FakeEngineClient(scenario: .quiet)
         var note = ChatMessage(id: "c3#1", role: .note, text: "Chat", at: 1)

@@ -56,7 +56,8 @@ class ConversationModel(
         // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block, and of a message that was
         // taken back its outline.
         val bot = source is Source.OfBot
-        kept.filter { it.id !in above && !(bot && it.forBot) && (bot || !it.takenBack) }
+        val last = if (bot) kept.indexOfLast { !it.forBot && (it.turnError || it.role == MessageRole.user || it.role == MessageRole.bot) } else -1
+        kept.filterIndexed { i, m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) && (!bot || !m.turnError || last == i) }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
@@ -231,6 +232,20 @@ class ConversationModel(
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     var shortenedAfter by mutableStateOf<String?>(null)
         private set
+    var retriedAfter by mutableStateOf<String?>(null)
+        private set
+    suspend fun retryTurn(after: String) {
+        val last = messages.lastOrNull() ?: return
+        if (!canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
+        pressInFlight = true
+        try {
+            client.act(sessionID, BoxAct.Resend)
+            retriedAfter = after
+            errorText = null
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            errorText = "MOSS couldn't send that again. Check the chat before continuing."
+        } finally { pressInFlight = false }
+    }
     suspend fun shortenChat(after: String) {
         val last = messages.lastOrNull() ?: return
         if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return

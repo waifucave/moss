@@ -89,7 +89,7 @@ public struct ConversationScreen: View {
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
         if writing {
             place.after = 1
-            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.role, before: .bot)
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
@@ -102,7 +102,7 @@ public struct ConversationScreen: View {
             if i == messages.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].role, before: m.role) }
+            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].stands, before: m.stands) }
         }
         return out
     }
@@ -209,20 +209,11 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
-                    if let last = messages.last, last.shortenChat, !model.isRunning, !model.gone {
-                        if model.shortenedAfter == last.id {
-                            Text("Chat shortened. Send a message to continue.").font(.footnote).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        } else {
-                            Button("Shorten chat") { Task { await model.shortenChat(after: last.id) } }
-                                .buttonStyle(.bordered).tint(.primary).disabled(!model.canPress)
-                                .frame(maxWidth: .infinity, alignment: .center).accessibilityIdentifier("shorten-chat")
-                        }
-                    }
+
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
                         HStack { answering(q); Spacer(minLength: 0) }
-                            .padding(.top, ChatRhythm.extra(after: messages.last?.role, before: .bot))
+                            .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
                     if let topBot {
@@ -249,7 +240,7 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, ChatRhythm.extra(after: messages.last?.role, before: .bot))
+                        .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).

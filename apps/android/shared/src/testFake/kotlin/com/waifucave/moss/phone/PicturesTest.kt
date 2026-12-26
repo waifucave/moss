@@ -94,6 +94,7 @@ private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenar
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     moss("provider-words", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+    moss("provider-words-long", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
@@ -602,13 +603,17 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
-                            if (picture.name == "moss-provider-words") {
+                            if (picture.name.startsWith("moss-provider-words")) {
+                                val long = picture.name.endsWith("-long")
+                                val text = if (long) "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call."
+                                    else "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
                                 val now = com.waifucave.moss.phone.client.SampleData.now
                                 fake.setConversation("s_alpha", listOf(
                                     ChatMessage("s_alpha#1", MessageRole.user, "Check the receipts for April.", now - 90000),
-                                    ChatMessage("s_alpha#2", MessageRole.note, "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.", now - 80000),
+                                    ChatMessage("s_alpha#2", MessageRole.bot, "I found six receipts in the April folder.", now - 80000),
                                     ChatMessage("s_alpha#3", MessageRole.user, "Which ones are still missing?", now - 20000),
-                                    ChatMessage("s_alpha#4", MessageRole.note, "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.", now - 10000, shortenChat = true)))
+                                    ChatMessage("s_alpha#4", MessageRole.note, text, now - 10000, shortenChat = !long, turnError = true,
+                                        failureDetails = if (long) null else "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true.")))
                             }
                             if (listOf("chat-", "kind-", "place-", "library").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
@@ -700,6 +705,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        if (picture.name.startsWith("moss-provider-words")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("turn-error").fetchSemanticsNodes().isNotEmpty() }
+            check(compose.onAllNodesWithTag("turn-error").fetchSemanticsNodes().size == 1)
+            check(compose.onAllNodesWithText("tool_result", substring = true).fetchSemanticsNodes().isEmpty())
+            check(compose.onAllNodesWithTag("shorten-chat").fetchSemanticsNodes().size == if (picture.name.endsWith("-long")) 0 else 1)
+            check(compose.onAllNodesWithTag("retry-turn").fetchSemanticsNodes().isEmpty())
+        }
         if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
             compose.runOnIdle { sampleClient.startTurn("s_alpha") }
             compose.waitForIdle()

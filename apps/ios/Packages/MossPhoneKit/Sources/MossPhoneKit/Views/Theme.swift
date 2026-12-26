@@ -57,7 +57,11 @@ public enum Theme {
     /// A file's sign and the square it stands on: the desktop's `--file-text` and `--file-bg`.
     static let fileInk = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 1) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 1) })
     static let fileGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 0.14) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 0.09) })
-    /// Buttons and marks: the text colour itself (ink on light, paper on dark).
+    /// A failed turn in a bot's chat.
+    static let errorInk = red(dark: UIColor(red: 1, green: 166 / 255, blue: 158 / 255, alpha: 1), light: UIColor(red: 176 / 255, green: 32 / 255, blue: 24 / 255, alpha: 1))
+    static let errorRim = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.6), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.5))
+    static let errorGround = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.13), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.07))
+    private static func red(dark: UIColor, light: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     static let drawerRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.08) })
     static let panel = Color(uiColor: .systemBackground)
     /// MOSS's side panel: a touch greyer than the page, so the page lies on it like a card.

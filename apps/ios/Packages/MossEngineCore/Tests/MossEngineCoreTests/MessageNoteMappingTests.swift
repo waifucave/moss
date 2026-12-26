@@ -8,10 +8,19 @@ import XCTest
 final class MessageNoteMappingTests: XCTestCase {
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
-            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten)) else { return XCTFail() }
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil)) else { return XCTFail() }
+            XCTAssertTrue(m.error)
+            XCTAssertEqual(m.retryTurn, !shorten)
             XCTAssertEqual(m.shortenChat, shorten)
             XCTAssertEqual(m.role, .note)
         }
+    }
+    func testStopIsForCodingSessionsOnly() {
+        guard case .turnAborted(let m) = item(2, .turnEnded(reason: "aborted")) else { return XCTFail() }
+        XCTAssertEqual(m.text, "Interrupted")
+        XCTAssertTrue(m.forBot)
+        XCTAssertFalse(m.error)
+        XCTAssertEqual(item(3, .turnEnded(reason: "error")), .turnEnded)
     }
     private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))

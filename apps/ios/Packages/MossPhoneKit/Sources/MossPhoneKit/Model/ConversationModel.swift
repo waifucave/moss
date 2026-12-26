@@ -208,6 +208,17 @@ public final class ConversationModel {
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     public private(set) var shortenedAfter: String?
+    public private(set) var retriedAfter: String?
+    public func retryTurn(after id: String) async {
+        guard canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.act(session: sessionID, .resend)
+            retriedAfter = id
+            errorText = nil
+        } catch { errorText = "MOSS couldn't send that again. Check the chat before continuing." }
+    }
     public func shortenChat(after id: String) async {
         guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
         pressInFlight = true
@@ -470,6 +481,7 @@ public final class ConversationModel {
             think { $0.step(text, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
+            if first, kind == .bot { held.removeAll(where: \.error) }
             if first, comingEnded { held.removeAll(where: \.coming) }
             comingEnded = false
             if let i = held.lastIndex(where: \.coming) {
@@ -536,7 +548,10 @@ public final class ConversationModel {
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
-    private func shown(_ all: [ChatMessage]) -> [ChatMessage] { kind == .bot ? all.filter { !$0.forBot } : AgentReport.named(all) }
+    private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
+        if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
+        return AgentReport.named(all)
+    }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
     private func hear(_ message: ChatMessage) {
