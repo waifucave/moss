@@ -267,7 +267,7 @@ describe("the commands the docs print", () => {
     expect(section.length).toBeGreaterThan(100);
     // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
     const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
-    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
+    expect([...usageVerbs].sort()).toEqual(["cancel", "edit", "result", "start", "status", "wait"]);
     const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
     const printed = commands.filter((c) => c.startsWith("moss task "));
     expect(printed.length).toBeGreaterThan(5);

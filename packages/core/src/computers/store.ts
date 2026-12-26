@@ -16,6 +16,8 @@ export function selfStatePath(mossHome: string): string {
 
 export class FileSelfStateStore implements SelfStateStore {
   readonly #path: string;
+  #extra: object = {};
+  #unknownLevel: unknown;
 
   constructor(path: string) {
     this.#path = path;
@@ -29,18 +31,29 @@ export class FileSelfStateStore implements SelfStateStore {
       return {};
     }
     const v = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const { name, aliases, level, ...extra } = v;
+    this.#extra = extra;
+    this.#unknownLevel = undefined;
     const out: SelfState = {};
     if (typeof v.name === "string" && COMPUTER_NAME_RE.test(v.name)) out.name = v.name;
     if (typeof v.level === "string" && (LEVELS as readonly string[]).includes(v.level)) out.level = v.level as Level;
+    else if (v.level !== undefined) {
+      // Only absence takes the default. Keep the person's choice through a rename.
+      out.level = "read-only";
+      this.#unknownLevel = v.level;
+    }
     if (Array.isArray(v.aliases)) out.aliases = v.aliases.filter((a): a is string => typeof a === "string" && COMPUTER_NAME_RE.test(a)).slice(0, 32);
     return out;
   }
 
-  save(state: SelfState): void {
+  save(state: SelfState, pickedLevel = false): void {
     mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
     const tmp = `${this.#path}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+    const keep = this.#unknownLevel !== undefined && !pickedLevel && state.level === "read-only";
+    const document = { ...this.#extra, ...state, ...(keep ? { level: this.#unknownLevel } : {}) };
+    writeFileSync(tmp, `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, this.#path);
+    if (!keep) this.#unknownLevel = undefined;
   }
 }
 
@@ -68,6 +81,7 @@ export class FileAnswerLedger implements AnswerLedger {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
   readonly #used = new Map<string, number>();
+  #extra: object = {};
   /** When a file that couldn't be read was found: claims are refused until the ids it held are too old to count. */
   #brokenSince: number | undefined;
 
@@ -84,7 +98,11 @@ export class FileAnswerLedger implements AnswerLedger {
     let used: unknown;
     try {
       const raw = JSON.parse(text) as unknown;
-      used = typeof raw === "object" && raw !== null ? (raw as { used?: unknown }).used : undefined;
+      if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+        const { used: claims, ...extra } = raw as Record<string, unknown>;
+        used = claims;
+        this.#extra = extra;
+      }
     } catch {
       used = undefined;
     }
@@ -114,7 +132,7 @@ export class FileAnswerLedger implements AnswerLedger {
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ used: Object.fromEntries(this.#used) })}\n`, { mode: 0o600 });
+      writeFileSync(tmp, `${JSON.stringify({ ...this.#extra, used: Object.fromEntries(this.#used) })}\n`, { mode: 0o600 });
       renameSync(tmp, this.#path);
     } catch {
       // Not on disk, so not used: the id stays taken in memory (this run), but the raise is refused.

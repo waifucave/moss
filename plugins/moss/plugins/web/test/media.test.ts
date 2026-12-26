@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { fileDuration, IMAGE_MAX_BYTES, notAvailableYet, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS, type CookieFetch, type SignInSeam } from "@waifucave/clover-web/media";
+import { fileDuration, IMAGE_MAX_BYTES, notAvailableYet, videoCapBytes, videoLimitBytes, type CookieFetch, type SignInSeam } from "@waifucave/clover-web/media";
 import type { ResourceLinkItem } from "@waifucave/clover-web/media";
 import { JobManager } from "@waifucave/clover-web/media";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
@@ -288,7 +288,8 @@ describe("WebFetch on a media address", () => {
     const { tools, jobs } = fake({ "https://v.example/stall.mp4": () => new Response(body(), { headers: { "content-type": "video/mp4" } }) }, undefined, { totalMs: 150 });
     const r = await tools.call("WebFetch", { url: "https://v.example/stall.mp4" }, plain);
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain(`${WEB_FETCH_TOTAL_MS / 60_000}-minute limit`);
+    expect(textOf(r)).toContain("WebFetch stopped after 0.15 s, its time limit.");
+    expect(textOf(r)).toContain("Keep the same video choices to continue a download.");
     expect(jobs.jobs.size).toBe(1);
   });
 
@@ -750,12 +751,12 @@ describe("posts, prompts and the reader", () => {
     const r = await throwing.tools.call("WebFetch", { url: "https://post.example/p/1", prompt: "summarize" }, plain);
     expect(r.isError).toBeUndefined();
     expect(textOf(r)).toContain("saved as a document file");
-    expect(textOf(r)).toContain("The reader model was not available for this document");
+    expect(textOf(r)).toContain("No reader answer. Read the saved file.");
     expect(docLink(r)).toBeDefined();
     const empty = fake(table, undefined, { complete: async () => ({ text: "  ", model: "fake/light-1" }) });
     const r2 = await empty.tools.call("WebFetch", { url: "https://post.example/p/1", prompt: "summarize" }, plain);
     expect(r2.isError).toBeUndefined();
-    expect(textOf(r2)).toContain("The reader model was not available for this document");
+    expect(textOf(r2)).toContain("No reader answer. Read the saved file.");
   });
 
   for (const shared of [false, true]) {

@@ -823,7 +823,7 @@ export function bashFailed(text: string): boolean {
   for (let k = lines.length - 1; k >= 0; k--) {
     const l = lines[k]!.trim();
     if (/^\[exit \d+\]$/.test(l)) return l !== "[exit 0]";
-    if (/^\[timed out after/.test(l)) return true;
+    if (/^\[timed out after/.test(l) || /^\[stopped after .+, its time limit\]$/.test(l)) return true;
   }
   return false;
 }

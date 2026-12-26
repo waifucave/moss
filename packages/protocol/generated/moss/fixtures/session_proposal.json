@@ -10,5 +10,6 @@
   "task": "Write the tests for the checkout.",
   "backend": "moss-code",
   "root": "home/Studio/shop",
-  "worktree": true
+  "worktree": true,
+  "conversation": true
 }

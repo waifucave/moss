@@ -95,6 +95,8 @@ A command a session can't use is left out of the menu, or says why.
 
 **Library** in the sidebar lists what your agents made and showed you, and the files you and your bots sent, from all your environments. [Files and pictures in replies](/docs/reply-files/#the-library) says how long they stay.
 
+On the desktop, use **Make something new** to start a [Whiteboard or Data page](/docs/panels/#whiteboard-and-data-page) alongside the other editors.
+
 ## Routines
 
 **Routines** in the sidebar is for coding work that comes back, such as *“Update the packages, run the tests, and say what broke.”* Choose **New routine**, say what it should do, and pick a folder, an agent and a time: every hour, every day, on weekdays, every week, or a schedule of your own. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile.

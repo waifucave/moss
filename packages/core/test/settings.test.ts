@@ -870,6 +870,22 @@ describe("saveSettings", () => {
   // unknown key nested inside a KNOWN block (`reviewer`), then exercises a real write path that
   // never touches either, and asserts both survived.
   describe("round-trips unknown keys (item 5a)", () => {
+    test("stepping back keeps the newer document, including its provider, choices and new blocks", () => {
+      const doc = { schemaVersion: 4, provider: { ...DEFAULT_PROVIDER, extra: true, reasoningEffort: "later" },
+        roleEfforts: { "pins.dispatch": "later" }, toolTypes: { bots: { luna: "later", sol: "normal" } },
+        coding: { transcript: "later" }, next: { rows: [{ kind: "later" }] } };
+      const p = tmpSettings(doc);
+      const s = loadSettings(p, { persistMigration: true });
+      expect(s.provider).toEqual(DEFAULT_PROVIDER);
+      expect(s.coding?.transcript).toBeUndefined();
+      expect(s.toolTypes?.bots).toEqual({ sol: "normal" });
+      expect(JSON.parse(readFileSync(p, "utf8"))).toEqual(doc);
+      saveSettings(p, { ...s, titles: { enabled: true } });
+      expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ ...doc, titles: { enabled: true } });
+      saveSettings(p, { ...loadSettings(p), coding: { transcript: "all" } });
+      expect(loadSettings(p).coding?.transcript).toBe("all");
+    });
+
     function diskWithUnknownKeys(p: string) {
       wf(p, JSON.stringify({
         schemaVersion: 3,
@@ -999,13 +1015,7 @@ describe("saveSettings", () => {
       expect(onDisk.permissions.deny).toEqual([skillDenyRule("bash-review")]);
     });
 
-    // Minor 5b (pre-merge review): corrects this file's own doc claim that "an unknown field nested
-    // inside one server's config still survives" a save. `McpServerSettingsEntry` is a
-    // `z.preprocess(...)` (a `"pipe"` def in zod v4) — `mergeUnknownKeys` does not special-case that
-    // def type, so it hits the leaf branch and `owned` wins outright for the WHOLE entry. An unknown
-    // field inside one server's config is dropped, and a legacy typeless stdio entry is normalized
-    // (an explicit `type: "stdio"` written back) on any unrelated save that round-trips it.
-    test("an unknown field nested inside one mcpServers entry does NOT survive a save (corrected doc, 5b)", () => {
+    test("a server keeps its newer fields when its legacy type is made explicit", () => {
       const p = join(mkdtempSync(join(tmpdir(), "moss-save-mcp-entry-")), "settings.json");
       wf(p, JSON.stringify({
         schemaVersion: 3,
@@ -1017,7 +1027,7 @@ describe("saveSettings", () => {
       saveSettings(p, setModelRole(before, "titles.model", "codex-oauth/gpt-5.6-luna"));
 
       const onDisk = JSON.parse(readFileSync(p, "utf8"));
-      expect(onDisk.mcpServers.everything.future).toBeUndefined(); // NOT preserved (corrects the old doc claim)
+      expect(onDisk.mcpServers.everything.future).toBe("field");
       expect(onDisk.mcpServers.everything.type).toBe("stdio"); // normalized on write, even though this save never touched mcpServers
       expect(onDisk.mcpServers.everything.command).toBe("npx");
     });

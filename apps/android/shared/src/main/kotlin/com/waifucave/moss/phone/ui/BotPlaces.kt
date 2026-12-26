@@ -234,11 +234,11 @@ internal val LIVE = Color(0xFF34C759)
 internal class AgentsOf(val bot: Bot, val agents: List<SessionRow>)
 /** What runs or waits for the person stands first, then the newest; and the bot whose agent moved last. */
 internal fun agentsByBot(bots: List<Bot>, sessions: List<SessionRow>): List<AgentsOf> {
-    val by = sessions.filter { it.bot != null && it.kind == "coding" && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
+    val by = sessions.filter { it.isBotsWork && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
     return bots.mapNotNull { bot -> by[bot.id]?.let { AgentsOf(bot, it) } }.sortedByDescending { g -> g.agents.maxOf { it.updatedAt } }
 }
 /** It runs, waits on something, or waits for the person. */
-internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou
+internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou || isTask
 /** So many of a bot's agents stand there at once, and all that still do something. */
 internal const val AGENTS_FIRST = 3
 internal fun shownAgents(all: List<SessionRow>, whole: Boolean, first: Int = AGENTS_FIRST): List<SessionRow> =
@@ -279,7 +279,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
                                     NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
                                 }
                                 for (line in shown.chunked(beside)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    for (row in line) SessionBlock(row.id, AgentLook.of(row.backend).name, null, Modifier.weight(1f), given = row) {
+                                    for (row in line) SessionBlock(row.id, if (row.isTask) "A copy of it" else AgentLook.of(row.backend).name, null, Modifier.weight(1f), given = row) {
                                         opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore); true
                                     }
                                     repeat(beside - line.size) { Spacer(Modifier.weight(1f)) }

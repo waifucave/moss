@@ -344,6 +344,10 @@ export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: st
   return out;
 }
 
+// A burst of starts in one folder can all arrive before the first root is known. Share only the
+// work of filling those same two caches. A runtime child's own fresh keys are still asked separately.
+const fillingRoots = new Map<string, Promise<void>>();
+
 /** Before a caller reads a folder's project roots on the engine's thread (`repoRootFor`, `gitRootFor`): a folder no start
  *  has seen yet (an RPC that names it, a coding agent's start) has them worked out off the loop first and seeded. A live
  *  folder, one already known, or anything that isn't an existing absolute folder: nothing to do. A folder its thread failed
@@ -351,7 +355,15 @@ export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: st
 export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
   if (typeof cwd !== "string" || !isAbsolute(cwd)) return;
   if (repoRootKnown(cwd) && gitRootKnown(cwd)) return;
+  const pending = fillingRoots.get(cwd);
+  if (pending !== undefined) return pending;
   if (!existsSync(cwd)) return;
+  const filling = fillRoots(cwd).finally(() => { fillingRoots.delete(cwd); });
+  fillingRoots.set(cwd, filling);
+  return filling;
+}
+
+async function fillRoots(cwd: string): Promise<void> {
   try {
     await projectKeysOffLoop([cwd]);
   } catch (err) {

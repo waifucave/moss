@@ -105,3 +105,12 @@ test("a file is dragged out of the window as the file it is, one of a bot's and 
   }
   expect(dragged).toEqual([["k.file_1", false], ["k.file_1", true], ["o.a1.Notes.md", false], ["o.a1.Notes.md", true]]);
 });
+
+test("a board and a data page wear their own signs", async () => {
+  ALL.push({ id: "o.a1.Returns.whiteboard", name: "Returns.whiteboard", kind: "document", at: 900, computer: "Studio", session: "a1", title: "Returns" }, { id: "o.a1.Loans.datapage", name: "Loans.datapage", kind: "sheet", at: 800, computer: "Studio", session: "a1", title: "Loans" });
+  try {
+    const { r } = await draw();
+    const sign = (name: string) => r.container.querySelector(`[title="${name}"][data-item] [data-moss-icon]`)?.getAttribute("data-moss-icon");
+    expect([sign("Returns.whiteboard"), sign("Loans.datapage"), sign("Ticket.pdf")]).toEqual(["board", "chart", "file-text"]);
+  } finally { ALL.splice(-2); }
+});

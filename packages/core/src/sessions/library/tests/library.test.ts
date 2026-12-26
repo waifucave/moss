@@ -26,8 +26,25 @@ function set(sessions: string[]) {
 }
 const settled = async (l: Library, q = {}) => { /* one that runs may have looked before the change */ await l.refresh(); await l.refresh(); return (await l.list(q)).items; };
 
+test("the library still opens familiar rows and remembers a newer row and its extra fields after a refresh", async () => {
+  const t = set(["s0"]), path = join(t.home, "library.json");
+  const before = { v: 1, extra: true, sessions: {
+    s0: { extra: 2, read: { to: 0, mark: "", extra: 3 }, shown: [] },
+    later: { next: ["another kind"] },
+  } };
+  writeFileSync(path, JSON.stringify(before));
+  writeFileSync(t.log("s0"), t.shows("home/Studio/one.txt", 5));
+  const older = t.library();
+  expect((await settled(older)).map((item) => item.name)).toContain("one.txt");
+  const end = Date.now() + 2_000;
+  while (Date.now() < end && (await Bun.file(path).json()).sessions.s0.read.to === 0) await Bun.sleep(10);
+  const saved = await Bun.file(path).json();
+  expect(saved.sessions.s0.read.to).toBeGreaterThan(0);
+  expect(saved).toMatchObject({ extra: true, sessions: { later: before.sessions.later, s0: { extra: 2, read: { extra: 3 } } } });
+});
+
 test("a file's kind is its name's", () => {
-  expect(["a.html", "a.MD", "a.xlsx", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
+  expect(["a.html", "a.MD", "a.whiteboard", "a.xlsx", "a.datapage", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "document", "sheet", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
 });
 
 test("what was shown and what was delivered, once each and newest first; shown again it moves up, a missing one is left out", async () => {

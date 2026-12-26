@@ -13,7 +13,7 @@ interface Listed { id: string; status?: string; chat?: { version?: { root: strin
 
 const START_BOX = ".cv-start__field";
 const COMMANDS = process.platform !== "win32";
-const NO_COMMANDS = "Chats can't run commands on Windows yet. A session in a folder can.";
+const NO_COMMANDS = "On Windows, use a session in a folder to run commands because chats can’t limit them to your chosen files.";
 const MADE = "eggs and flour";
 const FIRST = "ACCEPTANCE-TAG-PLAINBREAD", ANEW = "ACCEPTANCE-TAG-SWEETBREAD";
 

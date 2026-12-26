@@ -51,6 +51,16 @@ async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"
 }
 
 describe("a command on another environment", () => {
+  posixTest("a bot commits in the other environment's repository after its reviewer passes the command", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "safe" });
+    writeFileSync(join(w.project, "note.txt"), "ready\n");
+    const r = await w.run("git init -q && git add note.txt && git -c user.name=Tester -c user.email=test@example.invalid commit -qm ready && git show HEAD:note.txt");
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("ready");
+    expect(w.read.map((c) => c.open?.cwd)).toEqual([realpathSync.native(w.project)]);
+    expect(w.phone.shown).toHaveLength(0);
+  });
+
   posixTest("fully automatic on both: it runs as the person's own, writes outside its folder, and nobody is asked", async () => {
     const w = await pair({ beta: "automatic" });
     const r = await w.run('printf made > ../../elsewhere.txt && printf "%s" "$HOME" > home.txt');

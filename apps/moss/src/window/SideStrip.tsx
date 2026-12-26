@@ -7,6 +7,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { Library, usePreview } from "./Library";
 import { SessionBlock } from "./conversation/SessionBlock";
+import { endOf } from "./fileName";
 import { bridge } from "./bridge";
 import { Face } from "./faces/Face";
 import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
@@ -89,7 +90,7 @@ export function SideStrip(now: {
 
 /** The one line of a page that holds nothing: what will be there, or what to do. */
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
-const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
 const MOVED = "It couldn’t be opened. It may have been moved.";
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
@@ -183,7 +184,7 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
     return <section key={bot.id} className="agent-blocks">
       <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
-      <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (typeof a.agent?.name === "string" ? a.agent.name : "Agent") }} /></li>)}</ul>
+      <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (a.task ? "A copy of it" : typeof a.agent?.name === "string" ? a.agent.name : "Agent") }} /></li>)}</ul>
       {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button>}
     </section>;
   })}</div>;

@@ -341,7 +341,7 @@ struct SideAgents: View {
         .task {
             while !Task.isCancelled {
                 if let all = try? await client.sessions(), let bots = try? await client.bots() {
-                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
+                    let agents = Dictionary(grouping: all.filter { $0.isBotsWork && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
                     groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
@@ -376,7 +376,7 @@ struct SideAgents: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: strip ? 8 : 10) {
                 ForEach(shown) { row in
-                    SessionBlock(session: .init(title: row.title ?? AgentLook.of(row.backend).name, id: row.id), given: row,
+                    SessionBlock(session: .init(title: row.title ?? (row.isTask ? "A copy of it" : AgentLook.of(row.backend).name), id: row.id), given: row,
                                  ground: strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.cardGround) { _ in
                         opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts))
                         return true
@@ -397,5 +397,5 @@ struct SideAgents: View {
 
 private extension SessionRow {
     /// It runs, waits on something, or waits for the person.
-    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" }
+    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" || isTask }
 }

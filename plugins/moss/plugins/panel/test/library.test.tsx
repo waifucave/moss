@@ -257,9 +257,9 @@ describe("the library", () => {
   });
 
   test("New and the tiles keep one order, whatever order the editors came in", async () => {
-    mount({}, {}, true, ["svg", "blend", "figcraft", "pptx", "docx"]);
+    mount({}, {}, true, ["svg", "blend", "datapage", "figcraft", "pptx", "whiteboard", "docx"]);
     await ready();
-    const order = ["docx", "pptx", "Sheets", "figcraft", "svg", "blend"];
+    const order = ["docx", "pptx", "Sheets", "figcraft", "svg", "whiteboard", "datapage", "blend"];
     expect([...document.querySelectorAll(".cl-page__make")].map((e) => e.textContent)).toEqual(order);
     await press("New");
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([...order, "Add plugins"]);

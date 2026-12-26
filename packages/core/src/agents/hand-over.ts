@@ -69,6 +69,8 @@ export interface HandOverOptions {
 export class HandOver {
   constructor(private readonly o: HandOverOptions) {}
 
+  keepsHere(id: string): boolean { return this.o.host.keptHere(id); }
+
   async arrive(h: Handed, records: SessionRecord[], to: { move: string; root: string; heard?: z.infer<typeof Heard> }): Promise<void> {
     const { id } = h.view;
     if (this.o.deleted?.(id) === true) throw new ContractError("refused", `This session was deleted on ${this.o.self()}, so it can't go there.`);

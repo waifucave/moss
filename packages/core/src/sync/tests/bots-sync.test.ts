@@ -228,6 +228,20 @@ describe("a record bot's definition on the person's two environments", () => {
     expect(onStudio.greeting).toBe("Hello from Laptop.");
   });
 
+  test("an unfamiliar face choice is drawn from the name but goes back unchanged with a different pin", async () => {
+    const home = newerHome("nova", "Nova", "First words.");
+    const path = recordFile(home, "nova"), record = JSON.parse(readFileSync(path, "utf8"));
+    record.face.eyes = "later";
+    writeFileSync(path, JSON.stringify(record));
+    const w = await computers({ homes: { Studio: home } });
+    await until("Nova on Laptop", () => w.laptop.bots.records!.has("nova"));
+    expect(w.laptop.bots.records!.get("nova")?.face?.eyes).not.toBe("later");
+    w.tick();
+    await w.laptop.call("bot.edit", { id: "nova", patch: { face: { color: "mint" } } });
+    await until("the edit on Studio", () => w.studio.bots.records!.record("nova")?.face?.color === "mint");
+    expect(JSON.parse(readFileSync(path, "utf8")).face).toMatchObject({ shape: "cup", glow: 3, eyes: "later", color: "mint" });
+  });
+
   test("an earlier build's bot keeps its change time through the first start on this build: its look is shown, never written", async () => {
     const w = await computers({ homes: { Studio: olderHome("nova", "Nova", "First words.") } });
     await until("Nova's version on Studio", () => w.studio.sync.stream.meta("nova") !== undefined);

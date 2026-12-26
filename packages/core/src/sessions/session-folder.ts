@@ -20,7 +20,7 @@ export function sessionFolder(access: PanelAccess, view: SessionView, caller: Ca
   const session: Caller = { kind: "session", sessionId: view.id, sessionKind: view.kind, ...(view.bot ? { bot: view.bot } : {}) };
   const location = tree.resolve(root, session);
   const local = location.computer === access.self;
-  const level = LEVELS.find((l) => l === view.level);
+  const level = view.level === undefined ? undefined : LEVELS.find((l) => l === view.level) ?? "read-only";
   // A local viewer uses the same no-link tree as reply files, with the session's read rules checked separately.
   // Across a link the holder judges the session and the stricter level, on the environment that owns the file.
   const options = { as: local ? caller : session, ...(level ? { level } : {}), noFollow: true };

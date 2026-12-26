@@ -288,6 +288,12 @@ export const COMPUTERS_METHODS = {
     params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
   }),
+  computerPeerFoldersReview: defineMethod({
+    name: "computer.peerFolders.review", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, change: "sensitive",
+    chat: NOT_A_SETTING.noControl,
+    params: z.object({ id: utf16(64, 1) }).strict(), result: z.object({ cleared: z.boolean() }),
+    doc: "From a notice in this environment's own window, ask on a local card whether other environments may write to the folder again.",
+  }),
   computersAtWork: defineMethod({
     name: "computers.atWork", owner: "J", roles: ["app"], userOnly: true,
     chat: "reads",

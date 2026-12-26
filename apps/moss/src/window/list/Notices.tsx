@@ -7,6 +7,21 @@ import { useEffect, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import { NOTICE_WORDS, type MossView } from "../../shared/view";
 
+export function ReviewFolder({ id, className }: { id: string; className: string }) {
+  const [state, setState] = useState<"ready" | "waiting" | "failed">("ready");
+  const ask = async () => {
+    setState("waiting");
+    const ok = await bridge().reviewFolder(id).catch(() => false);
+    setState(ok ? "ready" : "failed");
+  };
+  return <>
+    <button type="button" className={className} data-review-folder disabled={state === "waiting"} onClick={() => void ask()}>
+      {state === "waiting" ? NOTICE_WORDS.reviewing : NOTICE_WORDS.reviewFolder}
+    </button>
+    {state === "failed" && <p role="status" className="notices__meta">{NOTICE_WORDS.reviewFailed}</p>}
+  </>;
+}
+
 export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
   const [open, setOpen] = useState(false);
   const { unseen, items } = props.notices;
@@ -38,6 +53,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
                 <p className="notices__meta">
                   {[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter((x) => x !== undefined && x !== "").join(" · ")}
                 </p>
+                {n.reviewFolder && <ReviewFolder id={n.id} className="text-button" />}
                 <button type="button" className="notices__x" aria-label={NOTICE_WORDS.dismiss} title={NOTICE_WORDS.dismiss} data-notice-dismiss onClick={() => void bridge().noticesDismiss(n.id)}>
                   <MossIcon name="close" size={12} />
                 </button>

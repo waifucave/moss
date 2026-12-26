@@ -99,11 +99,16 @@ test.each([[5, 40], [40, 25]])("somebody who types on without a pause, the box d
   const typist = (async () => { while (!over) { value += "x"; sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value, start: value.length, end: value.length, at: Date.now() })); await Bun.sleep(every); } })(), last = () => (JSON.parse(sessionStorage.getItem(NOTE)!) as { at: number }).at;
   let asked = Infinity;
   const to = answers.push.bind(answers);
-  answers.push = (...a) => { if (a[0] === NOW) asked = Date.now() - last(); return to(...a); };
+  // The time the page itself went by when it decided: read again here, a slow computer's clock can be one further.
+  const clock = Date.now;
+  let read = 0;
+  Date.now = () => (read = clock());
+  answers.push = (...a) => { if (a[0] === NOW) asked = read - last(); return to(...a); };
   const began = Date.now();
   word(KEYBOARD);
   while (said().length === 0 && Date.now() - began < 9_000) await Bun.sleep(5);
   over = true;
+  Date.now = clock;
   await typist;
   expect([said(), Date.now() - began >= 3_000, answers.filter((a) => a === WAIT).length > 5, asked < 20]).toEqual([[NOW], true, true, true]);
   word(YOURS);

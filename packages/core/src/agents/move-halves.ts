@@ -78,12 +78,12 @@ export interface MoveHalvesOptions {
   /** Another program's agent on this computer whose conversations MOSS can move. */
   saved?(agent: string): { saved: SavedSessions; installed(): Promise<boolean> } | undefined;
   /** How a session becomes this computer's. */
-  over?: Pick<HandOver, "arrive" | "kept" | "open">;
+  over?: Pick<HandOver, "arrive" | "kept" | "open"> & Partial<Pick<HandOver, "keepsHere">>;
   now?(): number;
 }
 
 interface Leaving { dir: string; files: (MoveFile & { path: string })[]; hash?: { file: number; at: number; h: Hash }; same(): Promise<boolean>; /** Whether another program's conversation is still as it was packed. */ still?(): Promise<boolean>; at: number }
-interface Coming { dir: string; /** The folder, or where it is here already. */ carried?: Carried; stays?: string; joins?: string; chat?: true; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string; agent?: string; session?: string; root?: string; handed?: Handed; taking?: Promise<{ root: string }>; put?: (() => Promise<void>)[] }
+interface Coming { dir: string; /** The folder, or where it is here already. */ carried?: Carried; stays?: string; joins?: string; chat?: true; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string; agent?: string; session?: string; root?: string; handed?: Handed; importSession?: () => Promise<string>; taking?: Promise<{ root: string }>; put?: (() => Promise<void>)[] }
 
 /** What lies in the agent's scratch folders, each with the folder it is in. */
 const scratchFiles = (files: readonly MemoryFile[]) => files.filter((f) => f.rel.startsWith("scratch/")).map((f) => ({ path: f.path, size: f.size, top: f.path.slice(0, -(f.rel.length - "scratch/".length) - 1) }));
@@ -156,7 +156,7 @@ export class MoveHalves {
       // The scratch goes along with the agent's memory; what the agent names of it needs no line of its own.
       items: (await lookAt(p.named, o)).filter((i) => (scratch === undefined || !i.path.startsWith(scratch + sep)) && !i.path.startsWith(sent + sep)),
       ignored, ...(large.length === 0 ? {} : { large }), name: repo === undefined ? basename(root) : basename(repositoryName(repo)), size: Math.max(0, size - ignored.reduce((n, i) => n + i.size, 0)),
-      ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }), at: { path: root, top }, ...(saved === undefined ? {} : "cant" in saved ? { cant: saved.cant } : saved.files.length === 0 ? {} : { stamp: saved.stamp, ...(saved.apart === undefined ? {} : { apart: saved.apart }) }),
+      ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }), at: { path: root, top }, ...(saved === undefined ? {} : "cant" in saved ? { cant: saved.cant } : saved.files.length === 0 && !saved.exported ? {} : { stamp: saved.stamp, ...(saved.apart === undefined ? {} : { apart: saved.apart }) }),
     };
   }
 
@@ -182,7 +182,7 @@ export class MoveHalves {
       const own = p.agent === undefined ? p.agentSession : undefined;
       const memory = own === undefined ? { files: [], spoke: false } : await memoryOf(await this.o.memory(), own);
       const kept = p.agent === undefined || p.agentSession === undefined ? undefined : this.#saved(p.agent), sid = p.agentSession!;
-      const saved = await kept?.look(sid, root, p.stamp);
+      const saved = await kept?.look(sid, root, p.stamp, dir);
       for (const f of saved?.files ?? []) files.push({ kind: "saved", rel: f.rel, path: f.path, size: f.size, mode: f.mode });
       const holds = (all: readonly string[], f: string) => all.some((s) => f === s || f.startsWith(s.replace(/[/\\]+$/, "") + sep));
       const scratched = scratchFiles(memory.files), ofScratch = p.take.filter((t) => scratched.some((f) => holds([t], f.path)));
@@ -371,7 +371,10 @@ export class MoveHalves {
       const saved = c.files.flatMap((f, i) => (f.kind === "saved" ? [{ rel: f.rel, from: join(c.dir, String(i)), size: f.size }] : []));
       if (saved.length > 0) {
         if (c.agent === undefined || c.sid === undefined) throw refuse("The copy isn't whole.");
-        c.undo.push(await this.#saved(c.agent).put(saved, c.sid, real));
+        const store = this.#saved(c.agent), commands = store.commands, sid = c.sid;
+        // A command has no file-level undo. Import only at handover, after the source has checked for changes.
+        if (commands && c.session && this.o.over && !this.o.over.keepsHere?.(c.session)) c.importSession = () => commands.importSession(saved, sid, real);
+        else c.undo.push(await store.put(saved, sid, real));
       }
       for (const [i, f] of c.files.entries()) {
         if (f.kind === "pack" || f.kind === "chat" || f.kind === "saved") continue;
@@ -513,6 +516,7 @@ export class MoveHalves {
         if (l !== "") records.push(JSON.parse(l) as SessionRecord);
         if (n % 1_000 === 999) await new Promise<void>((r) => setTimeout(r, 0));
       }
+      if (c.importSession) c.handed.record.agentSessionId = await c.importSession();
       await over.arrive(c.handed, records, { move: p.move, root: c.root, ...(p.heard === undefined ? {} : { heard: p.heard }) });
       c.undo = [];
       for (const done of c.put?.splice(0) ?? []) await done().catch(() => {});

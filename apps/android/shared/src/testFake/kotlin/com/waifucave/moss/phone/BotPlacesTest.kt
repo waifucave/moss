@@ -29,6 +29,8 @@ import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.SessionStatus
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.BotPlacesBar
 import com.waifucave.moss.phone.ui.Found
@@ -42,6 +44,7 @@ import com.waifucave.moss.phone.ui.foundPieces
 import com.waifucave.moss.phone.ui.libraryColumns
 import com.waifucave.moss.phone.ui.libraryParts
 import com.waifucave.moss.phone.ui.shownAgents
+import com.waifucave.moss.phone.ui.word
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,6 +145,16 @@ class BotPlacesTest {
         assertEquals(listOf("a1", "a2", "a4"), shownAgents(luna, whole = false).map { it.id })
         assertEquals(5, shownAgents(luna, whole = true).size)
         assertEquals("one more than three stands there too", 4, shownAgents(luna.take(4), whole = false).size)
+    }
+
+    /** The tasks a bot's copies are at stand beside its agents until they end; a routine's run is none of them. */
+    @Test fun aBotsTasksStandBesideItsAgents() {
+        fun row(id: String, kind: String, status: SessionStatus, backend: String? = null) =
+            SessionRow(id, kind = kind, bot = "luna", computer = "Studio", title = id, status = status, startedAt = 0, updatedAt = 1, backend = backend)
+        val rows = listOf(row("task", "side-thread", SessionStatus.prompting, "fork"), row("waits", "side-thread", SessionStatus.idle, "fork"), row("over", "side-thread", SessionStatus.stopped, "fork"),
+            row("agent", "agent", SessionStatus.idle, "codex"), row("routine", "side-thread", SessionStatus.prompting))
+        assertEquals(listOf("task", "waits", "agent"), agentsByBot(SampleData.bots, rows).single().agents.map { it.id })
+        assertEquals(listOf("Running", "Waiting", "Ended"), rows.take(3).map { it.word })
     }
 
     @Test fun theLibrarysNewestAreSquaresAndWhatIsNarrowedToRows() {
