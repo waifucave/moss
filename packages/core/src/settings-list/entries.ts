@@ -13,6 +13,7 @@ import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, Rela
 import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
+import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
@@ -90,6 +91,8 @@ export interface SettingsSources {
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents at once" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
+  helperLimit?(): number;
+  setHelperLimit?(n: number): Promise<void>;
   /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
   coding?: {
     instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
@@ -258,7 +261,7 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
@@ -623,6 +626,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);
       await s.setAgentsPerBot!(value as number);
+    });
+  }
+
+  if (state.helperLimit !== undefined && s.setHelperLimit !== undefined) {
+    put({
+      id: "bots.helperLimit", section: "levels", title: "Helpers across bot sessions", apps: BOTH, kind: "number",
+      help: "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.",
+      min: 1, max: MAX_HELPERS, value: state.helperLimit, belongs: "computer", rule: "open",
+    }, async (value) => {
+      if (!Number.isInteger(value)) throw new ContractError("invalid", `Choose a whole number from 1 to ${MAX_HELPERS}.`);
+      await s.setHelperLimit!(value as number);
     });
   }
 

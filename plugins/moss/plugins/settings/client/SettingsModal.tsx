@@ -910,6 +910,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           })}
           {/* How many agents work at once, for a bot and for a coding session with many of them. */}
           <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
+          <OwnRow door={props.door} id="bots.helperLimit" item={props.item} />
         </>
       );
     case "devices":

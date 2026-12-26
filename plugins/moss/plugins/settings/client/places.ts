@@ -59,6 +59,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "talks.enabled": code("voice", "The wave stands in the box of a session, in MOSS Code."),
   "computer.level": both("levels"),
   "bots.agentsPerBot": both("levels"),
+  "bots.helperLimit": both("levels"),
   "plugin:*": both("plugins"),
   "plugin:moss/settings.appearance.textSize": code("appearance", LOOK),
   "plugin:moss/shell.appearance.shard": code("appearance", "The shard is MOSS Code's; MOSS's bots have faces."),

@@ -448,6 +448,7 @@ export interface DaemonAgentsInput {
   defaultModel(): string;
   defaultEffort?(): string | undefined;
   /** "Many agents" of a coding session (`agents/many-agents.ts`). */
+  helperLimit?(): number;
   many?: { atOnce(): number; planPercent(model: string): Promise<number | undefined> };
   /** The model MOSS runs itself, for its coding agent (`MossCodeDeps.local`; the session's own messages come from the host). */
   local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
@@ -1015,6 +1016,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               ...(a.many ? { many: a.many } : {}),
+              ...(a.helperLimit ? { helperLimit: a.helperLimit } : {}),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
               ...(a.allowance ? { allowance: a.allowance } : {}),

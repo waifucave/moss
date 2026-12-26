@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
@@ -662,7 +663,7 @@ export const Settings = z.object({
   }).optional(),
   /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
-  botAgents: z.object({ perBot: z.number().optional() }).optional(),
+  botAgents: z.object({ perBot: z.number().optional(), helpers: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
   whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
@@ -1558,6 +1559,12 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** All helpers in coding sessions that bots started on this environment. */
+export function helperLimitFrom(s: Settings | null | undefined): number {
+  const n = s?.botAgents?.helpers;
+  return n === undefined || !Number.isFinite(n) ? DEFAULT_HELPERS : Math.min(MAX_HELPERS, Math.max(1, Math.trunc(n)));
+}
 
 /** The setting's name, as Settings and what a bot is told of it say it. One number for a bot and for a coding session with many agents (the owner's word, 2026-12-24). */
 export const AGENTS_PER_BOT_TITLE = "Agents at once";
