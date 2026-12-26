@@ -287,6 +287,19 @@ export const scheduleSent = (shown: string): string => {
   return d === undefined || Number.isNaN(d.getTime()) ? shown.trim() : `at ${d.toISOString()}`;
 };
 
+const UNITS: Record<string, string> = { m: "minute", h: "hour", d: "day" };
+/** A schedule in words ("Every 12 hours", "Weekdays at 7:00 AM"), as the phones say it; a line of any other form stays as it is written. */
+export const scheduleWords = (spec: string): string => {
+  const every = /^every\s+([1-9]\d{0,4})([mhd])$/.exec(spec.trim());
+  if (every !== null) return `Every ${every[1] === "1" ? "" : `${every[1]} `}${UNITS[every[2]!]}${every[1] === "1" ? "" : "s"}`;
+  const cron = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7](?:,[0-7])*)$/.exec(spec.trim());
+  if (cron === null || Number(cron[1]) > 59 || Number(cron[2]) > 23) return spec;
+  const days = [...new Set(cron[3]!.split(",").map((d) => Number(d) % 7))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const which = cron[3] === "*" ? "Every day" : cron[3] === "1-5" ? "Weekdays" : days.join() === "6,0" ? "Weekends"
+    : days.map((d) => new Date(2001, 0, 7 + d).toLocaleDateString([], { weekday: "short" })).join(", ");
+  return `${which} at ${new Date(2001, 0, 1, Number(cron[2]), Number(cron[1])).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+};
+
 /** The bot's routines, each usable: run now, pause or resume, edit, remove. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
 export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
@@ -295,11 +308,9 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | undefined>(undefined);
-  /** The one the person is asked about before it goes. */
-  const [going, setGoing] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
   const id = props.bot.id;
-  useEffect(() => { setRoutines(undefined); setEditing(undefined); setSaid(undefined); setGoing(undefined); }, [id]);
+  useEffect(() => { setRoutines(undefined); setEditing(undefined); setSaid(undefined); }, [id]);
   useEffect(() => {
     let live = true;
     void bridge().routines(id).then((r) => { if (!live) return; setRoutines("waiting" in r ? "waiting" : r.rows); setAway("waiting" in r ? [] : r.away); });
@@ -326,15 +337,6 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     setSaid(out.ok ? undefined : { id: r.id, words: out.why });
     setReload((n) => n + 1);
   };
-  const remove = async (r: RoutineRow): Promise<void> => {
-    setBusy(r.id);
-    const out = await bridge().removeRoutine!(id, r.id);
-    setBusy(undefined);
-    setGoing(undefined);
-    if (out.ok) setRoutines((rows) => (Array.isArray(rows) ? rows.filter((x) => x.id !== r.id) : rows));
-    setSaid(out.ok ? undefined : { id: r.id, words: out.why });
-    setReload((n) => n + 1);
-  };
   return (
     <section className="routines" aria-label={`${name}'s routines`}>
       <h3>Routines</h3>
@@ -344,32 +346,29 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
             <span className="routine__name">{r.name}</span>
-            <span className="routine__when">{r.once === true ? `Once${r.nextRunAt === undefined ? "" : `, ${onceAt(r.nextRunAt)}`}` : r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}{r.on === undefined ? "" : ` · on ${r.on}`}</span>
+            <span className="routine__when">{r.once === true ? `Once${r.nextRunAt === undefined ? "" : `, ${onceAt(r.nextRunAt)}`}` : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}{r.on === undefined ? "" : ` · on ${r.on}`}</span>
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
             {r.own !== undefined ? <span className="routine__why" data-routine-own>{name}'s idea: {r.own}{r.lately === undefined ? "" : ` · ${r.lately.brought} of ${r.lately.runs} runs brought something`}</span> : null}
             {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
-              <RoutineForm bot={id} routine={r} onDone={(saved) => {
+              <RoutineForm bot={id} routine={r} onGone={() => {
+                setRoutines((rows) => (Array.isArray(rows) ? rows.filter((x) => x.id !== r.id) : rows));
+                setEditing((was) => (was === r.id ? undefined : was));
+                setReload((n) => n + 1);
+              }} onDone={(saved) => {
                 // Edit can reopen before the follow-up list arrives. Seed it from
                 // the engine's save response so the old model cannot come back.
                 if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? { ...saved, ...(row.on === undefined ? {} : { on: row.on }) } : row) : rows);
-                setEditing(undefined);
+                setEditing((was) => (was === r.id ? undefined : was));
                 setSaid(saved ? { id: r.id, words: "Saved." } : undefined);
                 setReload((n) => n + 1);
               }} />
-            ) : going === r.id ? (
-              <span className="routine__actions" role="group" aria-label={`Remove ${r.name}?`}>
-                <span className="routine__ask">Remove it for good?</span>
-                <button type="button" className="text-button" data-routine-remove-yes disabled={busy === r.id} onClick={() => void remove(r)}>Remove</button>
-                <button type="button" className="text-button" data-routine-keep autoFocus onClick={() => setGoing(undefined)}>Keep</button>
-              </span>
             ) : (
               <span className="routine__actions">
                 <button type="button" className="text-button" data-routine-run disabled={r.state !== "active" || busy === r.id} onClick={() => void run(r)}>Run now</button>
                 {r.state === "paused" ? <button type="button" className="text-button" data-routine-resume disabled={busy === r.id} onClick={() => void pause(r, false)}>Resume</button>
                   : r.state === "active" || r.state === "waiting-for-ok" ? <button type="button" className="text-button" data-routine-pause disabled={busy === r.id} onClick={() => void pause(r, true)}>Pause</button> : null}
                 <button type="button" className="text-button" data-routine-edit disabled={r.state === "duplicate" || r.state === "bot-removed"} onClick={() => { setSaid(undefined); setEditing(r.id); }}>Edit</button>
-                {bridge().removeRoutine !== undefined && r.state !== "duplicate" ? <button type="button" className="text-button" data-routine-remove onClick={() => { setSaid(undefined); setGoing(r.id); }}>Remove</button> : null}
               </span>
             )}
             {said?.id === r.id ? <span className="routine__said" role="status" data-routine-said>{said.words}</span> : null}
@@ -385,7 +384,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
  *  now (`routine.get`), so a save never writes over words the person couldn't see. Only what changed is sent. The
  *  model rows are the bot settings' own (`BotPanel`'s ModelRows): a base model once, its faster modes as Speed,
  *  and its effort levels when it lists them; no model picked runs on the bot's own model. */
-function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?: RoutineRow) => void }) {
+function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?: RoutineRow) => void; onGone: () => void }) {
   const r = props.routine;
   const [name, setName] = useState(r.name);
   const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? ""));
@@ -393,6 +392,15 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  /** Asked once more before it goes. */
+  const [going, setGoing] = useState(false);
+  const remove = async (): Promise<void> => {
+    setSaving(true);
+    const out = await bridge().removeRoutine!(props.bot, r.id);
+    setSaving(false);
+    setGoing(false);
+    if (out.ok) props.onGone(); else setWhy(out.why);
+  };
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
   const [model, setModel] = useState(r.model ?? "");
   const [effort, setEffort] = useState(r.effort ?? "");
@@ -475,10 +483,17 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
       {why !== undefined ? <span className="routine__said" role="status" data-routine-said>{why}</span> : null}
-      <span className="routine__actions">
+      {going ? (
+        <span className="routine__actions" role="group" aria-label={`Remove ${r.name}?`}>
+          <span className="routine__ask">Remove it for good?</span>
+          <button type="button" className="text-button" data-routine-remove-yes disabled={saving} onClick={() => void remove()}>Remove</button>
+          <button type="button" className="text-button" data-routine-keep autoFocus onClick={() => setGoing(false)}>Keep</button>
+        </span>
+      ) : <span className="routine__actions">
         <button type="submit" className="text-button" data-routine-save disabled={saving || instructions === undefined}>Save</button>
         <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>Cancel</button>
-      </span>
+        {bridge().removeRoutine !== undefined ? <button type="button" className="text-button routine__remove" data-routine-remove disabled={saving} onClick={() => setGoing(true)}>Remove</button> : null}
+      </span>}
     </form>
   );
 }

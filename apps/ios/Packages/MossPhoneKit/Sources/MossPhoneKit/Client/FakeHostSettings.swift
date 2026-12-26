@@ -20,15 +20,16 @@ struct FakeHostSettings {
         var id: String, name: String, state: String, schedule: String, text: String
         var model: String?
         var effort: String?
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort) }
+        var own: String?
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort, own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": "alpha", "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
-            o["model"] = model; o["effort"] = effort
+            o["model"] = model; o["effort"] = effort; o["own"] = own
             return o
         }
     }
     var routines = [
-        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait."),
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", own: "You said the mornings are hectic."),
         Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open."),
     ]
     /// Each bot's instructions, by its id.
