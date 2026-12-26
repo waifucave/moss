@@ -235,6 +235,14 @@ describe("the session panels' reads", () => {
     await expect(methods()["session.diff"]!({ id: "s_other" }, USER)).rejects.toThrow("no session s_other");
   });
 
+  test("a phone reads only the stored thumbnails of the requested step", async () => {
+    const records = ["one", "two"].map((callId, i) => ({ type: "driver", seq: 3 + i, sessionId: "s_code", ts: 5,
+      event: { type: "picture_preview", callId, n: 1, name: "plot.jpg", preview: "/9j/2Q==" } })) as SessionRecord[];
+    const ask = methods({ records })["session.toolPreview"]!;
+    expect(await ask({ id: "s_code", call: "two", after: 2 }, USER)).toEqual({ items: [{ n: 1, name: "plot.jpg", preview: "/9j/2Q==" }] });
+    expect(await ask({ id: "s_code", call: "three", after: 2 }, USER)).toEqual({ items: [] });
+  });
+
   test("session.outputs: the outputs folder's files, newest first, with their kinds and how many more", async () => {
     const home = temp("outhome");
     const dir = join(home, "outputs", "s_code");

@@ -1536,6 +1536,13 @@ This works like Winter's auto mode with the safety reviewer. The user can change
 
 ### 9.4 MOSS Code's sessions
 
+**Paired phones (2026-12-26).** A phone can operate the session on its environment under the person's existing levels and cards.
+The [phone method list](phone-doors.md#moss-code-session-controls) describes the named controls and the smaller replies. A terminal
+runs in the session's folder on its environment. A private chat belongs to the device that started it, closes by ID, and follows the
+same one-minute disconnect rule as a desktop window. A phone asks again for its open private chats on reconnect. An older engine
+never substitutes an ordinary chat. The overview keeps unrecognised section names when moving a section. Tool pictures are fetched
+only as stored thumbnails on demand. No remote browser internals or raw model reasoning are exposed.
+
 * **[D]** MOSS Code is the app for chat and code with coding agents, an app like Claude's desktop app, in which the user starts coding agents and sees and works with them in an interface, as Winter's app did (the owner, 2026-11-16, item 100). Claude's own app starts only Claude; MOSS Code starts any agent MOSS supports.
 * **[D] A session is a session with a coding agent the user picks:** any ACP agent MOSS supports (Codex, Claude Code, Cursor, Gemini, Grok, Antigravity, DeepSeek, Devin and the like, §9.3), or MOSS's own coding agent, the built-in backend (`moss-code` after the rename; the spec's earlier "Winter's coding agent"). There is no bot in MOSS Code (but a bot's read-only block on the canvas, §9.5).
 * **[D] A chat** (the owner, 2026-12-23) is a session with MOSS's own coding agent, any model, without a folder of the person's: coding without its complications. It is a coding session with a mark (`SessionView.chat`), started by `agent.start` with `chat` and no root.

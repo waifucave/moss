@@ -59,6 +59,30 @@ function world(reply = REPLY) {
 }
 const why = (p: Promise<unknown>) => p.then(() => "it was done", (e: Error) => e.message);
 
+test("the phone opens and manages a terminal in the session's own folder", async () => {
+  const rows: unknown[] = [];
+  const panel = appTerminals({
+    coreEvent: () => 0,
+    sessionFolder: (id) => id === S ? { computer: "Studio", cwd: "home/Studio/shop" } : undefined,
+    terminals: {
+      open: async (p) => { rows.push(p); return { terminalId: "tab" }; },
+      write: async (id, data, opts) => { rows.push([id, data, opts.paste]); },
+      resize: async (id, cols, lines) => { rows.push([id, cols, lines]); },
+      close: async (id) => { rows.push(id); }, onOutput: () => () => {}, folderHere: async () => "",
+    },
+  });
+  const conn = { connId: 7, role: "remote", caller: { kind: "user", client: "ios", device: "phone" }, follows: new Map() } as unknown as MossConn;
+  const params = { session: S, computer: "Studio", cols: 80, rows: 24 };
+  await expect(panel.handlers["terminal.open"]!(conn, { ...params, session: "missing" })).rejects.toThrow("session");
+  await panel.handlers["terminal.open"]!(conn, params);
+  const tab = { session: S, terminalId: "tab" };
+  await panel.handlers["terminal.write"]!(conn, { ...tab, data: "hello", paste: true });
+  await panel.handlers["terminal.resize"]!(conn, { ...tab, cols: 90, rows: 30 });
+  await panel.handlers["terminal.close"]!(conn, tab);
+  await panel.close();
+  expect(rows).toEqual([{ ...params, cwd: "home/Studio/shop" }, ["tab", "hello", true], ["tab", 90, 30], "tab"]);
+});
+
 test.skipIf(!posix)("pressed at one, it runs where the session is; its lines come back, the answer typed here reaches it, and its end stands at both", async () => {
   const w = world(), c = w.window();
   const { terminalId } = await w.run(c);

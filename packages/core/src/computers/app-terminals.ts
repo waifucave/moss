@@ -34,6 +34,8 @@ export interface AppTerminalsOptions {
   shared?: () => SharedTerminals | undefined;
   /** The environment a device is. */
   computerOf?: (device: string) => string | undefined;
+  /** Folder of this coding session, on the environment that runs it. */
+  sessionFolder?: (session: string) => { computer: string; cwd: string } | undefined;
   reply?: { text(session: string, seq: number): string | undefined; folder(session: string): string | undefined };
   log?: (line: string) => void;
 }
@@ -42,6 +44,23 @@ export interface AppTerminalsOptions {
 export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string, MossHandler>; close(): Promise<void> } {
   /** Each open terminal's owner: the connection that opened it. */
   const owners = new Map<string, MossConn>();
+  const phoneSessions = new WeakMap<MossConn, Map<string, string>>();
+  function remember(conn: MossConn, id: string, session?: string): void {
+    if (conn.role !== "remote" || !session) return;
+    const tabs = phoneSessions.get(conn) ?? new Map<string, string>();
+    tabs.set(id, session);
+    phoneSessions.set(conn, tabs);
+  }
+  function checkSession(conn: MossConn, p: { session?: string; terminalId: string }): void {
+    if (conn.role === "remote" && (!p.session || phoneSessions.get(conn)?.get(p.terminalId) !== p.session)) {
+      throw new MethodError(ERR.NOT_FOUND, "No such terminal in this session.");
+    }
+  }
+  function joinedHere<T extends { data: string }>(conn: MossConn, p: { session: string; terminalId: string }, kept: T): T {
+    remember(conn, p.terminalId, p.session);
+    // Even six bytes per control character fit the link frame.
+    return conn.role === "remote" ? { ...kept, data: kept.data.slice(-128_000) } : kept;
+  }
   const offOutput = o.terminals.onOutput((out) => {
     const conn = owners.get(out.terminalId);
     if (!conn) return;
@@ -49,6 +68,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}), ...(out.pipes ? { pipes: true as const } : {}) }, { to: (c) => c === conn });
     if (out.exited) {
       owners.delete(out.terminalId);
+      phoneSessions.get(conn)?.delete(out.terminalId);
       conn.follows.delete(followKey(out.terminalId));
     }
   });
@@ -107,9 +127,15 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       const p = parse(M.terminalOpen, raw);
       // The app's shape names a computer; the other one is a peer's, which comes over the link, never here.
       if (!("computer" in p)) throw new MethodError(ERR.INVALID_PARAMS, "terminal.open: name the environment to open it on");
+      if (conn.role === "remote") {
+        const place = p.session === undefined ? undefined : o.sessionFolder?.(p.session);
+        if (place === undefined || place.computer !== p.computer) throw new MethodError(ERR.INVALID_PARAMS, "Open a terminal in the session’s folder.");
+        p.cwd = place.cwd;
+      }
       const as: Caller = conn.caller;
       const { terminalId } = await o.terminals.open({ computer: p.computer, cols: p.cols, rows: p.rows, ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.session ? { session: p.session } : {}) }, as);
       owners.set(terminalId, conn);
+      remember(conn, terminalId, p.session);
       o.tabs?.opened(terminalId, p.session, p.cwd ?? `home/${p.computer}`);
       // The tab outlives its shell: it is there until the window closes it, or goes itself.
       if (o.tabs !== undefined) conn.follows.set(tabKey(terminalId), () => o.tabs!.closed(terminalId));
@@ -125,7 +151,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
         // (Before it is asked for: what it says meanwhile reaches the window.)
         look(p.terminalId, conn);
         far.set(p.terminalId, p.session);
-        try { return await shared.join(p.session, p.terminalId); } catch (err) { leave(p.terminalId, conn); conn.follows.delete(joinKey(p.terminalId)); throw err; }
+        try { return joinedHere(conn, p, await shared.join(p.session, p.terminalId)); } catch (err) { leave(p.terminalId, conn); conn.follows.delete(joinKey(p.terminalId)); throw err; }
       }
       const agent = o.agent?.();
       const kept = agent?.has(p.terminalId) === true ? o.tabs?.kept(p.session, p.terminalId) : undefined;
@@ -138,7 +164,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       }
       offAgent ??= agent.onOutput(tellJoined);
       look(p.terminalId, conn);
-      return kept;
+      return joinedHere(conn, p, kept);
     }),
     // The person's own press on a command an agent wrote (the app proves the press, as for all of theirs). It runs as what they type in a terminal does.
     [M.terminalRunLine.name]: wrap(async (conn, raw) => {
@@ -152,6 +178,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalWrite.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalWrite, raw);
+      checkSession(conn, p);
       const there = joined.get(p.terminalId)?.has(conn) === true ? far.get(p.terminalId) : undefined;
       if (there !== undefined) { await o.shared!()!.write(there, p.terminalId, p.data, p.paste === true); return { ok: true }; }
       const agent = agentTab(conn, p.terminalId) ?? fromThere(conn, p);
@@ -167,6 +194,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalResize.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalResize, raw);
+      checkSession(conn, p);
       if (agentTab(conn, p.terminalId) !== undefined) return { ok: true };
       mine(conn, p.terminalId);
       await o.terminals.resize(p.terminalId, p.cols, p.rows);
@@ -174,6 +202,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalClose.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalClose, raw);
+      checkSession(conn, p);
       const there = joined.get(p.terminalId)?.has(conn) === true ? far.get(p.terminalId) : undefined;
       if (there !== undefined) { await o.shared!()!.close(there, p.terminalId); joined.delete(p.terminalId); far.delete(p.terminalId); return { ok: true }; }
       const agent = agentTab(conn, p.terminalId) ?? fromThere(conn, p);

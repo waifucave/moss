@@ -303,6 +303,12 @@ describe("the archive of the previous app's sessions", () => {
     const page2 = await history({ id: code, limit: 2, cursor: page1.cursor }, { caller: theUser } as never) as { events: { type: string }[]; cursor?: string };
     expect(page2.events.map((e) => e.type)).toEqual(["assistant_message"]);
     expect(page2.cursor).toBeUndefined();
+    const phone = { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as const;
+    const firstWords = await history({ id: code, limit: 2 }, phone) as { events: { text: string }[]; cursor: string };
+    expect(firstWords.events.map((e) => e.text)).toEqual(["plant the beans"]);
+    expect(Object.keys(firstWords.events[0]!).sort()).toEqual(["seq", "text", "ts", "type"]);
+    const lastWords = await history({ id: code, cursor: firstWords.cursor }, phone) as { events: { text: string }[] };
+    expect(lastWords.events.map((e) => e.text)).toEqual(["planted"]);
     expect(String(await caught(() => history({ id: "s_nothere" }, { caller: theUser } as never)))).toContain("no archived session s_nothere");
   });
 

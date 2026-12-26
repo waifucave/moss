@@ -358,6 +358,17 @@ describe("settings", () => {
     expect(await code(call(r, "luna", "settings.watch", ["nope", () => {}]))).toBe("not_found");
   });
 
+  test("the paired phone sees the panel order and public fields, not another hidden field", async () => {
+    const { settings } = setup();
+    const field = { type: "string", title: "Order", scope: "account", required: false, value: "tasks,environment", set: true } as const;
+    settings.views = async () => [{ ...field, key: "sections", hidden: true }, { ...field, key: "other", hidden: true }, { ...field, key: "public" }];
+    const get = pluginSettingsMethods(settings)["plugin.settings.get"]!;
+    const phone = { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as const;
+    const keys = async (id: string) => (await get({ id }, phone) as { settings: { key: string }[] }).settings.map((s) => s.key);
+    expect(await keys("moss/panel")).toEqual(["sections", "public"]);
+    expect(await keys("luna")).toEqual(["public"]);
+  });
+
   test("the user's plugin.settings.*: a secret goes to the credential store and only whether it is set comes back", async () => {
     const { settings, secrets } = setup();
     const m = pluginSettingsMethods(settings);

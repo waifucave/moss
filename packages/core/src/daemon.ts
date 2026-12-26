@@ -4926,6 +4926,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     localDevice: () => liveDeviceId,
     // A paired phone starts a session here only while its record says it is a phone with an answer key (and not revoked).
     phoneMayStart: (device) => mayStartSessions(ownDevices?.get(device)),
+    phoneChats: () => daemonParts?.bots?.privateChats,
     startOptions,
     looks: (ids) => backendLooks.ofAll(ids),
     definitions: () => daemonParts?.agentDefinitions?.() ?? [],

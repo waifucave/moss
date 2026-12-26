@@ -18919,7 +18919,8 @@
       "roles": [
         "app",
         "layer",
-        "peer"
+        "peer",
+        "remote"
       ],
       "capability": "terminal",
       "params": {
@@ -19586,6 +19587,43 @@
           }
         ]
       },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "computer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "cols": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 1000
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "computer",
+            "session",
+            "cols",
+            "rows"
+          ],
+          "additionalProperties": false
+        }
+      },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -19609,7 +19647,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "terminal",
       "params": {
@@ -19675,7 +19714,8 @@
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -19735,7 +19775,8 @@
       "roles": [
         "app",
         "layer",
-        "peer"
+        "peer",
+        "remote"
       ],
       "capability": "terminal",
       "params": {
@@ -19767,6 +19808,39 @@
           "data"
         ]
       },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "terminalId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "data": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "paste": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "terminalId",
+            "session",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -19789,7 +19863,8 @@
       "roles": [
         "app",
         "layer",
-        "peer"
+        "peer",
+        "remote"
       ],
       "capability": "terminal",
       "params": {
@@ -19825,6 +19900,43 @@
           "rows"
         ]
       },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "terminalId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "cols": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 1000
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "terminalId",
+            "session",
+            "cols",
+            "rows"
+          ],
+          "additionalProperties": false
+        }
+      },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -19847,7 +19959,8 @@
       "roles": [
         "app",
         "layer",
-        "peer"
+        "peer",
+        "remote"
       ],
       "capability": "terminal",
       "params": {
@@ -19870,6 +19983,31 @@
         "required": [
           "terminalId"
         ]
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "terminalId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "required": [
+            "terminalId",
+            "session"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -20798,7 +20936,8 @@
       "roles": [
         "app",
         "layer",
-        "peer"
+        "peer",
+        "remote"
       ],
       "capability": "terminal",
       "transient": true,

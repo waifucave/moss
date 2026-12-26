@@ -802,6 +802,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (input.coreEvent) {
         const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`),
           shared: () => sharedTerminals, computerOf: (device) => links?.registry.get(device)?.computer,
+          sessionFolder: (id) => {
+            const v = replies?.get(id);
+            return v?.root !== undefined && (v.kind === "coding" || v.kind === "agent") ? { computer: v.computer, cwd: v.root } : undefined;
+          },
           // (Its folder, where that is on this environment's disk.)
           reply: {
             text: (id, seq) => replies?.answerText(id, seq),
