@@ -635,6 +635,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const unlock = sealed.unlocks.fieldOf(card.id);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
+      language: lastLanguage,
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
       ...(card.children !== undefined ? { children: sealed.childrenOf(card)! } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}),

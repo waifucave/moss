@@ -1832,7 +1832,7 @@ export class UiRuntime {
   #sealedHtml(card: SealedCard, element: string, token: string, tokens: Readonly<Record<string, TokenValue>> | undefined, look: SealedLook | undefined): string | undefined {
     if (element === "field:always") {
       const always = this.alwaysOf(card);
-      return always === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "always", always, tokens });
+      return always === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "always", always, tokens });
     }
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
     const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
@@ -1840,14 +1840,14 @@ export class UiRuntime {
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
       const summary = this.summaryOf(card);
-      return summary?.step === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "step", summary, tokens });
+      return summary?.step === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "step", summary, tokens });
     }
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
       const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
       if (sentence !== undefined) return questionFieldPage({ cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
-      return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
+      return summaryFieldPage({ language: this.language, cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }
     if (element === "field:what") {
       // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
@@ -1864,13 +1864,13 @@ export class UiRuntime {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
       const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
-      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
+      return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
         ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card), unlock = this.sealed?.unlocks.fieldOf(card.id);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ language: this.language, cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }
