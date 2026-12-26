@@ -81,11 +81,16 @@ enum SettingsTabsChecks {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10), "Back returns to the first page")
     }
 
+    /// Settings' search: MOSS's own at the page's foot, the system's in MOSS Code.
+    static func search(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "elementType == %lu OR identifier == 'settings-search'", XCUIElement.ElementType.searchField.rawValue)).firstMatch
+    }
+
     /// The search finds a setting, says which tab it is in, and opens that tab.
     static func theSearchFindsASettingAndOpensItsTab(_ bundle: String, words: String, hit: String, tab: String) {
         let app = launch(bundle)
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 20), "Settings is open")
-        let field = app.searchFields.firstMatch
+        let field = search(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10), "a search field on the first page")
         field.tap()
         field.typeText(words)
