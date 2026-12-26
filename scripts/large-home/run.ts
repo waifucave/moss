@@ -89,6 +89,8 @@ export async function run(ctx: Context) {
   report("code_launch_through_list_ms", millis(opened));
   const shown = await firstRow;
   report("code_launch_through_row_ms", shown ?? null);
+  const startup = await Bun.file(join(ctx.home, "logs", "app.log")).text().catch(() => "");
+  report("startup", startup.split("start-time: main process running").at(-1)?.match(/start-time: [a-z -]+ (?:at|took) \d+ ms/g) ?? []);
   if (shown === undefined) errors.push("first session row");
   const count = (await client.request<{ bots: Bot[] }>("bot.list", {})).bots.length;
   report("loaded", { coding: list.length, bots: count });

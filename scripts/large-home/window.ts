@@ -101,16 +101,21 @@ export class Window {
     await this.press(".cl-sidebar__action", "Search");
     await this.paint("document.querySelector('.cl-search__field') === document.activeElement");
     await time("code_search", async () => {
+      const start = performance.now();
       for (const c of NEEDLE) await this.key(c);
+      const typed = performance.now();
       await this.paint(`document.querySelector('.cl-search__said')?.innerText.includes(${j(NEEDLE)})`);
+      report("search_phases", { typingMs: Math.round(typed - start), finalKeyToHitMs: millis(typed) });
     });
     for (const type of ["keyDown", "keyUp"]) await this.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, this.page);
   }
 
   async library() {
     const since = await this.press(".cl-sidebar__action", "Library");
+    const pressed = performance.now();
     await this.paint("document.querySelector('.cl-library__file')?.title.startsWith('review-')");
     report("code_library_ms", millis(since));
+    report("library_phases", { pressMs: Math.round(pressed - since), afterPressMs: millis(pressed) });
   }
 
   async front() {
