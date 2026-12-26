@@ -317,7 +317,8 @@ export interface AppAccessOptions {
   /** The list changed: Settings reads it again. */
   changed?: () => void;
   /** The app may be used: the environment is made ready for it, or the line the act is refused with (screen-lock.ts). */
-  ready?: (q: AccessQuestion, who: AccessAsker) => Promise<string | undefined>;
+  /** `waitMs`: how long it may still wait for the person, of an agent's call. */
+  ready?: (q: AccessQuestion, who: AccessAsker, waitMs: number) => Promise<string | undefined>;
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts): true while something for it still waits for its next turn. */
   acted?: (q: AccessQuestion, who: AccessAsker) => void;
   ended?: (session: string) => boolean | void;
@@ -388,9 +389,11 @@ export class AppAccess {
 
   /** One question. Never rejects: anything unclear is "no answer yet". */
   async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer | { refused: string }> {
+    const began = performance.now();
     const answer = await this.#answer(q, who);
     if (answer !== "accept") return answer;
-    const refused = await this.#o.ready?.(q, who);
+    // Both waits together stay under what the asking server gives one question.
+    const refused = await this.#o.ready?.(q, who, Math.max(0, (this.#o.agentWaitMs ?? AGENT_WAIT_MS) - (performance.now() - began)));
     if (refused !== undefined) return { refused };
     this.#o.acted?.(q, who);
     return answer;

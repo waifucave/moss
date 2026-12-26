@@ -71,7 +71,7 @@ function environment(name: string, mac?: FakeMac, more: { agentWaitMs?: number; 
     blind: (on) => blind.push(on), agentWaitMs: 60, againMs: 5, ...more,
   });
   const access = new AppAccess({
-    store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => name, now: () => 1, ready: (q, who) => lock.ready(q.id, who), ended: (s) => lock.turnEnded(s),
+    store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => name, now: () => 1, ready: (q, who, waitMs) => lock.ready(q.id, who, waitMs), agentWaitMs: more.agentWaitMs ?? 60, ended: (s) => lock.turnEnded(s),
   });
   const methods = unlockCards.methods((device) => device === "dev_phone");
   const call = <T>(method: string, params: unknown, ctx: MethodContext = { caller: { kind: "user", client: "app" }, role: "app" } as MethodContext) => methods[method]!(params as never, ctx) as Promise<T>;
@@ -172,6 +172,15 @@ describe("a locked Mac asks the person", () => {
     await e.enter(e.cards[0]!, PASSWORD);
     await e.answer(e.cards[0]!, "unlock");
     expect(e.told).toEqual([["s_code", unlockedLine("Delta")]]);
+  });
+
+  test("the app's own card and this one together take no longer than one question may", async () => {
+    const e = environment("Delta", new FakeMac(), { agentWaitMs: 300 }), began = performance.now();
+    const act = e.access.ask(AccessQuestion.parse({ version: 1, kind: "app", id: APP, name: "TextEdit", system: "mac", action: "click", session: "s_code" }), agent);
+    await Bun.sleep(200);
+    await e.answer(e.cards[0]!, "always");
+    expect(await act).toEqual({ refused: askedLine("Delta") });
+    expect(performance.now() - began).toBeLessThan(420);
   });
 
   test("once the task is over the card is gone, and a password sent after that does nothing but say so", async () => {
