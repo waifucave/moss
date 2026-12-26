@@ -7,6 +7,7 @@ import { makeBrowserAttachGate } from "../../src/approvals/browser-attach-gate";
 import type { MossApprovalRequest } from "../../src/approvals/broker";
 
 function setup(opts: {
+  computer?: () => string;
   setting?: { setting: "allow" } | { setting: "deny"; message: string } | undefined;
   level?: Level;
   allowed?: boolean;
@@ -22,13 +23,24 @@ function setup(opts: {
     }) as never,
     setting: () => opts.setting,
     levelOf: () => opts.level,
-    computer: "Studio",
+    computer: opts.computer ?? (() => "Studio"),
     scratch: "/tmp",
   });
   return { gate, seen };
 }
 
 describe("the built-in browser attach gate", () => {
+  test("a bot's browser act takes the registered environment name at the time of the act", async () => {
+    let computer = "Studio";
+    const { gate, seen } = setup({ computer: () => computer });
+    const act = () => gate({ session: "s1", bot: "alpha", action: "act", host: "example.com", act: "click" });
+    await act();
+    computer = "Desk";
+    await act();
+    expect(seen.map((r) => r.computers)).toEqual([["Studio"], ["Desk"]]);
+    expect(seen[1]!.fields.computer).toEqual({ type: "code", code: "Desk" });
+  });
+
   test("the Browser tool turned off refuses every attach request, with no card", async () => {
     const { gate, seen } = setup({ setting: { setting: "deny", message: "off-message" } });
     expect(await gate({ session: "s1", action: "use" })).toBe("off-message");

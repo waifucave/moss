@@ -30,6 +30,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // The browser suite runs in a second emulator with a current WebView, beside the API 34 suite.
+    if (providers.gradleProperty("phoneBrowserSuite").isPresent) {
+        sourceSets.getByName("androidTest").kotlin.directories += "../browserTest"
+    }
 }
 
 kotlin {

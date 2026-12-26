@@ -22,7 +22,23 @@ A conversation whose bot or coding session has a browser tab open on the compute
 tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
 newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
 (the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
-screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so. Not here yet: the phone as a browser place for a bot.
+screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so.
+
+## Tabs on the phone or tablet
+
+Keep MOSS or MOSS Code open and connected. When a bot or coding session attaches to this environment, OpenSky's
+`js` opens new built-in tabs here. Each tab has its own Android WebView profile and sign-ins. Its page opens over
+the app. Touch it to take over, then tap **Give back** or **Done**. If the link ends while you're using the page,
+it stays yours until you leave. The other tabs close. A background connection can keep messages current without
+offering the browser.
+
+The app checks for separate profiles and isolated script worlds in Android System WebView. Update WebView if the
+phone is connected but its browser is unavailable. The page has no app interface or file access. As on iPhone,
+scripted clicks and typing don't work on every site, you enter passwords yourself and tabs don't save downloads.
+
+`PhoneBrowserLink` takes the shared core's `browser.phone` stream. The shared module's `browser/` folder holds the
+server, tab, script world and sheet. The engine workflows run the same OpenSky steps against a local sample site
+in both phone apps (`apps/ios/EngineTests/harness/browser-js.mjs`). Android uses a second emulator for this suite.
 
 Settings has a Screen row (`ScreenFlow`, `ScreenWatchModel`): the paired computer's displays, then the live view of one, decoded
 as the tab view is. A drag moves the pointer like a trackpad (a tap clicks, a two-finger tap right-clicks, a two-finger drag
