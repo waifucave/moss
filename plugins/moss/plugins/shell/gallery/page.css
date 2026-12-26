@@ -262,6 +262,10 @@ body {
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 20px 56px rgb(0 0 0 / 0.36);
 }
 
+.g-desk__small .cl-window__bar {
+  border-radius: 12px 12px 0 0;
+}
+
 .g-desk__dock {
   position: absolute;
   bottom: 8px;

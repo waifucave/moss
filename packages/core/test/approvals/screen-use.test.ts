@@ -1,7 +1,7 @@
 // Who works with the whole screen here now (approvals/screen-use.ts): when the apps hear that it was taken and let go.
 import { describe, expect, test } from "bun:test";
 import { ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
-import { ScreenUseList } from "../../src/approvals/screen-use";
+import { AsideQuestion, asideAnswer, ScreenUseList } from "../../src/approvals/screen-use";
 
 const ALPHA: Omit<ScreenUse, "since"> = { session: "alpha:main", kind: "bots", bot: "alpha", name: "Alpha" };
 const CODE: Omit<ScreenUse, "since"> = { session: "s_code", kind: "sessions", name: "The invitation" };
@@ -67,5 +67,22 @@ describe("who works with the screen", () => {
     await w.use.used("s_code", CODE);
     w.turn(false);
     expect(w.told.at(-1)).toEqual({ list: [{ ...CODE, since: 1 }], small: false });
+  });
+});
+
+describe("the small window, when OpenSky asks about it", () => {
+  const ask = (answer: unknown, seen: unknown[] = []) => async (method: string, params: unknown) => { seen.push([method, params]); if (answer instanceof Error) throw answer; return answer; };
+  const question = (points?: [number, number][]) => AsideQuestion.parse({ version: 1, kind: "aside", id: "foreground", name: "your mouse and keyboard", system: "mac", action: "click", session: "s_code", ...(points === undefined ? {} : { points }) });
+
+  test("each app is asked with the points, and the one whose window is small says its number", async () => {
+    const seen: unknown[] = [];
+    expect(await asideAnswer(question([[500, 400]]), [ask(new Error("an older app")), ask({ small: false }, seen), ask({ small: true, window: 4711 }, seen)])).toEqual({ accept: { window: 4711 } });
+    expect(seen).toEqual([["app.window.aside", { points: [[500, 400]] }], ["app.window.aside", { points: [[500, 400]] }]]);
+  });
+
+  test("small without a number (Windows, X11) is a plain yes, and no small window a no", async () => {
+    expect(await asideAnswer(question(), [ask({ small: true })])).toEqual({ accept: {} });
+    expect(await asideAnswer(question(), [ask({ small: false }), ask("nothing I know")])).toBe("decline");
+    expect(await asideAnswer(question(), [])).toBe("decline");
   });
 });

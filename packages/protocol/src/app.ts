@@ -353,6 +353,12 @@ export const APP_METHODS = {
     params: AppCaptureParams, result: AppCaptureResult,
     doc: "The daemon asks the app's main process for `app.capture`'s answer, one window's picture at a time.",
   }),
+  appWindowAside: defineMethod({
+    name: "app.window.aside", owner: "D", roles: ["app"], direction: "from-daemon",
+    params: z.strictObject({ points: z.array(z.tuple([z.number().finite(), z.number().finite()])).max(4) }),
+    result: z.object({ small: z.boolean(), window: z.number().int().positive().optional() }),
+    doc: "The daemon asks whether a window of the app is small in a corner while an agent works with the screen; it goes off `points` (the desktop's own), and says its number for a picture to leave it out.",
+  }),
   // `pair.*` is the always-on pair of app and daemon (C2), retired by spec revision 19 (§3.1, items 98 and 112: the engine
   // and the background host are the always-on part, quitting an app stops nothing, "Hand over and quit" goes): lane HS
   // replaces it with `host.*` (host.ts).

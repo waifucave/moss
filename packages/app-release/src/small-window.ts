@@ -31,6 +31,18 @@ export function smallPlace(area: Rect): Rect {
   return { x: area.x + Math.max(0, area.width - width - SMALL_GAP), y: area.y + Math.max(0, area.height - height - SMALL_GAP), width, height };
 }
 
+interface Point { x: number; y: number }
+/** How far from a place an agent presses the small window keeps. */
+const CLEAR = 12;
+const covers = (b: Rect, p: Point): boolean => p.x >= b.x - CLEAR && p.x < b.x + b.width + CLEAR && p.y >= b.y - CLEAR && p.y < b.y + b.height + CLEAR;
+
+/** Where a window over any of these points goes: the first corner clear of them all, from the one it stands in; undefined when it is in nobody's way, or no corner is clear. */
+export function clearPlace(now: Rect, points: readonly Point[], area: Rect): Rect | undefined {
+  if (!points.some((p) => covers(now, p))) return undefined;
+  const left = area.x + SMALL_GAP, right = area.x + area.width - now.width - SMALL_GAP, top = area.y + SMALL_GAP, bottom = area.y + area.height - now.height - SMALL_GAP;
+  return [{ x: right, y: bottom }, { x: left, y: bottom }, { x: right, y: top }, { x: left, y: top }].map((at) => ({ ...now, ...at })).find((b) => !points.some((p) => covers(b, p)));
+}
+
 /** What is used of Electron's `BrowserWindow`. */
 export interface Win {
   isDestroyed(): boolean; isVisible(): boolean; isMinimized(): boolean; isMaximized(): boolean; isFullScreen(): boolean; isAlwaysOnTop(): boolean;
@@ -88,6 +100,14 @@ export class SmallWindow {
     this.#large();
   }
 
+  /** An agent is about to press at these points of the screen: the small window goes to a corner clear of them. Whether it is small at all. */
+  stepAside(points: readonly { x: number; y: number }[]): boolean {
+    if (this.#was === undefined || this.win.isDestroyed()) return false;
+    const now = this.win.getBounds(), to = clearPlace(now, points, this.o.area(now));
+    if (to !== undefined) this.win.setBounds(to);
+    return true;
+  }
+
   closed(): void {
     clearTimeout(this.#back);
     this.#back = undefined;
@@ -129,4 +149,17 @@ export class SmallWindow {
     if (was.maximized) win.maximize();
     if (was.full) win.setFullScreen(true);
   }
+}
+
+/** The answer to the engine's `app.window.aside`: whether one of this app's windows is small now (off `points` after this), and the number a picture of the
+ *  screen leaves it out by, on a Mac. `points` are the desktop's own: Windows and X11 count real pixels, a window's place is in scaled ones. */
+export async function answerAside(o: { points: readonly (readonly [number, number])[]; platform: NodeJS.Platform; windows: readonly { small: SmallWindow; sourceId(): string }[]; scaled?(p: { x: number; y: number }): { x: number; y: number }; settleMs?: number }): Promise<{ small: boolean; window?: number }> {
+  const points = o.points.map(([x, y]) => (o.platform === "darwin" || o.scaled === undefined ? { x, y } : o.scaled({ x, y })));
+  const mine = o.windows.filter((w) => w.small.stepAside(points))[0];
+  if (mine === undefined) return { small: false };
+  // The system draws the move a moment after it was asked for.
+  if (points.length > 0) await new Promise((r) => setTimeout(r, o.settleMs ?? 80));
+  // Electron's name for a window on a Mac: `window:<its number>:0`.
+  const id = o.platform === "darwin" ? Number(/^window:(\d+):/.exec(mine.sourceId())?.[1] ?? 0) : 0;
+  return { small: true, ...(id > 0 ? { window: id } : {}) };
 }

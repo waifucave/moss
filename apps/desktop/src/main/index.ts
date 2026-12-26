@@ -53,7 +53,7 @@ import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } 
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
-import { SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
@@ -2255,6 +2255,11 @@ function makePair(): Pair {
     scaleOf: (bounds) => screen.getDisplayMatching(bounds).scaleFactor,
     fromBitmap: (bitmap, size) => nativeImage.createFromBitmap(bitmap, size),
   };
+  p.handle("app.window.aside", (params) => {
+    const { points } = APP_METHODS.appWindowAside.params.parse(params);
+    const windows = appWindows().flatMap((win) => { const small = smallWindows.get(win.id); return small === undefined ? [] : [{ small, sourceId: () => win.getMediaSourceId() }]; });
+    return answerAside({ points, platform: process.platform, windows, scaled: (at) => screen.screenToDipPoint(at) });
+  });
   p.handle("app.window.capture", async (params) => {
     const parsed = APP_METHODS.appWindowCapture.params.safeParse(params);
     if (!parsed.success) throw new Error("app.window.capture needs a window: main, a surface's name, or all");

@@ -996,6 +996,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "botAgents",
   // A talk is with this environment's microphone, in its own window.
   "talks",
+  // How a window stands on this environment's own screen.
+  "smallWindow",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls

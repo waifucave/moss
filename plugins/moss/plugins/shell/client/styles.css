@@ -2728,9 +2728,26 @@ button.cl-tab--start[data-selected] {
   display: none;
 }
 
+/* So narrow, the conversation runs right under the name: nothing of it comes through. */
+.cl-window[data-small] .cl-window__bar {
+  background: var(--moss-color-surface);
+  backdrop-filter: none;
+}
+
 /* The name takes what the two buttons leave. */
 .cl-window[data-small] .cl-window__title {
   flex: 1 1 auto;
+}
+
+/* Its letters stand on the row's middle line, as a tab's do (.cl-tab__title). */
+.cl-window[data-small] .cl-window__title-text {
+  padding-block: 0.6em;
+  margin-block: -0.6em;
+  text-box: trim-both cap alphabetic;
+}
+
+.cl-small__word {
+  text-box: trim-both cap alphabetic;
 }
 
 .cl-window[data-small] .cl-window__note:empty {

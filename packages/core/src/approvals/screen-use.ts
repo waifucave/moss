@@ -7,8 +7,25 @@
 // * **It ends** with the session's turn, with the session and with OpenSky's process, at once; else `IDLE_MS` after its last call that used the screen, so the
 //   window doesn't jump while the model thinks.
 // * In memory alone, and of this environment alone.
-import { COMPUTERS_METHODS as M, type ScreenUse } from "@waifucave/moss-protocol";
+import { z } from "zod";
+import { APP_METHODS, COMPUTERS_METHODS as M, type ScreenUse } from "@waifucave/moss-protocol";
+import { ACCESS_VERSION } from "./app-access";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
+
+/** OpenSky's question about the small window (its access.mjs, `aside`), before a picture of the whole screen and before an act that would land in a window of
+ *  MOSS's: what this side says that it takes, and the question. */
+export const ASIDE_TAKES = { aside: true } as const;
+export const AsideQuestion = z.object({ version: z.literal(ACCESS_VERSION), kind: z.literal("aside"), session: z.string().min(1).max(256), points: z.array(z.tuple([z.number().finite(), z.number().finite()])).max(4).optional() });
+export type AsideQuestion = z.infer<typeof AsideQuestion>;
+/** How long an app may take for it. */
+const ASIDE_MS = 2_000;
+
+/** Every app here is asked (an older one doesn't know the question): `accept` with the window's number when one of them has a small window now. */
+export async function asideAnswer(q: AsideQuestion, asks: readonly ((method: string, params: unknown, ms: number) => Promise<unknown>)[]): Promise<"decline" | { accept: { window?: number } }> {
+  const said = await Promise.all(asks.map((ask) => ask("app.window.aside", { points: q.points ?? [] }, ASIDE_MS).then((r) => APP_METHODS.appWindowAside.result.safeParse(r).data, () => undefined)));
+  const has = said.find((r) => r?.small === true);
+  return has === undefined ? "decline" : { accept: has.window === undefined ? {} : { window: has.window } };
+}
 
 /** How long the screen counts as in use after the last call that used it, while the turn goes on. */
 export const IDLE_MS = 30_000;

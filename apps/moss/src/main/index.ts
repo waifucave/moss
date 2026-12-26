@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { shortAccessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, shortAccessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -26,7 +26,7 @@ import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
@@ -454,6 +454,10 @@ const iconMenu = new IconMenu({
 /** A bot that isn't there (any more) leaves the window at the one it shows. */
 const askedPlace = (ask: IconAsk): ShowWhat => ("create" in ask ? { page: "new-bot" } : { bot: ask.open });
 // Only the app handles the pairing code or the sign-in link. Neither is a tool result.
+connection.handle("app.window.aside", (params) => {
+  const { points } = APP_METHODS.appWindowAside.params.parse(params), small = smallWindow, win = mainWindow;
+  return answerAside({ points, platform: process.platform, windows: small === undefined || win === undefined ? [] : [{ small, sourceId: () => win.getMediaSourceId() }], scaled: (at) => screen.screenToDipPoint(at) });
+});
 connection.handle("app.setupStep", async (params) => {
   const p = params as { bot: string; provider?: string; index?: number };
   if (!engine.hasBot(p.bot) || headless) return { ok: false };

@@ -1,6 +1,6 @@
 // The window that goes small while an agent works with the screen (small-window.ts), over a stand-in for Electron's window.
 import { describe, expect, test } from "bun:test";
-import { SmallWindow, smallPlace, useShown, type Rect, type Win } from "../src/small-window";
+import { answerAside, clearPlace, SmallWindow, smallPlace, useShown, type Rect, type Win } from "../src/small-window";
 
 const AREA: Rect = { x: 0, y: 25, width: 1440, height: 800 };
 const PLACE: Rect = { x: 100, y: 80, width: 1200, height: 700 };
@@ -89,6 +89,26 @@ describe("the window goes small and back", () => {
     w.small.follow(undefined);
     await Bun.sleep(50);
     expect([w.now.maximized, w.now.hidden, w.now.bounds]).toEqual([true, false, PLACE]);
+  });
+});
+
+describe("it steps aside for an agent's press", () => {
+  test("to the first corner clear of the points, and not at all when it is in nobody's way", () => {
+    const at = (x: number, y: number) => ({ x, y });
+    expect(clearPlace(SMALL, [at(200, 200)], AREA)).toBeUndefined();
+    expect(clearPlace(SMALL, [at(1200, 500)], AREA)).toEqual({ ...SMALL, x: 16 });
+    expect(clearPlace(SMALL, [at(1200, 500), at(100, 700)], AREA)).toEqual({ ...SMALL, y: 41 });
+  });
+
+  test("the engine hears that it is there, on a Mac with its number, and nothing of a window that isn't small", async () => {
+    const w = world(), windows = [{ small: w.small, sourceId: () => "window:4711:0" }];
+    expect(await answerAside({ points: [], platform: "darwin", windows, settleMs: 0 })).toEqual({ small: false });
+    w.small.follow(USE);
+    expect(await answerAside({ points: [], platform: "darwin", windows, settleMs: 0 })).toEqual({ small: true, window: 4711 });
+    expect(w.now.bounds).toEqual(SMALL);
+    // Real pixels at twice the size.
+    expect(await answerAside({ points: [[2400, 1000]], platform: "linux", windows, settleMs: 0, scaled: (p) => ({ x: p.x / 2, y: p.y / 2 }) })).toEqual({ small: true });
+    expect(w.now.bounds).toEqual({ ...SMALL, x: 16 });
   });
 });
 

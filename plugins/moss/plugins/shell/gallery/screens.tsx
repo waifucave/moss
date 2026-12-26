@@ -1252,8 +1252,8 @@ const SCREEN_WORK: ConversationItem[] = [
   SCREEN_STEP(29, "drag the text box under the date", "running"),
 ];
 const SMALL: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
-  { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+  { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
 ];
 
 /** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */

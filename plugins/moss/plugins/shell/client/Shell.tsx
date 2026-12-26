@@ -1213,7 +1213,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const toggles = small ? (
     <>
       {shownId !== undefined && session?.status === "prompting" && (
-        <button type="button" className="cl-small__stop" onClick={() => void core?.call("session.interrupt", { id: shownId }).catch(() => undefined)}><span className="cl-small__square" aria-hidden="true" />{S.stopNow}</button>
+        <button type="button" className="cl-small__stop" onClick={() => void core?.call("session.interrupt", { id: shownId }).catch(() => undefined)}><span className="cl-small__square" aria-hidden="true" /><span className="cl-small__word">{S.stopNow}</span></button>
       )}
       <button type="button" className="cl-small__large" aria-label={S.makeLarge} title={S.makeLarge} onClick={() => props.onWindow?.({ op: "enlarge" })}><IconExpand /></button>
     </>

@@ -168,7 +168,7 @@ interface ChannelAsks {
   version: number;
   /** What else this side takes, said beside the version. */
   takes?: Readonly<Record<string, boolean>>;
-  answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
+  answer(question: unknown): Promise<"accept" | "decline" | "cancel" | { accept: Record<string, unknown> }>;
   /** A notification that carries something under that name. */
   notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
   /** The channel is gone, and what was waited for with it. */
@@ -177,10 +177,27 @@ interface ChannelAsks {
 
 /** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
  *  (the interface's answer carries no words, so the sentence goes into the call's result: `withRefusals`). */
-export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string };
+export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string } | { /** Yes, with what the server asked to know. */ accept: Record<string, unknown> };
 
 /** The server's own words for a refusal, which name the person and their settings. */
 const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+
+/** The server's words for an act that would have gone to one of MOSS's own windows, by its name. */
+const OWN_WINDOW = /"moss[^"\n]*" is off limits: only the person works there\. Nothing was done\./gi;
+/** What it can do instead, so that it doesn't press there again and again. */
+export const OWN_WINDOW_LINE = "Trying it again won't help: that window shows the person this conversation. Click in another app's window, which also brings that app to the front for typing, or use the app with cua.getApp. If this window covers the place you need, ask the person in one line to move it, and go on elsewhere.";
+
+/** A call's result with that said after the server's words, once. */
+export function withOwnWindow(result: McpResult): McpResult {
+  let said = false;
+  const content = result.content.map((c) => {
+    const text = (c as { type?: unknown; text?: unknown }).type === "text" ? (c as { text?: unknown }).text : undefined;
+    if (said || typeof text !== "string") return c;
+    const now = text.replace(OWN_WINDOW, (words) => (said ? words : (said = true, `${words} ${OWN_WINDOW_LINE}`)));
+    return said ? { ...c, text: now } : c;
+  }) as McpResult["content"];
+  return said ? { ...result, content } : result;
+}
 
 /** A call's result with the engine's own refusals said as they are: in place of the server's words, which would blame the person;
  *  at the end when those words aren't in the result (a script may have caught them). */
@@ -351,7 +368,7 @@ class ChannelClient {
     if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question, (method, params) => this.#send(channel, method, params, undefined, undefined, LIST_TIMEOUT_MS)); return true; }
     if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
     void asks.answer(question).catch(() => "cancel" as const).then((action) => {
-      try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
+      try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: typeof action === "string" ? { action } : { action: "accept", content: action.accept } }); } catch { /* the server went */ }
     });
     return true;
   }
@@ -757,7 +774,7 @@ export class PluginMcp {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
           } });
-          if (typeof said === "string") return said;
+          if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";
         },
@@ -2068,7 +2085,7 @@ export class PluginMcp {
       return later?.hold({ session: session!, plugin: l.plugin, server: l.name, params, result: r }) ?? { content: [{ type: "text", text: "The connector answered later than this call can wait." }], isError: true };
     }
     const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
-    const capped = capResult(running === undefined ? answered : withRefusals(answered, running.refusals));
+    const capped = capResult(running === undefined ? answered : withOwnWindow(withRefusals(answered, running.refusals)));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;

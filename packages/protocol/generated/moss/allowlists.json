@@ -416,6 +416,7 @@
       "app.tab.command",
       "app.tab.list",
       "app.tab.open",
+      "app.window.aside",
       "app.window.capture",
       "app.window.open",
       "app.window.render",
