@@ -36,7 +36,10 @@ final class ConnectorPageUITests: XCTestCase {
             app.launch()
             let page = app.webViews.firstMatch
             func says(_ text: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch }
-            XCTAssertTrue(says("Walks, week 1").waitForExistence(timeout: 40), app.debugDescription)
+            // How long it took is printed; a page that comes later than this is a failure, and it is said when it came.
+            let began = Date(), inTime = says("Walks, week 1").waitForExistence(timeout: 40), came = inTime || says("Walks, week 1").waitForExistence(timeout: 120)
+            print("PAGE \(look): \(came ? inTime ? "drawn" : "late" : "never drawn"), \(Int(Date().timeIntervalSince(began))) s")
+            XCTAssertTrue(inTime, app.debugDescription)
             XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists, "nobody says whose page it is")
             try shot("open-\(look)")
             page.buttons["Next week"].firstMatch.tap()
