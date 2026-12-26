@@ -951,7 +951,10 @@ internal fun MessageRow(
             val ink = if (tint == null || accent == null) c.userBubbleText else CardPalette.bubbleInk(accent, c.dark)
             val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, BUBBLE_SHAPE).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
-            if (several == null) { if (body.isNotBlank()) Held(message, "0", body, outgoing = true, theirs = message.reaction) { Text(body, style = said, color = ink, modifier = bubble) } }
+            if (several == null) { if (body.isNotBlank()) Held(message, "0", body, outgoing = true, theirs = message.reaction) {
+                val lines = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
+                Text(body, style = said, color = ink, modifier = bubble.hugsLines { lines[0] }, onTextLayout = { lines[0] = it })
+            } }
             else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 several.forEach { a ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1041,8 +1044,8 @@ internal fun MessageRow(
 @Composable
 private fun WordsBubble(style: ReplyStyle, wide: Boolean, title: String?, room: ChatRoom? = null, from: Becoming? = null, moves: Moves? = null, words: @Composable () -> Unit) {
     val c = MossTheme.colors
-    val bubble = if (style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
-        val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
+    val bubble = if (style == ReplyStyle.FullWidth) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
+        val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, wide).roundToPx().coerceIn(0, bounds.maxWidth)
         val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
         layout(child.width, child.height) { child.placeRelative(0, 0) }
     }

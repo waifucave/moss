@@ -463,7 +463,7 @@ val PICTURES = listOf(
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->
-    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
+    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = when (page) { "held" -> "hold-option"; "reportheld" -> "hold-report"; "reportthread" -> "reply-line"; else -> null })
 } + tablePages.keys.map { page ->
     val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
@@ -605,7 +605,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
-                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                                fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
@@ -809,6 +809,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     if (it != "hold-ember") compose.onNodeWithContentDescription("Another reaction").performClick()
                     if (it == "react-ember") { compose.waitForIdle(); compose.onNodeWithContentDescription("React with \uD83C\uDF89").performClick() }
                 }
+                "hold-report" -> compose.onAllNodes(hasText("the guestbook", substring = true), useUnmergedTree = true)[0].performTouchInput { longClick() }
                 "hold-option" -> {
                     compose.mainClock.autoAdvance = false
                     compose.onNodeWithText("Start with the default model").performTouchInput { down(center) }

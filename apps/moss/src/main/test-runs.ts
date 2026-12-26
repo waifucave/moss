@@ -250,7 +250,7 @@ export interface Scene {
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** Cobalt's conversation holds replies, reactions, a corrected message and one the bot took back while this scene is drawn (`REPLIES_FILE`). */
-  replies?: true;
+  replies?: true | "report";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
   cards?: Exclude<CardSet, "default">;
   /** Page script run in the showing card's own page (its "More options" opened), before the picture. */
@@ -803,6 +803,16 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-replies", replies: true, go: { bot: "cobalt", panel: false } },
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
   { name: "ma2-replies-held", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; const b = [...document.querySelectorAll('.messages .bubble--bot')].find((e) => e.textContent.startsWith('Both are now')); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); await until('.held__menu'); await new Promise((r) => setTimeout(r, 800)); })()` },
+  // A report in several bubbles, one with line breaks and one with a list, another message after it, a reply to it and a reaction on its second bubble;
+  // that bubble held, and the thread its reply opens (MOSS_RENDER_SCENES=ma2-report). The phones' own pictures show the same.
+  ...(["", "-held", "-thread"] as const).map((what): Scene => ({ name: `ma2-report${what}`, replies: "report", go: { bot: "cobalt", panel: false }, run: `(async () => {
+    const until = async (f) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + f); };
+    const second = await until(() => [...document.querySelectorAll(".messages .bubble--bot")].find((e) => e.textContent.includes("the guestbook")));
+    if (second.parentElement.querySelectorAll("[data-bubble=bot]").length !== 4) throw new Error("the report is not its four bubbles");
+    ${what === "-held" ? `const r = second.getBoundingClientRect(); second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); await until(() => document.querySelector(".held__menu"));` : ""}
+    ${what === "-thread" ? `(await until(() => document.querySelector(".said-quote:not([disabled])"))).click(); await until(() => document.querySelector(".thread .bubble"));` : ""}
+    await new Promise((r) => setTimeout(r, 1200));
+  })()` })),
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
@@ -1302,7 +1312,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           if (scene.replies !== undefined) {
             // The engine's conversation is another one from now on: the window reads it afresh.
-            writeFileSync(join(o.dir, REPLIES_FILE), "");
+            writeFileSync(join(o.dir, REPLIES_FILE), scene.replies === true ? "" : scene.replies);
             await sleep(400);
             win.webContents.reload();
             loaded = true;

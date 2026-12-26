@@ -203,7 +203,7 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean
 internal fun bubblesOf(m: ChatMessage): Int =
     if (m.role != MessageRole.bot || m.markdownOnly) 1 else maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
 
-/** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
+/** Words that may take the whole column where they need it: a list, code, a rule or a table's rows. */
 internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }
 private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
 
