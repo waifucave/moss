@@ -10,7 +10,7 @@
 // * **A nested session's end goes to the session that started it**, not to the person; that it needs them does go to them. So with a routine's run
 //   and a project's member. A side chat and a private chat say nothing.
 // * **Never urgent**: whether the system shows it while the person wants quiet is the system's to say, and theirs.
-// * **One thing once at one desk.** While the person is at this computer, or at another environment that tells them (`elsewhere`), a session's push to
+// * **One thing once at one desk.** While the person is at this computer with MOSS Code open, or at another environment that tells them (`elsewhere`), a session's push to
 //   their phones is held; it goes once they have left without looking (`phone`). Where nobody is while they are at another one, nothing is shown.
 import { createHash } from "node:crypto";
 import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
@@ -67,6 +67,8 @@ export interface DeskNoticesOptions {
   watchSight(fn: () => void): Unsubscribe;
   /** Whether the person is at this computer now. */
   atDesk(): Promise<boolean>;
+  /** Whether MOSS Code has a window open here: with it closed their phone is told at once, whatever the desktop shows. */
+  open(): boolean;
   /** What another environment of theirs tells them of, while they are at it. */
   elsewhere(): DeskLevel | undefined;
 }
@@ -187,10 +189,10 @@ export class DeskNotices {
     }
   }
 
-  /** What this computer tells the person of while they are at it; undefined while they aren't, or when it tells nothing. */
+  /** What this computer tells the person of while they are at it; undefined while they aren't, with MOSS Code closed, or when it tells nothing. */
   async telling(): Promise<DeskLevel | undefined> {
     const level = this.o.level();
-    return level !== "none" && await this.o.atDesk().catch(() => false) ? level : undefined;
+    return level !== "none" && this.o.open() && await this.o.atDesk().catch(() => false) ? level : undefined;
   }
 
   /** `send`: a session's push to the person's phones. It waits while a desktop they are at tells them the same, and isn't sent once they have looked. */

@@ -152,6 +152,9 @@ export class EngineCardRouter implements CardRouter {
     return showing?.kind === "session" && showing.id === session;
   }
 
+  /** Whether the program has a window at all, in front, behind another or minimized. */
+  open(program: WindowProgram): boolean { return [...this.#reports.values()].some((r) => r.program === program && r.report.windows.length > 0); }
+
   /** Hears each change of what the window in front shows. */
   watchSight(fn: () => void): Unsubscribe { return this.#sights.add(fn); }
 

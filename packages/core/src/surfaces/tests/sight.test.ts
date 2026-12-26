@@ -24,3 +24,15 @@ test("a session is in sight while the window in front shows it", () => {
   clock.advance(21_000);
   expect(router.inSight("s_2")).toBe(false);
 });
+
+test("a program is open while it has a window, in front or not; closed with none, or once it reports no more", () => {
+  const clock = new FakeClock(), router = new EngineCardRouter({ clock });
+  expect(router.open("code")).toBe(false);
+  router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: false, showing: null }] });
+  expect([router.open("code"), router.open("moss")]).toEqual([true, false]);
+  router.report({ connId: 1, program: "code" }, { windows: [] });
+  expect(router.open("code")).toBe(false);
+  router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+  router.dropped(1);
+  expect(router.open("code")).toBe(false);
+});

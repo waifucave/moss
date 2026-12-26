@@ -476,11 +476,6 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       if (view === undefined) throw new ContractError("invalid", "New sessions show takes one of its choices");
       await c.setTranscript(view);
     });
-    if (coding.notices !== undefined && c.setNotices) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: coding.notices, belongs: "computer", rule: "open" }, async (value) => {
-      const level = DESK_LEVELS.find((l) => l.value === value)?.value;
-      if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
-      await c.setNotices!(level);
-    });
   }
 
   if (state.talks !== undefined && s.setTalks !== undefined) {
@@ -517,6 +512,14 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
   put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: CODE, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { language: value } });
+  });
+
+  // ---- What this computer's desktop tells of coding sessions.
+  const desk = s.coding?.setNotices;
+  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
+    const level = DESK_LEVELS.find((l) => l.value === value)?.value;
+    if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
+    await desk(level);
   });
 
   // ---- Phone notifications, owned by this environment.

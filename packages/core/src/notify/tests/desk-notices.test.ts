@@ -20,12 +20,12 @@ const QUESTION = { type: "question_asked", callId: "q1", questions: [{ question:
 function world() {
   const home = mkdtempSync(join(tmpdir(), "moss-desk-")), clock = new FakeClock(), approvals = new FakeApprovalBroker({ clock });
   const host = new DurableSessionHost({ home, clock, approvals, warn: () => {} });
-  const now = { level: "all" as DeskLevel, sight: undefined as string | undefined, here: true, elsewhere: undefined as DeskLevel | undefined, silent: false };
+  const now = { level: "all" as DeskLevel, sight: undefined as string | undefined, here: true, open: true, elsewhere: undefined as DeskLevel | undefined, silent: false };
   const shown: { id: string; title: string; body?: string; session?: string; urgent?: boolean; silent?: boolean }[] = [], closed: (string | undefined)[] = [], pushed: string[] = [];
   let looks = () => {};
   const desk = new DeskNotices({
     host, clock, desktop: { notify: (n) => { shown.push(n); return true; }, close: (id) => closed.push(id) }, level: () => now.level, silent: async () => now.silent,
-    inSight: (id) => now.sight === id, watchSight: (fn) => { looks = fn; return () => {}; }, atDesk: async () => now.here, elsewhere: () => now.elsewhere,
+    inSight: (id) => now.sight === id, watchSight: (fn) => { looks = fn; return () => {}; }, atDesk: async () => now.here, open: () => now.open, elsewhere: () => now.elsewhere,
   });
   const notices = new CoreNotices({ host, sink: { core: () => {}, answered: () => {} }, phone: (u) => void desk.phone(u, () => pushed.push(`${u.kind} ${u.session}`)) });
   cleanups.push(() => { notices.close(); desk.close(); rmSync(home, { recursive: true, force: true }); });
@@ -37,7 +37,7 @@ function world() {
   const due = async () => { await settle(); await pass(SETTLE_MS); await pass(GATHER_MS); };
   const card = (session: string) => approvals.request({ kind: "tool", session, origin: "user", computers: ["Studio"], effect: "delete", fields: {} });
   const look = async (id: string | undefined) => { now.sight = id; looks(); await settle(); };
-  return { host, clock, approvals, now, shown, closed, pushed, settle, pass, open, say, due, card, look };
+  return { desk, host, clock, approvals, now, shown, closed, pushed, settle, pass, open, say, due, card, look };
 }
 
 test("done, failed, a question and a permission: which session and what, with a press that leads to it, and nothing of what was said", async () => {
@@ -189,6 +189,41 @@ test("while the person is at this computer their phone stays quiet; it is told o
   w.now.level = "needs";
   await long();
   expect(w.pushed).toHaveLength(3);
+});
+
+test("somebody at this computer with MOSS Code closed: their phone is told at once, that a session is done and that it has a question", async () => {
+  const w = world(), a = w.open("s_a");
+  w.now.open = false;
+  await w.say("s_a");
+  await w.pass(FINISH_MIN_MS);
+  a.end({ text: "x" });
+  await w.settle();
+  expect(w.pushed).toEqual(["agent-finished s_a"]);
+  await w.say("s_a");
+  a.emit(QUESTION);
+  await w.settle();
+  expect(w.pushed).toEqual(["agent-finished s_a", "question s_a"]);
+  // For the other environments it is no desk that tells them either.
+  expect(await w.desk.telling()).toBeUndefined();
+});
+
+test("a question answered while its push waits is never pushed; MOSS Code closed meanwhile, it goes", async () => {
+  const w = world(), a = w.open("s_a");
+  await w.say("s_a");
+  a.emit(QUESTION);
+  await w.due();
+  a.emit({ type: "question_resolved", callId: "q1", answers: { "Is the secret walnut?": "a" }, by: "user" });
+  await w.settle();
+  w.now.here = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed).toEqual([]);
+  w.now.here = true;
+  a.emit({ ...QUESTION, callId: "q2" });
+  await w.due();
+  expect(w.pushed).toEqual([]);
+  w.now.open = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed).toEqual(["question s_a"]);
 });
 
 test("a question that nobody answers is told to the phone whenever they leave; that a session is done is old news after half an hour", async () => {
