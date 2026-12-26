@@ -34,7 +34,11 @@ jobs:
         run: |
           MOSS_RUN_PASSWORD="Ab$(openssl rand -hex 7)"
           echo "::add-mask::$MOSS_RUN_PASSWORD"
-          sudo dscl . -passwd "/Users/$USER" "$MOSS_RUN_PASSWORD" && echo "[screen] $SCREEN_RUNNER password_set=true" || echo "[screen] $SCREEN_RUNNER password_set=false"
+          # An administrator made up for this run gives the runner's account a new password, as Users & Groups does it.
+          ADMIN_PASSWORD="Cd$(openssl rand -hex 7)"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          sudo sysadminctl -addUser moss-run-admin -fullName "Made for this run" -password "$ADMIN_PASSWORD" -admin 2>&1 | grep -v -i password | sed "s/^/[screen] $SCREEN_RUNNER admin: /" || true
+          sudo sysadminctl -adminUser moss-run-admin -adminPassword "$ADMIN_PASSWORD" -resetPasswordFor "$USER" -newPassword "$MOSS_RUN_PASSWORD" 2>&1 | sed "s/^/[screen] $SCREEN_RUNNER reset: /" || true
           echo "[screen] $SCREEN_RUNNER asks_for_it=$(sysadminctl -screenLock status 2>&1 | tail -1 | sed 's/^.*sysadminctl[^ ]* //')"
           export MOSS_RUN_PASSWORD
           native/screen/macos/.build/release/screen-harness unlock
