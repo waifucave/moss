@@ -1423,12 +1423,37 @@ describe("a long conversation", () => {
 });
 
 describe("the side panel's routines", () => {
+  /** A routine whose schedule is edited as a line is set to one first. */
+  const line = async (at: Element, words: string): Promise<void> => {
+    await act(async () => { fireEvent.change(at.querySelector("[data-routine-often]")!, { target: { value: "written" } }); });
+    await act(async () => { fireEvent.change(at.querySelector("[data-routine-schedule]")!, { target: { value: words } }); });
+  };
+
+  test("the plus makes one by hand: Create waits for a name and what it does, every day at 9:00 stands there, and the days are picked", async () => {
+    const { e, engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-routine-new]"));
+    const form = (): Element => r.container.querySelector("[data-routine-form]")!, save = () => form().querySelector<HTMLButtonElement>("[data-routine-save]")!;
+    expect([save().textContent, save().disabled, form().querySelector<HTMLInputElement>("[data-routine-time]")!.value, form().querySelectorAll(".routine__days [aria-pressed=true]").length]).toEqual(["Create", true, "09:00", 7]);
+    expect(form().querySelector("[data-routine-run], [data-routine-pause], [data-routine-remove]")).toBeNull();
+    await act(async () => { fireEvent.change(form().querySelector("[data-routine-name]")!, { target: { value: "Water the plants" } }); });
+    await act(async () => { fireEvent.change(form().querySelector("[data-routine-instructions]")!, { target: { value: "Remind me." } }); });
+    for (const day of ["Saturday", "Sunday"]) await click(form().querySelector(`.routine__days [aria-label=${day}]`));
+    await click(save());
+    await until(() => r.container.querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.create")).toEqual([{ bot: "juniper", name: "Water the plants", schedule: "0 9 * * 1-5", instructions: "Remind me." }]);
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 6);
+    r.unmount();
+  });
+
   test("one that runs on another environment says where, and an environment that can't be reached is named", async () => {
     const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
-    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
+    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
     expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
   });
 
@@ -1475,15 +1500,20 @@ describe("the side panel's routines", () => {
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`)!;
+    const open = (id: string) => click(row(id).querySelector("[data-routine-edit]"));
     // A paused one can't run now; it can be resumed.
-    expect((row("juniper-visa").querySelector("[data-routine-run]") as HTMLButtonElement).disabled).toBe(true);
+    await open("juniper-visa");
+    expect([row("juniper-visa").querySelector("[data-routine-run]"), row("juniper-visa").querySelector("[data-routine-resume]")?.textContent]).toEqual([null, "Resume"]);
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-pause]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "paused");
     expect(callsOf(e, "routine.edit")[0]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { paused: true } });
     expect(row("juniper-prices").textContent).toContain("Paused");
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-resume]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "active");
     expect(callsOf(e, "routine.edit")[1]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { paused: false } });
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-run]"));
     await until(() => row("juniper-prices").querySelector("[data-routine-said]") !== null);
     expect(callsOf(e, "routine.runNow")).toEqual([{ id: "juniper-prices" }]);
@@ -1491,15 +1521,17 @@ describe("the side panel's routines", () => {
     // Edit: what it does as its file has it now; only what changed is sent.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);
-    expect(callsOf(e, "routine.get")).toEqual([{ bot: "juniper", id: "juniper-inbox" }]);
+    expect(callsOf(e, "routine.get").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox" });
     expect((row("juniper-inbox").querySelector("[data-routine-instructions]") as HTMLTextAreaElement).value).toBe("What Sort the travel inbox does.");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-schedule]")!, { target: { value: "every fortnight" } }); });
+    await line(row("juniper-inbox"), "every fortnight");
+    // Run now would lose what isn't saved: it waits.
+    expect(row("juniper-inbox").querySelector<HTMLButtonElement>("[data-routine-run]")!.disabled).toBe(true);
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-said]") !== null);
     // The engine's why, beside the routine; the form stays.
     expect(row("juniper-inbox").querySelector("[data-routine-said]")?.textContent).toContain("the schedule doesn't read");
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-name]")!, { target: { value: "Sort the inbox" } }); });
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-schedule]")!, { target: { value: "every 2h" } }); });
+    await line(row("juniper-inbox"), "every 2h");
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-instructions]")!, { target: { value: "Sort it, then file it." } }); });
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);

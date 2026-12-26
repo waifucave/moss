@@ -3,7 +3,7 @@
 // show (a kind of file, one bot's, or the open bot's own folder).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as PressedKey } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
+import { fileSign } from "./fileSign";
 import { bridge, shortTime } from "./bridge";
 import { dragOf } from "./drags";
 import { shortName } from "./fileName";
@@ -42,7 +42,7 @@ function Preview({ row, size }: { row: LibraryRow; size: number }) {
   const picture = usePreview({ library: row.id }, row.kind === "picture" && row.away === undefined)?.picture;
   const [broken, setBroken] = useState(false);
   return <span className="library__preview" data-kind={row.kind === "picture" ? "image" : "file"}>{picture !== undefined && !broken ? <img src={picture} alt="" draggable={false} onError={() => setBroken(true)} />
-    : <span style={{ width: size, height: size }}>{documentIcon(row.name)}</span>}</span>;
+    : <span style={{ width: size, height: size }}>{fileSign(row.name)}</span>}</span>;
 }
 
 /** A file under the right button, as one that is held on a phone: Delete, and the question before it. */

@@ -130,20 +130,27 @@ final class BotTopUITests: XCTestCase {
         let tab = app.otherElements["phone-tabs"].buttons["Routines"]
         XCTAssertTrue(tab.waitForExistence(timeout: 30))
         tab.tap()
-        let options = app.buttons["Options for Morning summary"]
-        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        let edit = app.buttons["Edit Morning summary"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
         let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
-        options.tap()
-        app.buttons["Run now"].firstMatch.tap()
+        // The edit sign opens it; Run now and Pause stand in there, under the fields.
+        func press(_ id: String) {
+            edit.tap()
+            let button = app.buttons[id]
+            XCTAssertTrue(app.textFields["routine-name"].waitForExistence(timeout: 15))
+            for _ in 0..<6 where !button.exists || !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        press("routine-run")
         XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
-        options.tap()
-        app.buttons["Pause"].firstMatch.tap()
-        // The page shows one kind at a time since 2026-12-24: a paused one leaves Active and stands under Paused.
-        XCTAssertTrue(options.waitForNonExistence(timeout: 15))
-        app.buttons["Paused"].firstMatch.tap()
+        press("routine-pause")
         XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
-        options.tap()
-        app.buttons["Edit"].firstMatch.tap()
+        // Under Active it isn't any more, under Paused it is.
+        app.buttons["Active"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 15))
+        app.buttons["Paused"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        edit.tap()
         let name = app.textFields["routine-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Save"].isEnabled, "nothing is changed yet")

@@ -5,7 +5,8 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { LibraryRow, PictureFrameView, Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import type { LibraryRow, PictureFrameView, Attached, Message, MossBridge, MossView, RoutineRow, ShownFile } from "../src/shared/view";
+import { scheduleWords } from "../src/window/panel/when";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
@@ -41,23 +42,39 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
   juniper: [
     [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
     [98, "The [dune cabin](https://example.com/stays/dune-cabin) is free that weekend, and the train leaves at 9:12, see the [coast timetable](https://example.org/timetable/coast)", []],
+    [4, "The cabin's owner sent this one this morning.", [["View from the porch.jpg", "porch"]]],
+    [150, "The ferry, and the walk from the harbour.", [["Ferry.jpg", "ferry"], ["Coast walk.gpx"], ["Ferry times.pdf", undefined, "ticket"]]],
     [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
   ],
-  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]]],
-  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]]],
-  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
+  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]],
+    [320, "Everything from the old site, in case we need it.", [["Old site.zip"]]], [410, "The colours of the new one.", [["Theme colours.json"]]]],
+  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]], [260, "How the shelves go together, in slides.", [["Shelf steps.key"]]], [262, "A shelf bracket for the printer.", [["Bracket.stl"]]]],
+  ember: [[60, "The dentist's form, filled in as far as I could.", [["Dentist form.pdf", undefined, "scan"]]], [230, "The birthdays of this year, for your calendar.", [["Birthdays.ics"]]], [300, "Your talk from Tuesday, written down.", [["Tuesday talk.m4a"], ["Tuesday talk.docx", undefined, "scan"]]]],
+  pip: [[90, "The guest list, with who can come.", [["Guest list.xlsx", undefined, "receipts"]]], [170, "Two invitations to choose from.", [["Garden invitation.png", "garden"], ["Evening invitation.png", "stars"]]]],
+  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]],
+    [20, "The first page of the album.", [["Album page.png", "album"]]], [180, "Dinners for the week, and what to buy for them.", [["Week of dinners.md", undefined, "scan"], ["Shopping list.txt", undefined, "scan"]]], [340, "The market on Saturday, as a short film.", [["Market.jpg", "market"], ["Market walk.mp4"]]]],
 };
 /** A file with a long name in every bot's folder. */
 const LONG = "Everything we still have to buy before the weekend on the coast.md";
 const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
 /** Something in every tab: routines for the bots the made-up engine has none for, and what each remembers. */
 const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
-  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"]],
+  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"], ["Name new scans", "Every day at 20:00", "0 20 * * *"]],
+  juniper: [["Watch train prices", "Every day at 7:00", "0 7 * * *"], ["Weather for the weekend", "Thursdays at 17:00", "0 17 * * 4"]],
   tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"]],
   ember: [["Tomorrow's calendar", "Every day at 21:00", "0 21 * * *"], ["Remind me of birthdays", "Mondays at 9:00", "0 9 * * 1"]],
   pip: [["Answer new invitations", "Weekdays at 12:00", "0 12 * * 1-5"]],
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
+/** What was changed on a routine of the samples; one is paused from the start. */
+const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string }>([["luna-2", { paused: true }]]);
+/** What the person made in the mockup. */
+const made = new Map<string, { row: RoutineRow; text: string }[]>();
+const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
+  const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
+  return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? scheduleWords(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
+});
+const madeOf = (bot: string, id: string) => made.get(bot)?.find((m) => m.row.id === id);
 const remembers = (bot: string): [path: string, text: string][] => [
   ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
   ["People.md", "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.\n"],
@@ -136,7 +153,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
-  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry" });
+  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too" });
   // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
@@ -305,7 +322,25 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     }), releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
-    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.rows.length > 0 ? own : { away: [], rows: (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => ({ id: `${bot}-${i}`, name, schedule, scheduleSpec, paused: false, state: "active" as const })) }; }, routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
+    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
+    createRoutine: async (bot, r) => {
+      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.offline !== undefined ? { offline: r.offline } : {}) };
+      made.set(bot, [...all, { row, text: r.instructions }]);
+      return { ok: true, routine: row };
+    },
+    routineInstructions: async (bot, id) => madeOf(bot, id) !== undefined ? { text: madeOf(bot, id)!.text } : sampleRoutines(bot).some((r) => r.id === id) ? { text: changed.get(id)?.text ?? "Do it, then tell me in one line how it went." } : engine.routineInstructions(bot, id),
+    runRoutine: async (id) => Object.keys(ROUTINES).some((bot) => id.startsWith(`${bot}-`)) ? { ok: true } : engine.runRoutine(id),
+    editRoutine: async (bot, id, patch) => {
+      const own = madeOf(bot, id);
+      if (own !== undefined) {
+        own.row = { ...own.row, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: scheduleWords(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
+        own.text = patch.instructions ?? own.text;
+        return { ok: true, routine: own.row };
+      }
+      if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
+      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}) });
+      return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
+    },
     botHome: async (bot, path) => {
       const text = homeText(path);
       if (text !== undefined) return { text };

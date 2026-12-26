@@ -129,15 +129,15 @@ const PAIR_DONE = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
 })()`;
 
-/** A bot's panel is Settings' own frame and size: as wide and as high as Settings' sheet makes its dialog in the same layer (at most
- *  1024 by 800, less where the window is smaller); and `inside(name, el)`: an element lies within the panel's box, or the render fails. */
+/** A bot's panel is Settings' own frame and fills the window as Settings does, under the top bar; and `inside(name, el)`: an element lies within the panel's box, or the render fails. */
 const PANEL_BOX = `
   const layer = p.parentElement, cs = getComputedStyle(layer);
   const roomW = layer.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const roomH = layer.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const box = p.getBoundingClientRect();
-  const wantW = Math.min(roomW, 1024), wantH = Math.min(roomH, 800);
+  const wantW = roomW, wantH = roomH;
   if (Math.abs(box.width - wantW) > 1 || Math.abs(box.height - wantH) > 1) throw new Error("the panel is " + Math.round(box.width) + " by " + Math.round(box.height) + " px, not Settings' " + Math.round(wantW) + " by " + Math.round(wantH));
+  if (!p.querySelector(".cl-settings__back") || !p.querySelector(".ma2-bot-panel__who canvas, .ma2-bot-panel__who svg")) throw new Error("the way back or the bot's face is not over the list");
   if (!p.classList.contains("cl-settings") || !p.querySelector(".cl-settings__nav [role=tablist].cl-settings__sections")) throw new Error("the panel is not drawn in Settings' frame and list of tabs");
   const inside = (name, el) => {
     if (!el) throw new Error("no " + name);
@@ -673,6 +673,8 @@ const POLISH_NAMES = `(async () => {
 // 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
 /** Opens the first routine to be edited, in the strip on the right. */
 const ROUTINE_EDIT = `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-edit]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no routine to edit"); })()`;
+/** The strip's page takes the window. */
+const FILL = `(async () => { await new Promise((r) => setTimeout(r, 400)); const b = document.querySelector('.side [aria-label="Fill the window"]'); if (!b) throw new Error("the page can't fill the window"); b.click(); await new Promise((r) => setTimeout(r, 500)); })()`;
 const POLISH_WIDTH = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
   const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
@@ -810,6 +812,9 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel-library", go: { bot: "juniper", panel: true, side: "files" } },
   { name: "ma2-panel-memory", go: { bot: "juniper", panel: true, side: "memory" } },
   { name: "ma2-panel-agents", go: { bot: "juniper", panel: true, side: "agents" } },
+  // Those pages with the whole window, and a routine made by hand in its bot's card.
+  ...(["routines", "agents", "screen"] as const).map((side): Scene => ({ name: `ma2-panel-${side}-filled`, go: { bot: "juniper", panel: true, side }, run: FILL })),
+  { name: "ma2-panel-routine-new", go: { bot: "juniper", panel: true, side: "routines" }, run: `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-new]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no plus on a bot's routines"); })()` },
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
   // The bell's list, and two files of the library as tabs at the top with the second in front.
   { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
@@ -997,7 +1002,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     if (!document.querySelector(".composer__why")) throw new Error("No reason for the empty picture");
   })()` }];
   // MOSS's look in one short run: a chat, one read half way, a card, a question, the strip's pages, the settings and a bot's look.
-  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
+  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-routine-new", "ma2-panel-routines-filled", "ma2-panel-agents", "ma2-panel-agents-filled", "ma2-panel-screen-filled", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
     // The first window's card takes a moment to say how high it is.
     .map((x) => x.name !== "conversation" || x.run !== undefined ? x : { ...x, run: `(async () => { for (let i = 0; i < 100 && !(document.querySelector(".card iframe")?.offsetHeight > 100); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); })()` });
   // A connector of 25 tools (render.ts gives the fake engine one): on the Plugins page, on its page in Settings and on the Tools tab, each from

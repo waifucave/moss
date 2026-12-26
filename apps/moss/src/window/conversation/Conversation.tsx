@@ -18,7 +18,7 @@ import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
 import { galleryFiles } from "../../shared/basic-reply";
-import { BasicReply, OpenedSessions } from "./BasicReply";
+import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
 import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
 import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
@@ -31,7 +31,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
-import { documentIcon } from "../../../../../plugins/moss/plugins/shell/client/icons";
+import { fileSign } from "../fileSign";
 import { dragOf, FILE, FilesOf } from "../drags";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
@@ -432,8 +432,8 @@ export function Conversation(props: { /** While the window is small: where the m
     setAsked((now) => ({ ...now, [key]: emoji }));
     void bridge().react?.(id, key.slice(0, cut), emoji, key.slice(cut + 1), says).then((r) => { setPressWhy(r.ok ? undefined : r.why); if (!r.ok) drop(); }, drop);
   }, [id]);
-  /** The sessions the bot started, each with the message that has its block. */
-  const opened = useMemo(() => new Map(messages.flatMap((m) => (m.opened !== undefined ? [[m.opened, m.id] as const] : [])).reverse()), [messages]);
+  /** Where a session the bot started isn't drawn a second time. */
+  const repeated = useMemo(() => repeatedSessions(messages), [messages]);
   const own = useMemo(() => ({ all: reactions, remove: (key: string) => react(key, null) }), [reactions, react]);
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
@@ -527,7 +527,7 @@ export function Conversation(props: { /** While the window is small: where the m
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        <OpenThread.Provider value={inThreads ? openThread : undefined}><OpenedSessions.Provider value={opened}><Before take={take}>{timeline}</Before></OpenedSessions.Provider></OpenThread.Provider>
+        <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><Before take={take}>{timeline}</Before></RepeatedSessions.Provider></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -803,7 +803,7 @@ function SentFiles({ files, reaction }: { files: readonly Attachment[]; /** The 
     <div className="sent-files" data-reaction={reaction !== undefined || undefined}>
       {files.map((f, i) => {
         const picture = f.kind === "image" && f.preview !== undefined;
-        const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{documentIcon(f.name, 40)}</span>;
+        const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{fileSign(f.name, 40)}</span>;
         return f.preview !== undefined && open !== undefined
           ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
           : <div key={`${f.name}-${i}`} className="reply-files__picture" data-attachment={f.kind} title={f.name} role="img" aria-label={f.name} {...drag(f)}>{inside}</div>;
@@ -819,7 +819,7 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
   return (
     <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
       <button type="button" className="staged__open" aria-label={`Show ${item.name}`} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
-        {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{documentIcon(item.name, 26)}</span>}
+        {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{fileSign(item.name, 26)}</span>}
       </button>
       <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={onRemove}><MossIcon name="close" size={14} /></button>
     </span>

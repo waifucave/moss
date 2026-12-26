@@ -376,22 +376,23 @@ extension EnvironmentValues {
     @Entry var phoneTabTop: CGFloat? = nil
 }
 
+/// The tab row and the most that stands under it.
+enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room = row + under }
+
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
     @Environment(\.phoneTabTop) private var tabTop
-    @State private var overlap: CGFloat = 0
+    /// Where this ends in the window.
+    @State private var foot: CGFloat = 0
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        let top = tabTop
+        // Never more than the row and the room under it: a page that was away while the iPad was turned still has the old height.
         accessory()
             .frame(maxWidth: .infinity)
-            .padding(.bottom, top == nil ? 0 : overlap)
-            .onGeometryChange(for: CGFloat.self, of: { geo in
-                guard let top else { return 0 }
-                return max(0, geo.frame(in: .global).maxY - top)
-            }) { overlap = $0 }
+            .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
     }
 }
 
@@ -399,8 +400,8 @@ struct PhoneBar<Accessory: View>: View {
 /// list goes on to the window's edge, under the row, so its bar is as tall as what the row covers, as a composer's is. The system draws no edge for a
 /// bar with nothing in it (the tab row stands outside the page), so the fade is drawn, inside the bar: the list's last line never lies under it.
 private struct FadesUnderTabs: ViewModifier {
+    let page: Color
     func body(content: Content) -> some View {
-        let page = Color(uiColor: .systemBackground)
         content
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 PhoneBar { Color.clear.frame(height: 28) }
@@ -419,8 +420,8 @@ private struct FadesUnderTabs: ViewModifier {
 }
 
 extension View {
-    /// `under`: whether a tab row stands there; in the iPad's right sidebar none does.
-    @ViewBuilder func fadesUnderTabs(_ under: Bool = true) -> some View { if under { modifier(FadesUnderTabs()) } else { self } }
+    /// `under`: whether a tab row stands there; in the iPad's right sidebar none does. `page`: the ground it fades into.
+    @ViewBuilder func fadesUnderTabs(_ under: Bool = true, page: Color = Color(uiColor: .systemBackground)) -> some View { if under { modifier(FadesUnderTabs(page: page)) } else { self } }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
@@ -439,7 +440,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     func body(content: Content) -> some View {
         GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
-            let clearance = bounds.isEmpty ? 0 : min(24, max(0, bottom - bounds.maxY))
+            let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))
             // The bar must participate in the page proposal. Giving the destination
             // the entire window height first would put the bar below the window.
             content
@@ -450,7 +451,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                                         shardChoice: shardChoice, bottom: clearance + 44)
                     }
                 }
-                .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - 44)
+                .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - PhoneTabMetrics.row)
                 // Reserve space without adding a scroll edge to the multiline
                 // Message field. Each destination owns its own scroll effects.
                 .safeAreaInset(edge: .bottom, spacing: 0) {

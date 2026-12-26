@@ -492,11 +492,11 @@ public actor FakeEngineClient: EngineClient {
         case .everything:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList += SampleData.botAgents
-            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
             }
             replyFileBytes = SampleData.foundBytes
-            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
             }
             libraryItems = []
@@ -986,9 +986,18 @@ public actor FakeEngineClient: EngineClient {
     public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
-        if scenario == .everything, bot != "alpha" { return RoutineListing(routines: SampleData.routines(for: bot), away: routinesAway) }
+        if scenario == .everything, bot != "alpha" {
+            // Kept with the others once they were asked for, so that what is changed on them stays changed.
+            let own = withHost { host in
+                if !host.routines.contains(where: { $0.bot == bot }) {
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                }
+                return host.routines.filter { $0.bot == bot }.map(\.view)
+            }
+            return RoutineListing(routines: own, away: routinesAway)
+        }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
-        return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
+        return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
     }
 
     public func looks(session: String) async throws -> OwnWorkListing {

@@ -537,6 +537,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         list.splice(i, 1);
         return {};
       }
+      case "routine.create": {
+        piece("routines", method);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
+        const id = `${p.bot}-made-${list.length}`;
+        const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
+        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "model", "effort", "offline"] as const) delete (r as Record<string, unknown>)[k];
+        Object.assign(r, { ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(p.offline === undefined ? {} : { offline: p.offline }) });
+        list.push(r);
+        routineText.set(id, `${p.instructions}\n`);
+        return { routine: r };
+      }
       case "routine.edit": {
         piece("routines", method);
         const list = routinesFor(String(params.bot));
