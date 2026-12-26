@@ -492,8 +492,9 @@ async function showWindow(page, id, colour) {
  *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read.
  *  It is read in a page of its own that is drawn through the graphics path, as a real window is (the last pass below): the plain drawing of the other
  *  checks mixes a share of the unblurred page into a wide blur (a step of 5 in the light window that steps by 1 here), which no person ever sees.
+ *  `trace`: the most it may show here, `BAR_TRACE` unless the window's bar is a plain ground (`BAR_PLAIN`).
  *  `ground` is the bar's own colour (its red, 0 to 255), which tells light from dark. */
-async function checkBarBacking(page, id, keep) {
+async function checkBarBacking(page, id, keep, trace = BAR_TRACE) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   // Two photographs that differ by the line alone. For each the window is put away, the line laid in it (the page's own colour, then the text's), and
@@ -583,7 +584,7 @@ async function checkBarBacking(page, id, keep) {
   }, shots.map((shot) => shot.toString("base64")));
   const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await read([without, withLine]);
   const away = () => page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
-  if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
+  if (step <= BAR_STEP && worst <= trace) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
   // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
   await page.waitForTimeout(1000);
   const later = await pair(), again = await read(later);
@@ -602,14 +603,17 @@ async function checkBarBacking(page, id, keep) {
     }
     return out;
   }, [without.toString("base64"), withLine.toString("base64"), atX, atY, at.startsWith("across")]);
-  const css = clip.width / pxWide;
-  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [clip.x + atX * css, clip.y + atY * css]);
-  return { has: true, worst, most, step, at: `a step of ${step} ${at}; the pixels there without the line ${row[0]} and with it ${row[1]}; under the bar there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
+  // Under the step, or, where only the change itself is too much, under the pixel that changed most.
+  const css = clip.width / pxWide, [mostX, mostY] = step > BAR_STEP ? [atX, atY] : most.split(" ")[0].split(",").map(Number);
+  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [clip.x + mostX * css, clip.y + mostY * css]);
+  return { has: true, worst, most, step, at: `a step of ${step} ${at}; the pixels there without the line ${row[0]} and with it ${row[1]}; under the bar ${step > BAR_STEP ? "there" : `at ${most}`}: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
  *  be read, is held by the next number: the patch has no edge. */
 const BAR_TRACE = 20;
+/** The small window's bar is a plain ground: nothing under it comes through at all. */
+const BAR_PLAIN = 0;
 /** The most that change may step between two pixels side by side, of 255. */
 const BAR_STEP = 3;
 /** How many windows' bars are read at once. Two keep a runner's four processors nearly busy (87%); three fill them and take as long, and a
@@ -1430,6 +1434,11 @@ if (bars.length > 0) {
     // The line that says a request waits lies over the bar while a window is over the window (over-waits.css): it is no part of the bar either, and the
     // same smoothing of its dot's rim was once read as the bar letting 24 through (12-24, settings-waits-1440).
     await real.addStyleTag({ content: ".cl-window__bar *, .cl-over-waits, .cl-over-waits * { visibility: hidden !important; }" });
+    // The small window's bar is held to nothing at all, so its photograph is of the bar alone too: without the window's own buttons, which lie over it, and
+    // with its corners square, since outside a round one stands the desktop. Both are smoothed a little differently now and then (12-26, 51962359929:
+    // 866 readings of the one over a desktop): one pixel of a button's rim by 1 in every other reading, and in one of ten some fifty pixels outside the
+    // right corner by up to 2, a third of the bar away from the line.
+    await real.addStyleTag({ content: '[data-story^="screen/small-window"] .g-frame__controls { visibility: hidden !important; } [data-story^="screen/small-window"] :is(.g-frame, .g-desk__small, .cl-window, .cl-window__bar) { border-radius: 0 !important; }' });
     // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
     // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
     await real.setViewportSize({ width: 1600, height: 360 });
@@ -1454,6 +1463,7 @@ if (bars.length > 0) {
   const reader = async () => {
     for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
       const [theme, id] = next;
+      const small = id.startsWith("screen/small-window"), trace = small ? BAR_PLAIN : BAR_TRACE;
       const graphics = await chromium.launch(drawing);
       try {
         const real = await alone(graphics, theme, id);
@@ -1465,18 +1475,16 @@ if (bars.length > 0) {
             const file = `edge-${id.replaceAll("/", "--")}--${name}.png`;
             writeFileSync(join(out, theme, file), png);
             printPicture(`${theme}/${file}`, png);
-          });
+          }, trace);
         } catch (error) {
           problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
           continue;
         }
         if (!backing.has) continue;
-        if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
+        if (backing.worst > trace) problems.push(`${theme}/${id}: ${small ? "what lies under the small window's bar" : "a heavy line under the bar"} shows through it (${backing.worst} of 255 at most ${trace}; at ${backing.most}; ${backing.at})`);
         else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
         else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
-        // (The small window's bar is a plain ground: nothing under it comes through, but for one step of a picture's own rounding.)
-        if (id.startsWith("screen/small-window")) { if (backing.worst > 1) problems.push(`${theme}/${id}: what lies under the small window's bar shows through it (${backing.worst} of 255)`); }
-        else if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+        if (!small && !/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
         if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
         // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit. Taken in the first
         // window where the line lies under the open bar (over Settings nothing of it shows, blurred or not).
