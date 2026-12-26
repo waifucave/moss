@@ -178,7 +178,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   }, [shown]);
 
   const viewer = controlling ? shown?.view.viewer : undefined;
-  const title = <span className="cl-screen__title">{shown !== undefined ? `${shown.computer}'s screen` : windowText("moss.screen-view.ui.screen")}</span>;
+  const title = <span className="cl-screen__title">{shown !== undefined ? windowText("moss.screen-view.named.screenOf", { computer: shown.computer }) : windowText("moss.screen-view.ui.screen")}</span>;
   return (
     <div className="cl-screen-panel" data-screen-panel>
       {header ? createPortal(<div className="cl-panel__head-own cl-screen-panel__head-own">{title}</div>, header) : <div className="cl-screen-panel__head">{title}</div>}
@@ -195,7 +195,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
                     <span className="cl-screen__state">{c.state !== "online" ? windowText("moss.screen-view.ui.off") : !c.hasDisplay ? windowText("moss.screen-view.ui.noDisplay") : starting && computer === c.name ? windowText("moss.screen-view.ui.opening") : ""}</span>
                   </button>
                   {computer === c.name && displays.length > 0 ? (
-                    <ul className="cl-screen__list cl-screen__displays" aria-label={`${c.name}'s displays`} data-screen-displays>
+                    <ul className="cl-screen__list cl-screen__displays" aria-label={windowText("moss.screen-view.named.displays", { name: c.name })} data-screen-displays>
                       {displays.map((d) => (
                         <li key={d.id}><button type="button" className="cl-screen__row" data-display={d.id} disabled={starting} onClick={() => void watch(c.name, d)}>{label(d)}</button></li>
                       ))}
@@ -219,7 +219,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
           {state.session !== undefined && state.phase === "live" ? <p className="cl-screen__note" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
           {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
           <div
-            ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen${controlling ? ", you can click and type on it" : ", viewing only"}`} data-screen-view data-phase={state.phase}
+            ref={box} className="cl-screen__view" role="group" aria-label={(controlling ? windowText("moss.screen-view.named.control", { computer: shown.computer }) : windowText("moss.screen-view.named.watch", { computer: shown.computer }))} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}`, "--cl-screen-ratio": shown.display.width / shown.display.height } as CSSProperties}
             onPointerDown={(e) => {
               if (!controlling || state.phase === "ended") return;
@@ -245,7 +245,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             {state.phase === "waiting" ? <span className="cl-screen__over" data-screen-waiting>{state.stills ? windowText("moss.screen-view.ui.waitingForTheFirstPicture") : windowText("moss.screen-view.ui.connecting")}</span> : null}
             {state.phase === "ended" ? <span className="cl-screen__over" role="status" data-screen-ended>{state.message ?? windowText("moss.screen-view.ui.theScreenStopped")}</span> : null}
             <textarea
-              ref={keys} className="cl-screen__keys" aria-label={`The keyboard for ${shown.computer}'s screen`} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-screen-keys style={HIDDEN_KEYS}
+              ref={keys} className="cl-screen__keys" aria-label={windowText("moss.screen-view.named.keyboard", { computer: shown.computer })} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-screen-keys style={HIDDEN_KEYS}
               onBlur={() => viewer?.releaseAll()}
               onKeyDown={(e) => {
                 if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -264,7 +264,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>
-            {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : `Watching ${shown.computer}'s screen.`}</span> : (
+            {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : windowText("moss.screen-view.named.watching", { computer: shown.computer })}</span> : (
               <span className="cl-screen__numbers" data-screen-numbers data-fps={numbers.fps.toFixed(1)} data-delay={numbers.delayMs} data-limit={numbers.limit}>
                 <span>{numbersLine(numbers)}</span>
                 {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{limitLine(numbers)}</span> : null}

@@ -21,6 +21,12 @@
     "moss.screen-view.ui.sound": "サウンド",
     "moss.screen-view.ui.back": "戻る",
     "moss.screen-view.ui.stopWatching": "画面共有を終了",
-    "moss.screen-view.ui.whenNoOneIsThere": "無人のとき"
+    "moss.screen-view.ui.whenNoOneIsThere": "無人のとき",
+    "moss.screen-view.named.screenOf": "{computer}の画面",
+    "moss.screen-view.named.displays": "{name}のディスプレイ",
+    "moss.screen-view.named.control": "{computer}の画面（クリックと入力が可能）",
+    "moss.screen-view.named.watch": "{computer}の画面（表示のみ）",
+    "moss.screen-view.named.keyboard": "{computer}の画面用キーボード",
+    "moss.screen-view.named.watching": "{computer}の画面を表示中です。"
   }
 }

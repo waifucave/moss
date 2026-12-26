@@ -21,6 +21,12 @@
     "moss.screen-view.ui.sound": "Sound",
     "moss.screen-view.ui.back": "Back",
     "moss.screen-view.ui.stopWatching": "Stop watching",
-    "moss.screen-view.ui.whenNoOneIsThere": "When no one is there"
+    "moss.screen-view.ui.whenNoOneIsThere": "When no one is there",
+    "moss.screen-view.named.screenOf": "{computer}'s screen",
+    "moss.screen-view.named.displays": "{name}'s displays",
+    "moss.screen-view.named.control": "{computer}'s screen, you can click and type on it",
+    "moss.screen-view.named.watch": "{computer}'s screen, viewing only",
+    "moss.screen-view.named.keyboard": "The keyboard for {computer}'s screen",
+    "moss.screen-view.named.watching": "Watching {computer}'s screen."
   }
 }
