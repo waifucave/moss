@@ -1,3 +1,4 @@
+import { windowText } from "../shared/window-words";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
 // read over the one protocol both apps speak, and folded into the plain view the window draws (shared/view.ts).
 //
@@ -409,9 +410,9 @@ const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" 
 
 /** What a coding session is doing, in a word (the phones' own words); undefined for one that hasn't been asked anything yet. */
 export function sessionWord(s: Pick<SessionView, "status" | "waiting" | "needsYou">): string | undefined {
-  if ((s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0) return "Needs you";
+  if ((s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0) return windowText("moss.bots.session.needsYou");
   const motion = sessionMotion(s);
-  return motion === "running" ? "Running" : motion === "waiting" ? "Waiting" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : s.status === "idle" ? "Done" : undefined;
+  return motion === "running" ? windowText("moss.bots.session.running") : motion === "waiting" ? windowText("moss.bots.session.waiting") : s.status === "failed" ? windowText("moss.bots.session.failed") : s.status === "stopped" ? windowText("moss.bots.session.stopped") : s.status === "idle" ? windowText("moss.bots.session.done") : undefined;
 }
 
 /** A coding agent's name in a report: its backend's id as the engine sent it, or a plain "The coding agent". */
@@ -2147,7 +2148,7 @@ export class MossEngine {
       return found.map((s) => {
         if (isForkedTask(s)) {
           // (Between two of its turns it waits for something it started.)
-          const state = s.status === "stopped" ? "Ended" : s.status === "idle" ? "Waiting" : sessionWord(s);
+          const state = s.status === "stopped" ? windowText("moss.bots.session.ended") : s.status === "idle" ? windowText("moss.bots.session.waiting") : sessionWord(s);
           return { id: s.id, computer: s.computer, task: true as const, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}) };
         }
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };

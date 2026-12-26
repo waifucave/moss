@@ -14,6 +14,7 @@ import type { Attachment, BotRow, LibraryRow } from "../shared/view";
 
 const KINDS = ["Pictures", "Documents", "Tables", "Other"] as const;
 type Kind = (typeof KINDS)[number];
+const category = (kind: Kind) => windowText(`moss.bots.library.${kind}`);
 const kindOf = (f: LibraryRow): Kind => {
   const ext = endOf(f.name);
   if (f.kind === "picture") return "Pictures";
@@ -21,7 +22,7 @@ const kindOf = (f: LibraryRow): Kind => {
   if (f.kind === "document" || f.kind === "slides" || f.kind === "page" || ext === "whiteboard") return "Documents";
   return "Other";
 };
-const whose = (f: LibraryRow): string => f.attached === true ? "Sent by you" : f.own === true ? "Yours" : f.of ?? "";
+const whose = (f: LibraryRow): string => f.attached === true ? windowText("moss.bots.library.you") : f.own === true ? windowText("moss.bots.library.yours") : f.of ?? "";
 /** So many stand in the grid: two rows. */
 const LATEST = 6;
 /** How soon it asks again: while the engine is still looking, and otherwise for what is sent while the page is open. */
@@ -141,7 +142,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
   const fileOf = (i: LibraryRow): { bot: string; file: Attachment } => ({ bot: bots.find((b) => b.name === i.of)?.id ?? bot.id, file: { name: i.name, kind: i.kind === "picture" ? "image" : "file", library: i.id } });
   const pick = (name: string, on: boolean, set: () => void, folder?: true) => <button key={name} type="button" role="menuitemradio" data-bot-folder={folder} aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
   const press = (i: LibraryRow) => { const { bot: to, file } = fileOf(i); return { type: "button" as const, title: i.away === undefined ? i.name : windowText("moss.bots.named.awayFile", { name: i.name, away: i.away }), disabled: i.away !== undefined, ...(i.away === undefined ? dragOf({ ...file, bot: to }) : {}), onClick: () => onFile(to, file), ...(i.kept === undefined ? {} : { onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setHeld({ row: i, x: e.clientX, y: e.clientY }); } }) }; };
-  const line = (i: LibraryRow): string => [whose(i), ...(i.away !== undefined ? [`On ${i.away}, which is off`] : [endOf(i.name).toUpperCase() || "File", shortTime(i.at)])].filter(Boolean).join(" · ");
+  const line = (i: LibraryRow): string => [whose(i), ...(i.away !== undefined ? [windowText("moss.bots.library.off", { on: i.away })] : [endOf(i.name).toUpperCase() || windowText("moss.bots.library.file"), shortTime(i.at)])].filter(Boolean).join(" · ");
   const remove = async (i: LibraryRow): Promise<boolean> => {
     const r = await (bridge().settingsCall?.("library.remove", { files: i.kept!.files }) ?? Promise.resolve({ ok: false as const })).catch(() => ({ ok: false as const }));
     if (r.ok) { setGone((was) => new Set(was).add(i.id)); setHeld(undefined); }
@@ -160,7 +161,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
     <div className="library">
       <div className="library__scroll">
         {kind !== undefined || from !== undefined ? <p className="library__chips">
-          {kind !== undefined ? <button type="button" aria-label={windowText("moss.bots.named.clearKind", { kind })} onClick={() => setKind(undefined)}>{kind}<MossIcon name="close" size={14} /></button> : null}
+          {kind !== undefined ? <button type="button" aria-label={windowText("moss.bots.named.clearKind", { kind: category(kind) })} onClick={() => setKind(undefined)}>{category(kind)}<MossIcon name="close" size={14} /></button> : null}
           {from !== undefined ? <button type="button" aria-label={windowText("moss.bots.named.clearSource", { from })} onClick={() => setFrom(undefined)}>{from}<MossIcon name="close" size={14} /></button> : null}
         </p> : null}
         {tiles.length > 0 ? <ul className="library__grid">{tiles.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={28} /><b>{shortName(i.name)}</b><small>{i.away === undefined ? whose(i) : windowText("moss.bots.named.offline", { away: i.away })}</small></button></li>)}</ul> : null}
@@ -173,8 +174,8 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
         <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.searchFiles")} placeholder={windowText("moss.bots.searchFiles")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
         <button type="button" className="library__filter" aria-label={windowText("moss.bots.filter")} title={windowText("moss.bots.filter")} aria-haspopup="menu" aria-expanded={menu} data-on={kind !== undefined || from !== undefined || undefined} onClick={() => setMenu((m) => !m)}><MossIcon name="filter-lines" size={20} /></button>
         {menu ? <div className="library__menu" role="menu" aria-label={windowText("moss.bots.filter")}>
-          {pick("All kinds", kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(k, kind === k, () => setKind(k)))}
-          <hr />{pick("All bots", from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
+          {pick(windowText("moss.bots.library.allKinds"), kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(category(k), kind === k, () => setKind(k)))}
+          <hr />{pick(windowText("moss.bots.library.allBots"), from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
           {/* The open bot's own folder: the controller's choice of 2026-12-24, all of it in this entry and the page below. */}
           <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true), true)}
         </div> : null}

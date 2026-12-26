@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A coding session a bot points to: a block of its own with the bubble's grey and corners and a thin rim, the coding agent's mark,
 // the session's name, and under it where it runs and what it is doing, as far as the engine knows. Both are one line, so every block is as
 // high as the next. The whole block opens it in
@@ -50,9 +51,9 @@ export function SessionBlock({ session }: { session: SessionRef }) {
   const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState(false);
   const missing = known !== undefined && now === undefined;
-  const line = failed && !missing ? "Couldn’t open it."
-    : missing ? known.reached ? "Can’t be found." : "Can’t be reached."
-    : opening ? "Opening MOSS Code" : undefined;
+  const line = failed && !missing ? windowText("moss.bots.session.failedOpen")
+    : missing ? known.reached ? windowText("moss.bots.session.gone") : windowText("moss.bots.session.away")
+    : opening ? windowText("moss.bots.session.opening") : undefined;
   return <button type="button" className="basic-session" data-missing={missing || undefined} disabled={opening || now?.task} onClick={async (e) => {
     if (!e.nativeEvent.isTrusted) return;
     setOpening(true); setFailed(false);

@@ -171,7 +171,7 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
     return <section key={bot.id} className="agents">
       <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" />{bot.name}</h3>
       <ul>{shown.map((a) => {
-        const name = a.task ? "A copy of it" : typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
+        const name = a.task ? windowText("moss.bots.session.fork") : typeof a.agent?.name === "string" ? a.agent.name : windowText("moss.bots.session.agent"), lost = failed === a.id;
         return <li key={a.id}><button type="button" disabled={a.task} onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
           <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name={a.task ? "agent" : "terminal"} size={20} />}</span>
           <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? windowText("moss.bots.couldnTOpenMOSSCode") : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>

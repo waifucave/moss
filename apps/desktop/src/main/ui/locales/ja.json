@@ -193,6 +193,9 @@
     "moss.core.tray.waiting": "新しいMOSSへの切り替え待ち…",
     "moss.core.tray.engineDown": "新しいエンジンの起動待ちです",
     "moss.core.tray.offline": "オフラインのためMOSS Codeを更新できません",
-    "moss.core.tray.updating": "MOSS Codeを更新中…"
+    "moss.core.tray.updating": "MOSS Codeを更新中…",
+    "moss.core.notices.review-folder": "変更を再び許可",
+    "moss.core.notices.reviewing": "回答待ち",
+    "moss.core.notices.review-failed": "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。"
   }
 }
