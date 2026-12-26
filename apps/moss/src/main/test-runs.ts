@@ -1,7 +1,5 @@
-// The test build's two runs (scripts/build.ts --test-build only; index.ts calls them behind the compile-time
-// `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
-// test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
-// PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+// Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
+// The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -24,10 +22,16 @@ export async function nativeDay(win: BrowserWindow, home: string): Promise<void>
   await entered;
   for (const [name, scale] of [["full", 1], ["large", 1.5]] as const) {
     win.webContents.setZoomFactor(scale);
+    // setZoomFactor returns before the renderer reflows. A snapshot of the old frame would
+    // also fit, and the two pictures would show the same text size.
+    const [width, height] = win.getContentSize();
     const fits = await until(async () => win.isFullScreen() && await win.webContents.executeJavaScript(`(() => {
+      if (Math.abs(innerWidth * ${scale} - ${width}) > 2 || Math.abs(innerHeight * ${scale} - ${height}) > 2) return false;
       const fits = sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; };
       return document.documentElement.scrollWidth <= innerWidth + 1 && ['[data-bot-row]', '[data-composer] textarea', '[data-talk]', '[data-find-open]', '.bell > button'].every(fits);
     })()`), 10_000);
+    await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+    await win.webContents.capturePage();
     writeFileSync(mark(name), fits ? "fits" : "overflow");
     if (!await until(() => existsSync(mark(name + "-taken")), 30_000)) return;
   }

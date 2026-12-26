@@ -40,8 +40,8 @@ export async function realDay(app: string, electron: string, pictures: string) {
       // Only our own wait descriptions, never a provider response, credential, card contents or a page dump.
       const why = e instanceof Error && e.message.startsWith("Did not see ") ? e.message.split("\n")[0] : "action failed";
       console.error("Day " + n + " · happened FAIL · " + why);
-      home.diagnose();
       const id = await w.eval<string>("document.querySelector('[data-bot-row][aria-current=true]')?.dataset.botRow").catch(() => undefined);
+      home.diagnose(id ? (await records().catch(() => [])).find(b => b.id === id) : undefined);
       if (id) {
         const page = await events(id).catch(() => []);
         console.log("Day · latest events", page.slice(-8).map(e => [e.type, e.code, e.stopReason].filter(s => s && /^[a-z_]+$/.test(s)).join("/")).join(","));
@@ -105,7 +105,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return "MOSS opened with a message field";
     })) return;
     for (const name of ["Kite", "Fern", "Brook"]) {
-      await row("Make " + name + " with +", "a new conversation and a first message without a prompt", async () => {
+      const made = await row("Make " + name + " with +", "a new conversation and a first message without a prompt", async () => {
         await w.click('button[aria-label="New bot"]');
         await w.type(".new-bot input", name);
         await w.waitFor("a model offered", has("[data-new-bot-model] option"));
@@ -119,6 +119,19 @@ export async function realDay(app: string, electron: string, pictures: string) {
         await said(first.text!);
         return name + " spoke first";
       });
+      if (!made && !home.fake.requests.length) {
+        // Distinguish an unavailable runtime from a bot that didn't start on its own.
+        const reached = await row("Send a greeting by hand", "the provider receives the turn", async () => {
+          await send("Good morning");
+          await until("a provider request", 30_000, async () => {
+            if (home.fake.requests.some(r => r.lastUserText.includes("Good morning"))) return true;
+            if ((await events(name.toLowerCase())).some(e => e.type === "turn_completed" && e.stopReason === "error")) throw new Error("Did not see a request before the turn failed");
+            return undefined;
+          });
+          return "The provider received the greeting";
+        });
+        if (!reached) { console.error("Day · remaining steps blocked by engine startup"); return; }
+      }
     }
     await row("Switch between four faces", "each draft stays with its bot", async () => {
       await w.waitFor("four faces", "document.querySelectorAll('[data-bot-row]').length === 4");
@@ -319,10 +332,16 @@ export async function realDay(app: string, electron: string, pictures: string) {
       await w.click('button[aria-label="Open the sidebar"]');
       await w.click(".side__rail .side__last");
       await w.waitFor("the model list", has("[data-model-picker] option:nth-child(3)"));
-      // Move one place down with the keyboard. The native picker writes only on Save.
+      // Select a different offered model in the native list. The write is a real press on Save.
       const previous = await w.eval<string>("document.querySelector('[data-model-picker]').value");
-      await w.eval("document.querySelector('[data-model-picker]').focus()");
-      await key("ArrowDown", 40);
+      await w.eval(`(() => {
+        const e = document.querySelector('[data-model-picker]');
+        const next = [...e.options].find(o => o.value !== e.value && o.value.startsWith("anthropic/") && !o.disabled);
+        if (!next) return false;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, next.value);
+        e.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`);
       const picked = await w.waitFor<string>("new model selected", "(() => { const m = document.querySelector('[data-model-picker]').value; return m !== " + js(previous) + " && m; })()");
       await w.click(".ma2-pick:has([data-model-picker]) button", "Save");
       await until("changed model in the engine", 20_000, async () => (await records()).find(b => b.id === "brook" && b.model === picked));

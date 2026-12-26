@@ -1,12 +1,14 @@
 // Only the real-day scene of pictures.yml. The same source daemon, in-memory network, scripted provider,
 // temporary stores and trusted input as acceptance. No installed app, persistent login or public provider.
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { MOSS_PROTOCOL_VERSION } from "@waifucave/moss-protocol";
-import { buildDevBundledPlugins } from "../../../packages/core/src/registry/bundled-stage";
+import { devBundledBuildSource } from "../../../scripts/dev-plugin-stage";
+import { TEST_KEYCHAIN_PASSWORD } from "../../../packages/core/src/auth/login-keychain";
+import { sessionLogPath } from "../../../packages/core/src/sessions/ids";
 import { Cdp } from "../../../scripts/acceptance/cdp";
 import { hello, type MossClient } from "../../../scripts/acceptance/client";
 import { startFakeAnthropic } from "../../../scripts/acceptance/fake-anthropic";
@@ -45,7 +47,10 @@ export function dayHome(app: string, electron: string, pictures: string) {
     TMPDIR: temp, TMP: temp, TEMP: temp, MOSS_LOGIN_SHELL_PATH: "off",
     MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test." + randomUUID(), MOSS_TEST_KEYCHAIN: join(root, "test.keychain-db"),
     MOSS_USAGE_SOURCES: "off", MOSS_USAGE_BACKGROUND: "off", MOSS_USAGE_CATCH_UP: "off",
-    MOSS_ACCEPTANCE_SECRETS_DIR: home + "/store", MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
+    MOSS_OWN_WORK: "on", MOSS_BOT_SOURCE: "records", MOSS_ACCEPTANCE_PLUGIN_WORLD: join(root, "plugin-world"),
+    MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
+    MOSS_TEST_SECRETS_FILE_IN: root,
+    ...(process.platform === "darwin" ? {} : { MOSS_ACCEPTANCE_SECRETS_DIR: home + "/secret-files" }),
     MOSS_USER_DATA: join(root, "app"), MOSS_TEST_ANSWER_KEY: join(root, "answer"), MOSS_TEST_DEBUG: "1", MOSS_TEST_FRONT: "1",
   };
   for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "WINDIR", "SystemDrive", "OS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]) {
@@ -70,14 +75,36 @@ export function dayHome(app: string, electron: string, pictures: string) {
   };
   return {
     key, fake, user,
-    diagnose() {
+    diagnose(bot?: { id: string; mainSession: string }) {
       const log = join(home, "logs", "daemon.log");
       const lines = existsSync(log) ? readFileSync(log, "utf8").slice(-60_000) : "";
       const hints = ["no credential", "no provider", "not signed in", "unavailable", "unknown model", "cannot find", "refused", "ECONNREFUSED", "401", "ENOENT", "EACCES", "not found", "failed to start", "keychain is locked", "not running", "not ready"].filter(word => lines.toLowerCase().includes(word.toLowerCase()));
       console.log("Day · provider outcomes", fake.requests.slice(-5).map(r => r.answered).join(",") || "none", "engine flags", hints.join(",") || "none");
+      if (!bot) return;
+      const path = sessionLogPath(home, bot.id, bot.mainSession);
+      if (!existsSync(path)) return;
+      const ends = readFileSync(path, "utf8").split("\n").flatMap(line => {
+        try {
+          const r = JSON.parse(line);
+          return r.type === "turn_ended" && r.end?.reason === "failed" ? [String(r.end.text)] : [];
+        } catch { return []; }
+      });
+      // Classify locally. A thrown message can quote a prompt or credential.
+      const last = ends.at(-1)?.toLowerCase() ?? "";
+      const terms = ["runtime could not start", "no provider", "credential", "keychain", "unavailable", "unknown", "undefined", "model", "plugin", "missing", "no such file", "enoent", "eacces", "permission", "must be", "not a function", "not found", "invalid", "refused", "not installed", "timeout", "access", "agent", "workspace", "not allowed", "aborted", "cannot find", "network", "connection", "api key"];
+      console.log("Day · turn flags", terms.filter(t => last.includes(t)).join(",") || "none");
     },
     get client() { if (!client) throw new Error("No engine"); return client; },
-    async build() { await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home }); },
+    async build() {
+      // Match the source acceptance run. The Mac has an isolated test keychain file, never the login keychain.
+      if (process.platform === "darwin") {
+        const keychain = env.MOSS_TEST_KEYCHAIN!;
+        const made = spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain], { stdio: "ignore" });
+        if (made.status !== 0) throw new Error("Cannot create the runner’s throwaway keychain");
+      }
+      const built = spawnSync(process.execPath, ["-e", devBundledBuildSource({ root: repo, mossHome: home, staged: {} })], { cwd: repo, env, stdio: "inherit" });
+      if (built.status !== 0) throw new Error("Cannot stage the runner’s bundled plugins");
+    },
     async offline() {
       client?.close();
       client = undefined;
