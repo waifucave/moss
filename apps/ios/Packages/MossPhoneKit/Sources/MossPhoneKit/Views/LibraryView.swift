@@ -160,23 +160,24 @@ struct LibraryView: View {
                     MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                         .frame(width: 46, height: 46).background(on ? Theme.inverse : Color.clear, in: .circle).contentShape(.circle)
                 }
-                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle).dynamicTypeSize(...ComposerMetrics.iconCap)
                 .accessibilityLabel("Whose and order").accessibilityIdentifier("library-filter")
             }
         }
     }
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
-        HStack(spacing: 8) {
+        ScrollView(.horizontal) { HStack(spacing: 8) {
             if let by { chip(Self.whose[by]!) { self.by = nil } }
             if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
             if sort != .newest { chip(Self.orders[sort]!) { sort = .newest } }
-        }
+        } }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled()
     }
     private func chip(_ name: String, off: @escaping () -> Void) -> some View {
         Button(action: off) {
             HStack(spacing: 6) { Text(name).font(.subheadline); MossGlyph(.close, size: 14).foregroundStyle(Theme.subtle) }
-                .padding(.leading, 14).padding(.trailing, 10).frame(height: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
+                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4).frame(minHeight: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
         }
         .buttonStyle(.plain).accessibilityLabel("\(name), remove")
     }
@@ -219,8 +220,8 @@ struct LibraryView: View {
                     .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34, plays: true) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
-                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
-                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 3)
+                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
@@ -240,8 +241,8 @@ struct LibraryView: View {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
                             .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 1)
-                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 3)
+                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
                         }
                         Spacer(minLength: 0)
                         if let coming { FetchRing(coming: coming) }

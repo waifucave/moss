@@ -1517,8 +1517,9 @@ public actor FakeEngineClient: EngineClient {
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
             data = Data("attached".utf8)
         case .library(let id):
-            if let had = libraryBytes[id] { data = had }
-            else if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
+            // (What a film's sample holds is its still.)
+            if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
+            else if let had = libraryBytes[id] { data = had }
             else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)

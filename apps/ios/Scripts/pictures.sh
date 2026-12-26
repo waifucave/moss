@@ -436,6 +436,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone

@@ -37,7 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Pictures and films open out of their place over the whole window, and go back. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileZoomTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()

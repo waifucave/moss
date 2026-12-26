@@ -343,7 +343,7 @@ private fun FilmPicture(film: Film, modifier: Modifier) = AndroidView(factory = 
 private fun FilmBar(film: Film, modifier: Modifier) {
     val c = MossTheme.colors
     LaunchedEffect(film, film.runs) { while (film.runs) { film.read(); delay(50) } }
-    Row(modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 560.dp).fillMaxWidth().height(56.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 6.dp, end = 18.dp),
+    Row(modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 6.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { film.press() }.semantics { contentDescription = if (film.runs) "Pause" else "Play" }.testTag("film-play"), contentAlignment = Alignment.Center) {
             Icon((if (film.runs) MossIcon.Pause else MossIcon.Play).vector, null, Modifier.size(22.dp), tint = c.text)

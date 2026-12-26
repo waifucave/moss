@@ -170,11 +170,13 @@ private fun Chip(name: String, off: () -> Unit) {
 @Composable
 internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null, tag: String = "panel-search", change: (String) -> Unit) {
     val c = MossTheme.colors
-    Row(modifier.heightIn(min = 48.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // It grows with the letters; at the largest the hint takes as many lines as it needs.
+    val large = largeText(); val shape = if (large) RoundedCornerShape(26.dp) else CircleShape
+    Row(modifier.heightIn(min = 48.dp).shadowed(shape).clip(shape).background(c.messageBox).padding(start = 14.dp, end = 4.dp, top = if (large) 6.dp else 0.dp, bottom = if (large) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(MossIcon.Search.vector, null, Modifier.size(22.dp), tint = c.text)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet)
+            if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet, maxLines = if (large) 3 else 1)
             BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag).semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
         }
         if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, "Clear search", Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
@@ -235,8 +237,9 @@ private fun LibraryTile(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     LibraryHold(model, item, leads, modifier, press) {
         LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).zoomPlace(item.id, 20.dp).clip(shape).bubbleRim(shape), plays = true)
         Spacer(Modifier.height(7.dp))
-        FadingText(FileKind.short(item.name), MossType.footnote, c.text)
-        FadingText(item.whose().orEmpty(), MossType.caption, c.quiet)
+        val lines = if (largeText()) 3 else 1
+        FadingText(FileKind.short(item.name), MossType.footnote, c.text, maxLines = lines)
+        FadingText(item.whose().orEmpty(), MossType.caption, c.quiet, maxLines = lines)
     }
 }
 
@@ -249,8 +252,9 @@ private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
             LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).zoomPlace(item.id, 13.dp).clip(shape))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text)
-                FadingText(libraryWords(model, item), MossType.footnote, c.quiet)
+                val lines = if (largeText()) 3 else 1
+                FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text, maxLines = lines)
+                FadingText(libraryWords(model, item), MossType.footnote, c.quiet, maxLines = lines)
             }
         }
     }

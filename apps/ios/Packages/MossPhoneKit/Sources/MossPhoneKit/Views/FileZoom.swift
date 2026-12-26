@@ -216,19 +216,30 @@ private struct ZoomedPage: View {
 /// At a film's foot: play or pause, where it is, and how much is left.
 private struct FilmBar: View {
     @Bindable var film: Film
+    @Environment(\.dynamicTypeSize) private var letters
     var body: some View {
+        VStack(spacing: 0) {
+            // (With the largest letters the times would leave the slider no room: it has a line of its own.)
+            if letters.isAccessibilitySize { slider.padding(.leading, 8).padding(.top, 10) }
+            line
+        }
+        .font(.footnote.monospacedDigit()).foregroundStyle(Color.primary)
+        .padding(.leading, 10).padding(.trailing, 18).padding(.vertical, 4).frame(minHeight: 52)
+        .glassEffect(.regular, in: letters.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 30, style: .continuous)) : AnyShape(.capsule))
+        .frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
+    }
+    private var slider: some View {
+        Slider(value: Binding(get: { min(film.at, film.length) }, set: { film.go(to: $0) }), in: 0...max(film.length, 0.1)) { film.hold($0) }
+            .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue("\(Self.clock(film.at)) of \(Self.clock(film.length))")
+    }
+    private var line: some View {
         HStack(spacing: 12) {
-            Button { film.press() } label: { MossGlyph(film.runs ? .pause : .play, size: 22).frame(width: 40, height: 44).contentShape(.rect) }
+            Button { film.press() } label: { MossGlyph(film.runs ? .pause : .play, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 40, height: 44).contentShape(.rect) }
                 .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(film.runs ? "Pause" : "Play").accessibilityIdentifier("film-play")
             Text(Self.clock(film.at))
-            Slider(value: Binding(get: { min(film.at, film.length) }, set: { film.go(to: $0) }), in: 0...max(film.length, 0.1)) { film.hold($0) }
-                .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue("\(Self.clock(film.at)) of \(Self.clock(film.length))")
+            if letters.isAccessibilitySize { Spacer(minLength: 0) } else { slider }
             Text("-" + Self.clock(max(0, film.length - film.at)))
         }
-        .font(.footnote.monospacedDigit()).foregroundStyle(Color.primary).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.leading, 10).padding(.trailing, 18).frame(height: 52)
-        .glassEffect(.regular, in: .capsule)
-        .frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)
     }
     private static func clock(_ seconds: Double) -> String {
         let all = Int(seconds.rounded(.down))
