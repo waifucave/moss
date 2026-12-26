@@ -41,6 +41,8 @@ struct SideChatsSheet: View {
             }
         }
         .tint(.primary)
+        // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
+        .presentationBackground(Color(uiColor: .systemBackground))
         .onChange(of: shown?.id, initial: true) { _, id in open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation) }
     }
 
