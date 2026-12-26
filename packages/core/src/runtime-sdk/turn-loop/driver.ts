@@ -382,7 +382,7 @@ export interface BotDriverDeps {
    *  was said in it yet. */
   kept?(ctx: BotSessionContext): string | undefined;
   /** The bots' own conversations open here, by session: what a run that begins as a copy of one asks (`BotSessionContext.copyOf`). `botDriverFactory` keeps it. */
-  chats?: Map<string, { copyBase(): Promise<CopiedChat | undefined> }>;
+  chats?: Map<string, { copyBase(): Promise<CopiedChat | undefined>; copyOver(): void }>;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
@@ -1024,6 +1024,11 @@ export class BotSessionDriver implements SessionDriver {
    *  credential allowlist from the model (#350's ruling), only when it opens, so a switch reopens it (`#ensureOpen`). */
   #builtModel: string | undefined;
   #builtExec = false;
+  /** The runs that copy this conversation now, and whether it was opened for them alone: no turn came since (`copyOver`). */
+  #chatCopies = 0;
+  #onlyForCopies = false;
+  /** The conversation this run is a copy of. */
+  #copiedFrom: string | undefined;
   #builtAhead = false;
   /** The bot's provider and what the model plugins gave the open runtime for it (`modelCatalogKey`): a change for that
    *  provider since (the model plugins coming up after this runtime opened, its plugin installed, updated, turned on
@@ -2792,9 +2797,26 @@ export class BotSessionDriver implements SessionDriver {
   /** This conversation as a copy of it begins (`copied-chat.ts`): its runtime open and as its next turn would have it. None where it has no saved one here. */
   async copyBase(): Promise<CopiedChat | undefined> {
     if (this.#stopped || this.#d.small !== undefined || !(await this.#hasTranscript(this.#readState().backendSessionId))) return undefined;
-    // A turn that runs has it open; between turns it is brought up to what the next one would do first.
-    if (this.#turn === undefined || this.#turn.ended) await this.#openAlone();
-    return this.#builtPrompt === undefined || this.#stopped ? undefined : { ...this.#builtPrompt, from: this.#readState().backendSessionId };
+    this.#chatCopies++;
+    try {
+      // A turn that runs has it open; between turns it is brought up to what the next one would do first. (That asks the model nothing.)
+      if (this.#turn === undefined || this.#turn.ended) { if (this.#inc === undefined) this.#onlyForCopies = true; await this.#openAlone(); }
+      if (this.#builtPrompt !== undefined && !this.#stopped) return { ...this.#builtPrompt, from: this.#readState().backendSessionId };
+    } catch (err) { this.copyOver(); throw err; }
+    this.copyOver();
+    return undefined;
+  }
+
+  /** A run that began as a copy is over. Where the conversation was asleep before and had no turn since, it goes back to sleep: a quiet routine leaves no runtime open. */
+  copyOver(): void {
+    this.#chatCopies = Math.max(0, this.#chatCopies - 1);
+    const rest = async (): Promise<void> => {
+      const inc = this.#inc;
+      if (!this.#onlyForCopies || this.#chatCopies > 0 || inc === undefined || inc.tasks.size > 0) return;
+      this.#onlyForCopies = false;
+      await this.#closeIncarnation(inc, "end");
+    };
+    this.#opening = this.#opening.then(rest).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its runtime, opened for a copy, didn't close: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   #openAlone(): Promise<Incarnation> {
@@ -2809,6 +2831,7 @@ export class BotSessionDriver implements SessionDriver {
     try {
       const base = await this.#d.chats?.get(chat)?.copyBase();
       if (base === undefined) return null;
+      this.#copiedFrom = chat;
       this.#writeState({ ...this.#readState(), backendSessionId: await forkSaved(this.#d.home, base.from) });
       return base;
     } catch (err) {
@@ -2819,6 +2842,8 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The runtime's copy goes with the run: what the run did is in MOSS's own record of it, and a conversation copied at each run would fill the disk. */
   async #dropChatCopy(): Promise<void> {
+    if (this.#copiedFrom !== undefined) this.#d.chats?.get(this.#copiedFrom)?.copyOver();
+    this.#copiedFrom = undefined;
     if (this.#copied === undefined || this.#copied === null) return;
     await mossSessions(this.#d.home).deleteSession(this.#readState().backendSessionId).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its copy of the conversation stayed: ${err instanceof Error ? err.message : String(err)}`));
   }
@@ -3382,6 +3407,7 @@ export class BotSessionDriver implements SessionDriver {
     const silent = await this.#d.mcp?.settled?.(ctl.signal, this.#ctx).catch(() => undefined) ?? [];
     const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
+      this.#onlyForCopies = false;
       inc = await this.#openAlone();
     } catch (err) {
       if (this.#stopped) return { reason: "stopped" };

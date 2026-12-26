@@ -81,7 +81,8 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
   return stand;
 }
 
-export async function engine() {
+/** `life`: told each runtime that starts and ends. */
+export async function engine(o: { life?: (e: { backendSessionId: string; event: string }) => void } = {}) {
   const api = anthropic();
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-bot-tools-"))); // (Its long name: Windows may give the temp folder by its short one.)
   const home = join(root, "Studio");
@@ -92,15 +93,21 @@ export async function engine() {
   await writeCredentialMaterial(secrets, ANTHROPIC_CREDENTIAL_SECRET_NAME, { kind: "api-key", key: "dummy" });
   const net = new MemoryNetwork();
   const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+  const up = async (): Promise<void> => {
   daemon = await startDaemon({
     home, secrets, contractSecrets, appPeer: "none",
+    ...(o.life === undefined ? {} : { embeddedHost: { onLifecycle: o.life } as never }),
     links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
-    parts: { userHome: join(root, "Studio-user") },
+    parts: { userHome: join(root!, "Studio-user") },
   });
   await daemon.mossParts.ready;
   app = await appConn(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
+  };
+  await up();
+  /** The engine stops and starts again on the same home. */
+  const again = async (): Promise<void> => { app?.close(); await daemon!.stop(); await up(); };
   const until = async (what: string, yes: () => boolean | Promise<boolean>): Promise<void> => { for (let i = 0; i < 400; i++) { if (await yes()) return; await Bun.sleep(50); } throw new Error(`timed out waiting for ${what}`); };
-  const bot = (await app.request("bot.list", {})).bots[0].mainSession as string;
+  const bot = (await app!.request("bot.list", {})).bots[0].mainSession as string;
   const ask = (id: string, text: string) => app!.request("session.send", { id, message: { text, clientMessageId: crypto.randomUUID() } });
   const events = async (id: string): Promise<Record<string, any>[]> => (await app!.request("session.history", { id, limit: 500 })).events;
   /** The answers the calls of the turn with `mark` got, in order. */
@@ -119,5 +126,5 @@ export async function engine() {
     for (let i = 0; i < 400; i++) { if (await over()) return; await Bun.sleep(50); }
     throw new Error(`the turn of ${text} did not end`);
   };
-  return { api, bot, ask, events, results, turn, until, home, secrets: contractSecrets, work: join(root!, "Studio-user", "work") };
+  return { again, api, bot, ask, events, results, turn, until, home, secrets: contractSecrets, work: join(root!, "Studio-user", "work") };
 }

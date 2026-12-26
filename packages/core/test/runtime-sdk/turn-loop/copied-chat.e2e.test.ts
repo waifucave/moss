@@ -129,6 +129,33 @@ describe("a run that knows the conversation", () => {
     }
   }, 120_000);
 
+  test("a conversation asleep since the engine started is opened for the copy, which asks the model nothing, and sleeps again when a run that brought nothing is over", async () => {
+    const open = new Set<string>(), told: string[] = [];
+    const w = await engine({ life: (e) => { if (e.event === "start") { open.add(e.backendSessionId); told.push(e.backendSessionId); } else if (e.event === "exited") open.delete(e.backendSessionId); } });
+    await talk(w);
+    expect(open.size).toBe(1);
+    const chat = [...open][0]!;
+    await w.again();
+    expect([...open]).toEqual([]);
+    told.length = 0;
+    const before = w.api.asked.length;
+    await run(w, "alpha", undefined, { say: "NOTHING" });
+    await w.until("the chat to sleep again", () => open.size === 0);
+    // The chat's own runtime, and the copy's.
+    expect([told.length, told[0]]).toEqual([2, chat]);
+    // Everything asked is the run's own: the one step of its turn.
+    expect(w.api.asked.slice(before).filter((a) => !a.text.includes("Do alpha."))).toEqual([]);
+    // With a report the chat takes a turn, and stays open as after any other.
+    await run(w, "beta", undefined, { say: "REPORT: The parcel is there." });
+    await w.until("the copy to be gone", () => open.size === 1);
+    expect([...open]).toEqual([chat]);
+    // A quiet run afterwards doesn't close what a turn opened.
+    await run(w, "gamma", undefined, { say: "NOTHING" });
+    await w.until("that copy to be gone", () => open.size === 1);
+    await Bun.sleep(200);
+    expect([...open]).toEqual([chat]);
+  }, 120_000);
+
   test("without the conversation it knows its instructions alone, as every routine did", async () => {
     const w = await engine();
     await talk(w);
