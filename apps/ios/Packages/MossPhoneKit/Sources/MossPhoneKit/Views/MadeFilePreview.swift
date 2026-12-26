@@ -7,16 +7,91 @@ import WebKit
 struct MadeFilePreview: ViewModifier {
     @Binding var file: URL?
     var enabled = true
+    var textFile = false
+    static let customTypes: Set<String> = ["htm", "html", "whiteboard", "datapage", "svg"]
     private var custom: Bool {
         guard enabled, let file else { return false }
-        return ["htm", "html", "whiteboard", "datapage"].contains(file.pathExtension.lowercased())
+        return textFile || Self.customTypes.contains(file.pathExtension.lowercased()) || !QLPreviewController.canPreview(file as NSURL)
     }
     func body(content: Content) -> some View {
         content
             .quickLookPreview(Binding(get: { custom ? nil : file }, set: { if !custom { file = $0 } }))
             .sheet(isPresented: Binding(get: { custom }, set: { if !$0 { file = nil } })) {
-                if let file { MadeFilePage(url: file) }
+                if let file {
+                    if Self.customTypes.contains(file.pathExtension.lowercased()) { MadeFilePage(url: file) }
+                    else { NativeFilePage(url: file, textFile: textFile) }
+                }
             }
+    }
+}
+
+/// Keep the original URL for Save to Files and sharing, including when there is no native viewer for the format.
+private struct NativeFilePage: View {
+    let url: URL
+    let textFile: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.codeAppearance) private var appearance
+    @State private var part: CodeTextPage?
+    @State private var read = false
+    @State private var offsets = [0]
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let part {
+                    if offsets.count > 1 || part.next != nil {
+                        HStack {
+                            Button("Previous") { offsets.removeLast() }.disabled(offsets.count < 2)
+                            Spacer()
+                            Text("Part \(offsets.count)").font(.footnote.monospacedDigit())
+                            Spacer()
+                            Button("Next") { if let next = part.next { offsets.append(next) } }.disabled(part.next == nil)
+                        }.frame(minHeight: 44).padding(.horizontal)
+                    }
+                    ScrollView([.vertical, .horizontal]) {
+                        Text(CodeColours.coloured(part.text, url.pathExtension, theme: appearance?.theme ?? "theme"))
+                            .font(appearance?.font(.footnote) ?? .footnote.monospaced())
+                            .textSelection(.enabled).fixedSize().padding()
+                    }.defaultScrollAnchor(.topLeading).id(offsets.count)
+                } else if read {
+                    ContentUnavailableView {
+                        Label("No preview available", moss: .file, size: 44)
+                    } description: { Text("Save the file or open it with an app that supports this format.") }
+                } else { ProgressView("Opening file") }
+            }
+            .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label("Share or save", moss: .share) } }
+            }
+            .task(id: offsets.last) {
+                let at = offsets.last ?? 0
+                part = nil; read = false
+                let result = await Task.detached(priority: .userInitiated) {
+                    textFile ? try? CodeTextPage.read(url, at: at) : nil
+                }.value
+                guard !Task.isCancelled else { return }
+                part = result; read = true
+            }
+        }.tint(.primary)
+    }
+}
+
+struct CodeTextPage: Sendable {
+    let text: String
+    let next: Int?
+    static func read(_ url: URL, at: Int, limit: Int = 64 * 1024) throws -> Self {
+        guard url.isFileURL, at >= 0, (4...65_536).contains(limit) else { throw SessionPanelUnavailable() }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: UInt64(at))
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        var end = min(limit, data.count)
+        if end < data.count {
+            if let line = data[..<end].lastIndex(of: 10), line > limit / 2 { end = line + 1 }
+            else { while end > 0 && data[end] & 0xC0 == 0x80 { end -= 1 } }
+        }
+        guard (end > 0 || data.isEmpty), let words = String(data: data.prefix(end), encoding: .utf8) else { throw SessionPanelUnavailable() }
+        return Self(text: Sealed.visible(words), next: end < data.count ? at + end : nil)
     }
 }
 
@@ -66,6 +141,8 @@ struct MadeContent: Sendable {
         guard bytes.count == size, let text = String(data: bytes, encoding: .utf8) else { throw SessionPanelUnavailable() }
         let page: String
         switch url.pathExtension.lowercased() {
+        case "svg":
+            page = style + "<img alt=\"Drawing\" style=\"width:100%;height:auto\" src=\"data:image/svg+xml;base64," + bytes.base64EncodedString() + "\">"
         case "whiteboard": page = try board(bytes)
         case "datapage": page = try table(bytes)
         case "htm", "html": page = text

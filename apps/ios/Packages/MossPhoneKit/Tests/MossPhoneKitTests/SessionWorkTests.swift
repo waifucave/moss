@@ -233,9 +233,22 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertTrue(board.preview.contains("One &amp; two"))
         XCTAssertTrue(board.preview.contains("viewBox="))
         let page = try open("html", "<h1>A report</h1>")
+        let drawing = try open("svg", "<svg><text>Example</text></svg>")
+        XCTAssertTrue(drawing.preview.contains("data:image/svg+xml;base64,"))
+        XCTAssertFalse(drawing.preview.contains("<text>Example</text>"))
+        XCTAssertEqual(drawing.text, "<svg><text>Example</text></svg>")
         XCTAssertTrue(page.preview.contains("default-src 'none'"))
         XCTAssertEqual(page.text, "<h1>A report</h1>")
         XCTAssertThrowsError(try open("whiteboard", "{}"))
+        let original = directory.appendingPathComponent("Demo.swift")
+        try Data("a🪴🎨b".utf8).write(to: original)
+        var at: Int? = 0, text = ""
+        while let offset = at {
+            let page = try CodeTextPage.read(original, at: offset, limit: 4)
+            text += page.text
+            at = page.next
+        }
+        XCTAssertEqual(text, "a🪴🎨b")
     }
 
     func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {

@@ -278,6 +278,7 @@ struct SessionFolder: View {
     @State private var loading = false
     @State private var failed = false
     @State private var preview: URL?
+    @State private var sourcePreview = false
     @State private var failureMessage = "Couldn’t open this item"
     @State private var directory: PreviewDirectory?
     @State private var selection: String?
@@ -339,7 +340,7 @@ struct SessionFolder: View {
             await open(selection)
             self.selection = nil
         }
-        .modifier(MadeFilePreview(file: $preview))
+        .modifier(MadeFilePreview(file: $preview, textFile: sourcePreview))
         .onChange(of: preview) { _, value in if value == nil { clear() } }
         .onDisappear { if preview == nil { clear() } }
         .alert(failureMessage, isPresented: $failed) { Button("OK") {} }
@@ -392,24 +393,27 @@ struct SessionFolder: View {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
             directory = PreviewDirectory(dir)
-            let type = UTType(filenameExtension: (name as NSString).pathExtension)
+            let ext = (name as NSString).pathExtension.lowercased()
+            let type = UTType(filenameExtension: ext)
             let media = type?.conforms(to: .image) == true || type?.conforms(to: .pdf) == true
-                || ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "rtf"].contains((name as NSString).pathExtension.lowercased())
-            let supported = await Task.detached(priority: .userInitiated) { [data] in
-                media || (!data.contains(0) && String(data: data, encoding: .utf8) != nil)
+                || type?.conforms(to: .movie) == true || type?.conforms(to: .audio) == true || type?.conforms(to: .threeDContent) == true
+                || ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "rtf",
+                    "fig", "figcraft", "vectorcraft", "photocraft", "psd", "ai", "eps", "usdz", "glb", "gltf"].contains(ext)
+            let made = MadeFilePreview.customTypes.contains(ext)
+            let plain = await Task.detached(priority: .userInitiated) { [data] in
+                !media && !made && !data.contains(0) && String(data: data, encoding: .utf8) != nil
             }.value
-            guard supported else {
+            guard media || made || plain else {
                 failureMessage = "This file can’t be previewed here."
                 throw SessionPanelUnavailable()
             }
-            let made = ["html", "htm", "whiteboard", "datapage"].contains((name as NSString).pathExtension.lowercased())
-            let displayName = media || made || name.lowercased().hasSuffix(".txt") ? name : String(name.prefix(56)) + ".txt"
-            let url = dir.appendingPathComponent(displayName)
+            let url = dir.appendingPathComponent(name, isDirectory: false)
             try Task.checkCancellation()
             try await Task.detached(priority: .userInitiated) { [data] in
                 try data.write(to: url, options: [.atomic, .completeFileProtection])
             }.value
             try Task.checkCancellation()
+            sourcePreview = plain
             preview = url
             model.openedFile(child, in: session)
             if path.isEmpty { recent = model.recent(in: session) }
