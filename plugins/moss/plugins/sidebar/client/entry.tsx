@@ -347,6 +347,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
       ...(s.prs?.length ? { prs: s.prs } : {}),
       ...(s.needsYou ? { needsYou: s.needsYou } : {}), ...(s !== own ? { asksIn: chat!.id } : {}),
+      ...(s.inputQuestion ? { inputQuestion: true as const } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer, ...(talk?.session === s.id ? { talks: true as const } : {}),
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),

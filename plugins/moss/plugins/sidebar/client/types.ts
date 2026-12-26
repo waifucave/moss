@@ -101,6 +101,8 @@ export interface SidebarSession {
   mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
+  /** A question in a reply. Only the row shows it, never the counts or the bell. */
+  inputQuestion?: true;
   /** Its side chat that waits for the person, when the session itself doesn't: a press on the row goes to that one. */
   asksIn?: string;
   backend?: string;

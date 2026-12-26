@@ -1,6 +1,6 @@
 /* MOSS Code's transcript: its measures, laid over the conversation's own styles (styles.css). A file of its own because MOSS's window
    takes styles.css whole for its bubbles and keeps its look; nothing here reaches it. The sizes are the owner's reference of
-   2026-12-22, in points. The person's colour (`--cl-person`, set by the window) is on what moves and nowhere else. */
+   2026-12-22, in points. The person's colour (`--cl-person`, set by the window) marks activity and the reminder. */
 
 /* The column: 768 with the box. Boxes (a code block, a bubble) start 16 inside it, prose and rows 20. */
 .cl-conv__column {
@@ -1066,6 +1066,59 @@ button.cl-conv-working__beside:hover {
   /* It never takes a row of its own, with or without see-through materials: no line of the transcript is cut for it. */
   height: 0;
   align-items: flex-end;
+}
+
+/* The reminder is centred on the box even when the way down is there. Leave the last line clear at rest. */
+.cl-conv__viewport:has(~ .cl-conv__footer .cl-conv-input) .cl-conv__column {
+  padding-bottom: calc(var(--cl-underlap, 0px) + 48px);
+}
+.cl-conv > .cl-conv__footer:has(.cl-conv-input) {
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.cl-conv__footer:has(.cl-conv-input) .cl-conv__jump {
+  margin-bottom: var(--moss-space-s);
+}
+.cl-conv-input {
+  flex: none;
+  display: flex;
+  margin-bottom: var(--moss-space-s);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+.cl-conv-input button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--moss-space-xl);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cl-conv-input button:hover { background: var(--moss-color-hover); }
+.cl-conv-input__go { padding: 0 var(--moss-space-xs) 0 var(--moss-space-s); }
+.cl-conv-input__dot {
+  width: var(--moss-space-s);
+  height: var(--moss-space-s);
+  border-radius: var(--moss-radius-round);
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+.cl-conv-input__dismiss {
+  width: var(--moss-space-xl);
+  padding: 0;
+  overflow: hidden;
+}
+/* Keep the press target still. The close button is always reachable by keyboard and touch. */
+@media (hover: hover) {
+  .cl-conv-input:is(:hover, :focus-within) { margin-right: calc(0px - var(--moss-space-xl)); }
+  .cl-conv-input:not(:hover, :focus-within) .cl-conv-input__dismiss { width: 0; }
 }
 
 /* The turns' marks at the left edge: nothing at rest; there while the person scrolls, the pointer is near that edge, or the keyboard is on them. */

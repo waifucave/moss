@@ -326,6 +326,34 @@ describe("the conversation entry", () => {
     expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
   });
 
+  test("a question at the end shows the pill, a press finds it further back and a dismissal names only that reply", async () => {
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    const visited: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function () { if (this.dataset.reply) visited.push(this.dataset.reply); };
+    try {
+      const seq = HISTORY[1]!.seq as number;
+      const session = { id: "s_alpha", kind: "coding", status: "idle" };
+      const { core, push } = mount({ kind: "coding", calls: { "session.read": () => ({ ok: true }) } });
+      await act(() => settle());
+      const change = (extra: object) => act(async () => { core.emit("session_changed", { session: { ...session, ...extra } }); await settle(); });
+      const question = { inputQuestion: { seq, start: 4, end: 18 } };
+      const pill = () => screen.queryByRole("button", { name: "Needs your input" });
+      expect(pill()).toBeNull();
+      await change(question);
+      expect(pill()).toBeTruthy();
+      await act(async () => { push(ev("assistant_message", { text: "The files are ready." })); await Bun.sleep(40); });
+      fireEvent.click(pill()!);
+      expect(visited.at(-1)).toBe(String(seq));
+      await change({ ...question, needsYou: { cards: 1, questions: 0 } });
+      expect(pill()).toBeNull();
+      await change(question);
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss reminder" }));
+      expect(core.calls.filter((c) => c.method === "session.read").at(-1)?.params).toEqual({ id: "s_alpha", dismissQuestion: seq });
+      await change({});
+      expect(pill()).toBeNull();
+    } finally { HTMLElement.prototype.scrollIntoView = scroll; }
+  });
+
   test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
     let pins: number[] = [];
     const calls = { "session.pins": () => ({ pins: pins.map((seq) => ({ seq, at: 1, text: "x" })) }), "session.pin": ({ seq, on }: { seq: number; on: boolean }) => { pins = on ? [...pins, seq] : pins.filter((p) => p !== seq); return { ok: true }; } } as never;

@@ -157,7 +157,8 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   const finished = FINISHED.has(session.status);
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
-  const attention = derived.attention ?? (fold?.waits ? "needs-you" as const : undefined);
+  const reminder = session.inputQuestion && !derived.attention && !fold?.waits;
+  const attention = derived.attention ?? (fold?.waits || reminder ? "needs-you" as const : undefined);
   const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
   const unread = session.unread === true && attention === undefined && !selected && mood !== "thinking" && mood !== "working";
   const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : unread ? S.unread : mood].filter(Boolean).join(", ");
@@ -231,7 +232,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
             : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor, session.waitsLocked)} title={S.waitsForApp(waitsFor, session.waitsLocked)}><IconWaits /></span>
-            : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
+            : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-reminder={reminder || undefined} data-unread={unread || undefined} />}
         </span>
       </button>
       {fold !== undefined && !naming && (

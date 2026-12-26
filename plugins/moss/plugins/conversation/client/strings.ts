@@ -58,6 +58,7 @@ export const S = {
   turnCompacting: "Compacting the conversation",
   /** What goes on beside a turn: its agents and commands in the background. */
   needsInput: "Needs your input",
+  dismissInput: "Dismiss reminder",
   tokens: (count: string) => `${count} tokens`,
   runningAgents: (all: number, finished: number) => `Running ${all === 1 ? "an agent" : `${all} agents`}${finished > 0 ? ` (${finished} finished)` : ""}`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
