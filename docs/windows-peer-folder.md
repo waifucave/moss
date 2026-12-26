@@ -255,8 +255,10 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   - The person learns of an unchecked folder from the holder's notice in the apps (the executor's `holderNotice`, kinds
     `peer-folder-unchecked` and `peer-folder-not-moved`, fed by the same end problems as Linux's), lists the unchecked
     folders and clears one from their own terminal on this computer (`moss device folders`, `moss device folders clear
-    <folder>`: `computer.peerFolders`, the `cli` role only), and a restart of the engine takes the grant back. Clearing it
-    from the apps is owed.
+    <folder>`: `computer.peerFolders`, the `cli` role only), and a restart of the engine takes the grant back. In either
+    desktop app on the Windows environment, **Allow changes again** on the notice opens a local confirmation card.
+    The window sends only the notice id (`computer.peerFolders.review`). The engine shows the full folder from the
+    unchecked list and clears that entry only after approval. Dismissing a notice leaves access unchanged.
 - **After a first review:**
   - Stamp, verify, launch. The start record is taken before the Windows fence waits for a lease and other commands, so
     a local command writing the same folder could rename a held entry in between and leave a decoy at its path. Now the

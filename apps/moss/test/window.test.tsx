@@ -68,6 +68,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
     noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
+    reviewFolder: async (id) => { noticeCalls.push(`review:${id}`); return true; },
   };
 }
 
@@ -77,6 +78,29 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+test("the first view arriving late cannot hide a bot just added by another window", async () => {
+  const first = Promise.withResolvers<MossView>();
+  const api = stub(view(), { bot: "juniper", messages: [], hasMore: false });
+  api.view = () => first.promise;
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { viewTo.at(-1)!(view()); });
+  await act(async () => first.resolve(view({ bots: view().bots.slice(0, 1) })));
+  expect(r.container.querySelectorAll("[data-bot-row]")).toHaveLength(2);
+  r.unmount();
+});
+
+test("removing a bot while its look is open closes the editor even after Bring back", async () => {
+  const r = await draw(view(), { bot: "juniper", messages: [], hasMore: false });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await act(async () => { fireEvent.click(r.container.querySelector(".conversation__capsule")!); });
+  expect(r.container.querySelectorAll("[data-bot-look=juniper]")).toHaveLength(1);
+  await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
 
 describe("the person's order of the bots", () => {
   const four = () => view({ bots: [
@@ -1358,7 +1382,7 @@ describe("the engine's notices in the window", () => {
   const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
     unseen: 2,
     items: [
-      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, reviewFolder: true, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
       { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
@@ -1402,6 +1426,10 @@ describe("the engine's notices in the window", () => {
     expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(noticeCalls).toEqual(["seen:*"]);
+    expect(items[1]!.querySelector("[data-review-folder]")).toBeNull();
+    await act(async () => items[0]!.querySelector<HTMLButtonElement>("[data-review-folder]")!.click());
+    expect(noticeCalls).toEqual(["seen:*", "review:n-2"]);
+    expect(items[0]!.isConnected).toBe(true);
     r.unmount();
   });
 

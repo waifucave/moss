@@ -847,6 +847,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
+          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} /> : null}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>
@@ -910,6 +911,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           })}
           {/* How many agents work at once, for a bot and for a coding session with many of them. */}
           <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
+          <OwnRow door={props.door} id="bots.helperLimit" item={props.item} />
         </>
       );
     case "devices":

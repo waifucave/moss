@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
-import { personGit } from "../work/git";
+import { gitReads, personGit } from "../work/git";
 import { keepContext, windowOf } from "../context-kept";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
@@ -41,6 +41,19 @@ function repo(): string {
 }
 
 describe("session.diff's folder read", () => {
+  test("one diff reads a rename, counts and hunks together, and untracked files still appear", async () => {
+    const dir = repo();
+    git(dir, "mv", "pic.bin", "renamed picture.bin");
+    writeFileSync(join(dir, "renamed picture.bin"), Buffer.from([0, 1, 2, 3]));
+    let scans = 0;
+    gitReads.told = (cwd, command) => { if (cwd === dir && command === "diff") scans++; };
+    const result = await folderDiff(dir).finally(() => { delete gitReads.told; });
+    expect(scans).toBe(1);
+    expect(result.files.find(f => f.path === "renamed picture.bin")).toMatchObject({ status: "renamed", from: "pic.bin" });
+    expect(result.files.find(f => f.path === "kept.txt")?.hunks?.[0]?.lines.at(-1)?.text).toBe("four");
+    expect(result.files.find(f => f.path === "new.md")?.added).toBe(2);
+  });
+
   test("a changed, a deleted, a binary and a new file, with hunks and line numbers; base is the branch", async () => {
     const dir = repo();
     const d = await folderDiff(dir);

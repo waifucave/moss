@@ -171,7 +171,12 @@ describe("agent backends from plugins", () => {
     let built = 0;
     const cache = new ContributedBackendCache((c) => ({ id: c.id, pluginId: c.pluginId, n: ++built }) as never);
     const first = cache.backends(registry);
-    const again = cache.backends(registry);
+    let reads = 0;
+    const counted = { get: registry.get.bind(registry), entries: (point: string) => { reads++; return registry.entries(point); } };
+    for (const id of RESERVED_BACKEND_IDS) expect(cache.backends(counted, undefined, id)).toEqual([]);
+    expect(reads).toBe(0);
+    const again = cache.backends(counted, undefined, "cursor");
+    expect(reads).toBe(1);
     expect(again[0]).toBe(first[0]);
     expect(again[1]).toBe(first[1]);
     expect(built).toBe(2);

@@ -218,6 +218,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
     noticesDismiss: (id) => ipcRenderer.invoke("moss:notices-dismiss", id === undefined ? {} : { id }),
+    reviewFolder: (id) => ipcRenderer.invoke("moss:review-folder", { id }),
   };
   contextBridge.exposeInMainWorld("moss", bridge);
 } else if (where === "moss-sealed:" && location.host === "card") {

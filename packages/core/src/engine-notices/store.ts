@@ -59,11 +59,14 @@ function clean(s: unknown, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
 }
 
+/** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */
+export const noticeFolderName = (path: string): string => clean(path, 300);
+
 function whereOf(w: NoticeInput["where"]): EngineNotice["where"] {
   if (w === undefined) return undefined;
   const out: NonNullable<EngineNotice["where"]> = {};
   const computer = clean(w.computer, 200);
-  const folder = clean(w.folder, 300);
+  const folder = noticeFolderName(w.folder ?? "");
   const bot = clean(w.bot, 128);
   const file = clean(w.file, 300);
   if (computer !== "") out.computer = computer;

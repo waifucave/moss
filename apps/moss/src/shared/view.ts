@@ -62,6 +62,7 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
+  reviewFolder?: true;
   /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
   /** How many more of the same kind from the same computer were folded into this one. */
@@ -566,6 +567,8 @@ export interface CodingSessionNow {
   state?: string;
   /** The bot that started it. */
   bot?: string;
+  /** No coding agent's: a task its bot gave to a copy of itself. There is nothing to open. */
+  task?: true;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
@@ -802,6 +805,8 @@ export interface MossBridge {
   /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
   noticesSeen(id?: string): Promise<boolean>;
   noticesDismiss(id?: string): Promise<boolean>;
+  /** Asks on a local card. The window never supplies a folder or answers the card. */
+  reviewFolder(id: string): Promise<boolean>;
 }
 
 /** Whether each of these changes a setting, and then how MOSS's own agent does the same when asked in a chat (the protocol's chat-reach.ts): `call`: it is a
@@ -926,6 +931,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setRelay: "call",
   noticesSeen: "none",
   noticesDismiss: "none",
+  reviewFolder: "call",
 };
 
 /** The notices' words (the window's list), in one place. */
@@ -934,6 +940,9 @@ export const NOTICE_WORDS = {
   title: "From MOSS",
   dismiss: "Dismiss",
   dismissAll: "Dismiss all",
+  reviewFolder: "Allow changes again",
+  reviewing: "Waiting for your answer",
+  reviewFailed: "MOSS couldn't clear this folder. Check the list with moss device folders.",
   repeats: "said {} times",
   more: "and {} more",
   unseen: "{} unseen",
@@ -963,4 +972,4 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
 };
 
 export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
-export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };
+export type MenuAction = { bot: string; draft: string; /** Clear only this sent draft, never newer words from the other window. */ sent?: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };

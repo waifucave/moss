@@ -183,7 +183,7 @@ interface ChannelAsks {
 export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string } | { /** Yes, with what the server asked to know. */ accept: Record<string, unknown> };
 
 /** The server's own words for a refusal, which name the person and their settings, or behind a locked screen nobody. */
-const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\.|The host did not allow this action while the Mac is locked\. Nothing was done\./g;
+const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\.|The host did not allow this action while the Mac is locked\. Nothing was done\.|The Mac is locked, and this isn't allowed while it is\. Nothing was done\. Until it is unlocked you can still look at an app that is allowed then \(its window's picture and its menus\), press an item in its menus and open it; nothing inside a window can be read, clicked or typed in\. For anything else, ask the person to unlock the Mac\./g;
 
 /** The server's words for an act that would have gone to one of MOSS's own windows, by its name. */
 const OWN_WINDOW = /"moss[^"\n]*" is off limits: only the person works there\. Nothing was done\./gi;

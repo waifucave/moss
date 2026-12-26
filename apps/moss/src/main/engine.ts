@@ -12,13 +12,13 @@ import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
-  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, NDJSON_MAX_LINE_BYTES, PICTURE_FRAME_NOTIFICATION, STAGE_IMAGE_B64_MAX_LENGTH, STREAM_EVENT_NOTIFICATION,
+  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, NDJSON_MAX_LINE_BYTES, PICTURE_FRAME_NOTIFICATION, STAGE_IMAGE_B64_MAX_LENGTH, STREAM_EVENT_NOTIFICATION, UNATTENDED_CARD_TIMEOUT_MS,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
+import { isForkedTask, sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
@@ -560,6 +560,8 @@ export class MossEngine {
   private questions = new QuestionLog();
   /** The bot session the window follows live now. */
   private attached: string | undefined;
+  /** Only the last conversation opened can change the live subscription. Paging and search don't open one. */
+  private opening = 0;
   /** The highest event seq heard (or read) on the attached session: a reconnect attaches again from there. */
   private attachedSeq: number | undefined;
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
@@ -872,6 +874,7 @@ export class MossEngine {
     this.client = client;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
+    const opening = ++this.opening;
     this.attached = undefined;
     this.attachedSeq = undefined;
     this.placements.clear();
@@ -897,7 +900,7 @@ export class MossEngine {
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
-    if (reopen !== undefined) {
+    if (reopen !== undefined && opening === this.opening && client === this.client) {
       // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
       // keeps a message by its id).
       this.attached = reopen.session;
@@ -976,13 +979,14 @@ export class MossEngine {
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
   private noticeHeard(raw: unknown, gone: boolean): void {
-    const n = (raw ?? {}) as { id?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown };
+    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown };
     if (typeof n.id !== "string") return;
     if (gone) { this.notices.delete(n.id); return; }
     if (typeof n.text !== "string" || typeof n.at !== "number") return;
     // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
     const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
-    this.notices.set(n.id, { id: n.id, text: n.text, ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}), seen: n.seen === true });
+    const review = process.platform === "win32" && n.kind === "peer-folder-unchecked" && typeof n.where?.folder === "string" && n.where.folder !== "";
+    this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}), seen: n.seen === true });
   }
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
@@ -994,6 +998,13 @@ export class MossEngine {
   /** Removes one notice, or every one: the person's click in the window. */
   async noticesDismiss(id?: string): Promise<boolean> {
     const r = await this.act("notices.dismiss", id === undefined ? {} : { id }, "Dismissing a notice");
+    return r.ok;
+  }
+
+  async reviewFolder(id: string): Promise<boolean> {
+    if (!this.notices.get(id)?.reviewFolder) return false;
+    const r = await this.act("computer.peerFolders.review", { id }, "Checking this folder", UNATTENDED_CARD_TIMEOUT_MS + 10_000);
+    // Not now is a successful answer too. Only the engine's gone event removes the notice.
     return r.ok;
   }
 
@@ -1385,9 +1396,13 @@ export class MossEngine {
   // What the window asks
   // ---------------------------------------------------------------------------------------------
 
-  async conversation(bot: string, before?: number, followed = false): Promise<ConversationPage | { waiting: true }> {
+  async conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }> {
+    return this.readConversation(bot, before, before === undefined ? ++this.opening : undefined);
+  }
+
+  private async readConversation(bot: string, before: number | undefined, opening: number | undefined, followed = false): Promise<ConversationPage | { waiting: true }> {
     const r = await this.read<{ session: string; events: Record<string, unknown>[]; hasMore: boolean }>("bots", "bot.conversation", { id: bot, limit: 100, ...(before !== undefined ? { before } : {}) });
-    if (r === undefined) return { waiting: true };
+    if (r === undefined || (opening !== undefined && opening !== this.opening)) return { waiting: true };
     // An empty conversation has no event to follow from: followed from now and read once more, so a first message written in between is in the page.
     if (before === undefined && r.events.length === 0 && !followed && this.client !== undefined) {
       const client = this.client;
@@ -1395,7 +1410,8 @@ export class MossEngine {
       this.attached = r.session;
       this.attachedSeq = undefined;
       await client.request("session.attach", { id: r.session }, 10_000).catch(() => undefined);
-      return this.conversation(bot, undefined, true);
+      if (client !== this.client || opening !== this.opening) return { waiting: true };
+      return this.readConversation(bot, undefined, opening, true);
     }
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
@@ -1480,6 +1496,7 @@ export class MossEngine {
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
+      if (replyTo !== undefined && answers === undefined) return { ok: false, why: "That message isn’t here anymore. Open the thread again to reply." };
       const params = { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(files.length > 0 ? { files } : {}) };
       if (images.length) {
         // Each picture has to fit when staged, and all of them travel in one request. Count the
@@ -2125,14 +2142,16 @@ export class MossEngine {
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
   codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
-  /** The coding agents a bot started (every bot, without one) that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
-  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot)); }
+  /** The coding agents a bot started (every bot, without one) that are still kept, and the tasks a copy of it is at now, the one that moved last first; undefined when
+   *  the engine doesn't answer. */
+  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot) && (!isForkedTask(s) || (s.status !== "stopped" && s.status !== "failed"))); }
   private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
-      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
+      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["agent", "coding", "side-thread"] }, 10_000);
+      // (A bot's own agents, the person's sessions, and what a bot gave to a copy of itself; its routines' runs have a place of their own.)
+      const found = sessions.filter((s) => (s.kind !== "side-thread" || isForkedTask(s)) && wanted(s)).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
@@ -2143,6 +2162,11 @@ export class MossEngine {
       }
       const looks = await this.agentLooks?.looks.catch(() => undefined);
       return found.map((s) => {
+        if (isForkedTask(s)) {
+          // (Between two of its turns it waits for something it started.)
+          const state = s.status === "stopped" ? "Ended" : s.status === "idle" ? "Waiting" : sessionWord(s);
+          return { id: s.id, computer: s.computer, task: true as const, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}) };
+        }
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
         return { id: s.id, computer: s.computer, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
       });

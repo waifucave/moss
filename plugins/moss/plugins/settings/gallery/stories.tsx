@@ -192,6 +192,7 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       "reads.list": { rules: ["Read(~/Private/**)", "Read(~/Documents/Taxes/**)"] },
     };
     return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+      entry("coding.notices", "Tell me about coding sessions", "choice", "all", { help: "Your system's own notification, while the session isn't in front of you.", choices: [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }] }),
       entry("model.default", "Default model", "choice", "a/opus", { choicesFrom: "models", help: "What a new bot and a new session begin with." }),
       entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
       entry("model.localFiles", "Local model download", "choice", "coming", { choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }] }),

@@ -330,6 +330,40 @@ describe("the command line", () => {
     expect(tree.e.calls).toEqual([["agent.start", { backend: "cursor", computer: "Box", root: "home/Box/proj", prompt: "do it" }]]);
   });
 
+  test("start names an environment and level together, and refuses a folder on a different one", async () => {
+    const r = await run(["start", "--agent", "moss", "--environment", "Box", "--level", "ask", "--folder", "app", "go"]);
+    expect(r.code).toBe(0);
+    expect(r.e.calls.slice(0, 2)).toEqual([
+      ["agent.start", { backend: "moss-code", computer: "Box", root: "home/Box/app" }],
+      ["session.setLevel", { id: "agent_1", level: "ask" }],
+    ]);
+    const other = await run(["start", "--agent", "moss", "--environment", "Box", "--folder", "home/Studio/app", "go"]);
+    expect(other.code).toBe(1);
+    expect(other.e.calls).toEqual([]);
+    const tree = await run(["start", "--agent", "moss", "--folder", "home/Box/app", "go"]);
+    expect(tree.e.calls[0]![1].computer).toBe("Box");
+  });
+
+  test("edit sets a coding task's level before new instructions and gives the reply its own id", async () => {
+    const r = await run(["edit", "agent:one", "--level", "ask", "use", "blue", "--json"]);
+    expect(r.e.calls.map(([m]) => m)).toEqual(["session.setLevel", "session.send"]);
+    expect(r.e.calls[1]![1]).toMatchObject({ id: "one", message: { text: "use blue" } });
+    expect(JSON.parse(r.out[0]!)).toEqual({ ok: true, session: "one", task: "follow:5:one", level: "ask", applies: "now" });
+    const only = await run(["edit", "follow:5:one", "--level", "read-only"]);
+    expect(only.e.calls).toEqual([["session.setLevel", { id: "one", level: "read-only" }]]);
+    expect(only.out).toEqual(["Level read-only applies now."]);
+    const bot = await run(["edit", "bot:1:s_luna", "make it shorter"]);
+    expect(bot.out).toEqual(["Sent. The reply is task bot:5:s_luna."]);
+  });
+
+  test("edit never confirms automatic, changes a bot's level or silently ignores an environment", async () => {
+    for (const args of [["agent:one", "--level", "automatic", "go"], ["bot:1:s_luna", "--level", "ask"], ["agent:one", "--environment", "Box"], ["agent:one"]]) {
+      const r = await run(["edit", ...args]);
+      expect(r.code).toBe(1);
+      expect(r.e.calls).toEqual([]);
+    }
+  });
+
   test("start --agent --level: the session takes its level before the prompt is sent; a name not known is refused in one line", async () => {
     const h = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "accept-edits", "do it"]);
     expect(h.code).toBe(0);

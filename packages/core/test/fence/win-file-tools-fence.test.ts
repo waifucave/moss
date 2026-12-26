@@ -17,6 +17,7 @@ import { SandboxGrants } from "../../src/approvals/sandbox-grants";
 import type { BotSessionContext } from "../../src/bots/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
+import { opensAt } from "../../src/fence/open-level";
 import { fenceSearchOutput, fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 
 const windows = process.platform === "win32";
@@ -205,11 +206,27 @@ describe.skipIf(!windows)("a bot's file tools on Windows: where they may write",
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
     const grants = new SandboxGrants({ isOrdinary: (x) => classOf([x]) === "ordinary" });
     const ctx = { botId: "luna", sessionId: "s1", computer: "Studio", paths: { scratch: own }, caller: bot } as unknown as BotSessionContext;
-    const access = requestAccessTool({ broker, grants, pathClass: classOf, home, levelOf: () => "ask-risky", os: "windows" }, ctx, () => "user");
+    const access = requestAccessTool({ broker, grants, pathClass: classOf, home, levelOf: () => "ask", os: "windows" }, ctx, () => "user");
     const viaShell = await access.run({ folder: share, why: "to build there" });
     expect(viaShell.isError).toBe(true);
     expect(viaShell.text).toContain(sentence);
     expect(viaShell.text).not.toContain("Write or Edit");
+    const byLevel = async (folder: string) => {
+      for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"] as const) {
+        const tool = requestAccessTool({ broker, grants, pathClass: classOf, home, levelOf: () => level, os: "windows", open: () => opensAt(level, "windows") }, ctx, () => "user");
+        const answer = await tool.run({ folder, why: "to build there" });
+        if (level === "read-only" || level === "ask") {
+          expect(answer.isError).toBe(true);
+          expect(answer.text).toContain(sentence);
+        } else {
+          expect(answer.isError).toBe(false);
+          expect(answer.text).toContain("Windows account");
+          expect(answer.endTurn).toBeUndefined();
+        }
+        expect(grants.folders(ctx.sessionId, ctx.botId, level)).toEqual([]);
+      }
+    };
+    await byLevel(share);
     // A letter mapped to a share of this computer (`net use`, no prompt): the resolved form is the share, so it says the same.
     const letter = ["Z", "Y", "X", "W", "V"].find((l) => !existsSync(`${l}:\\`));
     const mapped = letter === undefined ? undefined : Bun.spawnSync(["net", "use", `${letter}:`, share, "/persistent:no"], { stdin: "ignore", timeout: 60_000 });
@@ -221,6 +238,7 @@ describe.skipIf(!windows)("a bot's file tools on Windows: where they may write",
       const lettered = await access.run({ folder: `${letter}:\\`, why: "to build there" });
       expect(lettered.isError).toBe(true);
       expect(lettered.text).toContain(sentence);
+      await byLevel(`${letter}:\\`);
       console.log("[mapped] the file tools and RequestAccess both gave the network-drive sentence for the mapped letter");
     } finally { Bun.spawnSync(["net", "use", `${letter}:`, "/delete", "/y"], { stdin: "ignore", timeout: 60_000 }); }
   });

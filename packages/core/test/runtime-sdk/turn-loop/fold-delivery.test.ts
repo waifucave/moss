@@ -768,3 +768,24 @@ test("a reopen names its steps: the close (the wait for its loop, then the abort
     await d.stop();
   }
 }, 15_000);
+
+test("a copy with a task that waits for something it started hears it when its runtime ends, and goes on; a conversation hears it at its next turn, as before", async () => {
+  for (const task of [{ title: "Watch the row" }, undefined]) {
+    const rt = new ScriptedRuntime(), woken: { task: string; status: string }[] = [];
+    const d = bot(tempHome(), rt, undefined, "t_task1", { ctx: {
+      ...(task === undefined ? {} : { kind: "side-thread" as const, copyOf: "b_luna", copyInWords: true as const, task }),
+      wake: async (w: { task: string; status: string }) => { woken.push({ task: w.task, status: w.status }); return { disposition: "turn" as const, seq: 1 }; },
+    } as Partial<BotSessionContext> });
+    const turn = d.turn(user("watch it"), control());
+    await until("the turn starts", () => rt.seen.length === 1);
+    rt.taskStarted("task_1", "a watch");
+    rt.finish("I wait");
+    await turn;
+    expect(d.goesOn()).toBe(true);
+    rt.crash();
+    await until("the runtime's end", () => !d.goesOn());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(woken).toEqual(task === undefined ? [] : [{ task: "task_1", status: "stopped" }]);
+    await d.stop();
+  }
+});

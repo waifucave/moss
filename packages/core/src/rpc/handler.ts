@@ -47,6 +47,8 @@ export interface MethodContext {
   by?: { session: string; atMost: Level };
   /** An agent chose what it starts with and its name, so it isn't what the person started last. Neither is ever taken from a connection here. */
   named?: { title?: string };
+  /** A session of the person's whose whole conversation this start begins with (`agents/begins-knowing.ts`). The engine's own word too, never a connection's. */
+  copyOf?: string;
   /** The start's own id, from the environment it was pressed at (`Lives.once`): asked again under it, also after this engine started again, it is the
    *  same session. */
   once?: string;

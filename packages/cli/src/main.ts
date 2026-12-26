@@ -4679,7 +4679,8 @@ if (import.meta.main) {
   app screenshot|frames|open|where | engine reset | --version
   agents                                          live roster of background/active sessions (stop, background, archive, resume)
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
-  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> "<prompt>"   hand a task to a bot or a coding agent
+  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> [--environment <Name>] [--level <level>] "<prompt>"
+  task edit <id> [--level <level>] ["<new instructions>"]   change a coding session's level or follow up in the same conversation
   task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
   --auto | --plan                              open a coding session in this folder, at that level (not the chat with your bots)
   resume [id] [msg]                            list coding sessions, or open one again

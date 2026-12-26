@@ -11,6 +11,8 @@
 
 **Changing a stored format is hard to undo.** An older engine may read the file after you, on this computer after a step back or on another one that hasn't updated. Add a field, and keep reading the old form. Never change what a field means.
 
+For the stores, signed streams and downgrade tests, see [Two versions in one group](mixed-versions.md).
+
 ## Live settings
 - `<MOSS_HOME>/settings.json` is watched by `settings-watcher.ts` (debounced, single-flight, keep-last-good on a torn file) and swapped atomically by `settings-apply.ts`; read live getters, never a boot snapshot.
 - **No setting or credential change may ever need a daemon restart.** A live child keeps its spawn-time `Options` until its next incarnation; only a credential write evicts children ([providers](./providers-and-credentials.md)).

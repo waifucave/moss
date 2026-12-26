@@ -17,6 +17,7 @@ import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@w
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
 import type { HereJudge } from "../../tree/here-judge";
+import type { CopyPoint } from "./copied-chat";
 import { actsOnScreen, endedByPause, type ActGate } from "./held-acts";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
@@ -37,7 +38,7 @@ export interface CoreToolDef {
   concurrentWhen?: (input: unknown) => boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
-  run(input: unknown, extra?: { signal?: AbortSignal; callId?: string }): Promise<CoreToolResult>;
+  run(input: unknown, extra?: { signal?: AbortSignal; callId?: string; /** For `Fork`: the step of the conversation it is called in. */ point?: CopyPoint }): Promise<CoreToolResult>;
 }
 
 /** A core tool's result. `endTurn`: the runtime's turn ends once this call's result is in, and the driver goes on at

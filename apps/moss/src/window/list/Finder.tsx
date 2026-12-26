@@ -77,7 +77,11 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
           <span className="found__name">{f.name}</span><small>{s.bot.name}</small>
         </> }));
     }
-    if (kind === "links") return said.flatMap((s) => s.links.filter((l) => has(l) || has(s.bot.name)).map((l, i) => piece(s, String(i), "link", new URL(l).host, l)));
+    if (kind === "links") return said.flatMap((s) => s.links.flatMap((l, i) => {
+      if (!has(l) && !has(s.bot.name)) return [];
+      // The words in a chat can include half an address. Keep the rest of the results usable.
+      try { return [piece(s, String(i), "link", new URL(l).host, l)]; } catch { return []; }
+    }));
     const bots = kind === "all" ? props.bots.filter((b) => has(b.name)) : [];
     const chats = kind === "chats" || q !== "" ? said.filter((s) => s.words !== "" && has(s.words)) : [];
     return [

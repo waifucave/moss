@@ -11,6 +11,7 @@ import { spokenLine } from "../../talks/spoken-line";
 import { timeWords } from "../../clock/time-words";
 import { durationWords } from "../../bots/deferred-commands";
 import type { AgentStopReason, TurnInput } from "../../contracts/session-host";
+import { FORK_BACKEND } from "@waifucave/moss-protocol";
 import { defuseTagNames } from "./defuse";
 
 function attr(value: string): string {
@@ -105,10 +106,10 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
     case "session":
       return formatSessionMessage(input);
     case "task-notification": {
-      const a = about?.(input.agent), title = oneLine(a?.title), [status, why] = ENDS[input.stopReason] ?? ["failed", input.stopReason];
+      const a = about?.(input.agent), title = oneLine(a?.title), [status, why] = ENDS[input.stopReason] ?? ["failed", input.stopReason], what = input.backend === FORK_BACKEND ? "Task" : "Agent";
       return taskNotification({
-        "task-id": input.agent, agent: input.backend, environment: a?.environment, status, reason: why,
-        summary: `Agent${title === undefined ? "" : ` "${title}"`} ${status}`, transcript: input.transcript,
+        "task-id": input.agent, agent: input.backend === FORK_BACKEND ? undefined : input.backend, environment: a?.environment, status, reason: why,
+        summary: `${what}${title === undefined ? "" : ` "${title}"`} ${status}`, transcript: input.transcript === "" ? undefined : input.transcript,
         tokens: input.usage === undefined ? undefined : `${input.usage.inputTokens} in, ${input.usage.outputTokens} out`,
         took: input.tookMs === undefined ? undefined : durationWords(input.tookMs),
       }, "result", `${input.text}${filesNamedLine(input.text)}`);
