@@ -380,9 +380,7 @@ export const README_BOTS: readonly FixtureBot[] = [
   // The bot the app comes with, first (core's `default-bot.ts` has its name and face); the picture of its conversation (`readme-chat`).
   {
     name: "MOSS", mood: "idle", ago: 0, model: "anthropic/claude-opus-5-6", face: DEFAULT_BOT_FACE, talk: [
-      ["user", "Can you plan a weekend in Porto?"],
-      ["bot", "Yes: two nights, the museum on Saturday and dinner by the river."],
-      ["user", "Which train should I take on Friday?"],
+      ["user", "Which train should I take to Porto on Friday?"],
       ["bot", "There are three direct ones.\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |\n\nI'd take the 9:35. You arrive in time for lunch."],
       ["user", "Good. Put it in the trip plan"],
       ["bot", "Done. The museum moves to the afternoon."],
