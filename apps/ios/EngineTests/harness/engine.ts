@@ -270,6 +270,18 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     }
     case "phoneBrowser":
       return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere);
+    case "browserPicture": {
+      const { name, png } = cmd;
+      if (typeof name !== "string" || !/^iphone-browser-(dark|light)\.png$/.test(name) ||
+          typeof png !== "string" || !/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(png) || png.length > 2_000_000) {
+        throw new Error("Expected the browser sheet's PNG");
+      }
+      const data = Buffer.from(png, "base64");
+      console.log(`@@BEGIN after ${name} ${data.length} ${new Bun.CryptoHasher("sha256").update(data).digest("hex")}`);
+      for (let i = 0; i < png.length; i += 76) console.log("@@D " + png.slice(i, i + 76));
+      console.log("@@END " + name);
+      return true;
+    }
     case "folderWrite":
       return phoneFolder.write(String(cmd.path), String(cmd.text));
     case "folderRead":

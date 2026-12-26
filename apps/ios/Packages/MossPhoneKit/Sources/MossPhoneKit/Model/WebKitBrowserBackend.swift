@@ -20,7 +20,17 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         var held = false
         var loaded: CheckedContinuation<Void, Error>?
         var onChange: (Tab) -> Void = { _ in }
-        init(id: String, web: WKWebView) { self.id = id; self.web = web; super.init(); web.navigationDelegate = self }
+        private var titleObservation: NSKeyValueObservation?
+        init(id: String, web: WKWebView) {
+            self.id = id; self.web = web; super.init()
+            web.navigationDelegate = self
+            // WebKit can deliver the title after didFinish, and a page can change it without navigating.
+            titleObservation = web.observe(\.title) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    if let self { self.onChange(self) }
+                }
+            }
+        }
 
         var view: PhoneTab {
             PhoneTab(id: id, url: web.url?.absoluteString ?? "", title: web.title ?? "", loading: web.isLoading, canGoBack: web.canGoBack, canGoForward: web.canGoForward)

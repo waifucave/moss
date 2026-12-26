@@ -30,6 +30,7 @@ extension EngineFlowTests {
         let web = try XCTUnwrap(host.backend.webView(for: model.tab.id))
         XCTAssertTrue(web.window === window)
         XCTAssertEqual(web.title, "Harbour walks")
+        try await eventually("the sheet follows the page title") { model.title == "Harbour walks" }
         model.userTouched()
         try await eventually("the person's hold") { await host.backend.isHeld(tab: model.tab.id) }
         try await step("held")
@@ -54,11 +55,8 @@ extension EngineFlowTests {
                 let bytes = try XCTUnwrap(image.pngData())
                 let encoded = bytes.base64EncodedString()
                 let name = "iphone-browser-\(style == .dark ? "dark" : "light").png"
-                print("IW browser begin \(name) \(bytes.count)")
-                for offset in stride(from: 0, to: encoded.count, by: 220) {
-                    print("IW browser data \(encoded.dropFirst(offset).prefix(220))")
-                }
-                print("IW browser end \(name)")
+                // The simulator mixes framework messages into its own stdout, even halfway through a line.
+                try await harness.run("browserPicture", ["name": name, "png": encoded])
             }
         }
         await model.giveBack()
