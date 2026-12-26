@@ -74,7 +74,7 @@ export function midWorkOf(busy: readonly string[]): MidWork {
     const [name, c] = b.split(":");
     return names.includes(name ?? "") ? n + (Number(c) || 0) : n;
   }, 0);
-  return { turns: count(["turns", "bot-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
+  return { turns: count(["turns", "bot-turns", "agent-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
 }
 
 /** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */

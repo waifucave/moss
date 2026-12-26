@@ -266,6 +266,11 @@ describe("the UI API in a layer", () => {
     await tick();
     expect(container.querySelector("nav")!.getAttribute("data-accent")).toBe("#FEDCBA");
     expect((container.querySelector("nav")!.parentElement as HTMLElement).style.getPropertyValue("--moss-color-accent")).toBe("#FEDCBA");
+    // The same as the document's: nothing is set on the part, so what the document changed for itself reaches it, as at the first draw.
+    await act(async () => fake.emit({ type: "tokens", tokens: { m1: { "color.accent": "#0B0B0B" }, m2: { "color.accent": "#0B0B0B" } } }));
+    await tick();
+    expect(container.querySelector("nav")!.getAttribute("data-accent")).toBe("#0B0B0B");
+    expect((container.querySelector("nav")!.parentElement as HTMLElement).style.getPropertyValue("--moss-color-accent")).toBe("");
     await act(async () => fake.emit({ type: "tokens", tokens: { m1: { "color.accent": "#2F6FDF" }, m2: { "color.accent": "#123456" } } }));
     await tick();
     expect(container.querySelector("nav")!.getAttribute("data-accent")).toBe("#123456");

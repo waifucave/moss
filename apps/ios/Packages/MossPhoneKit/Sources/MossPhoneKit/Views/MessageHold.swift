@@ -63,7 +63,11 @@ struct Holds<Content: View>: View {
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {
                     HStack(spacing: -4) {
                         if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
-                        if let reaction { ReactionMark(emoji: reaction).onTapGesture { react(nil, piece, model) }.transition(.scale(scale: 0.4).combined(with: .opacity)) }
+                        if let reaction {
+                            // The finger gets the free space beside and under it; over it are the message's own words.
+                            ReactionMark(emoji: reaction).padding(EdgeInsets(top: 0, leading: 7, bottom: 6, trailing: 7)).contentShape(.rect).onTapGesture { react(nil, piece, model) }
+                                .padding(EdgeInsets(top: 0, leading: -7, bottom: -6, trailing: -7)).transition(.scale(scale: 0.4).combined(with: .opacity))
+                        }
                     }
                     .offset(x: piece.outgoing ? -8 : 8, y: 14)
                 }

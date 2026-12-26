@@ -77,6 +77,7 @@ import { STOP_CLICK_STEP } from "./stop-click-step";
 import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
@@ -149,7 +150,7 @@ const OTHERS: readonly Unit[] = [
   { id: "bundled-tools", rows: [BUNDLED_TOOLS_STEP, TOOL_SETTING_STEP, CODE_TOOLS_STEP, FAILED_TURN_STEP], phase: "parallel", estimate: 130 },
   { id: "cards", rows: [CARDS_STEP, ROUTER_STEP], phase: "parallel", estimate: 70 },
   { id: "workshop", rows: [WORKSHOP_STEP], phase: "parallel", estimate: 60 },
-  { id: "reopen", rows: REOPEN_STEPS.map((s) => s.name), phase: "parallel", estimate: 110 },
+  { id: "reopen", rows: [...REOPEN_STEPS.map((s) => s.name), UPDATE_ROW_STEP], phase: "parallel", estimate: 170 },
   { id: "arrivals", rows: [ARRIVALS_STEP], phase: "parallel", estimate: 45 },
   { id: "addons", rows: [ADDONS_STEP], phase: "parallel", estimate: 60 },
   { id: "archive", rows: [ARCHIVE_STEP], phase: "parallel", estimate: 30 },

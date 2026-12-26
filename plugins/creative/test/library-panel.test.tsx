@@ -121,6 +121,22 @@ describe("the Photo library panel", () => {
     expect(holds()).toEqual([[true], [false]]);
   });
 
+  test("exported files that went with MOSS are said in the panel until the person presses OK", async () => {
+    const store = new BackupStore(tmpDir());
+    await store.waiting("a panel of the last run", ["Trip 1.jpg"]);
+    const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, store);
+    bundledManifest();
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={new FakeLight({ created: false })} /></TestLayer>);
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); await settle(); });
+    const card = document.querySelector("[data-library-lost]")!;
+    expect([...card.children].map((x) => x.textContent)).toEqual(["Trip 1.jpg wasn't saved last time. Export it again if you want it.", "OK"]);
+    // Nothing is held: there is nothing left to save.
+    expect(bridgeCalls("holdAwake")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "OK" })); await new Promise((r) => setTimeout(r, 50)); await settle(); });
+    expect(document.querySelector("[data-library-lost]")).toBeNull();
+    expect(await store.lost()).toEqual([]);
+  });
+
   test("a failed backup is said in the panel", async () => {
     const light = new FakeLight({ created: false });
     light.failBackup = "disk full";

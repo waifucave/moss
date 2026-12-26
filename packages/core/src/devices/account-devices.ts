@@ -14,7 +14,7 @@ import type { BoxKey } from "../identity/box-key";
 import type { DeviceKey } from "../identity/device-key";
 import { ed25519FromSecret } from "../identity/keys";
 import { groupKeyRef, HANDSHAKE_AUDIENCE, type HandshakeClient, pairKeyRef, pairSecretRef } from "../links/handshake";
-import { computerNameFor, type FileDeviceRegistry } from "./registry";
+import { computerNameFor, JOIN_LASTS_MS, type FileDeviceRegistry, type PendingRevoke } from "./registry";
 
 /** A waifucave service that keeps per-device state, and the audience its account tokens name. */
 export interface DeviceService {
@@ -85,8 +85,11 @@ export interface RevokeOptions {
   services?: { hooks?: DeviceService; push?: DeviceService; handshake?: DeviceService };
   fetch?: (req: Request) => Promise<Response>;
   /** Removes the member from the group with a quorum of its voters (links/group.ts `GroupKeeper.removeMember`); without
-   *  it the removal is this device's signature alone (v1's rule, enough with two voters). */
-  removeGroupMember?(group: string, member: string, device?: string): Promise<void>;
+   *  it the removal is this device's signature alone (v1's rule, enough with two voters). False when it wasn't there to take out. */
+  removeGroupMember?(group: string, member: string, device?: string): Promise<boolean | void>;
+  /** A step of the removal of `id` is looked at again in `ms`, by `retryRevokes(o, id)`. */
+  later?(id: string, ms: number): void;
+  now?(): number;
   /** The person's devices as one group (links/one-group.ts): the removal is signed here before anything is cut, and passed on after. */
   group?: { signRemoved(ids: readonly string[]): void; tellAll(): void };
 }
@@ -104,7 +107,7 @@ export interface RevokeOutcome {
 export async function revokeDevice(o: RevokeOptions, id: string, reason?: string): Promise<RevokeOutcome> {
   // Snapshot both credentials before the registry cuts either link and ends the pair records.
   const entries = o.registry.phoneFamily(id).map((member) => ({
-    id: member, pair: o.registry.pairWith(member), group: o.registry.group(), keys: o.registry.groupKeysOf(member),
+    id: member, pair: o.registry.pairWith(member), group: o.registry.group(), keys: o.registry.groupKeysOf(member), until: o.registry.joinsUntil(member),
   }));
   o.group?.signRemoved(o.registry.phoneFamily(id));
   // Out here at once, for the others and at the services too, also when the drive refuses it: whoever asked hears that at the end.
@@ -116,6 +119,8 @@ export async function revokeDevice(o: RevokeOptions, id: string, reason?: string
   await o.registry.kept();
   return { steps: outcomes.flatMap((outcome) => outcome.steps) };
 }
+
+const LOOK_AGAIN_MS = 5_000;
 
 /** How long a member leaves the removal at the group's record to the computer the person removed the device on, before it does it too. */
 export const GROUP_STEP_AFTER_MS = 10 * 60_000;
@@ -138,11 +143,12 @@ export async function endAfterCut(o: RevokeOptions, ids: readonly string[], now:
   }
 }
 
-async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
-  id: string; pair: ReturnType<FileDeviceRegistry["pairWith"]>; group: ReturnType<FileDeviceRegistry["group"]>; keys: ReturnType<FileDeviceRegistry["groupKeysOf"]>;
+async function revokeServices(o: RevokeOptions, { id, pair, group, keys, until }: {
+  id: string; until: number; pair: ReturnType<FileDeviceRegistry["pairWith"]>; group: ReturnType<FileDeviceRegistry["group"]>; keys: ReturnType<FileDeviceRegistry["groupKeysOf"]>;
 }): Promise<RevokeOutcome> {
   // Every key ever bound to it in the group, not only the last (H-M2's check 2).
   const memberKey = group?.members[id]?.key ?? keys[0];
+  const now = (o.now ?? Date.now)();
   const steps: RevokeStep[] = [];
   if (pair) steps.push("handshake-pair");
   if (group && memberKey) steps.push("handshake-group");
@@ -156,6 +162,7 @@ async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
   o.registry.addPendingRevoke({
     device: id, steps, ...(pair ? { pair: pair.pairId } : {}),
     ...(group && memberKey ? { group: { id: group.id, member: memberKey, ...(keys.length > 1 ? { others: keys.filter((k) => k !== memberKey) } : {}) } } : {}),
+    ...(until > now ? { groupUntil: Math.min(until, now + 2 * JOIN_LASTS_MS) } : {}),
   });
   // (Written down before a service hears it, so a step that is cut off is sent again.)
   await o.registry.kept().catch(() => undefined);
@@ -163,20 +170,32 @@ async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
   return outcome;
 }
 
-/** Sends every revocation step a service hasn't confirmed yet. */
-export async function retryRevokes(o: RevokeOptions): Promise<void> {
-  for (const r of o.registry.pendingRevokes()) await runRevokeSteps(o, r.device);
+/** Sends every revocation step a service hasn't confirmed yet (`only`: that device's). */
+export async function retryRevokes(o: RevokeOptions, only?: string): Promise<void> {
+  for (const r of o.registry.pendingRevokes()) if (only === undefined || r.device === only) await runRevokeSteps(o, r.device);
 }
+
+/** The removals whose steps are being sent now: who comes meanwhile waits for the same ones, so nobody is asked twice. */
+const running = new WeakMap<object, Map<string, Promise<RevokeOutcome>>>();
 
 async function runRevokeSteps(o: RevokeOptions, id: string): Promise<RevokeOutcome> {
   const pending = o.registry.pendingRevokes().find((r) => r.device === id);
+  if (!pending) return { steps: [] };
+  const here = running.get(o.registry) ?? new Map<string, Promise<RevokeOutcome>>();
+  running.set(o.registry, here);
+  const which = `${id}|${pending.at}`;
+  const now = here.get(which) ?? sendRevokeSteps(o, id, pending).finally(() => here.delete(which));
+  here.set(which, now);
+  return now;
+}
+
+async function sendRevokeSteps(o: RevokeOptions, id: string, pending: PendingRevoke): Promise<RevokeOutcome> {
   const steps: RevokeOutcome["steps"] = [];
-  if (!pending) return { steps };
   const run = async (step: RevokeStep, fn: () => Promise<void>) => {
     if (!pending.steps.includes(step)) return;
     try {
       await fn();
-      o.registry.doneRevokeStep(id, step);
+      o.registry.doneRevokeStep(id, step, pending.at);
       steps.push({ step, ok: true });
     } catch (err) {
       steps.push({ step, ok: false, error: err instanceof Error ? err.message : "failed" });
@@ -199,12 +218,16 @@ async function runRevokeSteps(o: RevokeOptions, id: string): Promise<RevokeOutco
       await o.store.delete(pairSecretRef(pairId));
     });
   }
-  const g = pending.group;
-  if (g && (pending.groupAfter === undefined || pending.groupAfter <= Date.now())) {
+  const g = pending.group, now = (o.now ?? Date.now)();
+  if (g && (pending.groupAfter === undefined || pending.groupAfter <= now)) {
     await run("handshake-group", async () => {
       if (o.removeGroupMember) {
-        for (const k of [g.member, ...(g.others ?? [])]) await o.removeGroupMember(g.id, k, id);
-        return;
+        let there = true;
+        for (const k of [g.member, ...(g.others ?? [])]) if ((await o.removeGroupMember(g.id, k, id)) === false) there = false;
+        if (there || pending.groupUntil === undefined || pending.groupUntil <= now) return;
+        // Soon, then each time twice as long after the removal, and once when it can't come any more.
+        o.later?.(id, Math.min(pending.groupUntil - now, Math.max(LOOK_AGAIN_MS, now - pending.at)));
+        throw new ContractError("busy", "it is removed and can't get in; one last step finishes by itself");
       }
       if (!o.handshake) throw new ContractError("offline", "no handshake to remove the member at yet");
       const stored = await o.store.get(groupKeyRef(g.id));

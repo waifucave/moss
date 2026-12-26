@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { HelpMark, MossIcon, ProjectMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
+  IconRelaunch,
   IconArchive,
   IconArrow,
   IconBranch,
@@ -42,7 +43,7 @@ import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
-import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
+import type { AgentStatus, AppUpdate, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
 const ARCHIVED = "moss:archived";
 /** The one group of the chats (`SessionView.chat`), each of which has a folder of its own that says nothing to a person. */
@@ -391,6 +392,17 @@ function banners(props: SidebarProps): Banner[] {
   return out;
 }
 
+/** A downloaded update: pressed, MOSS Code installs it and opens again, or says what it waits for first. */
+function UpdateRow({ update, onPress }: { update: AppUpdate; onPress?: () => void }) {
+  const ready = update.state === "ready";
+  return (
+    <button type="button" className="cl-sidebar__update" data-state={update.state} aria-disabled={ready ? undefined : true} onClick={ready ? onPress : undefined}>
+      <span className="cl-sidebar__update-words" role="status"><Fade className="cl-sidebar__title">{ready ? S.relaunch : update.state === "waiting" ? S.relaunchWaits(update) : S.relaunching}</Fade></span>
+      {ready && <IconRelaunch />}
+    </button>
+  );
+}
+
 export function Sidebar(props: SidebarProps) {
   // The folded projects and the list's scroll are the user's place: kept across a reload of the window's document (installing
   // a plugin with its own layer loads it again), so the list comes back where it was (`useKept`).
@@ -551,6 +563,8 @@ export function Sidebar(props: SidebarProps) {
           ))}
         </div>
       )}
+
+      {props.update !== undefined && <UpdateRow update={props.update} {...(props.onUpdate !== undefined ? { onPress: props.onUpdate } : {})} />}
 
       <div className="cl-sidebar__footer">
         <button

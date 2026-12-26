@@ -26,6 +26,7 @@ import { ACP_BACKEND_STEP } from "./acp-backend-step";
 import { BUILDER_EXAMPLES_STEP } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP } from "./workshop-points-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { WORKSHOP_STEP } from "./workshop-step";
 import { TAB_FLASH_STEP } from "./tab-flash-step";
 import { CHILD_STEP, NOTIFY_STEP } from "./child-notify-step";
@@ -247,6 +248,8 @@ export const FULL_STEPS = [
   RUN_LINE_STEP,
   // A question half answered while they look at another session (question-kept-step.ts; the `plugin-app` unit): likewise.
   QUESTION_KEPT_STEP,
+  // "Relaunch to update" in the sidebar (update-row-step.ts; the `reopen` unit): likewise.
+  UPDATE_ROW_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

@@ -65,8 +65,9 @@ export type UserInput = {
   /** To a bot, set as it is handed to its driver and never recorded: its id. */
   id?: string;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
-   *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
-  relayed?: { by: string; signed: boolean };
+   *  sending device's signature held (`verifyUserMessage`). Without one, `person` says that the relaying engine took it from the person
+   *  itself, in a window, on the command line or from a phone there (`MethodContext.person`). With neither its turn's origin is `peer`. */
+  relayed?: { by: string; signed: boolean; person?: true };
 };
 
 /** The most characters a delivery id has (`DeliveredInput.deliveryId`). */
@@ -128,7 +129,7 @@ export type Disposition = "turn" | "interrupted" | "folded" | "queued" | "note";
 export function originOf(input: TurnInput): TurnOrigin {
   switch (input.from) {
     case "user":
-      return input.relayed && !input.relayed.signed ? "peer" : "user";
+      return input.relayed && !input.relayed.signed && input.relayed.person !== true ? "peer" : "user";
     case "reaction":
       return "user";
     case "bot":

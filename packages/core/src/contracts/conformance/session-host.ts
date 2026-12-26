@@ -298,7 +298,7 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
       expect(agent.turns.map((t) => (t.input.from === "user" ? t.input.text : t.input.from))).toEqual(["bot", "from 1970", "on time", "from the future"]);
     });
 
-    test("a relayed message is the user's turn only with the sending device's good signature (N3)", async () => {
+    test("a relayed message is the user's turn with the sending device's good signature (N3), or by the word of the engine that took it from them", async () => {
       const clock = new FakeClock();
       const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
       const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
@@ -323,6 +323,8 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
       // The host takes the verdict: unsigned, the turn's origin is `peer`, and nothing it asks waits for the user.
       expect(originOf({ from: "user", ...user("hi"), relayed: { by: server.id, signed: false } })).toBe("peer");
       expect(originOf({ from: "user", ...user("hi"), relayed: { by: server.id, signed: true } })).toBe("user");
+      // Or by the word of the engine that carried it, which took it from the person themselves (sessions/kept-there.ts `KeptAct.person`).
+      expect(originOf({ from: "user", ...user("hi"), relayed: { by: server.id, signed: false, person: true } })).toBe("user");
       const { host, botDriver } = setup();
       await host.sendUser("s_alpha", { ...user("relayed, unsigned"), relayed: { by: server.id, signed: false } });
       await flush();

@@ -34,6 +34,9 @@ export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z
   sent: DEVICES_METHODS.peerSessionDeliver.params.pick({ device: true, sentAt: true, spoken: true }).optional(),
   /** The person made it in a window of MOSS Code (`MethodContext.window`). An older MOSS leaves it out. */
   window: z.literal(true).optional(),
+  /** The person's message, taken there from themselves: in a window, on the command line or from a phone (`MethodContext.person`). What a plugin passes on
+   *  of a talk, or the engine says for them, goes without it; an older MOSS leaves it out. */
+  person: z.literal(true).optional(),
 });
 export type KeptAct = z.infer<typeof KeptAct>;
 
@@ -50,7 +53,7 @@ export interface KeptThereOptions {
   /** Asks another of the person's environments (`AnyPlace.ask`). Without it nothing but a message goes there. */
   ask?(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown>;
   /** The person's message, taken to the environment that runs the session (`BotService.sendUserToSession`). */
-  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }>;
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput, person?: true): Promise<{ seq: number }>;
   /** The environment that runs a bot's conversation now, by the lease (`BotService.computerFor`). Without it the session's own view says. */
   botOn?(bot: string): string | undefined;
   /** Waits out the moment in which a session is handed over to the environment that runs it (`SessionMoves.settled`). */
@@ -155,8 +158,8 @@ export class KeptThere {
     return this.act(computer, { method, params }, thing).catch((err: unknown) => { if (err instanceof OlderPlace) return older(); throw err; });
   }
 
-  /** The person's message to a session `computer` runs. */
-  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
+  /** The person's message to a session `computer` runs. `person`: they wrote it here themselves (`KeptAct.person`). */
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput, person?: true): Promise<{ seq: number }> { return this.o.send(computer, id, input, message, person); }
 
   /** A picture kept beside the session there; its place there. */
   async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> {
@@ -207,7 +210,7 @@ const orderOf = (host: object): InOrder => { let l = ORDER.get(host); if (l === 
 
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by, once, startedBy, named, sent, window } = KeptAct.parse(raw);
+  const { method, params, phone, by, once, startedBy, named, sent, window, person } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -233,7 +236,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     const at = standing(method, params);
     const act = (goes?: Goes): Promise<unknown> => doneOnce(o.host).run(once, async () => { const doing = run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }), ...(person === undefined ? {} : { person }),
       ...(goes === undefined || at?.says !== true ? {} : { stands: goes.stands }),
     }); goes?.begun(); return doing; });
     return await (at === undefined ? act() : orderOf(o.host).run(at, act));

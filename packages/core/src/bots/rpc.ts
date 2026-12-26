@@ -7,7 +7,8 @@
 // count as the user's (§3.1, §9.1).
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
-// user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
+// user messaged from another device: the sending device's signature decides whether the turn is the user's (N3), or, by the one door and unsigned, the word of the
+// engine there that the person wrote it (`KeptAct.person`).
 import type { AgentOffers } from "../agents/manager";
 import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
@@ -145,7 +146,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   /** The messages of a bot's conversation go out as they stand now. */
   const standing = (id: string) => { const stands = host.standing(id); return stands === undefined ? {} : { stands, answered: (message: string) => host.message(id, message) }; };
   /** Which of the person's environments keeps a session, and what they do with it there (sessions/kept-there.ts). */
-  const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message) => bots.sendUserToSession(computer, id, input, message) });
+  const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message, person) => bots.sendUserToSession(computer, id, input, message, person) });
   type UserCaller = Extract<Caller, { kind: "user" }>;
   const isLocal = (caller: UserCaller) => (caller.client === "app" || caller.client === "cli") && (caller.device === undefined || caller.device === deps.localDevice);
   /** What each client off this computer staged, per session: the only images it may name (kept across restarts). */
@@ -311,7 +312,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (images !== undefined && !bots.botsRunHere().includes(v.bot)) {
         throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this environment", { code: IMAGE_REFERENCE_INVALID });
       }
-      const saying = bots.sendUserTo(v.bot, input, message);
+      const saying = bots.sendUserTo(v.bot, input, message, true);
       if (bots.botsRunHere().includes(v.bot)) ctx.stands?.();
       const { seq } = await saying;
       attached.commit();
@@ -323,7 +324,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if (keeper !== undefined) {
       // A side thread takes no message from the person, wherever it runs: said before where it runs.
       if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
-      const { seq } = await there.send(keeper, id, input, message);
+      const { seq } = await there.send(keeper, id, input, message, true);
       attached.commit();
       return { seq };
     }
@@ -979,8 +980,8 @@ export interface PeerSessionMethodsDeps {
 }
 
 /** The receiving side of `peer.session.send` (§6.4): a user's message another computer relays to a session here, a bot's
- *  conversation this computer runs or any other session it runs. It counts as the user's turn only with the sending device's good signature (N3);
- *  otherwise it still arrives, as the user's words in a turn that isn't the user's. */
+ *  conversation this computer runs or any other session it runs. It counts as the user's turn with the sending device's good signature (N3), or,
+ *  unsigned and by the one door, when the engine that carried it took it from the person themselves (`KeptAct.person`); otherwise it still arrives, as the user's words in a turn that isn't the user's. */
 /** A picture of the person's next message to a session this computer keeps, typed at another of their computers. */
 export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHost, "get" | "keptHere"> }, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string {
   const v = o.host.get(p.id);
@@ -1049,7 +1050,8 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         ...(message.replyTo === undefined ? {} : { answers: message.replyTo }),
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
-        relayed: { by: relayedBy, signed },
+        // A signature is what counts where there is one; without, the engine that took it from the person themselves (`MethodContext.person`).
+        relayed: { by: relayedBy, signed, ...(message.signature === undefined && ctx.person === true ? { person: true as const } : {}) },
         ...(spoken === undefined ? {} : { spoken }),
         ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
@@ -1092,7 +1094,7 @@ export function contractErrorOf(err: unknown): unknown {
 export function sentThere(methods: Record<string, MethodHandler>): (raw: unknown, ctx: MethodContext) => Promise<unknown> {
   return async (raw, ctx) => {
     if (ctx.sent === undefined || ctx.from === undefined) throw new ContractError("invalid", "a message from another environment says which device it is from");
-    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device }, ...(ctx.stands === undefined ? {} : { stands: ctx.stands }) }); } catch (err) { throw contractErrorOf(err); }
+    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device }, ...(ctx.person === undefined ? {} : { person: ctx.person }), ...(ctx.stands === undefined ? {} : { stands: ctx.stands }) }); } catch (err) { throw contractErrorOf(err); }
   };
 }
 
