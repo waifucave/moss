@@ -385,6 +385,8 @@
     "moss.conversation.ui.heightByDistanceM": "距離ごとの高さ（m）",
     "moss.conversation.ui.range": "飛距離",
     "moss.conversation.ui.mPeak": "m・最高点",
-    "moss.conversation.ui.mFlight": "m・飛行時間"
+    "moss.conversation.ui.mFlight": "m・飛行時間",
+    "moss.conversation.ui.copied": "コピーしました",
+    "moss.conversation.ui.copyManually": "テキストを選択して手動でコピーしてください"
   }
 }

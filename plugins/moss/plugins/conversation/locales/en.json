@@ -405,6 +405,8 @@
     "moss.conversation.ui.heightByDistanceM": "Height by distance (m)",
     "moss.conversation.ui.range": "Range",
     "moss.conversation.ui.mPeak": "m · Peak",
-    "moss.conversation.ui.mFlight": "m · Flight"
+    "moss.conversation.ui.mFlight": "m · Flight",
+    "moss.conversation.ui.copied": "Copied",
+    "moss.conversation.ui.copyManually": "Select the text to copy it manually"
   }
 }

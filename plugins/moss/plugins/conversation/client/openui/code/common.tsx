@@ -41,7 +41,7 @@ export function CopyText({ text }: { text: string }) {
         setLast({ text, ok: false });
       }
     })}>{windowText("moss.conversation.ui.copy")}</button>
-    <small role="status">{last?.text === text && (last.ok ? "Copied" : "Select the text to copy it manually")}</small>
+    <small role="status">{last?.text === text && (last.ok ? windowText("moss.conversation.ui.copied") : windowText("moss.conversation.ui.copyManually"))}</small>
   </span>;
 }
 
