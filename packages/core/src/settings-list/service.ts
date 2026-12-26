@@ -301,6 +301,7 @@ export class SettingsList {
     const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
+    if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
     checkValue(e, p.value);
     // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
     if (e.choicesFrom !== undefined && pluginOfChoiceList(e.choicesFrom) !== undefined && p.value !== null && p.value !== "") {

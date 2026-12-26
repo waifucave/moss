@@ -29,6 +29,8 @@ export interface SetHow {
 export interface OwnSetting {
   entry: SettingsRecordEntry;
   set?: (value: SettingValue, how: SetHow) => Promise<void>;
+  /** What is asked for is so already, though it is none of the choices any more: another window was a moment sooner. Nothing is done then, and it is no error. */
+  already?: (value: SettingValue) => boolean;
 }
 
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
@@ -324,8 +326,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const { self, main, relay, screen, sandbox } = state;
   const { ui, pluginUi, model, bots } = parts;
   const out: OwnSetting[] = [];
-  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
-    out.push({ entry, ...(set ? { set } : {}) });
+  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
+    out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
 
   function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
@@ -392,7 +394,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
         await s.setLocalFiles!(value);
-      });
+      }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {
     // This computer can't run it: said, never tried.
