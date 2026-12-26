@@ -65,7 +65,7 @@ export class KeptFiles {
   /** What is being fetched, by environment: one file at a time from each. */
   readonly #fetching = new Map<string, Map<string, Kept>>();
   /** The contents that couldn't be fetched, by where they lie: how often, and when to try again. */
-  readonly #failed = new Map<string, { times: number; until: number }>();
+  readonly #failed = new Map<string, { times: number; until: number; /** The one that has it heard of it: it looks whether its own is whole. */ told?: true }>();
   /** What the main environment had no room for. */
   #full = 0;
   #handing: Promise<void> | undefined;
@@ -273,8 +273,9 @@ export class KeptFiles {
       else if (this.#store.get(f.id)?.sha === f.sha || await this.#store.add(f)) kept.push(f.id);
       else if (!(await this.#store.room(f.size))) full.push(f.id);
       else {
-        const left = (this.#failed.get(failure(from, f))?.until ?? 0) - this.o.now();
-        if (left > 0) { failed.push(f.id); wait = Math.min(wait ?? Infinity, left); } else this.#fetch(from, f);
+        // That it didn't come is always said once before it is asked for again, however late this offer is.
+        const miss = this.#failed.get(failure(from, f)), left = Math.max(0, (miss?.until ?? 0) - this.o.now());
+        if (miss !== undefined && (left > 0 || miss.told !== true)) { miss.told = true; failed.push(f.id); wait = Math.min(wait ?? Infinity, left); } else this.#fetch(from, f);
       }
     }
     return { main: true, kept, gone, full, failed, ...(wait === undefined ? {} : { wait }) };
