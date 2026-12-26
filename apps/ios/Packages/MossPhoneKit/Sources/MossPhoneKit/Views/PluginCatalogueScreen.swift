@@ -12,6 +12,7 @@ struct PluginCatalogueScreen: View {
     @State private var source = ""
     @State private var package = ""
     @State private var address = ""
+    @State private var indexApproval = false
     @State private var working = false
     @State private var message: String?
     @State private var loading = false
@@ -149,9 +150,11 @@ struct PluginCatalogueScreen: View {
                 }
             }
         }
-        Section("Add a source") {
-            TextField("Index address", text: $source).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Add source") { change(.addIndex(source)) }.disabled(Self.address(source) == nil)
+        if indexApproval {
+            Section("Add a source") {
+                TextField("HTTPS index address", text: $source).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Add source") { change(.addIndex(source)) }.disabled(Self.address(source)?.scheme?.lowercased() != "https")
+            }
         }
     }
 
@@ -173,7 +176,9 @@ struct PluginCatalogueScreen: View {
                 if !Task.isCancelled { matches = result }
             case "Connectors": connectors = try await client.host(.availableConnectors)
             case "Updates": updates = try await client.host(.checkUpdates)
-            default: sources = try await client.host(.sources)
+            default:
+                indexApproval = (try? await client.phoneControls())?.features.contains("indexApproval") == true
+                sources = try await client.host(.sources)
             }
         } catch { if !Task.isCancelled { failed = true } }
     }

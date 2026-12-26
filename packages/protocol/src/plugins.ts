@@ -858,7 +858,7 @@ export const PLUGINS_METHODS = {
     name: "plugin.index.add", owner: "B", roles: ["app", "cli", "remote"], userOnly: true, change: "core",
     chat: { action: "plugin.index.add" },
     params: z.object({ url: z.string().url() }), result: ChangeResult,
-    doc: "Adds an index by its https URL (§5.1). It runs nothing, so it asks nothing: each plugin installed from it asks for its OK.",
+    doc: "Adds an index by its HTTPS URL (§5.1). A paired phone waits for the person's approval of the address before it is saved or fetched. The local app and terminal add it directly. Each plugin install has its own approval.",
   }),
   pluginIndexRemove: defineMethod({
     name: "plugin.index.remove", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,

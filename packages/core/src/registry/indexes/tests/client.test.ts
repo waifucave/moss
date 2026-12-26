@@ -210,6 +210,48 @@ describe("the https fetch: pinned, redirects by hand", () => {
 });
 
 describe("the index methods", () => {
+  test("a paired phone can list and search but only an approval saves and fetches its index", async () => {
+    const home = temp("moss-idx-phone-");
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() });
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets: new MemorySecretStore(), settleMs: 50 });
+    try {
+      const w = web(), url = "https://community.example.test/index.json";
+      w.put(url, indexBytes());
+      const indexes = new IndexClient({ store: opened.store, cacheDir: join(home, "plugins-state", "index-cache"), fetch: w.fetch });
+      const base = { opened, host: { restart: async () => {} }, home, indexes };
+      const phone = { caller: { kind: "user", client: "ios", device: "paired" } } as never;
+      const ask = (methods: ReturnType<typeof pluginRegistryMethods>) => methods["plugin.index.add"]!({ url }, phone);
+      await expect(ask(pluginRegistryMethods(base))).rejects.toThrow("approval card");
+      const cards: unknown[] = [];
+      let answer!: (yes: boolean) => void;
+      const methods = pluginRegistryMethods({
+        ...base,
+        openCard: async (req) => {
+          cards.push(req);
+          return { card: "card-index-" + cards.length, allowed: new Promise<boolean>((resolve) => { answer = resolve; }) };
+        },
+      });
+      expect(await methods["plugin.index.list"]!({}, phone)).toEqual({ indexes: [] });
+      expect(await methods["plugin.index.search"]!({}, phone)).toEqual({ entries: [] });
+      expect(await ask(methods)).toEqual({ applied: false, card: "card-index-1" });
+      expect(cards[0]).toMatchObject({ kind: "change", fields: { detail: { type: "list", items: [url, "Installing a plugin from this index needs its own approval."] } } });
+      expect([indexes.urls(), w.calls]).toEqual([[], []]);
+      answer(false);
+      await Promise.resolve();
+      expect([indexes.urls(), w.calls]).toEqual([[], []]);
+      expect(await ask(methods)).toEqual({ applied: false, card: "card-index-2" });
+      expect([indexes.urls(), w.calls]).toEqual([[], []]);
+      const refreshed = Promise.withResolvers<void>();
+      const refresh = indexes.refresh.bind(indexes);
+      indexes.refresh = async (target) => {
+        try { return await refresh(target); } finally { refreshed.resolve(); }
+      };
+      answer(true);
+      await refreshed.promise;
+      expect([indexes.urls(), w.calls]).toEqual([[url], [url]]);
+    } finally { opened.close(); }
+  });
+
   test("list, search (adult hidden until confirmed), add by URL from the app or the terminal with no card, remove", async () => {
     const home = temp("moss-idx-methods-");
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });

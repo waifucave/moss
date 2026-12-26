@@ -217,7 +217,9 @@ gets no new controls. This describes the engine, independently of which phone bu
   environment's agent and its opaque choice.
 - `plugin.get` omits manifest contents, findings and log lines. `plugin.settings.get` returns the visible plain fields and the panel's
   non-secret section order. Preserve unknown names when writing the order through `plugin.settings.set` with `noSecret: true`.
-  `plugin.connector.list` and `plugin.index.list/search/add/remove` provide the catalogue. `plugin.install` takes an index, package,
+  `plugin.connector.list` and `plugin.index.list/search/add/remove` provide the catalogue. Adding an index from a paired phone asks the
+  person to approve its HTTPS address before the environment saves it or contacts it. Removal asks when installed plugins rely on it.
+  `plugin.install` takes an index, package,
   built-in part or connector URL. The existing installation card still decides. `plugin.update` lists or asks on a card. Removing an index
   and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setComputers` and `plugin.setOptedOut`
   are named changes. `session.connectorSignIn` starts the environment's own connector flow.

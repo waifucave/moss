@@ -1557,6 +1557,8 @@ A private chat belongs to the device that started it, closes by ID, and follows 
 same one-minute disconnect rule as a desktop window. A phone asks again for its open private chats on reconnect. An older engine
 never substitutes an ordinary chat. The overview keeps unrecognised section names when moving a section. Tool pictures are fetched
 only as stored thumbnails on demand. No remote browser internals or raw model reasoning are exposed.
+The phone can list, search, add and remove plugin indexes. An addition on a paired phone requires the person's approval of the
+HTTPS address before saving or fetching it. Local app and terminal additions stay immediate. Each installation asks separately.
 
 * **[D]** MOSS Code is the app for chat and code with coding agents, an app like Claude's desktop app, in which the user starts coding agents and sees and works with them in an interface, as Winter's app did (the owner, 2026-11-16, item 100). Claude's own app starts only Claude; MOSS Code starts any agent MOSS supports.
 * **[D] A session is a session with a coding agent the user picks:** any ACP agent MOSS supports (Codex, Claude Code, Cursor, Gemini, Grok, Antigravity, DeepSeek, Devin and the like, §9.3), or MOSS's own coding agent, the built-in backend (`moss-code` after the rename; the spec's earlier "Winter's coding agent"). There is no bot in MOSS Code (but a bot's read-only block on the canvas, §9.5).

@@ -1291,7 +1291,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
