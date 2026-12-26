@@ -3,11 +3,12 @@ import ScreenCore
 import ScreenGuide
 
 // moss-screen: the macOS remote-control helper. It speaks the framed wire of native/screen/README.md
-// on stdin and stdout and nothing else. These arguments start it as something else, each a process of its own; all but the last and `--awake` end by themselves:
+// on stdin and stdout and nothing else. These arguments start it as something else, each a process of its own; all but the last, `--awake` and `--unlock` end by themselves:
 //   --grants              prints what macOS gives it now; never a prompt
 //   --ask screen|control  asks macOS for the one permission; only the guide (`moss-guide`) starts it, after the person's own press on Allow…
 //   --copy text|png       puts what comes on its input on this Mac's clipboard
 //   --awake               keeps the display on while a bot or an agent works on the screen, until its input ends (KeepAwake.swift)
+//   --unlock              opens this Mac's lock screen with the person's password, on their yes each time, and locks it again after (UnlockPart.swift)
 //   --picture             takes one picture and keeps nothing (the guide's last step)
 //   --part <name> …       runs a part built into this app beside it (scripts/bundled-binaries.ts), with the arguments that follow: a helper that needs the
 //                         same two permissions and so asks for none of its own. macOS opens it, and it talks over the socket it is told
@@ -15,6 +16,7 @@ switch CommandLine.arguments.dropFirst().first {
 case "--grants": GuideAnswers.grants()
 case "--picture": GuideAnswers.picture()
 case "--awake": KeepAwake.run()
+case "--unlock": UnlockPart.run()
 case "--copy": Clipboard.copyInput(CommandLine.arguments.dropFirst(2).first)
 case "--ask": GuideAnswers.ask(CommandLine.arguments.dropFirst(2).first)
 case "--part": Part.run(CommandLine.arguments.dropFirst(2).first)
