@@ -106,7 +106,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
-  kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
+  kp(String.raw`layers: ${REF} (?:holds unsaved work or an open dialog|is being typed in): ${REF} is placed once it lets go`),
   kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
   kp(String.raw`notify: a click goes to MOSS(?: Code)?(?:, what it was about is gone)?`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),

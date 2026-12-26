@@ -32,7 +32,7 @@
 //
 // With MOSS_ACCEPT_RENDERS set, the start pages are pictured in light and dark, and a bot's face drawn by BotFace in MOSS Code beside
 // MOSS's own drawing (a render, never a check).
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
@@ -44,7 +44,7 @@ import { notOnLinux, onLinux, onUnfencedOs } from "./not-on-linux";
 import { readPng } from "./ui-steps";
 import type { Status } from "./steps";
 import { SCENE_PANEL_STEP, sceneRow } from "./scene-step";
-import { typesOn } from "./types-on";
+import { accentsJoined, typesOn } from "./types-on";
 
 export const CANVAS_START_STEP = "the start page: on a fresh home it is the bundled canvas plugin's (the shell's own new-session page, the fallback when no plugin fills `start`, shows nowhere), its + panel drawing each agent's mark (MOSS's own agent the Shards mark, the nine agent plugins theirs, a one-colour glyph drawn in its agent's colour); with the canvas switched off and no plugin filling `start`, the shell's own new-session page, a mark on each agent row, starts a session and the sidebar's New session leads back to it; with the canvas switched off and a plugin's `main` entry keyed `start` installed, that entry is the start page, drawing the same marks and, for an agent with none, the first letter on a colour";
 export const CANVAS_START_SESSION_STEP = "a start through the app's door from the start page's button: a model, an effort, a recent folder (a token, never a path) and a first message; the window opens the new session's tab, the engine says it runs on that model and effort, the first message is the user's own, and agent.recent then offers that agent, model, effort and folder";
@@ -219,7 +219,7 @@ function checkMarks(s: Ctx, where: string, marks: MarkRow[]): string {
 
 /** The plugins switched on later while somebody types, each with a line in the status bar, are put in and switched off again first: the window loads anew for a
  *  layer it doesn't know, and one that loads while a plugin is off doesn't know that one's. No card of theirs comes then, to take the keyboard from the person. */
-const TYPED_LINES = ["acceptance-line-typed", "acceptance-line-box"] as const;
+const TYPED_LINES = ["acceptance-line-typed", "acceptance-line-box", "acceptance-line-search", "acceptance-line-sent"] as const;
 
 /** What a box has: its words, the selection, whether it has the focus, and the files attached (`remove`: the buttons that take one away). */
 const boxHas = (field: string, remove: string) => `(() => { const f = document.querySelector(${JSON.stringify(field)}); return JSON.stringify([f?.value, f?.selectionStart, f?.selectionEnd, document.activeElement === f, [...document.querySelectorAll(${JSON.stringify(remove)})].map((b) => b.getAttribute("aria-label"))]); })()`;
@@ -248,17 +248,37 @@ async function boxAnew(s: Ctx, old: string, line: string, field: string, remove:
     const d = await anyDoc(s, field);
     if (d === undefined || (await d.session()) === old) return undefined;
     last = await d.eval<string>(boxHas(field, remove));
-    return last === wanted ? d : undefined;
+    return accentsJoined(last).has === wanted ? d : undefined;
   }, 400).catch((err: unknown) => s.x.fail(`${err instanceof Error ? err.message : String(err)}: the box has ${last}, not ${wanted}`));
 }
 
-/** Whether the window is really shown here (CI's Linux): somebody can type in it as a person does (types-on.ts). */
-const typesHere = (): boolean => process.platform === "linux" && process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
+/** Said by a row that didn't type through the change. */
+const NOT_TYPED = " (nobody typed on meanwhile: a window that isn't shown can't keep the keyboard here)";
 
-/** `line` is switched on while somebody types over the selection: all of it arrives, in order and once, with the cursor behind it; the file stays. */
-async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string }> {
+/** Whether somebody can type in the window here as a person does (types-on.ts), in the box that has a selection from `from` to `to`: it is really shown on CI's
+ *  Linux. On Windows no run shows it, and it is given the focus through DevTools; a key to the window that the box then hears says whether that is enough. On a
+ *  Mac it isn't, though the box hears that key: a window nobody sees loses the box's focus as soon as a frame with a new process comes, the plugin's line here
+ *  (bare Electron 45, nothing of MOSS in it: 12 rounds in 12, none without such a frame). There apps/desktop/test/typed-swap.ts alone types through the change. */
+async function typesHere(s: Ctx, page: Doc, field: string, from: number, to: number): Promise<boolean> {
+  if (process.platform === "linux") return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
+  if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true") return false;
+  const box = `document.querySelector(${JSON.stringify(field)})`, main = s.cdp.mainPage()!;
+  await s.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, main).catch(() => undefined);
+  await page.eval(`(() => { window.__heard = false; ${box}.addEventListener("keydown", () => { window.__heard = true; }, { once: true }); ${box}.focus(); return true; })()`);
+  for (const type of ["rawKeyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, main).catch(() => undefined);
+  await sleep(500);
+  const heard = await page.eval<boolean>("window.__heard === true");
+  await page.eval(`(() => { ${box}.focus(); ${box}.setSelectionRange(${from}, ${to}); return true; })()`);
+  console.error(`acceptance: the window that isn't shown ${heard ? "hears" : "doesn't hear"} the keyboard with the focus given through DevTools`);
+  return heard;
+}
+
+/** `line` is switched on while somebody types over the selection: all of it arrives, in order and once, with the cursor behind it; the file stays.
+ *  No more than that: whether a letter falls into the very moment the keyboard moves is chance here, and apps/desktop/test/typed-swap.ts is the test for it. An accent cut
+ *  from its letter just then is counted and said, never red. */
+async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string; whole: string }> {
   const old = await page.session();
-  await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
+  if (process.platform === "linux") await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
   const typist = typesOn(s.cdp);
   // Meanwhile the status bar stays one thin row, in the window that stands and in the new one: the line that comes never lifts what is above it.
   let over = false, tallest = 0;
@@ -276,12 +296,14 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
     return d !== undefined && (await d.session()) !== old ? true : undefined;
   }, 200);
   await sleep(1_000);
-  const typed = await typist.stop();
+  const { typed, accents } = await typist.stop();
   over = true;
   await bar;
   if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
   const at = from + typed.length;
-  return { typed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
+  const now = await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`);
+  const { cut } = accentsJoined(await now.eval<string>(boxHas(field, remove)));
+  return { typed, page: now, whole: `accents through the change: ${accents - cut} of ${accents} whole` };
 }
 
 /** The box left empty for the rows after. */
@@ -308,12 +330,12 @@ async function startPageKeeps(s: Ctx): Promise<string> {
   const old = await page.session();
   await s.x.installFixture(s.c, s.cdp, log, "acceptance-line-start");
   let anew = await boxAnew(s, old, "acceptance-line-start", FIELD, REMOVE, JSON.stringify([WORDS, 7, 11, true, [NOTES]]), "the start page in a window that loaded anew, with its words, their selection and the file");
-  let typed = "";
-  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
+  let typed = "", whole = "";
+  if (await typesHere(s, anew, FIELD, 7, 11)) ({ page: anew, typed, whole } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
   await emptyBox(s, anew, FIELD, REMOVE);
   // Taking them out loads no window anew: their frames go, and the page stands.
   for (const line of ["acceptance-line-start", "acceptance-line-typed"]) { await s.x.removeFixture(s.c, s.cdp, log, line); await withoutLine(line); }
-  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order`;
+  return typed === "" ? `words, selection and attached file were there again in a window that loaded anew${NOT_TYPED}` : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order (${whole})`;
 }
 
 /** The same in a session's message box, in the tab that shows. */
@@ -322,8 +344,8 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   const page = await waitDoc(s, "the session's message box", FIELD, 30_000);
   await beginIn(s, page, FIELD, REMOVE, WORDS, 7, 14);
   const old = await page.session();
-  let anew: Doc, typed = "";
-  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
+  let anew: Doc, typed = "", whole = "";
+  if (await typesHere(s, page, FIELD, 7, 14)) ({ page: anew, typed, whole } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
   else {
     await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
     anew = await boxAnew(s, old, line, FIELD, REMOVE, JSON.stringify([WORDS, 7, 14, true, [NOTES]]), "the message box in a window that loaded anew, with its words, their selection and the file");
@@ -331,7 +353,63 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   await emptyBox(s, anew, FIELD, REMOVE);
   await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
   await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
-  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file`;
+  return typed === "" ? `the message box's words, selection and file were there again in a window that loaded anew${NOT_TYPED}` : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file (${whole})`;
+}
+
+/** A window that is to load anew waits while somebody types, so all in it works on: the search keeps its words, a letter half put together is finished, Return
+ *  sends the message whole and once. */
+async function waitsForTyping(s: Ctx, session: string): Promise<string> {
+  const BOX = ".cl-composer textarea", FIND = ".cl-search__field", log = () => readFileSync(s.apps[0]!.log, "utf8");
+  const text = (t: string, d: Doc) => d.session().then((to) => s.cdp.send("Input.insertText", { text: t }, to));
+  const press = async (key: string, code: number, d: Doc) => { for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }, await d.session()); };
+  const on = (line: string) => s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
+  /** The same document stands, three seconds after a plugin was switched on that the window would load anew for, and it says what for. */
+  const stands = async (d: Doc, was: string, line: string, what: string) => {
+    await sleep(3_000);
+    if ((await d.session()) !== was || !log().includes(`is being typed in: ${line} is placed once it lets go`)) s.x.fail(`the window loaded anew ${what}, or never had a reason to`);
+  };
+  const anew = (line: string, was: string) => s.x.until(`the window that loaded anew for ${line} once nobody typed`, 40_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="${line}"]`) === undefined) return undefined;
+    const d = await anyDoc(s, BOX);
+    return d !== undefined && (await d.session()) !== was ? d : undefined;
+  }, 300);
+  let page = await waitDoc(s, "the session's message box", BOX, 30_000);
+  let was = await page.session();
+  // The search.
+  await page.click(".cl-sidebar__action", "Search");
+  await page.waitFor("the search", `document.querySelector(${JSON.stringify(FIND)}) !== null`, 10_000);
+  await page.click(FIND);
+  await text("find ", page);
+  await on("acceptance-line-search");
+  await text("me", page);
+  await stands(page, was, "acceptance-line-search", "while somebody typed in the search");
+  await page.waitFor("the search with all its words", `document.querySelector(${JSON.stringify(FIND)})?.value === "find me"`, 5_000);
+  await press("Escape", 27, page);
+  await page.waitFor("the search closed by Escape", `document.querySelector(${JSON.stringify(FIND)}) === null`, 5_000).catch((e: unknown) => { if (log().includes("loads again")) return; throw e; });
+  page = await anew("acceptance-line-search", was);
+  was = await page.session();
+  // A message, begun with an accent that waits for its letter.
+  const WORDS = "é whole message, written while the window waits";
+  await page.click(BOX);
+  await page.eval("(() => { addEventListener('compositionstart', () => { window.__half = true; }, true); return true; })()");
+  await s.cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, was).catch(() => undefined);
+  await sleep(200);
+  const half = await page.eval<boolean>("window.__half === true");
+  if (!half) await text("é", page);
+  await on("acceptance-line-sent");
+  if (half) { await stands(page, was, "acceptance-line-sent", "in the middle of a letter"); await text("é", page); }
+  for (const w of WORDS.slice(1).match(/.{1,4}/g)!) { await text(w, page); await sleep(150); }
+  await press("Enter", 13, page);
+  const sent = async () => (await s.c.request<{ events: { type: string; text?: string }[] }>("session.history", { id: session, limit: 200 })).events.filter((e) => e.type === "user_message" && (e.text ?? "").includes("written while")).map((e) => e.text);
+  await s.x.until("the message Return sent", 30_000, async () => ((await sent()).length > 0 ? true : undefined), 300);
+  if (!log().includes("is being typed in: acceptance-line-sent")) s.x.fail("the window didn't wait while the message was written");
+  page = await anew("acceptance-line-sent", was);
+  await sleep(1_500);
+  const all = await sent(), left = await page.eval<string>(`document.querySelector(${JSON.stringify(BOX)}).value`);
+  if (all.length !== 1 || all[0] !== WORDS || left !== "") s.x.fail(`Return sent ${JSON.stringify(all)}, and the box has ${JSON.stringify(left)}`);
+  for (const line of ["acceptance-line-search", "acceptance-line-sent"]) await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
+  await s.x.until("the session without the lines", 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="acceptance-line-sent"]`)) === undefined ? true : undefined, 400);
+  return `the window waited with loading anew while the search and a message were typed: the search kept its words, ${half ? "an accent was finished to its letter, " : "(no accent could be left half made here) "}and Return sent the message whole and once`;
 }
 
 async function startRow(s: Ctx): Promise<string> {
@@ -448,7 +526,7 @@ async function sessionRow(s: Ctx): Promise<string> {
   const recent = await c.request<{ backend?: string; model?: string; effort?: string; roots: { root: string }[] }>("agent.recent", {});
   if (recent.backend !== "moss-code" || recent.model !== wantModel.id || (wantEffort !== undefined && recent.effort !== wantEffort) || recent.roots[0]?.root !== `home/${computer}/canvas-work`) x.fail(`agent.recent doesn't offer the start: ${JSON.stringify(recent)}`);
   if (JSON.stringify(recent).includes(x.userHome)) x.fail("agent.recent carries an absolute path");
-  const box = await messageBoxKeeps(s);
+  const box = `${await messageBoxKeeps(s)}; ${await waitsForTyping(s, made.id)}`;
   return `${box}; the page's Start (model ${wantModel.id}, effort ${wantEffort ?? "none"}, a recent-folder token, a first message) started ${made.id} on ${detail.model} at ${detail.effort ?? "no effort"} in canvas-work; the window opened its tab; the first message arrived as the user's (${history.type}); agent.recent: ${recent.backend} ${recent.model} ${recent.effort ?? ""}, folders ${recent.roots.length}`;
 }
 
