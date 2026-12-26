@@ -1,0 +1,122 @@
+name: round
+
+# The round before a joined version becomes lane-int/moss, on GitHub's machines (scripts/ci/round.ts: the list, the runner and the closing check).
+# It starts by a push to a branch of its own, lane/ctl-round-<number>: a workflow on a branch needs no copy on main to start that way. It tests the
+# change since the shared version (lane-int/moss as it is when the round starts, which has to be an ancestor). It pushes and publishes nothing and has
+# no right to: the one who joins reads `the round` and pushes.
+#
+# It proves nothing for main: scripts/ci/proven.ts takes only ci.yml's own full runs on lane-int/moss. And one thing only the round on the person's Mac
+# showed: a Mac in use marks files with com.apple.provenance, a fresh runner does not, so a test that trips over the mark is green here.
+on:
+  push:
+    branches: ["lane/ctl-round-[0-9]*"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: round-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: the change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+      legs: ${{ steps.base.outputs.legs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The shared version it stands on
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(git rev-parse refs/remotes/origin/lane-int/moss)"
+          git merge-base --is-ancestor "$base" HEAD || { echo "::error::lane-int/moss ($base) is not in this version: join it first"; exit 1; }
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "legs=$(bun scripts/ci/round.ts --legs --base "$base")" >> "$GITHUB_OUTPUT"
+          echo "round on $(git rev-parse HEAD) since $base"
+
+  leg:
+    name: ${{ matrix.leg.name }}
+    needs: plan
+    runs-on: ${{ matrix.leg.on == 'mac' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.legs) }}
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      GIT_AUTHOR_NAME: MOSS CI
+      GIT_AUTHOR_EMAIL: ci@moss.invalid
+      GIT_COMMITTER_NAME: MOSS CI
+      GIT_COMMITTER_EMAIL: ci@moss.invalid
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The shared version, to compare with
+        run: git fetch --no-tags --depth=1 origin "$BASE"
+      # Three of the desktop's tests load its two macOS add-ons and skip where they aren't built.
+      - name: The desktop's add-ons
+        if: matrix.leg.name == 'apps'
+        working-directory: apps/desktop
+        run: |
+          bun run build
+          test -f out/main/native/screen.node && test -f out/main/native/touches.node
+      - name: Run
+        run: bun scripts/ci/round.ts --leg ${{ matrix.leg.name }} --base "$BASE" --out "$RUNNER_TEMP/round"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: round-${{ matrix.leg.name }}
+          path: ${{ runner.temp }}/round
+          retention-days: 3
+
+  round:
+    name: the round
+    needs: [plan, leg]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The shared version, to compare with
+        run: git fetch --no-tags --depth=1 origin ${{ needs.plan.outputs.base }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: round-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - name: Every group has run and is green
+        env:
+          LEGS: ${{ needs.leg.result }}
+        run: |
+          echo "round on $GITHUB_SHA since ${{ needs.plan.outputs.base }}"
+          bun scripts/ci/round.ts --collect "$RUNNER_TEMP/results/results" --base ${{ needs.plan.outputs.base }}
+          # (a leg can also fail for a tree that isn't clean afterwards, which is no group's result)
+          [ "$LEGS" = success ] || { echo "::error::a leg ended $LEGS"; exit 1; }
