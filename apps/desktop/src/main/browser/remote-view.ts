@@ -192,7 +192,11 @@ export class RemoteViews {
     const t = tabInputOf(ev);
     if (t === undefined) return;
     // The person's own press in the panel's own frame, or nothing (remote-input.ts).
-    if (!o.vp.real.takes(t, focused)) { this.deps.log?.(`browser: input to the host's tab ${o.tab} refused (${t.kind}: no real press in the panel)`); return; }
+    if (!o.vp.real.takes(t, focused)) {
+      const late = o.vp.real.lateBy(t);
+      this.deps.log?.(`browser: input to the host's tab ${o.tab} refused (${t.kind}: ${late === undefined ? "no real press in the panel" : `reported ${late} ms after the real one`})`);
+      return;
+    }
     this.#send(o, [t]);
   }
 

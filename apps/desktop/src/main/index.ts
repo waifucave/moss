@@ -9,6 +9,7 @@
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
+import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -411,7 +412,7 @@ const installs = new InstallGate({
   unsavedHeldAgain: () => { updateConsent.reset(); unsavedReport.resume(); },
   changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
-  daemonGone: () => daemonGone(15_000),
+  daemonGone: () => engineGone({ home, log, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
   install: (relaunch) => updater?.install(relaunch) ?? false,
   // The app's side is down and no install came: start again (the pair comes back with it), or end a Quit with an error.
   recover: (relaunch, why) => {
@@ -3268,18 +3269,6 @@ function leaveApp(): void {
   tray = undefined;
   // The trackpad's frames come on a thread of the system's own: they end before the app does, or one could arrive while it is torn down.
   fourFingerTap?.stop();
-}
-
-/** Resolves once the daemon's endpoint stops answering (it stopped with the pair), or after `maxMs`. */
-async function daemonGone(maxMs: number): Promise<void> {
-  const until = Date.now() + maxMs;
-  while (Date.now() < until) {
-    const c = await dialDaemon(daemonEndpoint(home), 500);
-    if (c === undefined) return;
-    c.close();
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  log(`updater: the daemon was still answering after ${maxMs} ms; installing anyway`);
 }
 
 // ------------------------------------------------------------------------------------------------
