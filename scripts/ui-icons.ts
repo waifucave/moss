@@ -195,6 +195,7 @@ const files = {
   "plugins/media/assets/video.svg": "video",
   "plugins/scene/assets/panel.svg": "cube",
   "plugins/whiteboard/assets/whiteboard.svg": "board",
+  "plugins/whiteboard/assets/datapage.svg": "chart",
   "plugins/vscode/assets/icon.svg": "code",
   "plugins/preview/assets/icon.svg": "preview",
   "plugins/mochi-maker/assets/icon.svg": "mochi"

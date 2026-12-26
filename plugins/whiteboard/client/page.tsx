@@ -14,6 +14,7 @@ interface File { path: string; name: string; readOnly?: boolean; hash?: string }
 interface State<T> { value: T; saved: T; file?: File; past: T[]; future: T[]; version: number; fit: number }
 interface Format<T> {
   ext: string; title: string; untitled: string; empty(): T; parse(v: unknown): T;
+  fromSource?(path: string, bytes: Uint8Array): Promise<T>;
 }
 export function usePage<T>(format: Format<T>, props: Props) {
   const api = usePluginApi();
@@ -81,6 +82,12 @@ export function usePage<T>(format: Format<T>, props: Props) {
       file = { path: g.token, name: g.name, readOnly: g.access === "read" };
     }
     const bytes = await readFromPage(f, file.path);
+    if (format.fromSource && extension(file.name) !== ext) {
+      const value = await format.fromSource(file.path, bytes);
+      if (latest.current !== s) throw new Error(L.finish);
+      commit(value);
+      return true;
+    }
     const value = parse(decode(bytes));
     const hash = await heldBy(bytes);
     if (latest.current !== s) throw new Error(L.finish);

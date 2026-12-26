@@ -12,4 +12,13 @@ export const L = {
   colors: { paper: "Paper", lemon: "Lemon", rose: "Rose", mint: "Mint", lilac: "Lilac", apricot: "Apricot" },
   openIn: (title: string) => "Open in " + title,
   extension: (ext: string) => "Choose a file ending in ." + ext,
+  data: "Data page", unnamed: "Untitled data page", source: "Source", chooseFile: "Choose a file", sourceTypes: "CSV, JSON or SQLite",
+  enter: "Paste a table", use: "Use table", cancel: "Cancel", paste: "CSV or JSON", refresh: "Refresh source", rereading: "Reading table",
+  change: "Change source", table: "Table", question: "Question", rows: "Rows", total: "Total", average: "Average", groups: "Groups",
+  search: "Search", filter: "Filter", column: "Column", comparison: "Comparison", value: "Value", clear: "Clear filter", blank: "Blank",
+  comparisons: { contains: "Contains", equals: "Equals", above: "Greater than", below: "Less than" },
+  chart: "Chart", charts: { bar: "Bars", line: "Line", none: "No chart" }, labelBy: "Group by", measure: "Measure", count: "Count rows",
+  before: "Previous rows", after: "Next rows", noRows: "No matching rows", noNumbers: "No numbers to plot",
+  sort: (name: string) => "Sort by " + name, showing: (a: number, b: number, count: number) => a + "–" + b + " of " + count,
+  sourceAgain: "Choose the source file again.", sourceMissing: "This table has no linked file.",
 };

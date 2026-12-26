@@ -24,3 +24,11 @@ Every id is a unique nonempty string. Each item has a kind, its top left x and y
 The on-demand tools in host/instructions.md work on the session's open document or on a file without a window. An open pick is read-only and Save asks for a destination. A changed document on disk must be reopened or saved as a copy. SVG keeps the board's scale. PNG uses up to two pixels per point and 4096 pixels on its longest side.
 
 PNG rendering uses the repository's existing unmodified [resvg-js 2.6.2 source](https://github.com/yisibl/resvg-js/tree/v2.6.2), distributed under [MPL 2.0](LICENSES/resvg-js.txt). The native module ships with the host for the target system. No network is needed.
+
+## Data page
+
+Open a CSV, JSON or SQLite file from Files, or make a Data page and choose a file or paste a table. CSV takes a header row and quoted fields. JSON takes an array of records or an object with columns and rows. A SQLite page reads a table from a read-only in-memory copy of a standalone database. For a live database, use an exported snapshot with all writes committed to the main file. A separate write-ahead log is not read. A binary cell shows its size.
+
+Click a column heading to sort ascending, descending or clear the sort. Search and Filter change the rows, totals, average and chart together. Choose a grouping column and a measure for sums or use Count rows. Charts show eight groups at a time in the order they appear. Use the arrows below the chart or table to see more.
+
+Save writes a separate UTF-8 .datapage file. Version 1 has a columns array of distinct names, rows of matching length with JSON scalar cells, and optional question, search, sort, filter, chart, label and measure. The optional source records its name, project tree path when available and selected SQLite table. Reopening shows the saved rows. Refresh reads the file again, retaining settings for columns still present. A system picker grant stays in memory. To refresh after reopening such a page, choose the source again. A pasted table is self-contained.

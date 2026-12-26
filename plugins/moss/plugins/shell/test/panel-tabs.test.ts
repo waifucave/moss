@@ -337,7 +337,7 @@ describe("the panel filling the area", () => {
 });
 
 test("two files get independent views of the same editor and keep their routing on a switch", () => {
-  for (const kind of ["office#sheets", "office#documents", "office#slides", "creative#design", "creative#vector", "creative#pdf", "media#motion", "media#video", "whiteboard#whiteboard"]) {
+  for (const kind of ["office#sheets", "office#documents", "office#slides", "creative#design", "creative#vector", "creative#pdf", "media#motion", "media#video", "whiteboard#whiteboard", "whiteboard#datapage"]) {
     const first = openTab(EMPTY_TABS, kind, { fresh: true, documentId: "a" });
     const both = openTab(first, kind, { fresh: true, documentId: "b" });
     expect(both.tabs).toHaveLength(2);

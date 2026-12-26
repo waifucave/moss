@@ -1,8 +1,8 @@
 {
   "manifest": 1,
   "id": "whiteboard",
-  "name": "Whiteboard",
-  "description": "Draw on a whiteboard and arrange notes, pictures and diagrams beside a session or directly in a file.",
+  "name": "Whiteboard and data page",
+  "description": "Draw whiteboards and diagrams or explore CSV, JSON and SQLite in data pages with charts and figures, beside a session or without a window.",
   "version": "1.0.0",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
@@ -14,14 +14,18 @@
         "type": "host",
         "tools": { "*": "on-demand" },
         "instructions": "host/instructions.md",
-        "readOnly": ["WhiteboardRead"]
+        "readOnly": ["DataPageRead", "WhiteboardRead"]
       }
     },
     "ui": [
       { "spot": "panel", "id": "whiteboard", "key": "whiteboard", "title": "Whiteboard", "icon": "assets/whiteboard.svg", "component": "WhiteboardPanel" },
       { "spot": "file.open", "id": "open-whiteboard", "title": "Whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardOpen" },
       { "spot": "file.edit", "id": "edit-whiteboard", "title": "Whiteboard", "extensions": ["whiteboard"], "makes": "whiteboard", "component": "WhiteboardEdit" },
-      { "spot": "file.view", "id": "view-whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardView" }
+      { "spot": "file.view", "id": "view-whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardView" },
+      { "spot": "panel", "id": "datapage", "key": "datapage", "title": "Data page", "icon": "assets/datapage.svg", "component": "DataPanel" },
+      { "spot": "file.open", "id": "open-data", "title": "Data page", "extensions": ["datapage", "csv", "json", "sqlite", "sqlite3", "db"], "component": "DataOpen" },
+      { "spot": "file.edit", "id": "edit-data", "title": "Data page", "extensions": ["datapage"], "makes": "datapage", "component": "DataEdit" },
+      { "spot": "file.view", "id": "view-data", "extensions": ["datapage"], "component": "DataView" }
     ]
   }
 }

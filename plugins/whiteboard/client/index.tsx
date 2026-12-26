@@ -6,6 +6,7 @@ import type { PageProps } from "../shared/files";
 import { L } from "../locales/en";
 import { BoardEditor } from "./surface";
 import { Open, Preview } from "./page";
+export { DataPanel, DataOpen, DataEdit, DataView } from "./table";
 
 export function WhiteboardPanel({ props }: { props?: PageProps }) { return <BoardEditor {...props} />; }
 export function WhiteboardEdit({ props }: { props: EditProps }) { return <BoardEditor key={props.id} edit={props} />; }

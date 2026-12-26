@@ -71,6 +71,8 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   WhiteboardRead: {},
   WhiteboardEdit: { diagram: ["Draft -> Read"] },
   WhiteboardExport: { output: "acceptance-smoke.svg" },
+  DataPageRead: {},
+  DataPageEdit: { data: { columns: ["Books"], rows: [[2]] } },
   stage_status: {},
   set_scene: { scene: "meadow" },
   set_mood: { mood: "calm" },
@@ -164,7 +166,11 @@ const INPUTS: Record<string, Record<string, unknown>> = {
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
  *  say so when no avatar is shown for the session, or when the model shown has no such name. */
 const HONEST: Record<string, RegExp> = {
-  ...Object.fromEntries(WHITEBOARD_TOOLS.map(t => [t.name, /Open one whiteboard panel in this session/])),
+  WhiteboardRead: /Open one whiteboard panel in this session/,
+  WhiteboardEdit: /Open one whiteboard panel in this session/,
+  WhiteboardExport: /Open one whiteboard panel in this session/,
+  DataPageRead: /Open one datapage panel in this session/,
+  DataPageEdit: /Open one datapage panel in this session/,
   set_expression: /no avatar is shown|this model has no expression|nothing is drawing the figure/,
   play_motion: /no avatar is shown|this model has no motion|nothing is drawing the figure|doesn't do motions/,
   toggle_outfit: /no avatar is shown|this model has no outfit part|nothing is drawing the figure|doesn't do outfits/,

@@ -1,7 +1,8 @@
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi, type McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { serveMcp } from "../../creative/host/mcp";
 import { board } from "../shared/board";
-import { CHANNEL, decode } from "../shared/files";
+import { bytesOf, CHANNEL, decode } from "../shared/files";
+import { readSource } from "./source";
 import { render, runTool, TOOLS } from "./tools";
 
 let accepting: ChannelAcceptHandle | undefined;
@@ -12,11 +13,12 @@ export function start(api: HostPluginApi) {
   accepting = acceptChannels(api, CHANNEL, (channel, meta) => {
     channel.onClose(() => front.delete(channel));
     channel.on(async (message, bytes, reply) => {
-      const m = message as { op: string; front?: boolean };
+      const m = message as { op: string; front?: boolean; name: string; table?: string };
       if (m.op === "front") {
         if (m.front) front.add(channel);
         else front.delete(channel);
       } else if (m.op === "png" && bytes && reply) await reply({}, await render(board(decode(bytes)), "png"));
+      else if (m.op === "table" && bytes && reply) await reply({}, bytesOf(readSource({ name: m.name, table: m.table }, bytes)));
     });
     const id = meta.documentId;
     if (typeof id === "string" && pending.has(id)) {

@@ -1,10 +1,9 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, openChannel, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { readFromPage, writeFromPage } from "../../creative/client/large";
 import { align, alignments, board, bounds, center, colors, emptyBoard, family, group, make, move, overlap, remove, stroke, uid, type Board, type Box, type Item, type Kind, type Point } from "../shared/board";
 import { drawings, paints, svg } from "../shared/drawing";
 import { base, bytesOf, CHANNEL, extension, picture } from "../shared/files";
-import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import { L } from "../locales/en";
 import { usePage, type Props } from "./page";
 
@@ -16,7 +15,7 @@ const size = (a: Point, b: Point) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, 
 const idAt = (e: EventTarget) => (e as Element).closest?.("[data-object]")?.getAttribute("data-object") ?? undefined;
 const zoom = (z: number) => Math.max(.02, Math.min(8, z));
 interface Camera extends Point { z: number }
-interface Drag { start: Point; last: Point; base: Board; kind: "move" | "pan" | "box" | "size" | "draw" | "make"; ids: string[]; points: Point[]; adding?: Item; camera: Camera }
+interface Drag { start: Point; base: Board; kind: "move" | "pan" | "box" | "size" | "draw" | "make"; ids: string[]; points: Point[]; adding?: Item; camera: Camera }
 
 function Button({ icon, label, on, act, hint }: { icon: MossIconName; label: string; on?: boolean; act(): void; hint?: string }) {
   return <button type="button" aria-label={label} title={hint ? label + " (" + hint + ")" : label} aria-pressed={on} onClick={act}><MossIcon name={icon} size={18} /></button>;
@@ -36,6 +35,8 @@ export function BoardEditor(props: Props) {
   const [band, marquee] = useState<Box>();
   const space = useRef(false);
   const b = preview ?? page.value;
+  const live = useRef(page.value);
+  live.current = page.value;
   const items = b.items.filter(i => selected.includes(i.id));
   const one = items.length === 1 ? items[0] : undefined;
   const editingItem = b.items.find(i => i.id === editing);
@@ -43,9 +44,9 @@ export function BoardEditor(props: Props) {
   const root = () => surface.current!.getBoundingClientRect();
   const focus = () => surface.current?.focus({ preventScroll: true });
   function fit() {
-    const r = root(), box = bounds(page.value.items, 28);
+    const r = root(), box = bounds(live.current.items, 28);
     if (!r.width || !r.height) return;
-    const z = page.value.items.length ? zoom(Math.min(1.35, r.width / box.w, (r.height - 152) / box.h)) : 1;
+    const z = live.current.items.length ? zoom(Math.min(1.35, r.width / box.w, (r.height - 152) / box.h)) : 1;
     view({ z, x: r.width / 2 - center(box).x * z, y: (r.height - 14) / 2 - center(box).y * z });
   }
   useLayoutEffect(() => {
@@ -84,7 +85,7 @@ export function BoardEditor(props: Props) {
     if (item.kind !== "image" && item.kind !== "pen") { select([item.id]); edit(item.id); }
   };
   const add = (i: Item) => {
-    page.commit({ ...b, items: [...b.items, i] });
+    page.commit({ ...live.current, items: [...live.current.items, i] });
     select([i.id]); setTool("choose");
     if (i.kind === "text" || i.kind === "note" || i.kind === "frame") begin(i);
   };
@@ -138,7 +139,7 @@ export function BoardEditor(props: Props) {
       kind = "box";
       if (!e.shiftKey) { ids = []; select([]); }
     }
-    drag.current = { kind, start, last: start, points: [start], base: b, ids, adding, camera };
+    drag.current = { kind, start, points: [start], base: b, ids, adding, camera };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const motion = (e: PointerEvent<SVGSVGElement>, done: boolean) => {
@@ -240,7 +241,7 @@ export function BoardEditor(props: Props) {
         {band && <rect className="wb-band" x={band.x} y={band.y} width={band.w} height={band.h} />}
       </g>
     </svg>
-    {editingItem && <Label key={editingItem.id} item={editingItem} camera={camera} done={s => setLabel(editingItem.id, s)} />}
+    {editingItem && <Label key={editingItem.id} item={editingItem} camera={camera} done={s => setLabel(editingItem.id, s)} save={() => void page.save()} />}
     {!editingItem && tool === "choose" && (items.length > 0 || arrow) && <div className="wb-bar wb-options" role="toolbar" aria-label={L.selection}>
       {one && !["pen", "image"].includes(one.kind) && <Button icon="type" label={L.edit} act={() => begin(one)} />}
       {items.some(i => ["rect", "ellipse", "diamond", "note"].includes(i.kind)) && colors.map(color => <button key={color} type="button" aria-label={L.colors[color]} title={L.colors[color]} onClick={() => page.commit({ ...b, items: b.items.map(i => selected.includes(i.id) ? { ...i, color } : i) })}><span className="wb-swatch" style={{ background: paints[color] }} /></button>)}
@@ -263,7 +264,7 @@ export function BoardEditor(props: Props) {
   </div>;
 }
 
-function Label({ item, camera, done }: { item: Item; camera: Camera; done(s: string): void }) {
+function Label({ item, camera, done, save }: { item: Item; camera: Camera; done(s: string): void; save(): void }) {
   const field = useRef<HTMLTextAreaElement>(null), ended = useRef(false);
   useLayoutEffect(() => { field.current?.focus(); field.current?.select(); }, []);
   const finish = (s: string) => { if (!ended.current) { ended.current = true; done(s); } };
@@ -272,7 +273,8 @@ function Label({ item, camera, done }: { item: Item; camera: Camera; done(s: str
     style={{ left: `clamp(92px, ${camera.x + p.x * camera.z}px, 100% - 92px)`, top: `clamp(104px, ${camera.y + p.y * camera.z}px, 100% - 86px)` }}
     onBlur={e => finish(e.currentTarget.value)} onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
-      if (e.key === "Escape") finish(item.text ?? "");
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); finish(e.currentTarget.value); save(); }
+      else if (e.key === "Escape") finish(item.text ?? "");
       else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(e.currentTarget.value); }
       e.stopPropagation();
     }} />;
