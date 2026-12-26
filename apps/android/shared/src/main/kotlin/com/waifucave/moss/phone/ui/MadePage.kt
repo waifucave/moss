@@ -66,7 +66,8 @@ internal fun MadePage(file: File, close: () -> Unit) {
                         }
                     } else if (file.extension.lowercase() in setOf("md", "markdown")) {
                         val blocks = remember(text) { MarkdownParser.parse(text, tables = true) }
-                        LazyColumn(Modifier.fillMaxSize().testTag("page-preview")) {
+                        LazyColumn(Modifier.fillMaxSize().testTag("page-preview"), verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 10.dp)) {
                             items(blocks) { MarkdownBlockView(it, across = true) }
                         }
                     } else {

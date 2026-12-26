@@ -20,6 +20,8 @@ class FakeEngineClient(
     private val scenario: Scenario = Scenario.idle,
     private val clock: () -> Long = { SampleData.now },
 ) : EngineClient {
+    var voice: PhoneTalk? = null
+    override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
         tools.readLibrary = { query, cursor -> library(query, cursor) }
         tools.createInLibrary = ::makeLibraryFile

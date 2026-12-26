@@ -16,6 +16,12 @@ import com.waifucave.moss.phone.model.WorkProposal
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.MadePage
+import com.waifucave.moss.phone.ui.LocalTalkSound
+import com.waifucave.moss.phone.vm.TalkSound
+import com.waifucave.moss.phone.model.PhoneTalk
+import com.waifucave.moss.phone.model.TalkAudio
+import com.waifucave.moss.phone.model.TalkReady
+import com.waifucave.moss.phone.model.OpenTalk
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.FolderResults
 import com.waifucave.moss.phone.ui.FolderSearch
@@ -44,6 +50,58 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun largeCard() = picture("phone-card", true)
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun largeCardTablet() = picture("tablet-card", true)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneVoice() = voice("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletVoice() = voice("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun voice(device: String) {
+        org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        var starts = 0
+        var ends = 0
+        val current = fake.code.controls.value
+        fake.code.controls.value = current.copy(features = current.features + "voice")
+        fake.voice = object : PhoneTalk {
+            override suspend fun ready() = TalkReady(true, true)
+            override suspend fun open(session: String): OpenTalk {
+                org.junit.Assert.assertEquals("c1", session)
+                starts++
+                return OpenTalk("one", PhoneTalk.RATE, System.currentTimeMillis() + 600000)
+            }
+            override suspend fun read(id: String): TalkAudio = kotlinx.coroutines.awaitCancellation()
+            override suspend fun write(id: String, pcm: ByteArray) { error("No speech in this scene") }
+            override suspend fun end(id: String) { ends++ }
+        }
+        val sound = object : TalkSound {
+            override fun begin() {}
+            override suspend fun capture(consume: suspend (ByteArray) -> Unit): Unit = kotlinx.coroutines.awaitCancellation()
+            override suspend fun play(pcm: ByteArray) {}
+            override fun flush() {}
+            override fun close() {}
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalTalkSound provides { _, _ -> sound }) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Voice conversation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Voice conversation").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Microphone on").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mute").performClick()
+        compose.onNodeWithText("Microphone off").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithText("Unmute").performClick()
+        compose.onNodeWithText("Microphone on").assertIsDisplayed()
+        compose.onNodeWithText("End").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(1, starts)
+            org.junit.Assert.assertEquals(1, ends)
+        }
+    }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneOutput() = output("phone")

@@ -24,6 +24,8 @@ data class MessagePage(
  */
 interface EngineClient {
     val code: CodeTools
+    /** Bound to the current connection only. A reconnect always needs another press. */
+    suspend fun phoneTalk(): PhoneTalk? = null
     /** The computer this phone is paired with; `null` before the first pairing. */
     suspend fun pairedComputer(): PairedComputer?
     suspend fun joinSharedEnvironments() {}

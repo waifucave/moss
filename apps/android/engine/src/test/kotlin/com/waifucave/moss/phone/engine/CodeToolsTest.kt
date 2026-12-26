@@ -188,6 +188,42 @@ class CodeToolsTest {
         assertEquals(1, requests)
     }
 
+    @Test fun voiceFramesAreSerialPcmWithOnlyTheTalkId() = runBlocking {
+        val sent = mutableListOf<String>()
+        val link = TalkCalls { method, params ->
+            sent += method
+            when (method) {
+                "talk.phoneReady" -> { assertTrue(params.isEmpty()); Decode.parse("""{"on":true,"available":true}""") }
+                "talk.phoneOpen" -> {
+                    assertEquals(setOf("session"), params.keys)
+                    Decode.parse("""{"id":"one","rate":24000,"until":10000}""")
+                }
+                "talk.phoneWrite" -> {
+                    assertEquals(setOf("id", "pcm"), params.keys)
+                    assertEquals("one", params["id"].str())
+                    assertEquals(4800, java.util.Base64.getDecoder().decode(params["pcm"].str()!!).size)
+                    Decode.parse("""{"ok":true}""")
+                }
+                "talk.phoneRead" -> {
+                    assertEquals(setOf("id"), params.keys)
+                    Decode.parse("""{"cut":true,"pcm":"AAA="}""")
+                }
+                "talk.phoneEnd" -> { assertEquals(setOf("id"), params.keys); Decode.parse("""{"ok":true}""") }
+                else -> error(method)
+            }
+        }
+        assertTrue(link.ready().available)
+        val open = link.open("c1")
+        assertEquals(PhoneTalk.RATE, open.rate)
+        link.write(open.id, ByteArray(4800))
+        val out = link.read(open.id)
+        assertTrue(out.cut)
+        assertEquals(2, out.pcm?.size)
+        assertTrue(runCatching { link.write(open.id, ByteArray(24002)) }.isFailure)
+        link.end(open.id)
+        assertEquals(listOf("talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd"), sent)
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

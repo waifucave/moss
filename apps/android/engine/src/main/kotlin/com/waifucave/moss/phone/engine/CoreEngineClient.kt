@@ -199,6 +199,18 @@ class CoreEngineClient(
         Decode.parse(text)
     } }, clean)
     override val code: CodeTools get() = calls
+    @Volatile private var voiceConnection = Any()
+    override suspend fun phoneTalk(): PhoneTalk? {
+        if (app != PhoneApp.code || "voice" !in calls.controls.value.features) return null
+        val epoch = voiceConnection
+        val link = connection() ?: return null
+        return TalkCalls { method, params -> io {
+            check(epoch === voiceConnection && link === conn && state == ConnectionState.Connected)
+            val result = link.call(method, params.toString())
+            check(epoch === voiceConnection && link === conn)
+            Decode.parse(result)
+        } }
+    }
 
     init {
         // A network change or a wake: the core re-dials at once instead of waiting out its backoff.
@@ -367,6 +379,7 @@ class CoreEngineClient(
         if (s == state) return
         state = s
         if (s != ConnectionState.Connected) {
+            voiceConnection = Any()
             calls.controls.value = PhoneControls()
             calls.terminalText.value = emptyMap()
         }
@@ -390,6 +403,7 @@ class CoreEngineClient(
         if (e is ConnEvent.Up || e is ConnEvent.Down || e is ConnEvent.Unpaired || e is ConnEvent.Revoked) keepLog()
         when (e) {
             is ConnEvent.Up -> {
+                voiceConnection = Any()
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)

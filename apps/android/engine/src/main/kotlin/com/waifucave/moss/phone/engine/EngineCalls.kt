@@ -784,3 +784,29 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     suspend fun selfComputerName(): String? =
         call("computer.list", p())["computers"].arr().firstOrNull { it["link"].str() == "self" }?.get("name").str()?.let(clean)
 }
+
+/** A single voice transport. The connection is captured at creation, never looked up from a session ID. */
+internal class TalkCalls(private val send: suspend (String, JsonObject) -> JsonElement?) : PhoneTalk {
+    private fun talk(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id)))
+    override suspend fun ready(): TalkReady {
+        val o = send("talk.phoneReady", JsonObject(emptyMap()))
+        return TalkReady(o["on"].bool() == true, o["available"].bool() == true)
+    }
+    override suspend fun open(session: String): OpenTalk {
+        val o = send("talk.phoneOpen", JsonObject(mapOf("session" to JsonPrimitive(session))))
+        return OpenTalk(requireNotNull(o["id"].str()), requireNotNull(o["rate"].long()).toInt(), requireNotNull(o["until"].long()))
+    }
+    override suspend fun write(id: String, pcm: ByteArray) {
+        require(pcm.size in 2..PhoneTalk.MAX_BYTES && pcm.size % 2 == 0)
+        val data = java.util.Base64.getEncoder().encodeToString(pcm)
+        val reply = send("talk.phoneWrite", JsonObject(talk(id) + ("pcm" to JsonPrimitive(data))))
+        check(reply["ok"].bool() == true)
+    }
+    override suspend fun read(id: String): TalkAudio {
+        val o = requireNotNull(send("talk.phoneRead", talk(id)).obj())
+        val bytes = o["pcm"].str()?.let { java.util.Base64.getDecoder().decode(it) }
+        check(bytes == null || bytes.size % 2 == 0)
+        return TalkAudio(bytes, o["cut"].bool() == true, o["ended"].bool() == true)
+    }
+    override suspend fun end(id: String) { check(send("talk.phoneEnd", talk(id))["ok"].bool() == true) }
+}
