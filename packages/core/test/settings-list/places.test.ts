@@ -19,9 +19,9 @@ const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.
 const full: SettingsSources = {
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
   keyTaken: () => true,
-  toolType: () => "normal", setToolType: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, smallWindow: () => true, setSmallWindow: async () => {}, talks: () => false, setTalks: async () => {},
+  toolType: () => "normal", setToolType: async () => {}, helperLimit: () => 60, setHelperLimit: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, smallWindow: () => true, setSmallWindow: async () => {}, talks: () => false, setTalks: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
-  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {} },
+  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],

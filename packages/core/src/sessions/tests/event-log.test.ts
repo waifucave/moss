@@ -45,6 +45,28 @@ function failing(how: "write" | "write-and-cut"): AppendIo {
   };
 }
 
+test("a long read and overlapping pages each own their records, including nested fields on cache hits", () => {
+  const path = logPath();
+  const count = 1_200;
+  const original = Array.from({ length: count }, (_, n) => JSON.stringify({
+    ...record(n), event: { type: "tool_result", detail: { n } },
+  }) + "\n").join("");
+  writeFileSync(path, original);
+  const { log } = loaded(path);
+  const detail = (r: SessionRecord) => {
+    if (r.type !== "driver") throw new Error("expected a result");
+    return r.event.detail as { n: number };
+  };
+  const whole = log.read(0);
+  expect(whole.map(r => detail(r).n)).toEqual(Array.from({ length: count }, (_, n) => n));
+  for (const r of whole) detail(r).n = -1;
+  const page = log.read(650, 720);
+  expect(page.every(r => detail(r).n === r.seq)).toBe(true);
+  for (const r of page) detail(r).n = -2;
+  expect(log.read(0).every(r => detail(r).n === r.seq)).toBe(true);
+  expect(readFileSync(path, "utf8")).toBe(original);
+});
+
 describe("appending", () => {
   test("a log takes records only once it was loaded, so a new session never writes after an old log's lines", () => {
     const path = logPath();

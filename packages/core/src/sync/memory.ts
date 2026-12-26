@@ -56,6 +56,7 @@ import { MAIL_MAX_PIECE, type SyncMailbox } from "./mailbox";
 import { listMemory, memoryPath, readMemoryFile, removeMemoryFile, sha256Hex, writeMemoryFile } from "./memory-files";
 import { ContentKeyRing, contentAad, type SharedContentKey } from "./memory-keys";
 import { mountSyncStreams } from "./streams";
+import { StoredFields } from "./stored-fields";
 
 const PREFIX = "memory:";
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
@@ -163,6 +164,7 @@ export class MemorySync {
   readonly #ring: ContentKeyRing;
   readonly #offs: Unsubscribe[] = [];
   readonly #state = new Map<string, Map<string, Tracked>>();
+  readonly #stored = new Map<string, StoredFields>();
   /** Per bot, the highest counter each writer has itself signed (`#signedCounters`). */
   readonly #signed = new Map<string, Vv>();
   /** Box keys account-less peers told this computer over their links. */
@@ -223,6 +225,7 @@ export class MemorySync {
    *  and state file are the deletion's to remove. */
   forgetBot(bot: string): void {
     this.#state.delete(bot);
+    this.#stored.delete(bot);
     this.#signed.delete(bot);
     this.#dirty.delete(bot);
     this.#scanSoon.delete(bot);
@@ -919,10 +922,16 @@ export class MemorySync {
     if (m) return m;
     m = new Map();
     const saved = readJson(this.#stateFile(bot)) as { files?: unknown; signed?: unknown } | undefined;
+    const stored = new StoredFields(saved, ["bot", "files", "signed"]);
+    this.#stored.set(bot, stored);
     const signed: Vv = isVv(saved?.signed) ? { ...saved.signed } : {};
     if (saved && Array.isArray(saved.files)) {
       for (const f of saved.files as { key?: unknown; cur?: MemoryVersion; ctx?: unknown; mtimeMs?: unknown }[]) {
-        if (typeof f.key !== "string" || !f.cur || !isVv(f.cur.vv) || !isVv(f.ctx)) continue;
+        if (typeof f?.key !== "string" || !f.cur || !isVv(f.cur.vv) || !isVv(f.ctx)) {
+          if (f && typeof f === "object") stored.other.push(f);
+          continue;
+        }
+        stored.remember(f.key, f, ["key", "cur", "ctx", "mtimeMs"]);
         m.set(f.key, { cur: f.cur, ctx: f.ctx as Vv, ...(typeof f.mtimeMs === "number" ? { mtimeMs: f.mtimeMs } : {}) });
         const n = f.cur.vv[f.cur.by] ?? 0;
         if (n > (signed[f.cur.by] ?? 0)) signed[f.cur.by] = n;
@@ -934,8 +943,9 @@ export class MemorySync {
   }
 
   #save(bot: string): void {
-    const files = [...this.#files(bot)].map(([key, t]) => ({ key, ...t }));
-    writeJsonAtomic(this.#stateFile(bot), { v: 1, bot, files, signed: this.#signedCounters(bot) });
+    const rows = this.#files(bot), stored = this.#stored.get(bot)!;
+    const files = [...rows].map(([key, t]) => ({ ...stored.row(key), key, ...t }));
+    writeJsonAtomic(this.#stateFile(bot), { v: 1, ...stored.extra, bot, files: [...files, ...stored.other], signed: this.#signedCounters(bot) });
   }
 
   #stateFile(bot: string): string {

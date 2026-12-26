@@ -2,6 +2,7 @@
 // scripted turn of several rounds (a thought, words streamed a few at a time, calls of tools), at the pace a real model writes. It
 // takes no key, sends nothing anywhere and knows nothing of the product: what a session shows is what the engine made of these rounds.
 import { randomUUID } from "node:crypto";
+import { toolNamed } from "../../../scripts/acceptance/fake-anthropic";
 
 export interface Call { tool: string; input: Record<string, unknown> }
 /** One answer of the model within a turn: what it thinks, says and calls. `pace` is the wait between two pieces of its words. */
@@ -58,7 +59,7 @@ export function startWalkModel(port: number, turns: () => Turn[], say: (line: st
       const id = `msg_walk_${randomUUID().slice(0, 12)}`;
       if (round.refuse !== undefined) return Response.json({ type: "error", error: { type: round.refuse.type, message: round.refuse.message } }, { status: round.refuse.status });
       const calls = (round.calls ?? []).flatMap((c) => {
-        const name = tools.find((t) => t === c.tool) ?? tools.find((t) => t.endsWith(`__${c.tool}`));
+        const name = tools.find((t) => t === c.tool) ?? tools.find((t) => toolNamed(t, c.tool));
         if (name === undefined && !unknown.has(c.tool)) { unknown.add(c.tool); say(`model: no tool ${c.tool} is offered (${tools.join(",").slice(0, 900)})`); }
         return name === undefined ? [] : [{ id: `toolu_walk_${randomUUID().replaceAll("-", "").slice(0, 16)}`, name, input: c.input }];
       });

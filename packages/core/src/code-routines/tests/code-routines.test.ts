@@ -85,6 +85,19 @@ test("a routine is listed with its next run; its time comes, and the run is a co
   expect((await only(a)).last).toMatchObject({ outcome: "done" });
 });
 
+test("a run leaves another version's bookkeeping intact", async () => {
+  const { a } = await world();
+  const folder = join(a.w.mossHome, "settings", "code-routine-runs"), path = join(folder, "going.json");
+  mkdirSync(folder, { recursive: true });
+  const later = { next: { kind: "later" } };
+  writeFileSync(path, JSON.stringify(later));
+  await a.again();
+  const { routine } = await a.call("create", here);
+  a.w.clock.advance(HOUR);
+  await ended(a, routine.id, 1);
+  expect(await Bun.file(path).json()).toEqual(later);
+});
+
 test("each run starts a new session and is told how the last one went", async () => {
   const { a } = await world();
   const { routine } = await a.call("create", here);

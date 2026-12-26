@@ -20,17 +20,17 @@ import { libraryKind } from "./kinds";
 import { ownFiles } from "./own";
 
 /** A file shown in the conversation, by its place there; `path` as it is written, `on` the computer a tree path names. */
-const Shown = z.object({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), /** The library keeps it under this id. */ file: KeptFileId.optional(), on: z.string().max(200).optional() });
+const Shown = z.looseObject({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), /** The library keeps it under this id. */ file: KeptFileId.optional(), on: z.string().max(200).optional() });
 type Shown = z.infer<typeof Shown>;
-const Made = z.object({ name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative() });
+const Made = z.looseObject({ name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative() });
 export type Made = z.infer<typeof Made>;
-const Known = z.object({
+const Known = z.looseObject({
   /** How far its record file was read, and the bytes before that place: a file written anew is read from its start. */
-  read: z.object({ to: z.number().int().nonnegative(), mark: z.string().max(128) }),
+  read: z.looseObject({ to: z.number().int().nonnegative(), mark: z.string().max(128) }),
   shown: z.array(Shown), outputs: z.array(Made).optional(),
 });
 type Known = z.infer<typeof Known>;
-const Saved = z.object({ v: z.literal(1), sessions: z.record(z.string(), Known), /** The person's own files, by environment. */ own: z.record(z.string(), z.array(Made)).optional() });
+const Saved = z.looseObject({ v: z.literal(1), sessions: z.record(z.string(), z.unknown()), own: z.record(z.string(), z.unknown()).optional() });
 
 /** What a computer answers another about the outputs of sessions it keeps (the link's `session.made`). */
 export const MadeAsk = z.object({ sessions: z.array(SessionId).max(200), /** And the person's own files there. */ own: z.literal(true).optional() });
@@ -99,6 +99,10 @@ export function namedBy(id: string): { session: string; name: Named } | undefine
 }
 
 export class Library {
+  #extra: Record<string, unknown> = {};
+  readonly #apart = new Map<string, unknown>();
+  readonly #otherOwn = new Map<string, unknown>();
+  #newer = false;
   readonly #known = new Map<string, Known>();
   readonly #loaded: Promise<void>;
   /** The outputs that lie here of a session another environment keeps: from before it moved. */
@@ -294,7 +298,7 @@ export class Library {
     try {
       const mark = Buffer.alloc(Math.min(32, k.read.to));
       if (size < k.read.to || (mark.length > 0 && ((await h.read(mark, 0, mark.length, k.read.to - mark.length)).bytesRead < mark.length || mark.toString("hex") !== k.read.mark))) {
-        this.#known.set(v.id, (k = { read: { to: 0, mark: "" }, shown: [], ...(k.outputs === undefined ? {} : { outputs: k.outputs }) }));
+        this.#known.set(v.id, (k = { ...k, read: { ...k.read, to: 0, mark: "" }, shown: [] }));
         this.#changed();
       }
       let at = k.read.to, rest: Buffer[] = [], found = false;
@@ -309,7 +313,8 @@ export class Library {
           rest = [];
           if (line.includes('"files":[') && this.#shownIn(k, line)) found = true;
           from = nl + 1;
-          k.read = { to: at + from, mark: "" };
+          k.read.to = at + from;
+          k.read.mark = "";
         }
         // (A record whose end isn't here yet is read again from its start.)
         if (from < bytesRead) rest.push(Buffer.from(part.subarray(from)));
@@ -376,6 +381,7 @@ export class Library {
     const shown = new Map(rows.flatMap((r) => (r.shown?.file === undefined ? [] : [[r.shown.file, r] as const])));
     const views = new Set(this.o.host.list({ kind: "coding" }).map((v) => v.id)), groups = new Map<string, Row>();
     for (const k of [...this.#kept.files].sort((a, b) => b.at - a.at)) {
+      // Earlier senders used "agent". Only an explicit "person" marks a personal attachment.
       const key = `${k.session ?? ""} ${k.sha} ${k.by} ${k.name}`, one = groups.get(key);
       if (one !== undefined) { if (one.kept!.ids.length < 200) one.kept!.ids.push(k.id); continue; }
       const bot = k.bot === undefined ? undefined : this.o.kept?.botName?.(k.bot);
@@ -390,10 +396,12 @@ export class Library {
   #changed(): void { this.#rows = undefined; this.#save(); }
 
   #save(): void {
-    if (this.#closed || this.#saving !== undefined) return;
+    if (this.#closed || this.#saving !== undefined || this.#newer) return;
     this.#saving = setTimeout(() => {
       this.#saving = undefined;
-      const text = JSON.stringify({ v: 1, sessions: Object.fromEntries(this.#known), ...(this.#own.size === 0 ? {} : { own: Object.fromEntries(this.#own) }) });
+      const sessions = Object.fromEntries([...this.#known, ...this.#apart]);
+      const own = Object.fromEntries([...this.#own, ...this.#otherOwn]);
+      const text = JSON.stringify({ ...this.#extra, v: 1, sessions, ...(Object.keys(own).length === 0 ? {} : { own }) });
       const path = join(this.o.home, "library.json");
       void writeFile(`${path}.new`, text, { mode: 0o600 }).then(() => rename(`${path}.new`, path)).catch((err: unknown) => { this.o.log?.(`library: the list wasn't kept: ${err instanceof Error ? err.message : String(err)}`); });
     }, this.o.waits?.saveMs ?? 5_000);
@@ -402,9 +410,20 @@ export class Library {
 
   async #load(): Promise<void> {
     try {
-      const saved = Saved.parse(JSON.parse(await readFile(join(this.o.home, "library.json"), "utf8")));
-      for (const [id, k] of Object.entries(saved.sessions)) this.#known.set(id, k);
-      for (const [c, files] of Object.entries(saved.own ?? {})) this.#own.set(c, files);
+      const raw = JSON.parse(await readFile(join(this.o.home, "library.json"), "utf8"));
+      if (raw?.v > 1) { this.#newer = true; return; }
+      const { v, sessions, own, ...extra } = Saved.parse(raw);
+      this.#extra = extra;
+      for (const [id, k] of Object.entries(sessions)) {
+        const known = Known.safeParse(k);
+        if (known.success) this.#known.set(id, known.data);
+        else this.#apart.set(id, k);
+      }
+      for (const [c, files] of Object.entries(own ?? {})) {
+        const made = z.array(Made).safeParse(files);
+        if (made.success) this.#own.set(c, made.data);
+        else this.#otherOwn.set(c, files);
+      }
     } catch { /* none, or not one of ours: made again */ }
   }
 }

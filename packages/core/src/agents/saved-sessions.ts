@@ -20,12 +20,13 @@ import { ContractError } from "../contracts/common";
 import { resolveProgram, runCapture } from "./backend";
 import { runBounded } from "./model-list";
 import type { MemoryFile } from "./agent-memory";
+import { ExportCommands, ExportedSessions } from "./session-export";
 
 const Folder = z.string().regex(/^[\w.-]+(?:\/[\w.-]+)*$/).max(256).refine((p) => !p.split("/").includes(".."), "a relative path with no `..`");
 /** A file's name, as a pattern in which `{id}` stands for the conversation's id. */
 const Name = z.string().min(1).max(256).refine((p) => { try { return p.includes("{id}") && p.startsWith("^") && p.endsWith("$") && new RegExp(p.replaceAll("{id}", "x")) instanceof RegExp; } catch { return false; } }, "a whole name's pattern with `{id}`");
 
-export const SavedSessionsSchema = z.strictObject({
+const SavedFiles = z.strictObject({
   /** The agent's own folder in the person's home, or the one `env` names where its launch passes that variable on. */
   home: Folder,
   env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/).optional(),
@@ -46,6 +47,7 @@ export const SavedSessionsSchema = z.strictObject({
     identity: z.strictObject({ versionArgs: z.array(z.string().max(256)).max(8), versionPattern: z.string().min(1).max(512) }),
   }).optional(),
 });
+export const SavedSessionsSchema = z.union([SavedFiles, ExportCommands]);
 export type SavedSessionsDecl = z.infer<typeof SavedSessionsSchema>;
 
 const SID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -100,6 +102,8 @@ async function firstLine(path: string): Promise<string> {
 
 export interface SavedSessionsOptions {
   decl: SavedSessionsDecl;
+  /** The backend's own identity-checked program, with the same environment as an agent. */
+  command?(args: string[], maxBytes: number): Promise<string | undefined>;
   /** As the person knows the agent. */
   name: string;
   /** The environment its launch gives it. */
@@ -111,11 +115,32 @@ export interface SavedSessionsOptions {
 }
 
 /** A conversation as it lies here. `stamp`: another one later means it was written to. `apart`: what the agent keeps elsewhere and can't go along. */
-export interface SavedLook { files: MemoryFile[]; stamp: string; apart?: string }
+export interface SavedLook { files: MemoryFile[]; stamp: string; apart?: string; /** An export preview stays in memory. */ exported?: true }
 
 /** One agent's saved conversations on this computer. */
 export class SavedSessions {
-  constructor(private readonly o: SavedSessionsOptions) {}
+  readonly #store: FileSessions | ExportedSessions;
+  constructor(o: SavedSessionsOptions) {
+    this.#store = "export" in o.decl ? new ExportedSessions({ ...o, decl: o.decl }) : new FileSessions({ ...o, decl: o.decl });
+  }
+  get name(): string { return this.#store.name; }
+  signedIn() { return this.#store.signedIn(); }
+  filesOf(sid: string, root: string): Promise<MemoryFile[]> {
+    return this.#store instanceof FileSessions ? this.#store.filesOf(sid, root) : Promise.resolve([]);
+  }
+  look(sid: string, root: string, was?: string, dir?: string) { return this.#store.look(sid, root, was, dir); }
+  still(sid: string, root: string, stamp: string) { return this.#store.still(sid, root, stamp); }
+  get commands() { return this.#store instanceof ExportedSessions ? this.#store : undefined; }
+  async put(files: readonly { rel: string; from: string; size: number }[], sid: string, root: string) {
+    if (this.#store instanceof FileSessions) return this.#store.put(files, sid, root);
+    // No command-level undo. Never delete an agent's own conversation on a failed handover.
+    await this.#store.importSession(files, sid, root, false);
+    return async () => {};
+  }
+}
+
+class FileSessions {
+  constructor(private readonly o: SavedSessionsOptions & { decl: z.infer<typeof SavedFiles> }) {}
   get name(): string { return this.o.name; }
 
   async #home(): Promise<string> {
@@ -218,7 +243,7 @@ export class SavedSessions {
     return { of: createHash("sha256").update(JSON.stringify(all.sort((a, b) => (a[0] < b[0] ? -1 : 1)))).digest("hex"), last: Math.max(0, ...all.map((x) => x[2])) };
   }
 
-  async #keepsApart(path: string, apart: NonNullable<SavedSessionsDecl["apart"]>): Promise<boolean> {
+  async #keepsApart(path: string, apart: NonNullable<z.infer<typeof SavedFiles>["apart"]>): Promise<boolean> {
     if (!/\.jsonl(?:\.zst)?$/.test(path)) return false;
     const { raw, text } = reading(path), mark = `"${apart.key}":[{`;
     try {

@@ -2,7 +2,8 @@
 // is. No run may show a real notification (nothing may appear on a screen, and no runner lets a program press one): a headless app keeps what the click would do
 // (`notify-click` in its MOSS_TEST_SCREEN_FILE), so everything from the click on is the product's own, and the system's hand-over of the click is not.
 //
-// The first notification is a real one, from a bot's question through the engine and its notifier; the others say what the engine would (`app.notify`'s params).
+// The first notification is a real one, from a bot's question through the engine and its notifier, and so is the one of a coding session's question
+// (`notify/desk-notices.ts`); the others say what the engine would (`app.notify`'s params).
 import type { ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
 import { Doc, type SetupUnitCtx } from "./setup-step";
 
-export const NOTIFICATION_CLICK_STEP = "a click on a system notification: one the background host shows of a bot's question starts MOSS and opens that bot, where the question is answered; with MOSS running at another bot it goes to this one; one about a coding session starts MOSS Code at it, and goes to it from another; one about a bot that MOSS Code shows goes to MOSS and leaves MOSS Code where it was; one whose session is deleted opens the app where it was; and each is shown by one program";
+export const NOTIFICATION_CLICK_STEP = "a click on a system notification: one the background host shows of a bot's question starts MOSS and opens that bot, where the question is answered; with MOSS running at another bot it goes to this one; one about a coding session starts MOSS Code at it, and goes to it from another; a coding session that asks something while another one is shown is told of by its own name, and the click goes to its question; one about a bot that MOSS Code shows goes to MOSS and leaves MOSS Code where it was; one whose session is deleted opens the app where it was; and each is shown by one program";
 
 export interface NotificationClickCtx extends Pick<SetupUnitCtx, "fail" | "freePort" | "alive" | "readLog"> {
   until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, every?: number, why?: () => string): Promise<T>;
@@ -117,6 +118,22 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
       await click(x.host.screen, x.host.log, "acc-code-2", older);
       await codeShows(older, "MOSS Code from the other session to the notification's");
       return "with MOSS Code at another session, the click went to this one";
+    });
+
+    // A session that isn't shown asks something: the engine says so itself, the host alone shows it.
+    await part(async () => {
+      await toNewer();
+      await ask(older, "code");
+      const id = `code:${older}`;
+      await click(x.host.screen, x.host.log, id);
+      await codeShows(older, "MOSS Code from the other session to the one that asks");
+      await x.until("its question, to be answered there", 30_000, async () => {
+        for (const d of await code.documents()) if ((await code.evaluate(d.session, "document.body.innerText.includes('Which colour?')").catch(() => false)) === true) return true;
+        return undefined;
+      }, 400);
+      if (shows(x.host.log(), id) !== 1 || shows(codeLog(), id) !== 0) x.fail(`the question of ${older} was shown ${shows(x.host.log(), id)} time(s) by the host and ${shows(codeLog(), id)} by MOSS Code`);
+      await c.request("session.interrupt", { id: older });
+      return "a coding session that asked while another one was shown was told of by the host, and the click went to its question";
     });
 
     // 4. A bot's, shown by MOSS Code: MOSS's to open.

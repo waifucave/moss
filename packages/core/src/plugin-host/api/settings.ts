@@ -52,18 +52,24 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 export function filePluginSettings(mossHome: string): PluginSettingsBackend {
   const file = (id: string) => `${pluginPath(join(mossHome, "settings", "plugins"), id)}.json`;
+  // An edit writes back the object it read. Keep other versions' sections beside
+  // that object without exposing them as settings to a running plugin.
+  const sections = new WeakMap<PluginSettingValues, object>();
   return {
     read(id) {
       const f = file(id);
       if (!existsSync(f)) return empty();
       const v = readJsonOrKeepAside(f, `${id}'s settings`);
-      return { account: isObject(v.account) ? v.account : {}, device: isObject(v.device) ? v.device : {}, bot: isObject(v.bot) ? (v.bot as PluginSettingValues["bot"]) : {} };
+      const { account, device, bot, ...other } = v;
+      const values = { account: isObject(account) ? account : {}, device: isObject(device) ? device : {}, bot: isObject(bot) ? (bot as PluginSettingValues["bot"]) : {} };
+      if (Object.keys(other).length) sections.set(values, other);
+      return values;
     },
     write(id, values) {
       const f = file(id);
       mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
       const tmp = `${f}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmp, JSON.stringify(values), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ ...sections.get(values), ...values }), { mode: 0o600 });
       renameSync(tmp, f);
     },
   };
@@ -72,6 +78,13 @@ export function filePluginSettings(mossHome: string): PluginSettingsBackend {
 export function memoryPluginSettings(): PluginSettingsBackend {
   const data = new Map<string, PluginSettingValues>();
   return { read: (id) => structuredClone(data.get(id) ?? empty()), write: (id, v) => void data.set(id, structuredClone(v)) };
+}
+
+/** A choice that a different version of the manifest offered stays in storage.
+ *  Don't pass it on to this plugin or select it on a page that can't show it. */
+function effective(field: Setting, value: unknown): unknown {
+  if (field.type === "enum" && !(field.options ?? []).some((o) => (typeof o === "string" ? o : o.value) === value)) return field.default;
+  return value;
 }
 
 /** Checks a value for a field; returns it as stored. `secret` fields never take one here. */
@@ -169,7 +182,7 @@ export class PluginSettings {
     const field = this.field(pluginId, key);
     if (field.type === "secret") checkSettingValue(key, field, undefined);
     const slot = this.#slot(this.#o.backend.read(pluginId), field, key, bot, false);
-    return slot !== undefined && Object.hasOwn(slot, key) ? slot[key] : field.default;
+    return slot !== undefined && Object.hasOwn(slot, key) ? effective(field, slot[key]) : field.default;
   }
 
   /** All its values as they are kept, no secret among them: what a plugin may do its work by. */
@@ -331,7 +344,7 @@ export class PluginSettings {
       if (f.type === "secret") return { ...base, set: stored.has(key) };
       const slot = scope === "bot" ? (bot === undefined ? undefined : values.bot[bot]) : scope === "device" ? values.device : values.account;
       const set = slot !== undefined && Object.hasOwn(slot, key);
-      const value = set ? slot[key] : f.default;
+      const value = set ? effective(f, slot[key]) : f.default;
       return { ...base, ...(value === undefined ? {} : { value }), set };
     }));
   }

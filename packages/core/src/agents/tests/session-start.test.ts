@@ -18,7 +18,7 @@ function at(level: Level, verdict: "safe" | "risky" | "unavailable" = "unavailab
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, reviewer: async (r) => { reviewed.push(r); return verdict; } });
   const judge = agentToolJudge(botApprovalCheck(broker, { levelOf: () => level, commandsSandboxed: true }));
   const card = new Promise<Card | undefined>((resolve) => { broker.watch((e) => { if (e.type === "requested") resolve(e.card); }); setTimeout(() => resolve(undefined), 150); });
-  const start = () => judge(FACTS, { computer: "Studio", origin: "user", session: FACTS }, { served: "mcp__moss__Sessions", input: { task: TASK }, callId: "c1", startsSession: { folder: "home/Laptop/shop", agent: "codex", model: "gpt-6" } });
+  const start = (more: { knows?: true } = {}) => judge(FACTS, { computer: "Studio", origin: "user", session: FACTS }, { served: "mcp__moss__Sessions", input: { task: TASK }, callId: "c1", startsSession: { folder: "home/Laptop/shop", agent: "codex", model: "gpt-6", ...more } });
   return { broker, reviewed, card, start };
 }
 
@@ -54,6 +54,14 @@ describe("a session an agent starts", () => {
     expect(card.fields.source).toMatchObject({ rows: [{ label: "Agent", value: "codex" }, { label: "Model", value: "gpt-6" }] });
     expect(card.options.some((o) => o.remember !== undefined)).toBe(false);
     expect(j.reviewed).toHaveLength(0);
+    j.broker.cancelSession(FACTS.id);
+    expect((await answer).allowed).toBe(false);
+  });
+
+  test("ask: the card says when it begins with this whole conversation", async () => {
+    const j = at("ask");
+    const answer = j.start({ knows: true });
+    expect((await j.card)!.fields.source).toMatchObject({ rows: [{ label: "Agent", value: "codex" }, { label: "Model", value: "gpt-6" }, { label: "Begins with", value: "This whole conversation" }] });
     j.broker.cancelSession(FACTS.id);
     expect((await answer).allowed).toBe(false);
   });

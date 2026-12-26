@@ -11,6 +11,27 @@ function makeStore(): { store: SessionStore; dir: string } {
 }
 
 describe("SessionStore", () => {
+  test("a step back repairs a torn line and keeps newer events, their bytes and their place", () => {
+    const { store, dir } = makeStore();
+    const sessionId = store.createSession("global");
+    const path = join(dir, "sessions", "global", `${sessionId}.jsonl`);
+    store.close();
+    const newer = [
+      { sessionId, seq: 2, ts: 2, type: "session_titled", threadId: "main", title: "Kept", extra: [1] },
+      { sessionId, seq: 3, ts: 3, type: "session_created", scope: "global", mode: "later" },
+      { sessionId, seq: 4, ts: 4, type: "later_event", data: { x: 1 } },
+    ].map((e) => JSON.stringify(e)).join("\n") + "\n";
+    appendFileSync(path, newer + "{torn");
+    const older = new SessionStore(dir);
+    try {
+      expect(older.read(sessionId).map((e) => e.seq)).toEqual([1, 2]);
+      expect(older.readRawTail(sessionId, 1, 0, 10000).bytes.toString()).toBe(newer);
+      expect(older.emptySessionIds(() => 0, Number.MAX_SAFE_INTEGER)).not.toContain(sessionId);
+      expect(older.cleanerCandidateIds(Number.MAX_SAFE_INTEGER)).not.toContain(sessionId);
+      expect(older.append(sessionId, { type: "session_titled", sessionId, threadId: "main", title: "Again" }).seq).toBe(5);
+    } finally { older.close(); }
+  });
+
   test("createSession returns id, appends session_created with seq 1", () => {
     const { store } = makeStore();
     const id = store.createSession("global");

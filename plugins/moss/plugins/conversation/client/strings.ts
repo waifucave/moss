@@ -18,6 +18,7 @@ export const S = {
   took: (time: string) => t("moss.conversation.took", { time }),
 
   get startedSession() { return t("moss.conversation.startedSession"); },
+  startedKnowing: "Started a session that knows this conversation",
   get proposalStart() { return t("moss.conversation.proposalStart"); },
   get proposalStarting() { return t("moss.conversation.proposalStarting"); },
   get proposalNotNow() { return t("moss.conversation.proposalNotNow"); },
@@ -39,6 +40,8 @@ export const S = {
   get typeInTerminal() { return t("moss.conversation.typeInTerminal"); },
   openedTerminal: (title: string) => t("moss.conversation.openedTerminal", { title }),
   get startingSession() { return t("moss.conversation.startingSession"); },
+  proposalKnows: "Knows this conversation",
+  proposalFresh: "Knows only its task",
   get newSession() { return t("moss.conversation.newSession"); },
   get needsYou() { return t("moss.conversation.needsYou"); },
   empty: (bot: string) => t("moss.conversation.empty", { bot }),

@@ -11,6 +11,8 @@ All three come with MOSS, so nothing is downloaded when you first open one. The 
 
 Open two files in the same editor to switch between them in separate tabs. Each tab takes its file’s name.
 
+For diagrams or a table with figures and a chart, choose [Whiteboard or Data page](/docs/panels/#whiteboard-and-data-page) under **Make something new** in the Library.
+
 ## Opening and saving
 
 Open a file from the Files panel's preview (**Open in Sheets**, for example), with **Open…** in the panel, or by asking a bot, which can open and edit the same document through the panel. A file opened with **Open…** is read-only: its Save goes to Save as.

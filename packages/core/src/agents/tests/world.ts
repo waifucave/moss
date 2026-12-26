@@ -97,6 +97,7 @@ export interface WorldOptions {
   terminals?: AgentManagerOptions["terminals"];
   panel?: AgentManagerOptions["panel"];
   sessionCalls?: AgentManagerOptions["sessionCalls"];
+  proposals?: AgentManagerOptions["proposals"];
   sessionStart?: AgentManagerOptions["sessionStart"];
   workspace?: AgentManagerOptions["workspace"];
   settings?: AgentManagerOptions["settings"];
@@ -301,6 +302,7 @@ export class World {
       ...(o.terminals ? { terminals: o.terminals } : {}),
       ...(o.panel ? { panel: o.panel } : {}),
       ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }),
+      ...(o.proposals === undefined ? {} : { proposals: o.proposals }),
       ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
       ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
       ...(o.settings === undefined ? {} : { settings: o.settings }),

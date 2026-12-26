@@ -65,6 +65,7 @@ import { GLOSSARY } from "../bridge/tools";
 import { failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
+import { HelperLimit } from "./helper-limit";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
@@ -158,6 +159,7 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
 export const MOSS_CODE_READ_ONLY_MODE = { option: "mode", values: ["plan"] } as const;
 
 export interface MossCodeDeps {
+  helperLimit?(): number;
   execTool?(bot?: string): boolean;
   clock: Clock;
   /** The base options of a session on the embedded runtime (lane A's `embeddedSessionOptions`): the brand on the MOSS
@@ -370,9 +372,11 @@ export class MossCodeBackend implements AgentBackend {
    *  without a card while the bot holds the root. */
   readonly drawsBotChildSandbox = true;
   readonly #deps: MossCodeDeps;
+  readonly #helpers: HelperLimit;
   readonly #selections: UserSelections;
 
   constructor(deps: MossCodeDeps) {
+    this.#helpers = new HelperLimit(deps.helperLimit);
     // The person's read rules need the MOSS home (the search filter's own never-read places): never an empty one.
     if (deps.readRules !== undefined && (deps.home === undefined || deps.home === "")) throw new Error("MossCodeBackend: readRules needs the MOSS home (`home`)");
     this.#deps = deps;
@@ -740,7 +744,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -828,10 +832,13 @@ export class MossCodeBackend implements AgentBackend {
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
     const sendsAgents = spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
+    const places = sendsAgents && spec.bot !== undefined ? this.#helpers.session(abort.signal) : undefined;
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
-      hooks: [async (input) => {
+      hooks: [async (input, id) => {
+        const why = places?.reserve((input as { tool_use_id?: string }).tool_use_id ?? id ?? randomUUID());
+        if (why) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         const { isolation, ...rest } = (input as { tool_input?: Record<string, unknown> }).tool_input ?? {};
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(chat === undefined || isolation === undefined ? {} : { updatedInput: rest }) } };
       }],
@@ -939,6 +946,7 @@ export class MossCodeBackend implements AgentBackend {
       // An agent may be a copy of the session that knows the whole conversation (`subagent_type: "fork"`): always in the background, held as any other
       // agent, and never copied again. The person's own agent of that name stays what it is.
       ...(sendsAgents && chat === undefined && helpers?.["fork"] === undefined && runtimeAtLeast(runtimeVersionForGate(RUNTIME_VERSION), FORK_AGENTS_RUNTIME_MIN) ? { forkSubagent: true } : {}),
+      ...(small || spec.cacheOf === undefined ? {} : { promptCacheSharedWith: spec.cacheOf }),
       ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
@@ -1098,7 +1106,7 @@ export class MossCodeBackend implements AgentBackend {
       }
       const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
-      const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
+      const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
@@ -1289,7 +1297,7 @@ function keepCommands(raw: unknown, kept: Map<string, string>): void {
 }
 
 /** `ownNetwork`: a sandboxed command's localhost is its session's own here (docs/local-ports.md, Linux). */
-export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void, ownNetwork = process.platform === "linux"): AcpQuery {
+export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void, ownNetwork = process.platform === "linux", places?: ReturnType<HelperLimit["session"]>): AcpQuery {
   const outside = new Set<string>();
   const names = new Map<string, string>(), commands = new Map<string, string>();
   /** What a task that began in the foreground runs, for when a later frame sends it to the background. */
@@ -1315,6 +1323,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
         return () => (async function* () {
           try {
             for await (const m of target) {
+              places?.frame(m);
               const msg = m as { type?: unknown; subtype?: unknown; task_id?: unknown; is_backgrounded?: unknown; parent_tool_use_id?: unknown; patch?: { is_backgrounded?: unknown; status?: unknown } };
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
               const retry = providerRetryOf(m);
@@ -1348,6 +1357,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               yield m;
             }
           } finally {
+            places?.close();
             say(() => tell.gone());
           }
         })();

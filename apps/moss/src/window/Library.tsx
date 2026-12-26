@@ -7,15 +7,20 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
 import { bridge, shortTime } from "./bridge";
 import { dragOf } from "./drags";
-import { shortName } from "./fileName";
+import { endOf, shortName } from "./fileName";
 import { MAC } from "./keys";
 import { BotHome } from "./panel/SidePanel";
 import type { Attachment, BotRow, LibraryRow } from "../shared/view";
 
 const KINDS = ["Pictures", "Documents", "Tables", "Other"] as const;
 type Kind = (typeof KINDS)[number];
-const kindOf = (f: LibraryRow): Kind => f.kind === "picture" ? "Pictures" : f.kind === "sheet" ? "Tables" : f.kind === "document" || f.kind === "slides" || f.kind === "page" ? "Documents" : "Other";
-const endOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "").toLowerCase();
+const kindOf = (f: LibraryRow): Kind => {
+  const ext = endOf(f.name);
+  if (f.kind === "picture") return "Pictures";
+  if (f.kind === "sheet" || ext === "datapage") return "Tables";
+  if (f.kind === "document" || f.kind === "slides" || f.kind === "page" || ext === "whiteboard") return "Documents";
+  return "Other";
+};
 const whose = (f: LibraryRow): string => f.attached === true ? "Sent by you" : f.own === true ? "Yours" : f.of ?? "";
 /** So many stand in the grid: two rows. */
 const LATEST = 6;

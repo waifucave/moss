@@ -373,6 +373,10 @@ export class FileDeviceRegistry implements DeviceRegistry {
   readonly #log: (line: string) => void;
   /** The entries of the file without a good seal: kept there, let in nowhere (`unconfirmed`). */
   #apart: DeviceRecord[] = [];
+  // Rows a newer registry understands stay outside the active device list, even
+  // at first seal. Keep their original seals, never issue this version's for them.
+  #unread: DeviceRecord[] = [];
+  #unreadSeals: Record<string, string> = {};
   /** The devices of a list with no seal at all that the key store said nothing about: they go on in this run, unsealed. `asked`: it said since that the list was
    *  sealed before, so the next start sets them apart (nobody hears of them as removed: that would take their files with them). */
   #unsure: { ids: Set<string>; asked: boolean } | undefined;
@@ -398,8 +402,16 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const runsCore = kind === "desktop" || kind === "server" || kind === "cloud";
     if (existing) {
       if (existing.v !== 1 || existing.self !== opts.key.id) throw new ContractError("conflict", "the device registry belongs to another device key");
-      // What isn't a device's entry at all is nobody's.
-      if (Array.isArray(existing.devices)) existing.devices = existing.devices.filter((d) => typeof d === "object" && d !== null && ENTRY_ID.test(String(d.id)));
+      const unread: DeviceRecord[] = [];
+      if (Array.isArray(existing.devices)) existing.devices = existing.devices.filter((d) => {
+        if (typeof d !== "object" || d === null || Array.isArray(d)) return false;
+        if (typeof d.kind === "string" && !KINDS.includes(d.kind)) {
+          if (d.id === existing.self) throw new ContractError("conflict", "this device needs a newer MOSS");
+          unread.push(d);
+          return false;
+        }
+        return ENTRY_ID.test(String(d.id));
+      });
       // This device's own name, from before the one rule for names (`names.ts`) or from the operating system, is made safe now: every
       // other device turns away a name that fails it, and a person could not have chosen it.
       const own = existing.devices.find((d) => d.id === existing.self);
@@ -409,6 +421,10 @@ export class FileDeviceRegistry implements DeviceRegistry {
         ...existing, pairs: existing.pairs ?? [], rotations: existing.rotations ?? [], updates: existing.updates ?? {}, boxKeys: existing.boxKeys ?? {},
         answerKeyGone: existing.answerKeyGone ?? {}, pendingRevokes: existing.pendingRevokes ?? [], groupsLeft: existing.groupsLeft ?? {},
       }, opts);
+      reg.#unread = unread;
+      for (const d of unread) {
+        if (ENTRY_ID.test(d.id) && typeof existing.seals?.[d.id] === "string") reg.#unreadSeals[d.id] = existing.seals[d.id]!;
+      }
       const sealed = await reg.#judge();
       const out = reg.#dropRemoved();
       if (out > 0) reg.#log(`[devices] ${out} removed device(s) still stood in the group's record here: taken out of it`);
@@ -1436,7 +1452,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const seal = this.#seal, st = this.#state;
     const unsure = this.#unsure;
     if (seal !== undefined && unsure?.asked !== false) st.seals = Object.fromEntries(st.devices.filter((d) => d.id !== st.self && d.revokedAt === undefined && unsure?.ids.has(d.id) !== true).map((d) => [d.id, seal.of(d)]));
-    return writeJsonFile(this.#path, this.#apart.length === 0 ? st : { ...st, devices: [...st.devices, ...this.#apart] });
+    const saved = this.#unread.length === 0 ? st : { ...st, seals: { ...this.#unreadSeals, ...st.seals } };
+    return writeJsonFile(this.#path, this.#apart.length + this.#unread.length === 0 ? saved : { ...saved, devices: [...st.devices, ...this.#apart, ...this.#unread] });
   }
 
   /** Resolves once the drive holds every change made so far; rejects with the sentence for the person when it refused. Whoever tells anyone that a key, a

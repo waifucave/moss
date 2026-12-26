@@ -4,6 +4,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge, shortTime } from "./bridge";
 import { CardFrame } from "./cards/CardFrame";
 import { Face } from "./faces/Face";
+import { ReviewFolder } from "./list/Notices";
 import { NOTICE_WORDS, type BotRow, type CardRow, type MossView } from "../shared/view";
 
 /** The bell at a conversation's top right: a dot when something waits. Its list has a line for each thing that waits for the person and for
@@ -57,6 +58,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
             })}
             {items.map((n) => row(`notice-${n.id}`, "MOSS", n.text, <MossIcon name="info" size={18} />, () => <>
               <p>{[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter(Boolean).join(" · ")}</p>
+              {n.reviewFolder && <ReviewFolder id={n.id} className="notification__dismiss" />}
               <button type="button" className="notification__dismiss" onClick={() => void bridge().noticesDismiss(n.id)}>{NOTICE_WORDS.dismiss}</button>
             </>))}
           </ul>}

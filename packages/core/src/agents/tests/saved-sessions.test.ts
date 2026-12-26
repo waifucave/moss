@@ -12,6 +12,34 @@ afterAll(() => { for (const t of temps) rmSync(t, { recursive: true, force: true
 
 const declOf = (agent: string) => readQuirksFile(join(import.meta.dir, `../../../../../plugins/moss/plugins/agent-${agent}`), "quirks.json").savedSessions!;
 const LONG_AGO = new Date(Date.now() - 3_600_000);
+
+test("a session back on its first environment gets fresh record ids, with its references intact and its words unchanged", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-import-"));
+  temps.push(dir);
+  const sid = "ses_123456789012345", msg = "msg_123456789012345";
+  const old = JSON.stringify({ info: { id: sid }, messages: [{ info: { id: msg, sessionID: sid }, parts: [{ id: "prt_123456789012345", messageID: msg, text: msg }] }] });
+  let text = old;
+  const store = new SavedSessions({ name: "OpenCode", decl: declOf("opencode"), env: () => ({}), command: async (args) => {
+    if (args[1] === "export") return text;
+    text = readFileSync(args[2]!, "utf8");
+    return "";
+  } });
+  const before = await store.look(sid, dir);
+  expect(readdirSync(dir)).toEqual([]);
+  const { files } = await store.look(sid, dir, before.stamp, dir);
+  const id = await store.commands!.importSession(files.map((f) => ({ ...f, from: f.path })), sid, dir);
+  const copy = JSON.parse(text);
+  expect(id).not.toBe(sid);
+  expect(copy.info.id).toBe(id);
+  expect(copy.messages[0].info.sessionID).toBe(id);
+  expect(copy.messages[0].info.id).not.toBe(msg);
+  expect(copy.messages[0].parts[0]).toMatchObject({ messageID: copy.messages[0].info.id, text: msg });
+  text = old.replace(msg, "msg_changed");
+  expect(await store.still(sid, dir, before.stamp)).toBe(false);
+  await expect(store.look(sid, dir, before.stamp)).rejects.toThrow("outside MOSS");
+  text = "incomplete";
+  await expect(store.look(sid, dir)).rejects.toThrow("couldn't export");
+});
 function home(agent: "claude-code" | "codex", files: Record<string, string | Uint8Array> = {}, env: Record<string, string> = {}, quietMs = 40) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "moss-saved-")));
   temps.push(at);

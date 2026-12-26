@@ -7,6 +7,7 @@ import { createContext, useEffect, useRef, useState, type ReactNode } from "reac
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { Library, usePreview } from "./Library";
+import { endOf } from "./fileName";
 import { bridge } from "./bridge";
 import { Face } from "./faces/Face";
 import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
@@ -88,7 +89,7 @@ export function SideStrip(now: {
 
 /** The one line of a page that holds nothing: what will be there, or what to do. */
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
-const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
 const MOVED = "It couldn’t be opened. It may have been moved.";
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
@@ -170,9 +171,9 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
     return <section key={bot.id} className="agents">
       <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" />{bot.name}</h3>
       <ul>{shown.map((a) => {
-        const name = typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
-        return <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
-          <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name="terminal" size={20} />}</span>
+        const name = a.task ? "A copy of it" : typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
+        return <li key={a.id}><button type="button" disabled={a.task} onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
+          <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name={a.task ? "agent" : "terminal"} size={20} />}</span>
           <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? windowText("moss.bots.couldnTOpenMOSSCode") : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>
           {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{a.state}</span> : null}
         </button></li>;

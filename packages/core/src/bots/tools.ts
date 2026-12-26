@@ -23,7 +23,7 @@
 //   other, a ring of bots, a bot and its agent, and a bot and a session the user started all stop at the limit unless the
 //   person writes to one of them, which puts that session back to 0 (the 20-a-minute limit stays beside it).
 import { messageWithFiles } from "./file-forms";
-import { reachRefusal, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
+import { isForkedTask, reachRefusal, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
@@ -180,10 +180,11 @@ export function describeSession(v: SessionView, botName: (id: string) => string 
   parts.push(v.status + (v.failure ? ` (${v.failure})` : "") + (v.status === "stopped" && resumable?.(v.id) === true ? ", resumable" : ""));
   if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
   parts.push(`on ${environments.said(v.computer)}`);
-  if (v.backend) parts.push(`backend ${v.backend}`);
+  if (v.backend && !isForkedTask(v)) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
   if (v.root) parts.push(`in ${v.root}`);
   if (v.routine) parts.push(`routine ${v.routine}`);
+  if (isForkedTask(v)) parts.push(v.status === "idle" ? "a task given to Fork, which waits for something it started" : "a task given to Fork");
   if (v.definition) parts.push(`from the agent definition ${v.definition}`);
   if (v.title && v.kind !== "bot") parts.push(`"${v.title}"`);
   if (v.parent) parts.push(`for ${v.parent}`);
@@ -200,7 +201,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
       name: "SendMessage",
       description: [
         "Send a message to another bot's conversation, to one of your own bot's sessions (its conversation, its side",
-        "threads (routine runs) and its background agents), or to a coding session the user started. Name a bot by its",
+        "threads (routine runs, and tasks you gave to Fork) and its background agents), or to a coding session the user started. Name a bot by its",
         "id or name to reach its conversation, or give a session id from ListAgents. The message joins the target's",
         "running turn after its next tool call, or starts its next turn when it is idle; a background agent gets it as",
         "its next prompt. It reaches them as a message from you, never as the user's, and a coding session still asks",
@@ -232,6 +233,9 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const target = resolved.session;
         const from = { sessionId, bot: caller.bot, kind: caller.sessionKind };
         const wrote = wroteTo(host, sessionId);
+        // Of a copy's task its conversation hears the report alone.
+        const self = host.get(sessionId);
+        if (self !== undefined && isForkedTask(self) && target === self.parent) return fail("Not sent: your report is what reaches your conversation. Say it there, in your last message, beginning with REPORT:.");
         if (target === sessionId) return fail(sendMessageRefusal(from, { id: target, kind: "bot", bot: caller.bot }, wrote)!);
         // An agent's message reads as its own (`agent_message`); a bot's session's as the bot's.
         if (!limiter.take(sessionId)) return fail(`You sent ${SEND_MESSAGE_LIMIT} messages in the last minute; wait before sending more. If you and another bot are answering each other, stop.`);
@@ -277,9 +281,10 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
       name: "ListAgents",
       readOnly: true,
       description: [
-        "List every running session, with its status: each bot's main conversation, side threads (routine runs),",
+        "List every running session, with its status: each bot's main conversation, side threads (routine runs, and",
+        "tasks you gave to Fork),",
         "background agents and the user's own coding sessions. Your own background agents and side threads come",
-        "first. Use the ids with SendMessage, and an agent's with TaskStop.",
+        "first. Use the ids with SendMessage, and an agent's or a task's with TaskStop.",
       ].join(" "),
       inputSchema: {
         type: "object",
