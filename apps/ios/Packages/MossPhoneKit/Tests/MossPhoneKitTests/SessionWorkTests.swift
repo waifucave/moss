@@ -3,6 +3,18 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSessionFileSearchAndCreatingABlankFromLibrary() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.findFiles(session: "c3", query: "delay", mode: "content", cursor: nil)
+        let first = try XCTUnwrap(result.hits.first)
+        XCTAssertEqual(first.target.folder, "Sources")
+        XCTAssertEqual(first.target.file, "Retry.swift")
+        XCTAssertEqual(first.line, 1)
+        let model = LibraryModel(client: client)
+        let newFile = try await model.create("Roadmap", format: "pptx")
+        XCTAssertTrue(model.items.contains { $0.id == newFile.id && $0.name == "Roadmap.pptx" && $0.own })
+    }
+
     func testPluginRequestsIncludeTheExactSourceAndConfirmation() throws {
         let install = HostRequest<CatalogueInstall>.install(.index("notes", url: "https://example.com/index", version: "1.1.0"))
         let p = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(install.params.utf8)) as? [String: [String: String]])

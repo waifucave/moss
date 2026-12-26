@@ -38,9 +38,15 @@ struct WorkOverview: View {
     @State private var ready = false
     @State private var outputs: SessionOutputs?
     @State private var options: SessionOptions?
+    @State private var repository: RepositoryChanges?
     @State private var arranging = false
     @State private var folded = Set<String>()
 
+    private var repositories: [String] {
+        var names = Set<String>()
+        let main = [controls.row.repository, repository?.repository].compactMap { $0 }
+        return (main + (repository?.prs.map(\.repo) ?? [])).filter { names.insert($0).inserted }
+    }
     private var agents: [SessionRow] {
         sessions.rows.filter { ($0.parent == board.id || $0.startedBy == board.id) && $0.archived != true && $0.sideOf == nil }
     }
@@ -78,7 +84,8 @@ struct WorkOverview: View {
         .task {
             async let files = try? board.client.outputs(board.id)
             async let settings = try? board.client.options(session: board.id)
-            (outputs, options) = await (files, settings)
+            async let changes = try? board.client.repositoryChanges(board.id)
+            (outputs, options, repository) = await (files, settings, changes)
             await board.readPins()
         }
         .toolbar {
@@ -125,6 +132,9 @@ struct WorkOverview: View {
             Text(controls.row.computer)
             if let root = controls.row.root { Text(verbatim: root).font(.footnote).foregroundStyle(Theme.subtle) }
             if let branch = controls.row.branch { Text(verbatim: branch).font(.footnote).foregroundStyle(Theme.subtle) }
+            ForEach(repositories, id: \.self) { name in
+                Label(Sealed.visible(name), moss: .branch).labelStyle(.titleAndIcon).textSelection(.enabled)
+            }
         case "agents":
             ForEach(agents) { row in
                 Button { board.showing = nil; controls.openSession(row) } label: {

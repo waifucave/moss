@@ -98,6 +98,16 @@ public final class SessionsListModel {
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
     var repository: RepositoryClient { client }
+    @ObservationIgnored private var recentFiles: [String: [String]] = [:]
+    func recent(in session: String) -> [String] { recentFiles[session] ?? [] }
+    func openedFile(_ path: String, in session: String) {
+        let earlier = recent(in: session).filter { $0 != path }
+        recentFiles[session] = [path] + Array(earlier.prefix(9))
+    }
+    func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }
+    func findFiles(in session: String, words: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        try await client.findFiles(session: session, query: words, mode: mode, cursor: cursor)
+    }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await client.files(session: session, path: path, offset: offset)
     }

@@ -163,6 +163,7 @@ enum Records {
                                        inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
         row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
         row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
+        row.repository = r.repository
         row.many = r.manyAgents.map { AgentGroup(running: $0.running, finished: $0.finished, tokens: $0.tokens) }
         row.terminals = r.terminals?.map { SessionTab(id: $0.id, title: $0.title, running: $0.running, away: $0.away) }
         return row
@@ -629,6 +630,15 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "session.diff", paramsJson: params) }
         return try JSONDecoder().decode(SessionChanges.self, from: Data(json.utf8))
+    }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        let result = try await mapped { try await c.findFiles(session: session, query: query, mode: mode, cursor: cursor) }
+        let hits = result.hits.map { FolderMatches.Hit(path: $0.path, folder: $0.folder, line: $0.line, text: $0.text) }
+        return FolderMatches(hits: hits, next: result.next, cut: result.cut)
+    }
+    func createFile(name: String, format: String) async throws -> CreatedFile {
+        let made = try await mapped { try await c.createLibraryFile(name: name, extension: format) }
+        return CreatedFile(id: made.id, name: made.name)
     }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         struct Request: Encodable { let id: String; let path: String; let offset: Int }

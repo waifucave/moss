@@ -20,6 +20,13 @@ final class LibraryModel {
     var hasMore: Bool { next != nil }
     @ObservationIgnored private var paging = false
     init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
+    func canCreate() async -> Bool { (try? await client.phoneControls())?.features.contains("libraryCreate") == true }
+    func create(_ name: String, format: String) async throws -> CreatedFile {
+        let result = try await client.createFile(name: name, format: format)
+        query = ""
+        await load()
+        return result
+    }
 
     /// How soon it asks again: while the environment is still looking, and otherwise for what is made while the page is open.
     @ObservationIgnored var again: (asking: Duration, open: Duration) = (.seconds(1), .seconds(10))
@@ -124,6 +131,9 @@ final class LibraryModel {
 struct LibraryScreen: View {
     @State private var model: LibraryModel
     @State private var open: URL?
+    @State private var creates = false
+    @State private var newFile = false
+    @State private var made: CreatedFile?
     init(client: any EngineClient) { _model = State(initialValue: LibraryModel(client: client)) }
 
     var body: some View {
@@ -157,6 +167,21 @@ struct LibraryScreen: View {
         }
         .refreshable { await model.load() }
         .navigationTitle("All files").navigationBarTitleDisplayMode(.inline)
+        .task { creates = await model.canCreate() }
+        .toolbar {
+            if creates {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New file", moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
+                }
+            }
+        }
+        .sheet(isPresented: $newFile, onDismiss: {
+            guard let file = made else { return }
+            made = nil
+            Task { open = await model.kept.fetch(file.id, kept: false, name: file.name, at: .library(id: file.id)) }
+        }) {
+            NewLibraryDocument(model: model) { made = $0; newFile = false }
+        }
         .quickLookPreview($open)
         .modifier(AsksBeforeLarge(kept: model.kept))
         .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in

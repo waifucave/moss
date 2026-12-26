@@ -1595,6 +1595,12 @@ public actor CoreEngineClient: EngineClient {
             _ = try await boxCall("session.goBack", ["id": id, "point": point, "now": now], c)
         }
     }
+    public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        try await link().findFiles(session: session, query: query, mode: mode, cursor: cursor)
+    }
+    public func createFile(name: String, format: String) async throws -> CreatedFile {
+        try await link().createFile(name: name, format: format)
+    }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
     }

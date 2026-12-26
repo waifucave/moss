@@ -205,7 +205,7 @@ private final class PreviewDirectory {
     deinit { try? FileManager.default.removeItem(at: url) }
 }
 
-private struct SessionFolder: View {
+struct SessionFolder: View {
     let session: String
     let path: String
     var openOnLoad: String?
@@ -218,11 +218,31 @@ private struct SessionFolder: View {
     @State private var failureMessage = "Couldn’t open this item"
     @State private var directory: PreviewDirectory?
     @State private var selection: String?
+    @State private var showSearch = false
+    @State private var recent: [String] = []
 
     var body: some View {
         Group {
             if let entries {
                 List {
+                    if path.isEmpty {
+                        if showSearch {
+                            NavigationLink {
+                                FindInSession(session: session)
+                            } label: { Label("Find in all files", moss: .search).frame(minHeight: 44) }
+                        }
+                        if !recent.isEmpty {
+                            DisclosureGroup("Recent files") {
+                                ForEach(recent, id: \.self) { name in
+                                    let target = FolderMatches.Hit(path: name, folder: false, line: nil, text: nil).target
+                                    NavigationLink {
+                                        SessionFolder(session: session, path: target.folder, openOnLoad: target.file)
+                                            .navigationTitle(Sealed.visible(target.file ?? name))
+                                    } label: { Text(Sealed.visible(name)).fadesWhenLong() }
+                                }
+                            }
+                        }
+                    }
                     ForEach(entries) { item in
                         let child = path.isEmpty ? item.name : path + "/" + item.name
                         if item.folder {
@@ -239,14 +259,18 @@ private struct SessionFolder: View {
                 }
                 .overlay {
                     if loading { ProgressView() }
-                    else if entries.isEmpty { ContentUnavailableView { Label("Empty folder", moss: .folder, size: 48) } }
+                    else if entries.isEmpty && !showSearch && recent.isEmpty { ContentUnavailableView { Label("Empty folder", moss: .folder, size: 48) } }
                 }
                 .disabled(loading)
             } else if failed {
                 ContentUnavailableView { Label("Couldn’t open folder", moss: .folderHelp, size: 48) }
             } else { ProgressView("Loading files") }
         }
-        .task { if entries == nil { await load(0); if !failed { selection = openOnLoad } } }
+        .task {
+            if path.isEmpty { recent = model.recent(in: session) }
+            if entries == nil { await load(0); if !failed { selection = openOnLoad } }
+        }
+        .task { if path.isEmpty { showSearch = await model.canSearchFiles() } }
         .task(id: selection) {
             guard let selection else { return }
             await open(selection)
@@ -323,6 +347,8 @@ private struct SessionFolder: View {
             }.value
             try Task.checkCancellation()
             preview = url
+            model.openedFile(child, in: session)
+            if path.isEmpty { recent = model.recent(in: session) }
         } catch {
             clear()
             failed = !Task.isCancelled

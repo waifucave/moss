@@ -1291,7 +1291,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
@@ -1482,6 +1482,21 @@ public actor FakeEngineClient: EngineClient {
         let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
         return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
                                              hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        var hits: [FolderMatches.Hit] = []
+        let path = "Sources/Retry.swift"
+        if mode != "content", path.localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: nil, text: nil)) }
+        if mode != "name", "let delay = 4".localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: 1, text: "let delay = 4")) }
+        return FolderMatches(hits: hits, next: nil, cut: false)
+    }
+    public func createFile(name: String, format: String) async throws -> CreatedFile {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let file = (name.isEmpty ? "Untitled" : name) + "." + format
+        let id = "p.Studio/" + file
+        libraryItems.insert(LibraryItem(id: id, name: file, at: SampleData.now, on: "Studio", own: true), at: 0)
+        return CreatedFile(id: id, name: file)
     }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
