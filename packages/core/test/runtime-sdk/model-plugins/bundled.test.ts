@@ -19,7 +19,7 @@ describe("the bundled model plugins", () => {
   });
 
   test("Claude on Bedrock stands once for each model, whatever places it can run in", () => {
-    const row = (key: string, displayName: string) => ({ key, displayName });
+    const row = (key: string, displayName: string): { key: string; displayName: string; successor?: { value: string } } => ({ key, displayName });
     const rows = [row("bedrock/anthropic.claude-a", "Claude A (Bedrock · Automatic)"), row("bedrock/eu.anthropic.claude-a", "Claude A (Bedrock · EU)"), row("bedrock/global.anthropic.claude-a", "Claude A (Bedrock · Global)"),
       row("bedrock/eu.anthropic.claude-b", "Claude B (Bedrock · EU)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock · Global)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock · US)"), row("bedrock/amazon.nova", "Amazon Nova")];
     expect(oncePerModel(rows)).toEqual([row("bedrock/anthropic.claude-a", "Claude A (Bedrock)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock)"), row("bedrock/amazon.nova", "Amazon Nova")]);
