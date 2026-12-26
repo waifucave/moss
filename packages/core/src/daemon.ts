@@ -120,6 +120,7 @@ import { guardBunSecrets, underTest } from "./auth/test-isolation";
 import { migrateLegacyCredentialMaterial } from "./auth/credential-material";
 import { SessionStore } from "./sessions/store";
 import { SessionHub } from "./sessions/hub";
+import { APP_ACCESS_LABEL } from "./sessions/wire";
 import { isUnrunnableStoredMode } from "./sessions/session-mode";
 import { CallThreads } from "./sessions/call-threads";
 import { reapEmptySessions } from "./sessions/reaper";
@@ -4294,7 +4295,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const view = host?.get(session);
     // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
     if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
-    void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
+    void host.deliver(session, { from: "notice", label: APP_ACCESS_LABEL, text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
   const waitsForApp = (session: string, app: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, app); };
   const waitsForUnlock = (session: string, computer: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, computer, true); };

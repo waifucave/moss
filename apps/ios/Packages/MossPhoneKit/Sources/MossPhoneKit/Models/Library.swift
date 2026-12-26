@@ -1,6 +1,6 @@
 import Foundation
 
-/// One file of the library's list (`library.list`): what the person's sessions made and what was sent, over all their environments.
+/// One file of the library's list (`library.list`): what the person's bots, sessions and agents made and what was sent, over all their environments.
 public struct LibraryItem: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
@@ -13,12 +13,33 @@ public struct LibraryItem: Identifiable, Hashable, Sendable {
     public var off: Bool
     /// What it is of: a session's title or a bot's name.
     public var of: String?
+    /// The session it leads to, a chat or not; and the bot whose conversation or agent it is of.
+    public var session: String?
+    public var chat: Bool
+    public var bot: String?
     public var attached: Bool
     public var own: Bool
     /// Its ids among the files the library keeps: only such a one is deleted here.
     public var kept: [String]
-    public init(id: String, name: String, kind: String = "file", at: Int64, size: Int64? = nil, on: String, off: Bool = false, of: String? = nil, attached: Bool = false, own: Bool = false, kept: [String] = []) {
-        self.id = id; self.name = name; self.kind = kind; self.at = at; self.size = size; self.on = on; self.off = off; self.of = of; self.attached = attached; self.own = own; self.kept = kept
+    public init(id: String, name: String, kind: String = "file", at: Int64, size: Int64? = nil, on: String, off: Bool = false, of: String? = nil, session: String? = nil, chat: Bool = false, bot: String? = nil, attached: Bool = false, own: Bool = false, kept: [String] = []) {
+        self.id = id; self.name = name; self.kind = kind; self.at = at; self.size = size; self.on = on; self.off = off; self.of = of; self.session = session; self.chat = chat; self.bot = bot; self.attached = attached; self.own = own; self.kept = kept
+    }
+}
+/// What of the library is asked for.
+public struct LibraryAsk: Hashable, Sendable {
+    /// Whose: from the bots' conversations and routines, from sessions and agents, or what the person sent and made.
+    public enum By: String, CaseIterable, Sendable { case bots, sessions, person }
+    public enum Sort: String, CaseIterable, Sendable { case newest, oldest, name }
+    /// Words of a name.
+    public var words: String
+    /// The engine's kinds; empty: all.
+    public var kinds: [String]
+    public var by: By?
+    /// One bot's and its agents', by its id.
+    public var bot: String?
+    public var sort: Sort
+    public init(_ words: String = "", kinds: [String] = [], by: By? = nil, bot: String? = nil, sort: Sort = .newest) {
+        self.words = words; self.kinds = kinds; self.by = by; self.bot = bot; self.sort = sort
     }
 }
 public struct LibraryPage: Hashable, Sendable {

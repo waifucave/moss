@@ -1,95 +1,141 @@
 import SwiftUI
 
-/// A bot's routines: when each runs and how it stands, and what the person does with it.
+/// Every bot's routines, a card for each bot: when each runs and how it stands, and what the person does with it.
 struct BotRoutines: View {
+    /// The bot whose conversation is open.
     let bot: Bot
+    let client: any EngineClient
     let onChat: () -> Void
     /// In the strip beside the page, which has the name and the buttons itself.
     let plain: Bool
     /// With a navigation stack of its own; none where the page it is on has one.
     let own: Bool
-    @State private var model: RoutinesModel
+    @State private var models: [RoutinesModel]?
+    @State private var failed = false
     @State private var editing: RoutineEditModel?
+    /// One that goes, once the person says yes.
     @State private var going: PhoneRoutine?
-    @Environment(\.botControls) private var controls
     @Environment(\.settingsOpensAt) private var opensAt
 
     init(bot: Bot, client: any EngineClient, plain: Bool = false, own: Bool = true, onChat: @escaping () -> Void) {
-        self.bot = bot; self.onChat = onChat; self.plain = plain; self.own = own
-        _model = State(initialValue: RoutinesModel(bot: bot, client: client))
+        self.bot = bot; self.client = client; self.onChat = onChat; self.plain = plain; self.own = own
     }
 
     /// Which of them are shown, by how they stand.
-    private enum Shown: String, CaseIterable { case active = "Active", paused = "Paused", done = "Completed" }
-    @State private var shown = Shown.active
+    private enum Shown: String, CaseIterable { case all = "All", active = "Active", paused = "Paused", done = "Completed" }
+    @State private var shown = Shown.all
+    @State private var words = ""
+    @FocusState private var typing: Bool
+    private var looked: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// A bot's own name finds all of its routines.
+    private func finds(_ r: PhoneRoutine, _ bot: Bot) -> Bool {
+        looked.isEmpty || bot.name.localizedStandardContains(looked) || r.name.localizedStandardContains(looked) || r.triggers.contains { $0.words.localizedStandardContains(looked) }
+    }
     private func stands(_ r: PhoneRoutine) -> Shown { r.state == "paused" ? .paused : ["active", "waiting-for-ok"].contains(r.state) ? .active : .done }
 
     var body: some View {
         if own { NavigationStack { page }.tint(Theme.accent) } else { page }
     }
     private var page: some View {
-            PhoneList(clear: plain) {
-                if let routines = model.routines, !routines.isEmpty {
-                    if !plain { kinds(routines) }
-                    ForEach(plain ? routines : routines.filter { stands($0) == shown }) { row($0) }
-                    if let away = model.away { Text(away).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routines-away") }
-                }
+        let all = models ?? [], any = all.contains { $0.routines?.isEmpty == false }
+        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { (plain || shown == .all || stands($0) == shown) && finds($0, m.bot) }) }.filter { !$0.rows.isEmpty || ((plain || shown == .all) && (looked.isEmpty || $0.model.bot.name.localizedStandardContains(looked))) }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if any, !plain { PageTabs(items: Shown.allCases.map { ($0, $0.rawValue) }, picked: $shown).padding(.top, 6) }
+                ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
+                if !all.isEmpty, cards.isEmpty { EmptyLine(!looked.isEmpty ? "Nothing found." : shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
+                if plain, models?.isEmpty == true, !failed { SideNone(more: "Ask a bot to do something every day or every week.") }
             }
-            .overlay {
-                if model.failed {
-                    ContentUnavailableView {
-                        Label("Couldn’t load routines", moss: .calendar)
-                    } actions: { Button("Try again") { Task { await model.load() } } }
-                } else if model.routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await model.load() }) }
-                else if model.routines?.isEmpty == true, plain {
-                    SideNone(more: model.away ?? "Ask \(bot.name) to make one.").frame(maxHeight: .infinity, alignment: .top)
-                } else if model.routines?.isEmpty == true {
-                    EmptyLine(model.away ?? "Ask \(bot.name) to make one.")
-                }
-            }
-            .fadesUnderTabs(!plain)
-            .navigationTitle("Routines")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
-            .containerBackground(plain ? Color.clear : Color(uiColor: .systemBackground), for: .navigation)
-            .toolbar { if !plain { ToolbarItem(placement: .topBarTrailing) { Button(action: onChat) { MossGlyph(.plus, size: 22) }.accessibilityLabel("Ask \(bot.name) for a routine") } } }
-            .task(id: bot.id) {
-                await model.load()
-                if opensAt == "routine-edit", editing == nil, let first = model.routines?.first { editing = RoutineEditModel(first, in: model) }
-            }
-            .refreshable { await model.load() }
-            .confirmationDialog(going.map { "Remove “\(Sealed.visible($0.name))”?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
-                Button("Remove", role: .destructive) { Task { await model.remove(r) } }
-            } message: { _ in Text("It doesn’t run any more. What its runs did stays.") }
-            .sheet(item: $editing) { RoutineEditor(model: $0, bot: bot) { editing = nil } }
-    }
-
-    private func kinds(_ all: [PhoneRoutine]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Shown.allCases, id: \.self) { kind in
-                Button { withAnimation(.snappy(duration: 0.2)) { shown = kind } } label: {
-                    Text(kind.rawValue).font(.body.weight(.medium)).foregroundStyle(shown == kind ? Color.primary : Theme.subtle)
-                        .padding(.horizontal, 16).frame(height: 40)
-                        .background(shown == kind ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
-                }
-                .buttonStyle(.plain).accessibilityAddTraits(shown == kind ? .isSelected : [])
+            .frame(maxWidth: plain ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
+            .padding(.top, plain ? 8 : 0).padding(.bottom, 24).padding(.horizontal, plain ? 0 : 20)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .overlay {
+            if failed {
+                ContentUnavailableView {
+                    Label("Couldn’t load routines", moss: .calendar)
+                } actions: { Button("Try again") { Task { await load() } } }
+            } else if models == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
+            else if all.isEmpty, !plain { EmptyLine("Ask a bot to do something every day or every week.") }
+        }
+        .background { if !plain { Color.cardsPage.ignoresSafeArea() } }
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if !all.isEmpty {
+                let search = PageSearch(words: $words, prompt: "Search routines", id: "routines-search", typing: $typing)
+                if plain { search.padding(.bottom, 16) } else { PhoneBar { search.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } }
             }
         }
-        .padding(.vertical, 6)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Routines")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
+        .containerBackground(plain ? Color.clear : Color.cardsPage, for: .navigation)
+        .task {
+            await load()
+            if opensAt == "routine-edit", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }), let first = m.routines?.first { editing = RoutineEditModel(first, in: m) }
+            if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
+        }
+        .refreshable { await load() }
+        .confirmationDialog(going.map { "Remove “\(Sealed.visible($0.name))”?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
+            Button("Remove", role: .destructive) { Task { await models?.first { $0.bot.id == r.bot }?.remove(r) } }
+        } message: { _ in Text(RoutineEditor.goes) }
+        .sheet(item: $editing) { e in RoutineEditor(model: e, bot: models?.first { $0.bot.id == e.routine.bot }?.bot ?? bot, onNow: { act in
+            let r = e.routine, list = models?.first { $0.bot.id == r.bot }
+            editing = nil
+            Task { switch act { case .run: await list?.run(r); case .pause: await list?.pause(r, true); case .resume: await list?.pause(r, false); case .remove: await list?.remove(r) } }
+        }) { editing = nil } }
     }
 
-    private func row(_ r: PhoneRoutine) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            MossGlyph(r.schedule != nil ? .clock : .bolt, size: 24).foregroundStyle(r.state == "active" ? Color.primary : Theme.subtle)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(Sealed.visible(r.name)).font(.body).fadesWhenLong(wrapLines: 2)
-                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (r.state == "active" ? [] : [state(r.state)])
+    /// The bots as the person has them beside the chat; one that is there already keeps its rows while they are read again.
+    private func load() async {
+        failed = false
+        async let summaries = try? client.botSummaries(), order = try? client.botOrder()
+        guard let all = try? await client.bots() else { failed = models == nil; return }
+        let said = await summaries ?? [], now = (await order ?? nil ?? BotOrder()).arrange(all.map { b in BotRow(bot: b, summary: said.first { $0.id == b.id }) })
+        let bots = (now.pinned + now.others).map(\.bot)
+        let next = bots.map { b in models?.first { $0.bot == b } ?? RoutinesModel(bot: b, client: client) }
+        await withTaskGroup(of: Void.self) { all in for m in next { all.addTask { await m.load() } } }
+        guard !Task.isCancelled else { return }
+        failed = !next.isEmpty && next.allSatisfy(\.failed)
+        models = next
+    }
+
+    private func card(_ model: RoutinesModel, _ rows: [PhoneRoutine]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous), bot = model.bot
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
+                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel("New routine for \(bot.name)").accessibilityIdentifier("routine-new-\(bot.id)")
+            }
+            .padding(.leading, 14).padding(.trailing, 4).padding(.top, 6)
+            ForEach(rows) { r in
+                row(r, model)
+                if r.id != rows.last?.id { BubbleRim.colour.frame(height: 1).padding(.leading, 58) }
+            }
+            if let away = model.away { Text(away).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 58).padding(.trailing, 14).padding(.vertical, 6).accessibilityIdentifier("routines-away") }
+        }
+        .padding(.bottom, 6)
+        .background(plain ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
+    }
+
+    private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
+        let bot = model.bot, on = r.state == "active"
+        return HStack(spacing: 12) {
+            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
                     Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
-                    VStack(alignment: .leading, spacing: 3) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
+                    VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
-                .font(.subheadline).foregroundStyle(Theme.subtle)
+                .font(.footnote).foregroundStyle(Theme.subtle)
                 if let own = r.own {
                     let did = r.lately.map { " · \($0.brought) of \($0.runs) runs brought something" } ?? ""
                     Text("\(bot.name)’s idea: \(Sealed.visible(own))\(did)").font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
@@ -102,33 +148,33 @@ struct BotRoutines: View {
             .onTapGesture { if r.editable, !model.asks { editing = RoutineEditModel(r, in: model) } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
-            Menu {
-                if model.asks {
-                    Button("Ask \(bot.name) to run it now") { ask(r, "run") }
-                    if r.state == "active" { Button("Ask \(bot.name) to pause it") { ask(r, "pause") } }
-                    if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume") } }
-                    Button("Ask \(bot.name) to remove it") { ask(r, "remove") }
-                } else {
-                    if r.state == "active" { Button("Run now") { Task { await model.run(r) } } }
-                    if r.state == "active" || r.state == "waiting-for-ok" { Button("Pause") { Task { await model.pause(r, true) } } }
-                    if r.state == "paused" { Button("Resume") { Task { await model.pause(r, false) } } }
-                    if r.editable { Button("Edit") { editing = RoutineEditModel(r, in: model) } }
-                    else { Button("Ask \(bot.name) about it") { onChat() } }
-                    if r.state != "duplicate" { Button("Remove", role: .destructive) { going = r } }
-                }
-            } label: {
-                // Its room is the label's own: the menu and the button the system draws in it are then one element with one name.
-                MossGlyph(.more, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect)
+            // Its room is the label's own: the button and what the system draws in it are then one element with one name.
+            let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
+            if !model.asks, r.state == "duplicate", bot.id != self.bot.id { EmptyView() } else if model.asks || !r.editable {
+                // An older MOSS changes none from here, and a copy can't be changed: its bot is asked.
+                Menu {
+                    if model.asks {
+                        Button("Ask \(bot.name) to run it now") { ask(r, "run", model) }
+                        if on { Button("Ask \(bot.name) to pause it") { ask(r, "pause", model) } }
+                        if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume", model) } }
+                        Button("Ask \(bot.name) to remove it") { ask(r, "remove", model) }
+                    } else {
+                        if bot.id == self.bot.id { Button("Ask \(bot.name) about it") { onChat() } }
+                        if r.state != "duplicate" { Button("Remove", role: .destructive) { going = r } }
+                    }
+                } label: { sign }
+                    .buttonStyle(.plain).disabled(model.busy != nil).accessibilityLabel("Options for \(Sealed.visible(r.name))")
+            } else {
+                Button { editing = RoutineEditModel(r, in: model) } label: { sign }
+                    .buttonStyle(.plain).hoverEffect(.highlight).disabled(model.busy != nil).accessibilityLabel("Edit \(Sealed.visible(r.name))").accessibilityIdentifier("routine-edit-\(r.id)")
             }
-            .buttonStyle(.plain)
-            .disabled(model.busy != nil)
-            .accessibilityLabel("Options for \(Sealed.visible(r.name))")
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 12)
-        .background(Theme.botBubble, in: .rect(cornerRadius: 24, style: .continuous)).cardRim(24)
+        .multilineTextAlignment(.leading)
+        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8).frame(minHeight: 60)
     }
 
-    private func ask(_ r: PhoneRoutine, _ what: String) { Task { if await model.ask(r, what) { onChat() } } }
+    /// The open bot is asked in the conversation behind this page; another one's row says that it was asked.
+    private func ask(_ r: PhoneRoutine, _ what: String, _ model: RoutinesModel) { Task { if await model.ask(r, what), model.bot.id == bot.id { onChat() } } }
     private func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }
     private func state(_ value: String) -> String {
         switch value {
@@ -145,6 +191,11 @@ struct BotRoutines: View {
 struct RoutineEditor: View {
     @Bindable var model: RoutineEditModel
     let bot: Bot
+    /// What is done with the routine as it stands; the sheet closes for it.
+    enum Now { case run, pause, resume, remove }
+    var onNow: ((Now) -> Void)?
+    static let goes = "It doesn’t run any more. What its runs did stays."
+    @State private var asking = false
     let onDone: () -> Void
 
     var body: some View {
@@ -154,23 +205,24 @@ struct RoutineEditor: View {
                     if let why = model.why { note(why); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: "Opening the routine", compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader("Name") }
+                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? "New for \(bot.name)" : "Name") }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader("When") } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
                     } header: { FormHeader("What it does") }
                     modelSection
+                    if !model.isNew, let onNow { now(onNow); remove(onNow) }
                     if let why = model.why { note(why) }
                 }
             }
             .tint(Theme.accent)
-            .navigationTitle("Edit routine")
+            .navigationTitle(model.isNew ? "New routine" : "Edit routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).buttonStyle(BarButtonStyle()) }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await model.save() { onDone() } } }
+                    Button(model.isNew ? "Create" : "Save") { Task { if await model.save() { onDone() } } }
                         .buttonStyle(BarButtonStyle(main: true)).disabled(!model.canSave)
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -179,6 +231,25 @@ struct RoutineEditor: View {
         }
         .interactiveDismissDisabled(model.loaded != nil && !model.patch.isEmpty)
         .presentationDetents([.large])
+    }
+
+    /// Not while something changed isn't saved: it would be lost.
+    private func now(_ act: @escaping (Now) -> Void) -> some View {
+        Section {
+            if model.routine.state == "active" { Button { act(.run) } label: { step("Run now", .play) }.accessibilityIdentifier("routine-run") }
+            if model.routine.state == "paused" { Button { act(.resume) } label: { step("Resume", .play) }.accessibilityIdentifier("routine-resume") }
+            else { Button { act(.pause) } label: { step("Pause", .pause) }.accessibilityIdentifier("routine-pause") }
+        }
+        .disabled(!model.patch.isEmpty || model.saving)
+    }
+    private func remove(_ act: @escaping (Now) -> Void) -> some View {
+        Section {
+            Button("Remove", role: .destructive) { asking = true }.disabled(model.saving).accessibilityIdentifier("routine-remove")
+                .confirmationDialog("Remove “\(Sealed.visible(model.routine.name))”?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { act(.remove) } } message: { Text(Self.goes) }
+        }
+    }
+    private func step(_ words: String, _ icon: MossIcon) -> some View {
+        HStack(spacing: 12) { MossGlyph(icon, size: 20); Text(words) }.foregroundStyle(model.patch.isEmpty ? Color.primary : Theme.subtle)
     }
 
     private func note(_ words: String) -> some View {

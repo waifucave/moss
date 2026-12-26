@@ -75,7 +75,7 @@ struct BasicReplyView: View {
     let openFile: ((ChatReplyFile) -> Void)?
     /// The message it is in.
     var message: String? = nil
-    @Environment(\.openedSessions) private var opened
+    @Environment(\.repeatedSessions) private var repeated
     @Environment(\.botControls) private var bot
     @Environment(\.openURL) private var openURL
     private var accent: String? { CardPalette.customPin(bot?.bot.face?.color) ?? context.accent }
@@ -94,8 +94,8 @@ struct BasicReplyView: View {
                     }
                 }
             case .session(let all):
-                // One the conversation already shows as started stands there alone.
-                SessionBlocks(sessions: all.filter { (opened[$0.id] ?? message) == message }, open: context.openSession)
+                // One whose start is shown right here doesn't stand twice.
+                SessionBlocks(sessions: all.filter { s in !(message.map { repeated.contains(.init(message: $0, session: s.id)) } ?? false) }, open: context.openSession)
             case .photos(let rows):
                 BasicPhotos(rows: rows, files: files, openFile: openFile)
             case .map(let rows):
