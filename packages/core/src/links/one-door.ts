@@ -26,7 +26,7 @@ import type { KeptAct, KeptThere } from "../sessions/kept-there";
 const M = SESSIONS_METHODS, A = AGENTS_METHODS;
 type User = Extract<Caller, { kind: "user" }>;
 /** What the engine says of a start it makes for an agent, and whether a call was made in MOSS Code's window (`MethodContext`). */
-type With = Pick<MethodContext, "by" | "named" | "window">;
+type With = Pick<MethodContext, "by" | "named" | "window" | "pages">;
 type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked"> & Partial<Pick<KeptThere, "botAt">>;
 
 export interface OneDoorOptions {
@@ -229,11 +229,11 @@ export class OneDoor {
 
 const PHONES = ["ios", "android", "web"] as const;
 /** The call as it goes there: a phone's says which phone, for that environment's own record of it. */
-export const asked = (method: string, params: unknown, caller: User, { by, named, window }: With = {}): KeptAct => {
+export const asked = (method: string, params: unknown, caller: User, { by, named, window, pages }: With = {}): KeptAct => {
   const client = PHONES.find((c) => c === caller.client);
   return {
     method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}),
     ...(isPhoneCaller(caller) && client !== undefined && caller.device !== undefined ? { by: { device: caller.device, client } } : {}),
-    ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }), ...(window === undefined ? {} : { window }),
+    ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }), ...(window === undefined ? {} : { window }), ...(pages === undefined ? {} : { pages }),
   };
 };

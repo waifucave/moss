@@ -54,6 +54,9 @@ export interface MethodContext {
   sent?: SentFrom;
   /** It was made in a window of MOSS Code, here or on the environment that carried it (`mcp-apps/window-words.ts`). */
   window?: true;
+  /** The window or phone it was made in, or was carried from, can show a tool's page (MCP Apps): MOSS's own window, MOSS Code's, or a phone that says
+   *  so (`mcp-pages`). A server is told only of the person's own turn from one (`WindowWords`). */
+  pages?: true;
   /** A message of the person's own: the environment that carried it here took it from them itself, never from a bot, a session or a plugin. Read from
    *  the one door alone (`KeptAct.person`), never from a connection here. */
   person?: true;

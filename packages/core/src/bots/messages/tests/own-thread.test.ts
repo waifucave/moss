@@ -6,6 +6,7 @@ import { REACTION_SETTLES_MS } from "../../../sessions/durable-host";
 import { removeTemps } from "../../tests/fixtures";
 import { NO_HOOKS } from "../../../runtime-sdk/turn-loop/hooks";
 import { NEW_WAY } from "../lines";
+import { McpAppsService } from "../../../mcp-apps/service";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
 afterAll(removeTemps);
@@ -42,6 +43,23 @@ describe("a bot's own thread", () => {
     expect(JSON.stringify(t.live)).not.toContain("short yes");
     // The turn's end carries what was sent, for a notification.
     expect(t.side.host.history(LUNA).findLast((r) => r.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn", text: "Yes!\n\nWhat is it?" } });
+    await t.close();
+  });
+
+  test("a page attaches to the message that names it, for whoever can't open it, and a call it doesn't name is refused", async () => {
+    const mcpApps = new McpAppsService({ version: "0", deliver: async () => {} });
+    const t = await talk({ deps: { mcpApps } });
+    mcpApps.bind(LUNA, "call-1", { pluginId: "acme", server: "acme-charts", tool: "plot", resourceUri: "ui://acme/chart", input: {}, result: { content: [] }, listTools: async () => [], readResource: async () => [], callTool: async () => ({ content: [] }), approve: async () => ({ allowed: false, message: "no" }) });
+    await t.tell("show me");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const bad = await t.model.call("MessagePerson", { text: "Here's the chart", page: "call-9" });
+    expect(bad.isError).toBe(true);
+    const sent = await t.model.call("MessagePerson", { text: "Here's the chart", page: "call-1" });
+    expect(sent.isError).toBe(false);
+    t.model.ends();
+    await t.turnOver(1);
+    const m = t.page().find((e) => e.type === "assistant_message" && e.page !== undefined);
+    expect(m).toMatchObject({ text: "Here's the chart", page: { callId: "call-1", from: "acme-charts" } });
     await t.close();
   });
 

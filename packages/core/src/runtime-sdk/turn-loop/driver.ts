@@ -66,6 +66,7 @@ import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
 import type { UiResourceContent } from "../../mcp-apps/resource";
+import { windowWords } from "../../mcp-apps/window-words";
 import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
@@ -90,7 +91,7 @@ import { withBackgroundStart } from "../../plugin-host/background";
 import { copyWords, inARun, NO_CHAT_HERE, NOT_IN_A_RUN, type CopiedChat } from "./copied-chat";
 import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
-import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
+import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
 import { MESSAGE_TOOL, messageTools, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
@@ -1064,6 +1065,9 @@ export class BotSessionDriver implements SessionDriver {
   #origin: TurnOrigin | undefined;
   /** The input that started the turn. */
   #started: TurnInput | undefined;
+  /** The turn's own input came from a window or phone that can show a tool's page, and nothing else has joined it since: a plugin's server is
+   *  told so, live, at each of this turn's calls (`mcp-apps/window-words.ts`, `route`'s `pages`). In doubt it isn't said. */
+  #showsPages = false;
   /** What the runtime was given that is no input of the host's (its own task notification, a core tool's note) and that a
    *  reopen or an interrupt kept from the model: it leads the next turn. The host's own inputs are never carried: one
    *  not taken goes back to the host's line (`InputBook`). */
@@ -2568,6 +2572,8 @@ export class BotSessionDriver implements SessionDriver {
         ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
+        // A bot's own conversation alone: a background child's calls are its parent's, asked for on its behalf and never a page's own.
+        ...(background ? {} : { pages: () => this.#showsPages }),
       });
       // Only a parent call has a start function. Child calls go through the same
       // routed server with the original runner and cannot delegate again.
@@ -2792,7 +2798,7 @@ export class BotSessionDriver implements SessionDriver {
         const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri;
         if (resourceUri === undefined) return;
         const site: AppSite = {
-          pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result,
+          pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
           listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
           readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
           ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
@@ -2928,6 +2934,7 @@ export class BotSessionDriver implements SessionDriver {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
       messages, session,
+      page: (callId) => this.#d.mcpApps?.serverOf(session, callId),
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
@@ -3490,6 +3497,7 @@ export class BotSessionDriver implements SessionDriver {
     count("bot turn started");
     this.#origin = ctl.origin;
     this.#started = input;
+    this.#showsPages = windowWords.from(input);
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
@@ -3554,6 +3562,8 @@ export class BotSessionDriver implements SessionDriver {
       ...(silent.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools not read again", text: toolsNotAnsweredNote(silent) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
+      // What a page of this conversation told the bot since it was last told, once each (MCP Apps, `mcp-apps/`).
+      ...(this.#d.mcpApps?.takeContext(this.#ctx.sessionId) ?? []).map(formatPageContext),
       ...(kept === undefined ? [] : [kept.text]),
     ];
     const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
@@ -3674,6 +3684,8 @@ export class BotSessionDriver implements SessionDriver {
     if (t.interrupted || inc === undefined || t.inc !== inc || inc.queue.closed) return;
     t.owed += 1;
     t.unfolded.push(p);
+    // Whatever joins may not be the person's window or phone, or may not be known to be: no longer told that a page can be shown.
+    this.#showsPages = false;
     this.#push(inc, p.text);
   }
 

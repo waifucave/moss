@@ -599,7 +599,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     // (One carried here from another environment is checked as that: its device's signature, and which environment brought it.)
     [M.sessionSend.name]: async (raw, ctx) => {
-      if (ctx.window === true) { const said = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId; if (typeof said === "string") windowWords.heard(said); }
+      if (ctx.window === true || ctx.pages === true) { const said = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId; if (typeof said === "string") windowWords.heard(said); }
       if (ctx.from === undefined) return send(raw, ctx);
       if (deps.sentThere === undefined) throw new ContractError("refused", "This environment takes no message from another one yet. Try again in a moment.");
       return deps.sentThere(raw, ctx);

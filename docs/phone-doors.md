@@ -154,6 +154,12 @@ at every call):
   rename moves the link itself, never what it leads to), and the delete is done there. If the rename cannot be done (the folder is gone, or
   the spool is on another volume) nothing is deleted. The same holds in the bot's scratch folder and on the placing's error path.
 
+## A page a connector's tool draws (MCP Apps)
+
+- `mcpApp.open` and `mcpApp.request` (the owner, 2026-12-26): a phone shows the same isolated page a desktop window shows, of a coding
+  session's tool or, since then, of a bot's message. Same bridge, same press rule, same card before a page's own tool runs; nothing the
+  page writes touches the phone's storage, and it is dropped with the screen that shows it.
+
 ## The one settings list (G1)
 
 A paired phone reads and changes the entries of the Settings pages through three calls: `settings.list` (every environment's entries, a

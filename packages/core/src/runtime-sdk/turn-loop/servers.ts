@@ -185,6 +185,8 @@ export function routedMcpServer(o: {
   /** The session's approval level now, read at each call: a plugin server is told it in the call's `_meta`
    *  (`moss/level`). Left out or undefined: the call carries none. */
   level?: () => Level | undefined;
+  /** Whether who asked, this turn, can be shown a tool's page (`mcp-apps/window-words.ts`): the server is told, live, at each call. */
+  pages?: () => boolean;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** An attached session's say on where each call runs (`McpCallContext.at`), asked at each call: a computer by name, or the
@@ -229,6 +231,7 @@ export function routedMcpServer(o: {
           ...(place === undefined ? {} : { at: place.at }),
           // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
           inlineImages: true,
+          ...(o.pages?.() === true ? { pages: true } : {}),
         });
         const ended = o.pause === undefined || !actsOnScreen(server) ? { result: await run(extra?.signal) } : await endedByPause(o.pause.gate, extra?.signal, run, () => o.pause!.lifted(extra?.signal));
         if ("paused" in ended) {

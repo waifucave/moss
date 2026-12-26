@@ -112,6 +112,12 @@ export class McpAppsService {
     return { resourceUri: site.resourceUri };
   }
 
+  /** The connector whose page a call of this session's was drawn from, for the person to know whose it is (a message's `page`, its `from`):
+   *  undefined where nothing is bound under it (it isn't this session's, or it is no such call). */
+  serverOf(sessionId: string, callId: string): string | undefined {
+    return this.#sessions.get(sessionId)?.get(callId)?.site.server;
+  }
+
   /** The session ended: its pages' calls stop. */
   detach(sessionId: string): void {
     for (const b of this.#sessions.get(sessionId)?.values() ?? []) b.bridge?.close();

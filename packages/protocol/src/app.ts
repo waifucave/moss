@@ -284,14 +284,14 @@ export type McpAppReply = z.infer<typeof McpAppReply>;
 
 export const APP_METHODS = {
   mcpAppOpen: defineMethod({
-    name: "mcpApp.open", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.open", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.strictObject({ session: SessionId, callId: utf16(128, 1) }),
     result: McpAppOpen,
     doc: "The page an MCP tool's result names (its `ui://` resource, read from its own server), with the content policy its declared domains allow, for the window's isolated view.",
   }),
   mcpAppRequest: defineMethod({
-    name: "mcpApp.request", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.request", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.programs,
     params: z.strictObject({
       session: SessionId, callId: utf16(128, 1), message: z.unknown(),

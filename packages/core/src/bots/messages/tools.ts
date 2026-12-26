@@ -23,8 +23,8 @@ export const TALKING_NAMES: Readonly<Record<string, string>> = {
 
 /** A bot's conversation with its person, as the host keeps it. */
 export interface PersonMessages {
-  /** `replyTo`: as `replyIdOf` gives it. */
-  say(session: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
+  /** `replyTo`: as `replyIdOf` gives it. `page`: a connector's page (MCP Apps) attached to it, by the call it was drawn for and the connector's own name. */
+  say(session: string, m: { text: string; replyTo?: string; page?: { callId: string; from: string } }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
   /** What was shown of a message that isn't sent after all goes. */
   unsaid(session: string): void;
   change(session: string, message: string, text: string | null): Promise<BotMessage>;
@@ -42,6 +42,8 @@ export interface PersonMessages {
 export interface MessageToolsDeps {
   messages: PersonMessages;
   session: string;
+  /** The connector whose page a call of this conversation's was drawn from; undefined where nothing is (`McpAppsService.serverOf`). */
+  page?(callId: string): string | undefined;
   /** Which message one answers: the one named, else the person's when they wrote it in a thread of replies. */
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
@@ -105,6 +107,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },
+        page: { type: "string", description: "A tool call's id (this turn's or an earlier one's), when a tool you called drew the person a page there: attaches it to this message, in place of words alone. Say in text what it is for whoever can't open it." },
         ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
       },
       additionalProperties: false,
@@ -117,14 +120,18 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const files = [...new Set([...(listed as string[]), ...given.files].map((f) => f.trim()).filter((f) => f !== ""))];
       const title = said(i["files_title"])?.slice(0, 500) ?? given.title;
       const asked = said(i["reply_to"]), replyTo = d.answers(asked);
+      const pageId = said(i["page"]);
+      const from = pageId === undefined ? undefined : d.page?.(pageId);
+      if (pageId !== undefined && from === undefined) return wrong(`page is a tool call's id that drew the person a page there: ${pageId} isn't one of yours (it may be gone, or belong to another conversation).`);
+      const page = from === undefined ? undefined : { callId: pageId!, from };
       const text = given.text.trim() === "" ? "" : await d.out(given.text).catch(() => given.text);
-      if (text.trim() === "" && files.length === 0) return wrong("Not sent: a message needs text or files.");
+      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs text, files, or a page.");
       const before = messages.latest(session);
       await d.ready();
       const lines: string[] = [];
       let id: string | undefined, noSuch = asked !== undefined && asked.toLowerCase() !== BESIDE && replyTo === undefined;
-      if (text.trim() !== "") {
-        const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }) });
+      if (text.trim() !== "" || page !== undefined) {
+        const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }), ...(page === undefined ? {} : { page }) });
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);
         id = r.message.id;
         noSuch ||= r.noSuch === true;
