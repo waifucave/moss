@@ -515,7 +515,10 @@ describe("the person's keys across his environments", () => {
     await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
     await studio.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
     await Bun.sleep(50);
-    expect(readdirSync(studio.home, { recursive: true }).map(String).sort()).toEqual(["sync", join("sync", "keys.json")]);
+    // (The state file is written beside its place and moved there: on a busy computer that can still be under way.)
+    const files = (): string[] => readdirSync(studio.home, { recursive: true }).map(String).sort();
+    await waitFor(() => files().includes(join("sync", "keys.json")) && !files().some((f) => f.startsWith(join("sync", "keys.json.tmp-"))));
+    expect(files()).toEqual(["sync", join("sync", "keys.json")]);
     await w.link("Studio", "Laptop");
     await waitFor(() => w.get("Laptop").inner.items.has("openai:default"));
   });
