@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 
 /// One file of what a bot remembers.
@@ -54,6 +55,30 @@ extension SampleData {
         }
         return BotScreenNow(picture: data.base64EncodedString(), title: "Coast Railway: trains on Friday", address: "example.org/timetable")
     }()
+    /// Four seconds over a drawn picture, made when they are asked for.
+    static func film() async throws -> Data {
+        guard let image = Data(base64Encoded: picture(0.52)).flatMap(UIImage.init(data:)) else { return Data() }
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent("sample-\(UUID().uuidString).mp4"), size = image.size
+        defer { try? FileManager.default.removeItem(at: to) }
+        let wide = Int(size.width) / 2 * 2, high = Int(size.height) / 2 * 2, writer = try AVAssetWriter(outputURL: to, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: wide, AVVideoHeightKey: high])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: wide, kCVPixelBufferHeightKey as String: high])
+        writer.add(input); writer.startWriting(); writer.startSession(atSourceTime: .zero)
+        for i in 0..<96 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            var made: CVPixelBuffer?
+            guard let pool = frames.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let buffer = made, let picture = image.cgImage else { continue }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let by = 1 + 0.35 * CGFloat(i) / 96, area = CGRect(x: -CGFloat(wide) * (by - 1) / 2, y: -CGFloat(high) * (by - 1) / 2, width: CGFloat(wide) * by, height: CGFloat(high) * by)
+            CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: wide, height: high, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.draw(picture, in: area)
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 24))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return try Data(contentsOf: to)
+    }
     /// More files, so that every bot sent some.
     static func more(for bot: String) -> [ChatMessage] {
         func doc(_ n: Int, _ name: String, _ size: Int64) -> ChatReplyFile { ChatReplyFile(n: n, name: name, picture: false, state: "ok", size: size) }
@@ -69,6 +94,7 @@ extension SampleData {
                                 ChatMessage(id: "s_juniper#7", role: .bot, text: "Yes, that one: https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too", at: ago(840))]
         case "tansy": return [said(41, "Dinners for the week, and what to buy for them.", 8, [doc(0, "Week of dinners.md", 2_400), doc(1, "Shopping list.txt", 900)]),
                               said(42, "The market on Saturday, as a short film.", 14, [shot(0, "Market.jpg", 0.02), doc(1, "Market walk.mp4", 18_600_000)]),
+                              ChatMessage(id: "s_tansy#8", role: .bot, text: "The harbour this morning, as a short film.", at: ago(600), files: [ChatReplyFile(n: 0, name: "Harbour.mp4", picture: false, state: "ok", size: 2_100_000, preview: picture(0.52))]),
                               ChatMessage(id: "s_tansy#3", role: .bot, text: "The first page of the album.", at: ago(30_000), files: [ChatReplyFile(n: 0, name: "Album page.png", picture: true, state: "ok", size: 540_000, preview: picture(0.96))])]
         case "wren": return [said(41, "Everything from the old site, in case we need it.", 13, [doc(0, "Old site.zip", 42_000_000)]),
                              said(42, "The colours of the new one.", 17, [doc(0, "Theme colours.json", 1_800)]),

@@ -71,6 +71,8 @@ struct BasicReplyView: View {
 
     let part: BasicPart
     let context: ReplyInterfaceContext
+    /// The message it stands in, by its row.
+    let message: String
     let files: [ChatReplyFile]
     let openFile: ((ChatReplyFile) -> Void)?
     @Environment(\.botControls) private var bot
@@ -93,7 +95,7 @@ struct BasicReplyView: View {
             case .session(let all):
                 SessionBlocks(sessions: all, open: context.openSession)
             case .photos(let rows):
-                BasicPhotos(rows: rows, files: files, openFile: openFile)
+                BasicPhotos(rows: rows, message: message, files: files, openFile: openFile)
             case .map(let rows):
                 BasicPlaces(rows: rows, accent: accent)
             }
@@ -105,7 +107,7 @@ struct BasicReplyView: View {
 /// row runs on past the conversation's column, so a card is only cut where the page ends.
 private struct BasicPhotos: View {
     typealias Row = BasicPart.Item
-    let rows: [Row], files: [ChatReplyFile], openFile: ((ChatReplyFile) -> Void)?
+    let rows: [Row], message: String, files: [ChatReplyFile], openFile: ((ChatReplyFile) -> Void)?
     private static let high: CGFloat = 214, gap: CGFloat = 8
 
     private func picture(_ row: Row) -> (file: ChatReplyFile, image: UIImage)? {
@@ -150,6 +152,7 @@ private struct BasicPhotos: View {
             .clipShape(.rect(cornerRadius: ChatRhythm.radius, style: .continuous))
             .cardRim(ChatRhythm.radius)
             .contentShape(.rect(cornerRadius: ChatRhythm.radius))
+            .zoomSource(ZoomedFile.place(shown?.file.n ?? -1, in: message), radius: ChatRhythm.radius)
         }
         .buttonStyle(.plain).disabled(shown == nil)
         .accessibilityLabel([row.title ?? shown?.file.name ?? "Photo", row.caption].compactMap { $0 }.joined(separator: ", "))

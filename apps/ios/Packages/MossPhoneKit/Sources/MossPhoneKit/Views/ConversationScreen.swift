@@ -27,6 +27,8 @@ public struct ConversationScreen: View {
     @State private var watching: TabWatchModel?
     /// A fetched reply file, shown in the share sheet (Save / Share).
     @State private var shareFile: ShareFile?
+    /// The picture or film that is open over the conversation.
+    @State private var zoom = FileZoom()
     private struct Linked: Identifiable {
         let id: String
         let model: ConversationModel
@@ -182,6 +184,11 @@ public struct ConversationScreen: View {
                                          seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day,
                                          open: chatQuestion.flatMap { q in block.rows.contains { $0.question?.callId == q.callId } ? q : nil }, answering: { AnyView(answering($0)) }) { f, m in
+                            // A picture or a film grows out of its place in the message.
+                            if let kind = ZoomedFile.kind(f) {
+                                zoom.shown = ZoomedFile(id: ZoomedFile.place(f.n, in: m.rowID), name: f.name, film: kind == .film, preview: f.still) { await model.fetchReplyFile(f, in: m) }
+                                return
+                            }
                             // Beside the conversation where there is a strip for it.
                             if docked, let show = botControls?.showFile { show(f, m); return }
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
@@ -453,6 +460,7 @@ public struct ConversationScreen: View {
             }
         }
         .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
+        .zoomsFiles(zoom)
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
         .overlay(alignment: .top) { if FrameTimes.shared.enabled { FrameTimesReport() } }
@@ -759,7 +767,7 @@ struct MessageRow: View, Equatable {
                     Group {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile).holds()
+                    case .part(let part): BasicReplyView(part: part, context: context, message: message.rowID, files: message.files, openFile: onOpenReplyFile).holds()
                     }
                     }
                     .environment(\.heldPiece, HeldPiece(key: ChatRoom.piece(message.rowID, i), words: pieces[i].said))
@@ -1030,8 +1038,7 @@ struct ReplyFilesRow: View {
     let message: ChatMessage
     var onOpen: ((ChatReplyFile) -> Void)? = nil
     private func image(_ f: ChatReplyFile) -> UIImage? {
-        guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
-        return UIImage(data: d)
+        ZoomedFile.kind(f) == nil ? nil : f.still
     }
     var body: some View {
         VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
@@ -1043,12 +1050,14 @@ struct ReplyFilesRow: View {
                 if let img = image(f) {
                     Button { onOpen?(f) } label: {
                         Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(BubbleRim.shape).bubbleRim()
+                            .overlay { if ZoomedFile.kind(f) == .film { PlaySign() } }
+                            .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                     }
                     .disabled(tooLarge)
-                    .accessibilityLabel(tooLarge ? "Picture: \(f.name), too large for this device" : "Picture: \(f.name)")
+                    .accessibilityLabel("\(ZoomedFile.kind(f) == .film ? "Film" : "Picture"): \(f.name)\(tooLarge ? ", too large for this device" : "")")
                 } else {
                     // Its greys are its own: the system would pale it once more.
-                    Button { onOpen?(f) } label: { FileBlock(name: f.name, tooLarge: tooLarge) }
+                    Button { onOpen?(f) } label: { FileBlock(name: f.name, tooLarge: tooLarge).zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius) }
                         .buttonStyle(UndimmedButtonStyle()).disabled(tooLarge)
                         .holds().environment(\.heldPiece, HeldPiece(key: "\(message.rowID)/file\(f.n)", words: f.name))
                 }

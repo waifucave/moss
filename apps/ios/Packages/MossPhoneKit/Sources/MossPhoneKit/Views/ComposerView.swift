@@ -87,6 +87,7 @@ struct ComposerView: View {
     @State private var showFiles = false
     /// The attached picture or file that is shown whole.
     @State private var shown: URL?
+    @Environment(\.fileZoom) private var zoom
     /// MOSS Code's controls: the effort slider over the screen, and the two sheets (and the confirmation mock, by picture only).
     @State private var sliderOpen = false
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
@@ -213,8 +214,8 @@ struct ComposerView: View {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
         }
         .quickLookPreview($shown)
-        .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil)
-        .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil))
+        .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil)
+        .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil))
         .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 
@@ -224,7 +225,7 @@ struct ComposerView: View {
         let resting: CGFloat = 46
         return ZStack(alignment: .top) {
             if let asking, let cards {
-                PermissionBox(card: asking, cards: cards, accent: accent, covered: showPhotos || showFiles || showCamera || shown != nil)
+                PermissionBox(card: asking, cards: cards, accent: accent, covered: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil)
                     .id(asking.id).transition(.opacity)
             } else { fieldBody.transition(.opacity) }
         }
@@ -701,7 +702,7 @@ struct ComposerView: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(model.staged) { image in
-                    attached("picture", image.path, remove: { model.unstage(image) }) {
+                    attached("picture", image.path, still: UIImage(data: image.thumbnail), remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { Image(uiImage: ui).resizable().scaledToFill() }
                     }
                 }
@@ -727,11 +728,17 @@ struct ComposerView: View {
     private var attachmentMotion: Animation? { reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.22) }
 
     /// A square each, a picture or a file's sign, with the cross that takes it out. A press shows it, in the system's own preview.
-    private func attached<Content: View>(_ name: String, _ path: String, remove: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
-        Button { shown = model.copy(of: path) } label: {
+    private func attached<Content: View>(_ name: String, _ path: String, still: UIImage? = nil, remove: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+        Button {
+            let film = ZoomedFile.kind(name) == .film
+            // A picture or a film grows out of its square; any other file opens in the system's preview.
+            if let zoom, film || still != nil { zoom.shown = ZoomedFile(id: path, name: name, film: film, preview: still) { model.copy(of: path) } }
+            else { shown = model.copy(of: path) }
+        } label: {
             content()
                 .frame(width: 56, height: 56).background(Theme.cardGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
                 .contentShape(Self.attachmentShape)
+                .zoomSource(path, radius: Self.attachmentRadius)
         }
             .buttonStyle(.plain).accessibilityLabel("Show \(name)")
             .overlay(alignment: .topTrailing) {

@@ -1007,6 +1007,7 @@ public actor FakeEngineClient: EngineClient {
     public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
         try await maybeFail()
         replyFileRequests.append((session, seq, n))
+        if session == "s_tansy", (seq == 8 && n == 0) || (seq == 42 && n == 1) { return try await SampleData.film() }
         return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
     }
     public private(set) var botsCreated: [(name: String, model: String?)] = []

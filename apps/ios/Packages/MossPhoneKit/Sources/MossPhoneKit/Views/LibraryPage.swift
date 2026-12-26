@@ -39,6 +39,7 @@ struct LibraryPage: View {
     @State private var words = ""
     @State private var kind: Kind?
     @State private var shown: URL?
+    @State private var zoom = FileZoom()
     @State private var fetching: String?
     @State private var lost = false
     @FocusState private var typing: Bool
@@ -81,6 +82,7 @@ struct LibraryPage: View {
         .background(strip ? Color.clear : Color.cardsPage)
         .safeAreaBar(edge: .bottom, spacing: 0) { if strip { bar.padding(.trailing, 8).padding(.bottom, 16) } else { PhoneBar { bar.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } } }
         .quickLookPreview($shown)
+        .zoomsFiles(zoom)
         .alert("Couldn’t open it", isPresented: $lost) { Button("OK") {} } message: { Text("It may have been moved, or your computer can’t be reached.") }
         .task { await read() }
     }
@@ -100,7 +102,8 @@ struct LibraryPage: View {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay { Preview(item: item.file, sign: strip ? 28 : 34) }
                     .overlay { if fetching == item.id { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.25)) } }
-                    .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
+                    .overlay { if item.file.preview != nil, ZoomedFile.kind(item.file) == .film { PlaySign(side: 36) } }
+                    .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
                 Text(verbatim: FileSign.short(item.file.name)).font(.footnote).foregroundStyle(Color.primary).lineLimit(1)
                 Text(verbatim: item.bot.name).font(.caption).foregroundStyle(Theme.subtle).lineLimit(1)
             }
@@ -118,7 +121,7 @@ struct LibraryPage: View {
                 Button { open(item) } label: {
                     HStack(spacing: strip ? 10 : 12) {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item.file, sign: 22) }
-                            .clipShape(.rect(cornerRadius: 11, style: .continuous))
+                            .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: FileSign.short(item.file.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 1)
                             Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
@@ -157,6 +160,12 @@ struct LibraryPage: View {
 
     private func open(_ item: Item) {
         typing = false
+        if let kind = ZoomedFile.kind(item.file) {
+            zoom.shown = ZoomedFile(id: item.id, name: item.file.name, film: kind == .film, preview: item.file.still) {
+                await ConversationModel.fetch(item.file, in: item.message, session: item.bot.mainSession, client: client)
+            }
+            return
+        }
         if let onFile { return onFile(BotSideStrip.File(file: item.file, message: item.message, bot: item.bot)) }
         guard fetching == nil else { return }
         fetching = item.id
