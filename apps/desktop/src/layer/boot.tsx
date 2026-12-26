@@ -41,7 +41,9 @@ async function boot(): Promise<void> {
     return fail("This part couldn't start. Its plugin may need an update.", err, info);
   }
   const modules = (mod.modules as Record<string, ClientModule> | undefined) ?? { [info.pluginId]: mod as ClientModule };
-  configureLayer({ bridge, modules, ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
+  const localizeBundle = info.pluginId.startsWith("moss/") && typeof mod.localizeBundle === "function" ? mod.localizeBundle as typeof setWindowStrings : undefined;
+  localizeBundle?.(info.strings ?? EMPTY_STRINGS);
+  configureLayer({ bridge, modules, ...(localizeBundle ? { localizeBundle } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
   createRoot(document.getElementById("moss-root")!).render(<LayerRoot info={info} />);
 }
 

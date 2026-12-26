@@ -1,24 +1,25 @@
+import { kitText } from "../kit-text";
 // The names MOSS Code writes in narrow places: a level's short word, and a model by its name where its listing isn't known.
 
 /** An approval level's name, and the short one for a row with little room. */
 export const LEVEL_WORDS: Readonly<Record<string, { label: string; short: string }>> = {
   /** No level of its own on the wire: a session at read-only that plans (`SessionView.planning`). */
-  plan: { label: "Plan", short: "Plan" },
-  "read-only": { label: "Read only", short: "Read only" },
-  ask: { label: "Ask before every action", short: "Ask always" },
-  "ask-risky": { label: "Ask before risky actions", short: "Ask if risky" },
-  "accept-edits": { label: "Ask before risky actions, edits allowed", short: "Edits allowed" },
-  automatic: { label: "Fully automatic", short: "Automatic" },
+  plan: { get label() { return kitText("moss.kit.level_words.plan.label"); }, get short() { return kitText("moss.kit.level_words.plan.short"); } },
+  "read-only": { get label() { return kitText("moss.kit.level_words.read-only.label"); }, get short() { return kitText("moss.kit.level_words.read-only.short"); } },
+  ask: { get label() { return kitText("moss.kit.level_words.ask.label"); }, get short() { return kitText("moss.kit.level_words.ask.short"); } },
+  "ask-risky": { get label() { return kitText("moss.kit.level_words.ask-risky.label"); }, get short() { return kitText("moss.kit.level_words.ask-risky.short"); } },
+  "accept-edits": { get label() { return kitText("moss.kit.level_words.accept-edits.label"); }, get short() { return kitText("moss.kit.level_words.accept-edits.short"); } },
+  automatic: { get label() { return kitText("moss.kit.level_words.automatic.label"); }, get short() { return kitText("moss.kit.level_words.automatic.short"); } },
 };
 
 /** A chat's words for the same levels: its commands and the changes in its folder never ask, so what a level decides there is its tools
  *  outside that folder (connectors, plugins, the computer). "Edits allowed" is nothing of its own in a chat. */
 export const CHAT_LEVEL_WORDS: typeof LEVEL_WORDS = {
-  "read-only": { label: "Read only", short: "Read only" },
-  ask: { label: "Ask before every tool", short: "Ask for tools" },
-  "ask-risky": { label: "Ask when needed", short: "Ask when needed" },
-  "accept-edits": { label: "Ask when needed", short: "Ask when needed" },
-  automatic: { label: "Fully automatic", short: "Automatic" },
+  "read-only": { get label() { return kitText("moss.kit.chat_level_words.read-only.label"); }, get short() { return kitText("moss.kit.chat_level_words.read-only.short"); } },
+  ask: { get label() { return kitText("moss.kit.chat_level_words.ask.label"); }, get short() { return kitText("moss.kit.chat_level_words.ask.short"); } },
+  "ask-risky": { get label() { return kitText("moss.kit.chat_level_words.ask-risky.label"); }, get short() { return kitText("moss.kit.chat_level_words.ask-risky.short"); } },
+  "accept-edits": { get label() { return kitText("moss.kit.chat_level_words.accept-edits.label"); }, get short() { return kitText("moss.kit.chat_level_words.accept-edits.short"); } },
+  automatic: { get label() { return kitText("moss.kit.chat_level_words.automatic.label"); }, get short() { return kitText("moss.kit.chat_level_words.automatic.short"); } },
 };
 
 /** `anthropic/claude-opus-5-5` as `Claude Opus 5.5`, `openai/gpt-6-mini` as `GPT-6 Mini`: a model's name read off its id, for one no list names. */

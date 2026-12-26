@@ -34,7 +34,7 @@ import { FaceCanvas, faceCss, makeBot } from "./faces";
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
-export { WEEKDAYS, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
+export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
 export { iconArt } from "./icons/art";
@@ -111,7 +111,7 @@ function rt(): Runtime {
 }
 
 /** Sets the layer up (the app's layer boot calls it once, before rendering). Not for plugins. */
-export function configureLayer(input: { bridge: LayerBridge; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
+export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (table: StringTable) => void; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
   const r: Runtime = {
     bridge: input.bridge,
     // A map is kept as given (a test layer adds the modules of the layers it sets up later).
@@ -130,7 +130,10 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
   };
   runtime = r;
   input.bridge.onMessage((m) => {
-    if (m.type === "strings") setWindowStrings(m.strings);
+    if (m.type === "strings") {
+      setWindowStrings(m.strings);
+      input.localizeBundle?.(m.strings);
+    }
     if (m.type === "callback") {
       const fn = r.callbacks.get(m.child)?.get(m.id);
       if (fn !== undefined) {

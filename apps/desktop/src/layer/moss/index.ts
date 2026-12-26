@@ -54,3 +54,7 @@ export const modules: Record<MossChildId, Record<string, unknown>> = {
   "moss/vrm": vrm,
   "moss/live2d": live2d,
 };
+
+// Pure UI kit helpers compiled into this bundle have their own copy of the
+// formatter. The boot keeps it on the same table as the shared React API.
+export { setWindowStrings as localizeBundle } from "@waifucave/moss-plugin-sdk/ui/bridge";
