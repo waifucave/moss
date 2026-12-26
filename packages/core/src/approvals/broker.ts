@@ -514,10 +514,10 @@ export class MossApprovalBroker implements ApprovalBroker {
     try { this.#store?.save(stored); } catch { this.#log("[approvals] saving a rule failed; it holds until the daemon restarts"); }
   }
 
-  async #decide(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+  #decide(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
     if (req.session === undefined || this.#unasked?.(req.session) !== true) return this.#decideAt(req);
     const level = req.level ?? strictestLevel(req.computers.map((c) => this.#levels(c))) ?? DEFAULT_LEVEL;
-    return await this.#decideAt(level === "automatic" ? { ...req, level: "ask-risky" } : req) ?? { allowed: false, by: "unasked" };
+    return this.#decideAt(level === "automatic" ? { ...req, level: "ask-risky" } : req).then((d) => d ?? { allowed: false, by: "unasked" });
   }
 
   async #decideAt(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {

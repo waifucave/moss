@@ -541,6 +541,11 @@ describe("a bot's looks", () => {
     // The person writes while it works: the turn is theirs.
     await w.tells(id, "what are you doing?");
     expect(un()).toBe(false);
+    await w.answers(id, "Tidying.");
+    // A word from a bot whose conversation another environment keeps: nothing says it was nobody's wish.
+    await w.b.host.deliver(main, { from: "bot", bot: "luna", session: "b_elsewhere", text: "Look at this." });
+    await w.settle();
+    expect(un()).toBe(false);
     await w.b.shutdown();
   });
 
