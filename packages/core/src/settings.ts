@@ -664,6 +664,8 @@ export const Settings = z.object({
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
   botAgents: z.object({ perBot: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
+  /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
+  whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
   /** The model MOSS runs itself (`local-model/service.ts`): on unless the person turned it off, on this computer. Live. */
   localModel: z.object({
     enabled: z.boolean().optional(),
@@ -973,6 +975,7 @@ export const SYNCED_SETTINGS_KEYS = [
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "localModel",
   "phoneAlerts",
+  "whileLocked",
   "schemaVersion",
   "permissions",
   "mcpServers",
@@ -1568,6 +1571,7 @@ export function agentsPerBotFrom(s: Settings | null | undefined): number {
 }
 /** Whether MOSS may run its own local model on this computer. The ONE reader; default on. */
 export const localModelFilesFrom = (s: Settings | null | undefined): ModelFilesChoice | undefined => s?.localModel?.files;
+export const appsWhileLockedFrom = (s: Settings | null | undefined): boolean => s?.whileLocked?.apps !== false;
 export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
 /** What a turn does with no internet, and a routine with no choice of its own. The ONE reader of each. */
 export const whenOfflineFrom = (s: Settings | null | undefined): WhenOffline => s?.localModel?.whenOffline ?? "ask";

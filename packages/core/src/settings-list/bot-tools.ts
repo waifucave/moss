@@ -450,7 +450,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

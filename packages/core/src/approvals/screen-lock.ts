@@ -5,6 +5,8 @@
 // * What was opened for an agent is locked again when the last one that used it is done: its turn is over, or it never came back to it.
 // * Where the screen can't be opened for them (Windows, Linux, no MOSS Screen, a routine's own run, an environment that is older) the act is refused in one
 //   plain line, as is every act after a "Not now" until the agent's next turn is over.
+// * What macOS itself allows behind its lock goes on where the person leaves that switch on: an app they allowed is looked at (its window's picture, its
+//   menus), a menu item pressed, an app opened. OpenSky marks those questions (`locked`); every other act waits for the unlocking.
 // * While it is being opened no act goes through and no picture of the screen is sent to anybody (`blind`).
 //
 // A conversation of another environment shows its card and hears of it where it is (`AccessThere`, app-access-link.ts).
@@ -15,15 +17,18 @@ import { AGENT_WAIT_MS, type AccessAsker } from "./app-access";
 import { newAsk, unlockRequest, type UnlockCards, type UnlockNote, type UnlockQuestion } from "./unlock-card";
 
 const STILL = "Files, commands and MOSS's built-in browser still work.";
+/** What goes on behind the lock, where it does (`ScreenLockOptions.behind`). */
+const BEHIND = "Until then you can still look at an app you may use (its window's picture and its menus), press an item in its menus and open an app; nothing inside a window can be read, clicked or typed in, so don't try again.";
+const stillOf = (behind: boolean): string => (behind ? `${BEHIND} ${STILL}` : STILL);
 /** What the act is refused with where nobody can be asked. `told`: the conversation hears later that the screen is unlocked. */
-export const lockedLine = (computer: string, told: boolean): string =>
-  `${computer} is locked, and only the person can unlock it. Nothing was done, and none of its apps can be used until then: don't try again, and never ask for their password. ${STILL} ${
+export const lockedLine = (computer: string, told: boolean, behind = false): string =>
+  `${computer} is locked, and only the person can unlock it. Nothing was done${behind ? "" : ", and none of its apps can be used until then: don't try again"}, and never ask for their password. ${stillOf(behind)} ${
     told ? "Tell the person in one line that you wait for them to unlock it, then do something else or end the turn: a message tells you when it is unlocked." : "Tell the person in one line what you couldn't do."}`;
 /** The card shows, and there is no answer yet. */
-export const askedLine = (computer: string): string =>
-  `${computer} is locked. The person has a card that asks them to unlock it and hasn't answered yet. Nothing was done: go on with what you can do without its screen, or end the turn, and never ask for their password. ${STILL} A message tells you once it is unlocked, or that they didn't want to.`;
+export const askedLine = (computer: string, behind = false): string =>
+  `${computer} is locked. The person has a card that asks them to unlock it and hasn't answered yet. Nothing was done: go on with what you can do without its screen, or end the turn, and never ask for their password. ${stillOf(behind)} A message tells you once it is unlocked, or that they didn't want to.`;
 export const unlockedLine = (computer: string): string => `${computer} is unlocked. Look at it again and go on where you were.`;
-export const declinedLine = (computer: string): string => `The person didn't unlock ${computer}. Go on without its screen, or tell them what you can't do. ${STILL}`;
+export const declinedLine = (computer: string, behind = false): string => `The person didn't unlock ${computer}. Go on without its screen, or tell them what you can't do. ${stillOf(behind)}`;
 
 /** Whether a call's code names the screen itself: OpenSky looks at what is in front there before it asks about it, so the display is woken before the call. */
 export const namesScreen = (code: unknown): boolean => typeof code === "string" && /\bcua\s*\??\.\s*screen\b/.test(code);
@@ -37,6 +42,8 @@ export interface ScreenLockOptions {
   tell(session: string, text: string): void;
   /** The conversation waits for the person to unlock this environment, or no longer. */
   waits(session: string, computer: string | undefined): void;
+  /** Whether what works behind the lock goes on here: the person's switch, and an OpenSky that can. */
+  behind?(): boolean;
   /** What opens the screen here; left out where nothing can. */
   opener?: ScreenOpener;
   cards?: UnlockCards;
@@ -82,29 +89,32 @@ export class ScreenLock {
 
   constructor(o: ScreenLockOptions) { this.#o = o; }
 
-  /** The display is on for this act and the screen open when it resolves; else the line it is refused with. `about`: the app's id. The person's own browser
-   *  through its extension needs no display. */
-  async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS): Promise<string | undefined> {
+  /** The display is on for this act and the screen open when it resolves; else the line it is refused with. `works`: OpenSky says that it works behind the
+   *  lock, so it only needs the display, which is woken for each such act and not held on. `held`:
+   *  the call it belongs to took the lock as it was when it began, so once the person has unlocked it meanwhile it has to look anew. `about`: the app's id. The person's own browser through its extension needs no display. */
+  async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS, works = false, held = false): Promise<string | undefined> {
     const until = performance.now() + waitMs;
     if (about === APP_ACCESS_OWN_BROWSER) return undefined;
     await this.#opening;
     await this.#locking;
+    const behind = this.#o.behind?.() === true;
     if (await this.#o.display.need(who.session) !== "locked") { this.#uses(who); return undefined; }
     // Locked again meanwhile, by the person or by macOS.
     this.#letGo();
+    if (works && behind) return undefined;
     const on = this.#o.computer();
-    if (this.#declined.has(who.session)) return declinedLine(on);
+    if (this.#declined.has(who.session)) return declinedLine(on, behind);
     const heard = who.quiet !== true && (who.there === undefined || who.there.lock !== undefined);
-    if (!heard) return lockedLine(on, false);
+    if (!heard) return lockedLine(on, false, behind);
     const w = this.#wait(who);
-    if (w.cardId === undefined && w.ask === undefined && !(await this.#ask(w))) return lockedLine(on, true);
+    if (w.cardId === undefined && w.ask === undefined && !(await this.#ask(w))) return lockedLine(on, true, behind);
     // (An environment whose MOSS restarted has its card back.)
     else if (w.question !== undefined && who.there !== undefined) await who.there.unlock?.(w.question).catch(() => {});
     // Answered, or unlocked, while the card was being shown.
-    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on) : this.ready(about, who, until - performance.now());
-    if (!who.waits) { w.tell = true; return askedLine(on); }
+    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
+    if (!who.waits) { w.tell = true; return askedLine(on, behind); }
     const word = await this.#answer(w, Math.max(0, until - performance.now()));
-    return word === undefined ? askedLine(on) : word === "declined" ? declinedLine(on) : this.ready(about, who, until - performance.now());
+    return word === undefined ? askedLine(on, behind) : word === "declined" ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
   }
 
   /** Whether the display is on and the screen open, for a call that was let through already: nobody is asked, and nothing waits. */

@@ -182,8 +182,8 @@ interface ChannelAsks {
  *  (the interface's answer carries no words, so the sentence goes into the call's result: `withRefusals`). */
 export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string } | { /** Yes, with what the server asked to know. */ accept: Record<string, unknown> };
 
-/** The server's own words for a refusal, which name the person and their settings. */
-const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+/** The server's own words for a refusal, which name the person and their settings, or behind a locked screen nobody. */
+const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\.|The host did not allow this action while the Mac is locked\. Nothing was done\./g;
 
 /** The server's words for an act that would have gone to one of MOSS's own windows, by its name. */
 const OWN_WINDOW = /"moss[^"\n]*" is off limits: only the person works there\. Nothing was done\./gi;
@@ -594,7 +594,7 @@ interface Listed {
   /** What its files of now last answered, its plugin not running: asked once it runs, and before a call to one of its tools. */
   kept?: true;
   /** It said that it asks the person itself, app by app (`asksPerApp`). */
-  asks?: { modules: boolean };
+  asks?: { modules: boolean; locked?: true };
 }
 
 /** A server that runs on the computers that tick it (local): a `stdio` one always, a `host` one marked `perComputer`
@@ -2019,9 +2019,14 @@ export class PluginMcp {
     return this.#wordOf(key) ?? (l.kept === true ? l.asks : undefined);
   }
 
-  #wordOf(key: string): { modules: boolean } | undefined {
+  #wordOf(key: string): { modules: boolean; locked?: true } | undefined {
     const said = this.#clients.get(key)?.client.confirmed;
-    return said === undefined ? undefined : { modules: said.modules !== false };
+    return said === undefined ? undefined : { modules: said.modules !== false, ...(said.locked === true ? { locked: true } : {}) };
+  }
+
+  /** Whether a server that asks app by app says which of its acts work while the screen is locked (`locked` in a question). */
+  worksWhileLocked(): boolean {
+    return [...this.#listed].some(([key, l]) => l.bundled && l.stopped === undefined && (this.#wordOf(key) ?? (l.kept === true ? l.asks : undefined))?.locked === true);
   }
 
   /** Whether an attached session's call of that tool runs on the environment it is attached to (`BotMcpTool.followsAttach`). */

@@ -68,6 +68,15 @@ describe("the apps in the settings list", () => {
     expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
   });
 
+  test("seeing apps while this Mac is locked is one switch there, on until turned off; where it doesn't work there is none", async () => {
+    let on = true;
+    const w = world([], { more: { whileLocked: () => on, setWhileLocked: async (v) => { on = v; } } });
+    expect((await w.shown()).map((e) => [e.id, e.title, e.kind, e.value, e.belongs])).toEqual([["opensky:locked", "See apps while this Mac is locked", "toggle", true, "computer"]]);
+    await w.list.set(w.app, { computer: "Studio", id: "opensky:locked", value: false });
+    expect([on, (await w.shown())[0]!.value]).toEqual([false, false]);
+    expect(await world([], { more: { whileLocked: () => undefined, setWhileLocked: async () => {} } }).shown()).toEqual([]);
+  });
+
   test("a row's own line stands behind its question mark", async () => {
     const [mouse, browser] = await world([{ ...rows()[0]!, help: "Not in this session." }, rows()[1]!]).shown();
     expect([mouse!.help, browser!.help]).toEqual(["Not in this session.", undefined]);
@@ -141,6 +150,19 @@ test("MOSS asked in a chat to connect the person's browser asks them on a card f
   expect(own.on).toBe(true);
   expect((await set.run({ id: "opensky:connect", value: false })).isError).toBe(false);
   expect(asked.map((r) => (r.fields.title as { text: string }).text)).toEqual(["Connect this browser?", "Connect this browser?"]);
+});
+
+test("MOSS asked in a chat to turn seeing apps behind the lock on again asks them on a card first; turning it off doesn't", async () => {
+  let on = true;
+  const w = world([], { more: { whileLocked: () => on, setWhileLocked: async (v) => { on = v; } } });
+  const asked: ApprovalRequest[] = [];
+  const set = settingsTools({
+    list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return false; },
+  }).find((t) => t.name === "SettingsSet")!;
+  expect((await set.run({ id: "opensky:locked", value: false })).isError).toBe(false);
+  expect((await set.run({ id: "opensky:locked", value: true })).isError).toBe(true);
+  expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let apps be seen while this Mac is locked?"]]);
 });
 
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {

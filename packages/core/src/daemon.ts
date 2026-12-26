@@ -317,7 +317,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -4349,20 +4349,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const named = bot !== undefined && side?.bots.has(bot) === true ? plainText(side.bots.effective(bot).name) : undefined;
     return (named ?? agent ?? (side?.host.get(session)?.title?.trim() || (bot === undefined ? "the agent" : "the bot"))).slice(0, 200);
   };
+  /** macOS and the OpenSky here let an allowed app be looked at behind the lock. */
+  const seesWhileLocked = (): boolean => process.platform === "darwin" && pluginMcp?.worksWhileLocked() === true;
   const screenLock = new ScreenLock({
     display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener }), cards: unlockCards,
     key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
-    named: (who) => askerName(who.session, who.bot, who.agent), blind: (on) => daemonParts?.screen?.host.blind(on), log: (line) => console.error(line),
+    named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => daemonParts?.screen?.host.blind(on), log: (line) => console.error(line),
   });
   /** The display, then the lock; only an act that both let through makes room for itself (`acted`). One the lock refuses ends the screen's use from before it,
    *  so no window stays small for it. */
-  const readyFor = async (about: string, who: AccessAsker, waitMs?: number): Promise<string | undefined> => {
-    const refused = await screenLock.ready(about, who, waitMs);
+  const readyFor = async (about: string, who: AccessAsker, waitMs?: number, works?: boolean, held?: boolean): Promise<string | undefined> => {
+    const refused = await screenLock.ready(about, who, waitMs, works, held);
     if (refused !== undefined) screenUse.ended(who.session);
     return refused;
   };
   const appAccess = new AppAccess({
-    ready: (q, who, waitMs) => readyFor(q.id, who, waitMs),
+    ready: (q, who, waitMs) => readyFor(q.id, who, waitMs, q.kind === "app" && q.locked === true, seesWhileLocked()),
     acted: (q, who) => {
       const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
       const side = daemonParts?.bots, view = side?.host.get(id);
@@ -4493,6 +4495,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
     ...(screenOpener === undefined ? {} : { unlockKept: () => unlockNoted.kept, forgetUnlock: () => screenOpener.forget() }),
+    whileLocked: () => (seesWhileLocked() ? appsWhileLockedFrom(settings) : undefined),
+    setWhileLocked: async (on) => { writeSettings((s) => ({ ...s, whileLocked: { ...s.whileLocked, apps: on } })); },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
     home: mossHome, carry: (...of) => daemonParts?.there?.carry(...of),
     node: () => daemonParts?.node,

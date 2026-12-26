@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppAccess, type AccessAsker, type AccessQuestion, type AccessRow } from "../../src/approvals/app-access";
-import { lockedLine, namesScreen, ScreenLock, unlockedLine } from "../../src/approvals/screen-lock";
+import { declinedLine, lockedLine, namesScreen, ScreenLock, unlockedLine } from "../../src/approvals/screen-lock";
 import { displayProcess, startDisplayHelper } from "../../src/screen/binary";
 import { DisplayKeeper, type DisplayHelperSays, type DisplayOptions } from "../../src/screen/display";
 
@@ -124,12 +124,12 @@ describe("the display while it is needed", () => {
 
 describe("a locked screen", () => {
   const question = (id = "com.apple.TextEdit"): AccessQuestion => ({ version: 1, kind: "app", id, name: "TextEdit", action: "click", session: "s_a" });
-  function access(screen: FakeScreen): { access: AppAccess; acted: string[]; told: [string, string][]; waits: (string | undefined)[]; lock: ScreenLock; d: DisplayKeeper } {
+  function access(screen: FakeScreen, behind?: () => boolean): { access: AppAccess; acted: string[]; told: [string, string][]; waits: (string | undefined)[]; lock: ScreenLock; d: DisplayKeeper } {
     const rows: AccessRow[] = [{ id: "com.apple.TextEdit", kind: "app", name: "TextEdit", answer: "always", at: 1 }, { id: "browser-extension", kind: "app", name: "Chrome", answer: "always", at: 1 }, { id: "com.apple.Mail", kind: "app", name: "Mail", answer: "refuse", at: 1 }];
     const acted: string[] = [], told: [string, string][] = [], waits: (string | undefined)[] = [];
     const { d } = keeper(screen, { unlocked: (s, really) => lock.unlocked(s, really) });
-    const lock = new ScreenLock({ display: d, computer: () => "Studio", tell: (s, t) => told.push([s, t]), waits: (_s, c) => waits.push(c) });
-    return { d, lock, acted, told, waits, access: new AppAccess({ store: { load: () => rows, save: () => undefined }, broker: () => undefined, computer: () => "Studio", now: () => 1, ready: (q, who) => lock.ready(q.id, who), acted: (q) => { acted.push(q.id); } }) };
+    const lock = new ScreenLock({ display: d, computer: () => "Studio", tell: (s, t) => told.push([s, t]), waits: (_s, c) => waits.push(c), ...(behind === undefined ? {} : { behind }) });
+    return { d, lock, acted, told, waits, access: new AppAccess({ store: { load: () => rows, save: () => undefined }, broker: () => undefined, computer: () => "Studio", now: () => 1, ready: (q, who, waitMs) => lock.ready(q.id, who, waitMs, q.kind === "app" && q.locked === true), acted: (q) => { acted.push(q.id); } }) };
   }
   const who: AccessAsker = { session: "s_a", waits: true };
 
@@ -177,6 +177,48 @@ describe("a locked screen", () => {
     t.lock.sessionEnded("s_a");
     await until(() => screen.running === 0, "the helper to end");
     expect(t.told).toEqual([]);
+  });
+
+  describe("what works behind the lock", () => {
+    /** An app looked at, as OpenSky asks for it while the screen is locked. */
+    const looks = (id?: string): AccessQuestion => ({ ...question(id), action: "get_app_state", locked: true });
+
+    test("an allowed app is looked at with the display woken for it; nothing waits, and no unlocking is asked for", async () => {
+      const screen = new FakeScreen(); screen.locked = true;
+      const t = access(screen, () => true);
+      expect(await t.access.ask(looks(), who)).toBe("accept");
+      expect([screen.on, t.acted, t.waits]).toEqual([true, ["com.apple.TextEdit"], []]);
+      await until(() => screen.running === 0, "the helper to end");
+    });
+
+    test("any other act is refused, and the line says what still works and what doesn't", async () => {
+      const screen = new FakeScreen(); screen.locked = true;
+      const t = access(screen, () => true);
+      const said = await t.access.ask(question(), who) as { refused: string };
+      expect(said).toEqual({ refused: lockedLine("Studio", true, true) });
+      expect(said.refused).toContain("you can still look at an app you may use");
+      expect(said.refused).toContain("nothing inside a window can be read, clicked or typed in, so don't try again");
+      expect(await t.access.ask(looks(), who)).toBe("accept");
+      expect(declinedLine("Studio", true)).toContain("press an item in its menus");
+    });
+
+    test("an app the person refused stays refused, one never asked about asks, and read-only only looks", async () => {
+      const screen = new FakeScreen(); screen.locked = true;
+      const t = access(screen, () => true);
+      expect([await t.access.ask(looks("com.apple.Mail"), who), await t.access.ask(looks("com.apple.Notes"), who), screen.starts]).toEqual(["decline", "cancel", 0]);
+      t.access.judged("s_a", "read-only");
+      expect([await t.access.ask({ ...looks(), action: "click" }, who), await t.access.ask(looks(), who)]).toEqual(["decline", "accept"]);
+    });
+
+    test("with the switch off, and for the mouse and keyboard, it is refused as before", async () => {
+      const screen = new FakeScreen(); screen.locked = true;
+      let on = false;
+      const t = access(screen, () => on);
+      expect(await t.access.ask(looks(), who)).toEqual({ refused: lockedLine("Studio", true) });
+      on = true;
+      expect(await t.access.ask(looks(), who)).toBe("accept");
+      expect(await t.access.ask({ ...looks("foreground"), kind: "foreground", app: { id: "com.apple.TextEdit", name: "TextEdit" } }, who)).toEqual({ refused: lockedLine("Studio", true, true) });
+    });
   });
 
   test("a call that names the screen itself is known by its code; a tab's screenshot is not one", () => {

@@ -67,6 +67,9 @@ export const AccessQuestion = z.object({
   app: AppRef.nullish(),
   /** The other ways to the same thing: the person's own browser as an app and through its extension. */
   also: z.array(z.string().min(1).max(512)).max(64).optional(),
+  /** The screen is locked, and this works all the same: an app's picture and menus, a menu item pressed, an app opened. It lifts the refusal for the lock
+   *  and nothing else: whether the app may be used, and at which level, is asked as ever. */
+  locked: z.boolean().optional().catch(undefined),
 });
 export type AccessQuestion = z.infer<typeof AccessQuestion>;
 
