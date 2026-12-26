@@ -342,6 +342,10 @@ struct ConversationRows: View, Equatable {
                 if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
                     CommandChoices(message: m, board: board)
                 }
+                if !m.changedCalls.isEmpty, let board, !board.features.isEmpty {
+                    Button("Changes in this turn", moss: .fileDiff) { board.showing = .edits(m.changedCalls) }
+                        .frame(minHeight: 44).buttonStyle(.plain)
+                }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }
         }

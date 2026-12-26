@@ -3,6 +3,50 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
+        var trail = SessionTrail()
+        var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }
+        trail.open("a"); trail.open("b"); trail.open("c")
+        rows[1].archived = true
+        let earlier = try XCTUnwrap(trail.destination(-1, among: rows))
+        XCTAssertEqual(earlier.id, "a")
+        trail.go(to: earlier.index); trail.open(earlier.id)
+        XCTAssertEqual(trail.destination(1, among: rows)?.id, "c")
+        trail.open("d")
+        XCTAssertNil(trail.destination(1, among: rows))
+    }
+
+    func testActivityRemembersACompletedTaskWithoutFetchingItsOutput() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let board = WorkBoard("c3", client)
+        await board.refresh()
+        XCTAssertNil(board.finished)
+        _ = try await client.stopTask("c3", task: "tests")
+        await board.refresh()
+        XCTAssertEqual(board.finished?.id, "tests")
+        let count = await client.outputReads
+        XCTAssertEqual(count, 0)
+        board.finished = nil
+        await board.refresh()
+        XCTAssertNil(board.finished)
+    }
+
+    func testTurnEditsStayWithAnAnswerAndRequestedFilesStayInTheSession() {
+        let first = ChatMessage(id: "c3#1", role: .user, text: "Check it.", at: 1)
+        var result = ChatMessage(id: "c3#2", role: .note, text: "", at: 2)
+        result.step = WorkStep(call: "write", name: nil, failed: false, edited: true)
+        let reply = ChatMessage(id: "c3#3", role: .agent, text: "Changed.", at: 3)
+        let next = ChatMessage(id: "c3#4", role: .user, text: "Next.", at: 4)
+        let rows = workRows([first, result, reply, next])
+        XCTAssertEqual(rows.map(\.changedCalls), [[], ["write"], []])
+        let request = SessionRequest(n: 1, what: "file", path: "home/Studio/shop/lib/index.ts", url: nil, tab: nil)
+        XCTAssertEqual(request.file(in: "home/Studio/shop")?.target.folder, "lib")
+        XCTAssertNil(request.file(in: "home/Studio/other"))
+        var row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        row.pulls = [.init(number: 7, repo: "team/shop", state: "open", checks: "passed")]
+        XCTAssertEqual(row.pullSummary, "PR #7 · Open · Checks passed")
+    }
+
     func testSessionFileSearchAndCreatingABlankFromLibrary() async throws {
         let client = FakeEngineClient(scenario: .work)
         let result = try await client.findFiles(session: "c3", query: "delay", mode: "content", cursor: nil)

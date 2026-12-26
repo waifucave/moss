@@ -358,6 +358,16 @@ pub struct SessionRow {
     pub repository: Option<String>,
     #[uniffi(default = None)]
     pub shows: Option<SessionPanelRequest>,
+    #[uniffi(default = None)]
+    pub pulls: Option<Vec<PhonePull>>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhonePull {
+    pub number: i64,
+    pub repo: String,
+    pub state: String,
+    pub checks: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -499,6 +509,10 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         root: value(v, "root", 4096),
         branch: text(v, "branch", 256),
         repository: text(v, "repository", 200),
+        pulls: get(v, "prs").and_then(Value::as_array).map(|rows| rows.iter().take(100).filter_map(|row| Some(PhonePull {
+            number: int(row, "number").filter(|n| *n > 0)?, repo: text(row, "repo", 200)?,
+            state: value(row, "state", 32)?, checks: value(row, "checks", 32),
+        })).collect()),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
@@ -1190,6 +1204,9 @@ pub struct ToolAction {
     /// What this call is, or what its result confirms. No command, prompt or result text travels with it.
     #[uniffi(default = None)]
     pub work: Option<WorkMark>,
+    /// Only the fact that the engine recorded edits. Their text stays behind session.turnChanges.
+    #[uniffi(default = false)]
+    pub edited: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -1243,7 +1260,8 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
     let work = work_mark(v, name.as_deref(), failed);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work })
+    let edited = kind == "tool_result" && !arr(v, "edits").is_empty();
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited })
 }
 
 /// One event of a session's log.

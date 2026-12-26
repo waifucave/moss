@@ -1905,6 +1905,10 @@ public actor CoreEngineClient: EngineClient {
             before = previous
         }
     }
+    public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
+        let c = try await link()
+        return try JSONDecoder().decode(TurnChanges.self, from: try await boxCall("session.turnChanges", ["id": id, "calls": calls], c))
+    }
     public func work(_ id: String) async throws -> SessionWork {
         try JSONDecoder().decode(SessionWork.self, from: try await boxCall("session.tasks", ["id": id], link()))
     }

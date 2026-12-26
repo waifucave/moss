@@ -1394,6 +1394,11 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     private(set) var outputReads = 0
+    public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let diff = try await changes(session: id)
+        return TurnChanges(edits: diff.files.map { .init(call: calls.first ?? "", path: $0.path, hunks: $0.hunks) }, dropped: false)
+    }
     public func work(_ id: String) async throws -> SessionWork {
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let rows = id == "c3" ? jobs : []

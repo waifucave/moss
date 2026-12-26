@@ -217,6 +217,7 @@ public struct ReplyLink: Hashable, Sendable {
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
+    var changedCalls: [String] = []
     public var step: WorkStep?
     public var proposal: WorkProposal?
     public var id: String
@@ -372,6 +373,8 @@ public struct InputQuestion: Codable, Hashable, Sendable {
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var repository: String?
+    public var pulls: [SessionPullLine]?
+    public var shows: SessionRequest?
     public var label: String?
     public var transcript: String?
     public var unread: Bool?

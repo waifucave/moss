@@ -4,10 +4,13 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
+        case edits([String]), file(FolderMatches.Hit)
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
+            case .edits: "edits"
+            case .file(let hit): "file-" + hit.id
             case .tasks: "tasks"
             case .controls: "controls"
             case .browser: "browser"
@@ -28,6 +31,9 @@ final class WorkBoard {
     weak var conversation: ConversationModel?
     var features: [String] = []
     var voiceReady = false
+    var suggestedPage: String?
+    var finished: SessionWork.Row?
+    private var runningIDs = Set<String>()
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
@@ -45,6 +51,12 @@ final class WorkBoard {
         let now = reading
         let reply = try? await client.work(id)
         guard !Task.isCancelled, reading == now else { return }
+        if let reply {
+            if let ended = reply.top.first(where: { runningIDs.contains($0.id) && !$0.running && ["done", "failed"].contains($0.state) }) {
+                finished = ended
+            }
+            runningIDs = Set(reply.top.filter(\.running).map(\.id))
+        }
         if reply != list { list = reply }
     }
     func readPins() async {
@@ -140,6 +152,13 @@ struct ShowsWork: ViewModifier {
                     if current.list != nil { try? await Task.sleep(for: .milliseconds(250)) }
                     if !Task.isCancelled { await current.refresh() }
                     if !Task.isCancelled { model.offersWork = current.list != nil }
+                }
+                .task(id: scene == .active && !model.reconnecting && here?.showing == nil && (here?.list?.running ?? 0) > 0 ? here?.id : nil) {
+                    guard let here, scene == .active, !model.reconnecting, here.showing == nil else { return }
+                    while (here.list?.running ?? 0) > 0 {
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        if !Task.isCancelled { await here.refresh() }
+                    }
                 }
                 .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
                     guard let here, scene == .active, !model.reconnecting else { return }
@@ -311,6 +330,10 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .edits(let calls): TurnChangesView(board: board, calls: calls)
+                case .file(let hit):
+                    SessionFolder(session: board.id, path: hit.target.folder, openOnLoad: hit.target.file)
+                        .navigationTitle(Sealed.visible(hit.target.file ?? hit.path))
                 case .controls: WorkSettings(board: board, controls: controls)
                 case .commands: CodeCommands(board: board)
                 case .memory: CodingInstructions(client: board.client)

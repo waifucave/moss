@@ -481,11 +481,24 @@ fn a_coding_row_carries_optional_work_and_window_choices() {
     row["manyAgents"] = json!({"call":"c", "running":2, "finished":4, "tokens":50});
     row["terminals"] = json!([{"id":"job", "title":"Test", "running":true, "line":{"seq":3, "at":4}}]);
     row["shows"] = json!({"what":"terminal", "n":10, "tab":"job"});
+    row["repository"] = json!("team/shop");
+    row["prs"] = json!([{"repo":"team/shop","number":42,"state":"open","checks":"running"}]);
     let now = engine::session_row(&row).unwrap();
     assert_eq!((now.label.as_deref(), now.transcript.as_deref(), now.unread, now.pins_at), (Some("Review"), Some("all"), true, Some(7)));
     assert_eq!(now.many_agents.unwrap().tokens, Some(50));
     assert_eq!(now.terminals.unwrap()[0].seq, Some(3));
     assert_eq!(now.shows.unwrap().tab.as_deref(), Some("job"));
+    assert_eq!(now.repository.as_deref(), Some("team/shop"));
+    assert_eq!(now.pulls.unwrap()[0].checks.as_deref(), Some("running"));
+}
+
+#[test]
+fn a_turn_link_uses_the_edit_marker_without_copying_file_data_into_the_row() {
+    let result = json!({"sessionId":"s1", "seq":2, "type":"tool_result","callId":"write","isError":false,
+                        "output":"not displayed", "edits":[{"path":"private-name","added":1,"removed":0}]});
+    let action = engine::session_item(&result).unwrap().action.unwrap();
+    assert!(action.edited);
+    assert!(!format!("{action:?}").contains("private-name"));
 }
 
 #[test]

@@ -58,7 +58,10 @@ struct SessionBrowser: View {
                 }
             }
         }
-        .task { await load() }.refreshable { await load() }
+        .task {
+            if let page = board.suggestedPage { address = page; board.suggestedPage = nil }
+            await load()
+        }.refreshable { await load() }
         .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $page, onDismiss: { Task { await load() } }) { tab in NavigationStack { TabWatchScreen(model: tab) } }
         .alert("Couldn’t open this page", isPresented: $failed) { Button("OK") {} }

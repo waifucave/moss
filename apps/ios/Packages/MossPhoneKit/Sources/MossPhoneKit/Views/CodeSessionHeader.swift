@@ -73,8 +73,11 @@ struct CodeSessionHeader: View {
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
         panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
         if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
+        var navigation = [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]
+        if let back = session.back { navigation.append(Entry(title: "Back", icon: .arrowLeft, act: back)) }
+        if let forward = session.forward { navigation.append(Entry(title: "Forward", icon: .arrowRight, act: forward)) }
         return [
-            .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
+            .init(id: 0, entries: navigation),
             .init(id: 1, title: name, entries: own),
             .init(id: 2, entries: panels),
         ]
@@ -138,6 +141,7 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        if let board { SessionActivity(row: row, board: board) { panel = .changes } }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
                 let count = "\(many.running) running · \(many.finished) finished"

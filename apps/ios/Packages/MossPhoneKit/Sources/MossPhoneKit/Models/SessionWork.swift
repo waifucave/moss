@@ -7,8 +7,10 @@ public struct WorkStep: Hashable, Sendable {
     public let name: String?
     public var failed: Bool?
     public var mark: Mark?
-    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil) {
+    public let edited: Bool
+    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil, edited: Bool = false) {
         self.call = call; self.name = name; self.failed = failed; self.mark = mark
+        self.edited = edited
     }
     var starts: Bool { mark == .starting }
     var looksAtPicture: Bool {
@@ -55,9 +57,17 @@ public struct WorkProposal: Hashable, Sendable {
 func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
     guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
+    var edits = [String](), turnStart = 0
+    func finishTurn() {
+        if !edits.isEmpty, rows.count > turnStart { rows[rows.count - 1].changedCalls = edits }
+        edits.removeAll(keepingCapacity: true)
+        turnStart = rows.count
+    }
     for m in messages {
+        if m.role == .user { finishTurn() }
         if let step = m.step {
             if step.name == nil {
+                if step.edited && !edits.contains(step.call) { edits.append(step.call) }
                 if let index = calls.removeValue(forKey: step.call) {
                     if rows[index].step?.starts == true { rows[index].step?.mark = step.mark ?? .starting }
                     rows[index].step?.failed = step.failed
@@ -79,6 +89,7 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
         }
         if style != "short" || m.thinking == nil { rows.append(m) }
     }
+    finishTurn()
     return rows
 }
 
@@ -147,6 +158,7 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges
     func nextMessages(_ id: String) async throws -> [String]
     func exportMessages(_ id: String) async throws -> [ChatMessage]
     func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures
@@ -172,6 +184,7 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges { throw SessionPanelUnavailable() }
     func nextMessages(_ id: String) async throws -> [String] { throw SessionPanelUnavailable() }
     func exportMessages(_ id: String) async throws -> [ChatMessage] { throw SessionPanelUnavailable() }
     func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures { throw SessionPanelUnavailable() }

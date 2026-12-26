@@ -164,6 +164,8 @@ enum Records {
         row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
         row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
         row.repository = r.repository
+        row.pulls = r.pulls?.map { SessionPullLine(number: $0.number, repo: $0.repo, state: $0.state, checks: $0.checks) }
+        row.shows = r.shows.map { SessionRequest(n: $0.n, what: $0.what, path: $0.path, url: $0.url, tab: $0.tab) }
         row.many = r.manyAgents.map { AgentGroup(running: $0.running, finished: $0.finished, tokens: $0.tokens) }
         row.terminals = r.terminals?.map { SessionTab(id: $0.id, title: $0.title, running: $0.running, away: $0.away) }
         return row
@@ -193,7 +195,7 @@ enum Records {
             case .unsent: mark = .unsent
             case nil: mark = nil
             }
-            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark)
+            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited)
             var row = ChatMessage(id: i.id, role: .note, text: "", at: i.at)
             row.step = step
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) }, row: row)
