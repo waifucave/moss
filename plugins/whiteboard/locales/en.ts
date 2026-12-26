@@ -1,0 +1,15 @@
+export const L = {
+  whiteboard: "Whiteboard", untitled: "Untitled whiteboard", open: "Open", save: "Save", saveAs: "Save as",
+  exportPng: "Export PNG", exportSvg: "Export SVG", undo: "Undo", redo: "Redo", saved: "Saved",
+  files: "Files are unavailable.", picker: "Choose a file in MOSS Code.", changed: "The file has changed. Open it again or save a copy.",
+  finish: "Save your changes before opening another file.", busy: "Saving", opening: "Opening", copy: "Save a copy",
+  choose: "Select", pan: "Pan", note: "Note", rect: "Rectangle", ellipse: "Ellipse", diamond: "Diamond", text: "Text",
+  frame: "Frame", image: "Picture", pen: "Draw", arrow: "Arrow", edit: "Edit text", group: "Group", ungroup: "Ungroup",
+  delete: "Delete", tools: "Drawing tools", selection: "Selection", fit: "Fit drawing", zoomIn: "Zoom in", zoomOut: "Zoom out",
+  start: "Choose two objects to connect.", end: "Choose the other object.", label: "Label", picture: "Choose a PNG or JPEG picture.",
+  help: "Shortcuts", hints: "Select a tool and click or drag. Enter places an object or edits a label. Shift selects more. Use arrows to move, space to pan and 0 to fit.",
+  align: { left: "Align left", center: "Align centers", right: "Align right", top: "Align top", middle: "Align middles", bottom: "Align bottom", grid: "Arrange in a grid" },
+  colors: { paper: "Paper", lemon: "Lemon", rose: "Rose", mint: "Mint", lilac: "Lilac", apricot: "Apricot" },
+  openIn: (title: string) => "Open in " + title,
+  extension: (ext: string) => "Choose a file ending in ." + ext,
+};

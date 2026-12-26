@@ -1,0 +1,27 @@
+{
+  "manifest": 1,
+  "id": "whiteboard",
+  "name": "Whiteboard",
+  "description": "Draw on a whiteboard and arrange notes, pictures and diagrams beside a session or directly in a file.",
+  "version": "1.0.0",
+  "engines": { "moss": "^1.0.0" },
+  "host": { "entry": "host/index.ts", "runtime": "bun" },
+  "client": { "entry": "client/index.tsx", "css": ["client/styles.css"] },
+  "capabilities": ["files", "shell.control"],
+  "contributes": {
+    "mcpServers": {
+      "whiteboard": {
+        "type": "host",
+        "tools": { "*": "on-demand" },
+        "instructions": "host/instructions.md",
+        "readOnly": ["WhiteboardRead"]
+      }
+    },
+    "ui": [
+      { "spot": "panel", "id": "whiteboard", "key": "whiteboard", "title": "Whiteboard", "icon": "assets/whiteboard.svg", "component": "WhiteboardPanel" },
+      { "spot": "file.open", "id": "open-whiteboard", "title": "Whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardOpen" },
+      { "spot": "file.edit", "id": "edit-whiteboard", "title": "Whiteboard", "extensions": ["whiteboard"], "makes": "whiteboard", "component": "WhiteboardEdit" },
+      { "spot": "file.view", "id": "view-whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardView" }
+    ]
+  }
+}

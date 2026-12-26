@@ -1,0 +1,191 @@
+// Files, the Library and a panel all edit the same document. Only the panel has a session channel.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { openChannel, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
+import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
+import { FileView, type ViewProps } from "../../../vendor/craft/view";
+import { QuietTop, type QuietItem } from "../../creative/client/quiet";
+import { heldBy, readFromPage, writeFromPage } from "../../creative/client/large";
+import { base, bytesOf, CHANNEL, decode, extension, why, type PageProps } from "../shared/files";
+import { L } from "../locales/en";
+
+export interface Props extends PageProps { edit?: EditProps }
+interface File { path: string; name: string; readOnly?: boolean; hash?: string }
+interface State<T> { value: T; saved: T; file?: File; past: T[]; future: T[]; version: number; fit: number }
+interface Format<T> {
+  ext: string; title: string; untitled: string; empty(): T; parse(v: unknown): T;
+}
+export function usePage<T>(format: Format<T>, props: Props) {
+  const api = usePluginApi();
+  const dark = useTokens().appearance === "dark";
+  const { ext, title, untitled, parse } = format;
+  const [state, set] = useState<State<T>>(() => {
+    const value = format.empty();
+    return { value, saved: value, past: [], future: [], version: 0, fit: 0 };
+  });
+  const latest = useRef(state);
+  const channel = useRef<Channel | undefined>(undefined);
+  const [note, say] = useState<{ text: string; error?: boolean }>();
+  const [busy, setBusy] = useState<string>();
+  const working = useRef(false);
+  const edit = useRef(props.edit);
+  edit.current = props.edit;
+  const place = useMemo(() => props.edit && new EditPlace(() => edit.current!, () => false), [props.edit?.id]);
+  useEffect(() => place?.given(props.edit?.place), [place, props.edit?.place]);
+  useEffect(() => () => place?.end(), [place]);
+  const dirty = state.value !== state.saved;
+  const name = state.file?.name ?? untitled;
+  useTabTitle(name);
+  useHoldAwake(dirty);
+  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty }); }, [dirty]);
+  const files = (): FilesApi => {
+    if (!api.files) throw new Error(L.files);
+    return api.files;
+  };
+  const publish = (next: State<T>) => {
+    latest.current = next;
+    set(next);
+  };
+  const commit = (value: T, fit = false) => {
+    const s = latest.current;
+    if (s.value === value) return;
+    publish({ ...s, past: [...s.past.slice(-79), s.value], future: [], value, version: s.version + 1, fit: s.fit + Number(fit) });
+    say(undefined);
+  };
+  const history = (redo: boolean) => {
+    const s = latest.current;
+    const take = redo ? s.future : s.past, other = redo ? s.past : s.future;
+    const value = take.at(-1);
+    if (!value) return;
+    publish({ ...s, value, version: s.version + 1, [redo ? "future" : "past"]: take.slice(0, -1), [redo ? "past" : "future"]: [...other, s.value] });
+    say(undefined);
+  };
+  const fail = (error: unknown) => say({ text: why(error), error: true });
+  const run = async (label: string, work: () => Promise<boolean>) => {
+    if (working.current) return false;
+    working.current = true;
+    setBusy(label); say(undefined);
+    try { return await work(); }
+    catch (e) { fail(e); return false; }
+    finally { working.current = false; setBusy(undefined); }
+  };
+  const open = (file?: File) => run(L.opening, async () => {
+    const s = latest.current;
+    if (s.value !== s.saved) throw new Error(L.finish);
+    const f = files();
+    if (!file) {
+      if (!f.pickOpen) throw new Error(L.picker);
+      const pick = await f.pickOpen({ filters: [{ name: title, extensions: [ext] }] });
+      if ("cancelled" in pick || !pick.grants[0]) return false;
+      const g = pick.grants[0];
+      file = { path: g.token, name: g.name, readOnly: g.access === "read" };
+    }
+    const bytes = await readFromPage(f, file.path);
+    const value = parse(decode(bytes));
+    const hash = await heldBy(bytes);
+    if (latest.current !== s) throw new Error(L.finish);
+    publish({ value, saved: value, past: [], future: [], file: { ...file, hash }, fit: s.fit + 1, version: s.version + 1 });
+    return true;
+  });
+  const save = (as = false) => run(L.busy, async () => {
+    const s = latest.current;
+    const f = files();
+    let file = s.file;
+    if (as || !file || file.readOnly) {
+      const picker = place && !file ? place.api(api).files : f;
+      if (!picker?.pickSave) throw new Error(L.picker);
+      const pick = await picker.pickSave({ suggestedName: file?.name ?? untitled + "." + ext, filters: [{ name: title, extensions: [ext] }] });
+      if ("cancelled" in pick || !pick.grants[0]) return false;
+      const g = pick.grants[0];
+      if (extension(g.name) !== ext) throw new Error(L.extension(ext));
+      file = { name: g.name, path: g.token };
+      if (place && !s.file && await f.stat(file.path)) throw new Error(L.changed);
+    } else if (file.hash !== undefined && await heldBy(await readFromPage(f, file.path)) !== file.hash) throw new Error(L.changed);
+    const bytes = bytesOf(s.value), hash = await heldBy(bytes);
+    await writeFromPage(f, file.path, bytes);
+    place?.saved();
+    publish({ ...latest.current, saved: s.value, file: { ...file, hash } });
+    say({ text: L.saved });
+    return latest.current.value === s.value;
+  });
+  useEffect(() => {
+    const path = props.edit?.path ?? props.edit?.place?.path;
+    if (path) void open({ path, name: base(path) });
+  }, [props.edit?.id]);
+  useEffect(() => {
+    const n = props.edit?.save;
+    if (n !== undefined) void save().then(ok => { const p = edit.current; p?.onState?.(p.id, { dirty: !ok, saved: n }); });
+  }, [props.edit?.save]);
+
+  const front = useRef(props.usedLast);
+  front.current = props.usedLast;
+  const tell = () => void channel.current?.send({ op: "front", front: front.current !== false }).catch(() => undefined);
+  useEffect(tell, [props.usedLast]);
+  useEffect(() => {
+    if (props.edit) return;
+    let ended = false, timer: ReturnType<typeof setTimeout>;
+    const connect = async () => {
+      try {
+        await api.host.call("hello", {});
+        if (ended) return;
+        const ch = await openChannel(api, CHANNEL, { session: props.session, documentId: props.documentId, kind: ext });
+        if (ended) { void ch.close(); return; }
+        channel.current = ch;
+        ch.on(async (msg, bytes, reply) => {
+          const m = msg as { op: string; path: string; version: number };
+          const s = latest.current;
+          if (m.op === "open") await open({ path: m.path, name: base(m.path) });
+          if (m.op === "read" && reply) await reply({ version: s.version }, bytesOf(s.value));
+          if (m.op === "edit" && bytes && reply) {
+            if (s.version !== m.version || working.current) return reply.fail(L.changed);
+            commit(parse(decode(bytes)), true);
+            await reply({ ok: true });
+          }
+        });
+        tell();
+        ch.onClose(() => { if (!ended) timer = setTimeout(connect, 2000); });
+      } catch (e) { if (!ended) fail(e); }
+    };
+    void connect();
+    return () => { ended = true; clearTimeout(timer); void channel.current?.close(); channel.current = undefined; };
+  }, [api, ext, props.session, props.documentId, !!props.edit]);
+
+  const top = (extra: QuietItem[] = []) => <QuietTop name={name} title={state.file?.path.startsWith("grant:") ? name : state.file?.path}
+    ready={!busy} dirty={dirty} busy={busy} note={note}
+    menu={[[...(!place ? [{ id: "open", label: L.open, run: () => open() }] : []),
+      { id: "save", label: L.save, keys: "⌘ S", run: () => save() },
+      ...(!place ? [{ id: "save-as", label: L.saveAs, run: () => save(true) }] : [])], extra]}
+    undo={{ id: "undo", label: L.undo, run: () => history(false) }}
+    redo={{ id: "redo", label: L.redo, run: () => history(true) }}
+    main={{ id: "save", label: L.save, run: () => save() }}
+    state={{ left: false, right: false, ink: dark ? "light" : "dark", redo: !!state.future.length }} />;
+  return { ...state, api, channel, top, name, files, dark, busy, commit, save, history, fail, say, run };
+}
+
+export function Open({ path, kind, title }: { path: string; kind: string; title: string }) {
+  const api = usePluginApi();
+  const [error, fail] = useState<string>();
+  const press = async () => {
+    try {
+      if (!api.shell?.openPanel) throw new Error(L.picker);
+      const documentId = crypto.randomUUID();
+      await Promise.all([api.shell.openPanel(kind, { documentId }), api.host.call("open", { documentId, path })]);
+    } catch (e) { fail(why(e)); }
+  };
+  return <><button type="button" className="work-open" onClick={press}>{L.openIn(title)}</button>{error && <p role="alert">{error}</p>}</>;
+}
+
+export function Preview({ props, children }: { props: ViewProps; children(value: unknown): ReactNode }) {
+  const [content, set] = useState<ReactNode>();
+  const view = useMemo(() => new FileView({
+    status: "ready", dirty: false, onChange: () => () => {},
+    async open(_, bytes) {
+      try { set(children(decode(bytes))); }
+      catch (e) { set(<p role="alert">{why(e)}</p>); }
+      return { opened: true };
+    },
+  }, () => {}), [props.id]);
+  useEffect(() => () => view.end(), [view]);
+  useEffect(() => view.give(props), [view, props]);
+  return <div className="work-preview">{content}</div>;
+}
