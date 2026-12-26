@@ -99,9 +99,13 @@ struct Holds<Content: View>: View {
                     }
                 }
         } else if let piece, let threadMessage {
-            // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat. By its name it is brought into sight.
+            // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat.
             content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, piece.own == nil && piece.theirs == nil ? 0 : 16)
-                .opacity(beside ? Self.pale : 1).id(ThreadOver.place(of: piece.name, in: threadMessage))
+                .opacity(beside ? Self.pale : 1)
+                // By this it is brought into sight, with the room over it that the page's soft edge takes.
+                .background(alignment: .top) {
+                    Color.clear.frame(height: 92).alignmentGuide(.top) { $0[.bottom] }.id(ThreadOver.place(of: piece.name, in: threadMessage)).accessibilityHidden(true)
+                }
         } else if let piece, piece.own != nil || piece.theirs != nil {
             content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16)
         } else { content }
