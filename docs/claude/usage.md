@@ -41,30 +41,7 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 
 ### Amazon Bedrock
 
-On 2026-12-26 all 18 Bedrock rows in the pinned provider catalog (0.0.156) lack `pricing`. Usage can show their token counts only. The SDK's `packages/provider-catalog/PROVENANCE.md` deliberately leaves reseller rows unpriced. A price for the same model bought directly from its maker would describe a different bill.
-
-The missing entries belong in the SDK's `packages/provider-catalog/overlay/pricing.json`. Each needs [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for the matching model, inference profile and region. Record standard input and output USD per million tokens, applicable cache rates and any context tiers in `value`, with `source: "official-doc"`, the table and scope in `sourceRef`, `confidence` and the date checked in `observedAt`. Where a single rate can't describe the available regions, keep the cost unknown until the catalog and the usage row can distinguish them.
-
-```text
-bedrock/amazon.nova-lite-v1:0
-bedrock/amazon.nova-micro-v1:0
-bedrock/amazon.nova-premier-v1:0
-bedrock/amazon.nova-pro-v1:0
-bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0
-bedrock/anthropic.claude-haiku-4-5
-bedrock/anthropic.claude-opus-4-6
-bedrock/anthropic.claude-opus-4-7
-bedrock/anthropic.claude-sonnet-4-5
-bedrock/anthropic.claude-sonnet-4-6
-bedrock/global.anthropic.claude-fable-5-2
-bedrock/global.anthropic.claude-haiku-5-5
-bedrock/global.anthropic.claude-opus-5-5
-bedrock/global.anthropic.claude-opus-5-6
-bedrock/global.anthropic.claude-sonnet-5-5
-bedrock/global.anthropic.claude-sonnet-5-6
-bedrock/openai.gpt-oss-120b-1:0
-bedrock/us.amazon.nova-2-lite-v1:0
-```
+The provider catalog has AWS's prices since agent runtime 0.0.157, but for Claude 3.5 Sonnet v2, which AWS's price list no longer names: Usage shows its tokens only. A row holds one rate. For Nova and gpt-oss-120b that is N. Virginia's, and most other regions cost more. A `us.` or `eu.` id of Claude is not in the catalog and shows no cost.
 
 ## Plan alarms
 
