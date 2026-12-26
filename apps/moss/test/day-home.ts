@@ -120,7 +120,10 @@ export function dayHome(app: string, electron: string, pictures: string) {
       const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
       const port = listener.port;
       listener.stop(true);
-      window = launch(electron, [app, "--mute-audio", "--moss-headless", "--use-mock-keychain", "--remote-debugging-port=" + port]);
+      // As in the acceptance jobs, Linux uses the runner's virtual display and software renderer.
+      const gl = process.platform === "linux" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : [];
+      if (process.platform === "linux") Object.assign(env, { CI: "true", MOSS_TEST_VISIBLE_ON_XVFB: "1" });
+      window = launch(electron, [app, ...gl, "--mute-audio", "--moss-headless", "--use-mock-keychain", "--remote-debugging-port=" + port]);
       cdp = await until("the app", 90_000, async () => {
         if (!alive(window!)) throw new Error("App exited " + window!.exitCode);
         return Cdp.connect(port).catch(() => undefined);

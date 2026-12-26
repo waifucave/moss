@@ -3,6 +3,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answersTo } from "../../../scripts/acceptance/fake-anthropic";
+import { FAKE_PUBLIC_SITE } from "../../../scripts/acceptance/fake-exa";
 import type { MossWindow } from "../../../scripts/acceptance/moss-step";
 import { dayHome, until } from "./day-home";
 
@@ -38,7 +39,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return true;
     } catch (e) {
       // Only our own wait descriptions, never a provider response, credential, card contents or a page dump.
-      const why = e instanceof Error && e.message.startsWith("Did not see ") ? e.message.split("\n")[0] : "action failed";
+      const why = e instanceof Error && /^(Did not see |[A-Za-z]+\.\w+: no answer$)/.test(e.message) ? e.message.split("\n")[0] : "action failed";
       console.error("Day " + n + " · happened FAIL · " + why);
       const id = await w.eval<string>("document.querySelector('[data-bot-row][aria-current=true]')?.dataset.botRow").catch(() => undefined);
       home.diagnose(id ? (await records().catch(() => [])).find(b => b.id === id) : undefined);
@@ -268,16 +269,23 @@ export async function realDay(app: string, electron: string, pictures: string) {
     });
     await row("Ask Fern to tell Brook about the train", "the other bot gets the handoff privately", async () => {
       await open("fern", "Fern");
+      const start = home.fake.requests.length;
       await send(call("SendMessage", { to: "brook", message: "Our private handoff is lavender" }));
-      await until("the message at Brook", 60_000, async () => (await events("brook")).find(e => e.type === "bot_message" && e.text?.includes("lavender")));
+      // The public conversation omits bot-to-bot inputs. Observe both ends at the provider:
+      // the sender's delivery receipt, then the recipient's own input with the sender named.
+      await until("the message at Brook", 60_000, () => {
+        const turns = home.fake.requests.slice(start);
+        const sent = turns.some(r => !r.toolResult?.isError && r.toolResult?.text.includes("Sent to Brook"));
+        return sent && turns.some(r => r.lastUserText.includes("from-bot") && r.lastUserText.includes("fern") && r.lastUserText.includes("lavender")) || undefined;
+      });
       await open("brook", "Brook");
       await said("ACCEPTANCE-FAIL-DAY");
-      if (await w.eval(contains(".messages", "lavender"))) throw new Error("Did not see the handoff kept private");
+      if ((await events("brook")).some(e => e.type === "bot_message" && e.text?.includes("lavender")) || await w.eval(contains(".messages", "lavender"))) throw new Error("Did not see the handoff kept private");
       return "Brook received the handoff, which was absent from the chat";
     });
     for (const [kind, name, trigger] of [
       ["schedule", "Morning train", { schedule: "every 6h" }],
-      ["page", "Timetable", { trigger: { type: "page", url: "https://example.com/timetable", every: "1h" } }],
+      ["page", "Timetable", { trigger: { type: "page", url: "https://" + FAKE_PUBLIC_SITE + "/article", every: "1h" } }],
       ["webhook", "Arrivals", { webhook: true }],
     ] as const) {
       await row("Ask for " + name, "a " + kind + " routine in the sidebar", async () => {
