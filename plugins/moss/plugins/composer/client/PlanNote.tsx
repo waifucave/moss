@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The card over the box when the plan of the session's agent runs out early (plan-note.ts): what it is, when the plan begins anew, a button to Usage,
 // and the cross that puts it away. In one row, or, beside a wide panel, in three lines with the button under the words.
 import { IconCross, IconGauge } from "./icons";
@@ -6,8 +7,8 @@ import type { ComposerPlanNote } from "./types";
 
 /** "at 11:00 PM" on the same day; the day with it otherwise. */
 export function resetsWhen(at: number, now: number): string {
-  const d = new Date(at), hour = d.toLocaleString("en-US", { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date(now).toDateString() ? `at ${hour}` : `${d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" })}, ${hour}`;
+  const d = new Date(at), hour = d.toLocaleString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date(now).toDateString() ? `at ${hour}` : `${d.toLocaleString(windowLanguage(), { weekday: "short", month: "short", day: "numeric" })}, ${hour}`;
 }
 
 export function PlanNote({ note, onOpen, onAway }: ComposerPlanNote) {
