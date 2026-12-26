@@ -18,7 +18,7 @@ export async function languageScenes(o: {
   ] as const) {
     await account();
     await o.press("language menu", "[data-menu-item=language]");
-    await o.press("language choice", `.cl-languages__option:has([lang="${lang}"])`);
+    await o.press("language choice", `.cl-languages__option[lang="${lang}"]`);
     await o.ready(`html[lang="${lang}"] .cl-settings__button`, change);
     await o.point(undefined);
     await o.shoot(`${lang}-appearance`, undefined, ["light"]);
