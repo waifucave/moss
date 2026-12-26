@@ -112,7 +112,8 @@
   flex: none;
   flex-direction: column;
   gap: 2px;
-  margin-top: 4px;
+  /* 20 to the first heading: 2 more than between two parts. */
+  margin: 4px 0 2px;
 }
 
 .cl-sidebar__row {
@@ -234,20 +235,27 @@
   }
 }
 
-/* The bots, or the projects, and the apps: the part that scrolls. */
+/* The actions, the projects and the apps: everything under the first row scrolls as one list, so a long one has the whole height. */
 .cl-sidebar__scroll {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 18px;
   min-height: 0;
-  margin: 20px calc(-1 * var(--moss-space-s)) 0;
+  margin: -1px calc(-1 * var(--moss-space-s)) 0;
   padding: 0 var(--moss-space-s) var(--moss-space-s);
+  /* The bar's line goes on over the list once some of it has gone under the first row. */
+  border-top: var(--moss-line-width) solid transparent;
   overflow-y: auto;
   /* More below: the list fades into the account row over its last --cl-fade, so a row half under it never shows a hard edge. On the
      list's own block scroll timeline: drawn while there is more to scroll to, gone at the end (and when nothing scrolls). */
-  animation: cl-sidebar-more linear both;
-  animation-timeline: scroll(self block);
+  animation: cl-sidebar-more linear both, cl-sidebar-under linear both;
+  animation-timeline: scroll(self block), scroll(self block);
+}
+
+@keyframes cl-sidebar-under {
+  0% { border-top-color: transparent; }
+  0.1%, 100% { border-top-color: var(--moss-color-hairline); }
 }
 
 @keyframes cl-sidebar-more {
@@ -724,7 +732,7 @@
   max-width: 100%;
 }
 
-.cl-sidebar__menu .cl-menu {
+.cl-sidebar__menu .cl-menu:not([data-third]) {
   width: 100%;
   max-height: min(480px, var(--cl-menu-room, 100vh - 53px));
 }

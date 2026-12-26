@@ -486,17 +486,16 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
 
-      <ul className="cl-sidebar__actions">
-        {action("new", <IconPlus />, props.side === "chat" ? S.untitledChat : S.newSession, props.onNew)}
-        {action("search", <IconSearch />, S.search, props.onSearch)}
-        {action("projects", <MossIcon name="project" size={18} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
-        {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
-        {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
-        {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage && props.side !== "chat" ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
-        {action("more", <IconMore />, S.more, props.onMore)}
-      </ul>
-
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
+        <ul className="cl-sidebar__actions">
+          {action("new", <IconPlus />, props.side === "chat" ? S.untitledChat : S.newSession, props.onNew)}
+          {action("search", <IconSearch />, S.search, props.onSearch)}
+          {action("projects", <MossIcon name="project" size={18} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
+          {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
+          {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
+          {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage && props.side !== "chat" ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
+          {action("more", <IconMore />, S.more, props.onMore)}
+        </ul>
         <section className="cl-sidebar__section" aria-label={props.chats !== undefined ? S.sideChat : S.projects}>
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
