@@ -175,7 +175,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     private fun info(o: JsonElement?): TurnInfo {
         val group = o["manyAgents"]
         return TurnInfo(o["transcript"].str() ?: "standard", o["turnTokens"].long(), group["running"].long(),
-            group["finished"].long(), group["tokens"].long(), o["label"].str()?.let(clean), o["unread"].bool() == true)
+            group["finished"].long(), group["tokens"].long(), o["label"].str()?.let(clean), o["unread"].bool() == true,
+            o["terminals"].arr().mapNotNull { t ->
+                TerminalTab(t["id"].str() ?: return@mapNotNull null, clean(t["title"].str().orEmpty()), t["running"].bool() == true, t["away"].bool() == true)
+            }, o["shows"]?.let { s -> PanelRequest(s["n"].long() ?: return@let null, s["what"].str() ?: return@let null,
+                s["tab"].str(), s["path"].str(), s["url"].str()) })
     }
     override suspend fun turnInfo(id: String) = info(call("session.get", p("id" to id))["session"])
     override suspend fun dismissQuestion(id: String, seq: Long) {
@@ -373,6 +377,43 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
         return UsagePage(amounts(o["rows"]), o["next"].str())
     }
+    override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
+    private fun terminalData(o: JsonElement?): TerminalText {
+        val data = o["data"].str().orEmpty().takeLast(128000)
+            .replace(Regex("\\u001b\\[[0-?]*[ -/]*[@-~]"), "").replace("\r\n", "\n").replace('\r', '\n')
+        return TerminalText(clean(data), o["exited"].obj() != null, o["exited"]["code"].long(), o["pipes"].bool() == true)
+    }
+    @Synchronized fun terminalEvent(o: JsonElement?) {
+        val tab = o["terminalId"].str() ?: return
+        val old = terminalText.value[tab] ?: TerminalText()
+        val got = terminalData(o)
+        val current = got.copy(data = (old.data + got.data).takeLast(128000), pipes = old.pipes || got.pipes)
+        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to current)).toMap()
+    }
+    override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int) =
+        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str())
+    override suspend fun joinTerminal(id: String, tab: String) {
+        val kept = terminalData(call("terminal.join", p("session" to id, "terminalId" to tab)))
+        synchronized(this) { terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to kept)).toMap() }
+    }
+    override suspend fun runLine(id: String, line: TerminalLine) = requireNotNull(call("terminal.runLine",
+        p("session" to id, "seq" to line.seq, "at" to line.at, "line" to line.text))["terminalId"].str())
+    override suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean) {
+        check(call("terminal.write", p("session" to id, "terminalId" to tab, "data" to text, "paste" to paste))["ok"].bool() == true)
+    }
+    override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {
+        check(call("terminal.resize", p("session" to id, "terminalId" to tab, "cols" to cols, "rows" to rows))["ok"].bool() == true)
+    }
+    override suspend fun closeTerminal(id: String, tab: String) {
+        check(call("terminal.close", p("session" to id, "terminalId" to tab))["ok"].bool() == true)
+        synchronized(this) { terminalText.value = terminalText.value - tab }
+    }
+    override suspend fun previews(id: String, callId: String, after: Long) =
+        call("session.toolPreview", p("id" to id, "call" to callId, "after" to after))["items"].arr().take(8).mapNotNull { image ->
+            val encoded = image["preview"].str()?.takeIf { it.length in 1..90000 } ?: return@mapNotNull null
+            val bytes = runCatching { java.util.Base64.getDecoder().decode(encoded) }.getOrNull() ?: return@mapNotNull null
+            PreviewImage(clean(image["name"].str().orEmpty()), bytes)
+        }
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))

@@ -29,7 +29,7 @@ data class DevServer(val title: String, val url: String, val inside: Boolean)
 data class DevServers(val servers: List<DevServer>, val notice: String?)
 
 enum class CodePage(val title: String) {
-    Usage("Usage"), Older("Older conversations"), Import("Import conversation"),
+    Terminal("Terminal"), Usage("Usage"), Older("Older conversations"), Import("Import conversation"),
     Projects("Projects"), MoveProject("Move to project"), Routines("Coding routines"), Memory("Instructions and memory"),
     Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
@@ -39,7 +39,8 @@ enum class CodePage(val title: String) {
 }
 
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
-    val agentTokens: Long? = null, val label: String? = null, val unread: Boolean = false)
+    val agentTokens: Long? = null, val label: String? = null, val unread: Boolean = false,
+    val tabs: List<TerminalTab> = emptyList(), val request: PanelRequest? = null)
 
 data class PullRequest(val number: Long, val title: String, val url: String, val status: String, val linked: Boolean)
 data class ChangeOverview(val repo: String?, val base: String?, val branch: String, val added: Long, val removed: Long,
@@ -69,7 +70,21 @@ data class PlanAmount(val title: String, val percent: Double, val reset: Long?, 
 data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
+data class TerminalTab(val id: String, val title: String, val running: Boolean, val away: Boolean)
+data class TerminalText(val data: String = "", val ended: Boolean = false, val exitCode: Long? = null, val pipes: Boolean = false)
+data class TerminalLine(val seq: Long, val at: Int, val text: String)
+data class PanelRequest(val at: Long, val what: String, val tab: String?, val path: String?, val url: String?)
+data class PreviewImage(val name: String, val bytes: ByteArray)
+
 interface CodeTools {
+    val terminalText: kotlinx.coroutines.flow.StateFlow<Map<String, TerminalText>>
+    suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int): String
+    suspend fun joinTerminal(id: String, tab: String)
+    suspend fun runLine(id: String, line: TerminalLine): String
+    suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean)
+    suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int)
+    suspend fun closeTerminal(id: String, tab: String)
+    suspend fun previews(id: String, callId: String, after: Long): List<PreviewImage>
     suspend fun search(query: String): HistoryHits
     suspend fun archived(query: String, cursor: String?): OlderPage
     suspend fun archivedMessages(id: String, cursor: String?): OlderPage

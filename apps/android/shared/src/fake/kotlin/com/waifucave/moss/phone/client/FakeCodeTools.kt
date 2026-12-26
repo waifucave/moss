@@ -3,6 +3,20 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
+    override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int): String {
+        val tab = java.util.UUID.randomUUID().toString()
+        terminalText.value += tab to TerminalText("$computer > ")
+        return tab
+    }
+    override suspend fun joinTerminal(id: String, tab: String) { terminalText.value += tab to TerminalText("Done", true, 0) }
+    override suspend fun runLine(id: String, line: TerminalLine) = "command"
+    override suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean) {
+        terminalText.value += tab to TerminalText(terminalText.value[tab]?.data.orEmpty() + text)
+    }
+    override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {}
+    override suspend fun closeTerminal(id: String, tab: String) { terminalText.value -= tab }
+    override suspend fun previews(id: String, callId: String, after: Long) = emptyList<PreviewImage>()
     override suspend fun search(query: String) = HistoryHits(listOf(HistoryHit("c1", null, "Review the garden plan", false))
         .filter { it.text.contains(query, true) }, false, false, emptyList())
     override suspend fun archived(query: String, cursor: String?) = OlderPage(listOf(OlderRow("older", "Garden plan", "Notes")).filter { it.title.contains(query, true) }, null)
@@ -54,7 +68,7 @@ class FakeCodeTools : CodeTools {
     var order: String = ""
     override suspend fun panelOrder() = order
     override suspend fun setPanelOrder(order: String) { this.order = order }
-    var readLibrary: suspend (String, String?) -> LibraryPage = { _, _ -> LibraryPage(emptyList()) }
+    var readLibrary: suspend (String, String?) -> LibraryPage = { _, _ -> LibraryPage(emptyList(), null) }
     override suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage {
         val page = readLibrary(query, cursor)
         val rows = page.items.filter { (session == null || it.source == session) && (computer == null || it.on == computer) }

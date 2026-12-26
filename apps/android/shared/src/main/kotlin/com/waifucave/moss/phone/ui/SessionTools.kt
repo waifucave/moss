@@ -89,6 +89,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                     if (model.draft.isEmpty()) model.draft = words else model.draft += "\n" + words
                     close()
                 }, ::close)
+            CodePage.Terminal -> if (model.terminalOffered) SessionTerminal(model, row, action) else CodeNote("The terminal isn’t available on this connection.")
             CodePage.Export -> ExportPanel(model.engine, row)
             CodePage.Turns -> {
                 if (model.hasEarlier) TextButton(onClick = { action.run { model.loadEarlier() } }) { Text("Load earlier answers") }
@@ -120,6 +121,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 CodeField("Find an action", query, "action-search") { query = it }
                 SheetGroup {
                     val pages = listOfNotNull(CodePage.Overview.takeUnless { row.chat }, CodePage.Tasks.takeUnless { row.chat }, CodePage.Files, CodePage.Browser,
+                        CodePage.Terminal.takeIf { model.terminalOffered },
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,

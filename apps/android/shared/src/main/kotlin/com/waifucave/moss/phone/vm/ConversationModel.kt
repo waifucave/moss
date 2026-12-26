@@ -824,6 +824,9 @@ class ConversationModel(
     var opens by mutableStateOf<BoxPanel?>(null)
     var page by mutableStateOf<CodePage?>(null)
     var turnInfo by mutableStateOf(TurnInfo())
+    var terminal by mutableStateOf<String?>(null)
+    var shells by mutableStateOf(emptyList<String>())
+    var requestedPanel by mutableStateOf<PanelRequest?>(null)
     var targetSeq by mutableStateOf<Long?>(null)
     internal val engine get() = client
     suspend fun reloadBox() { box = client.messageBox(sessionID) }
@@ -862,7 +865,8 @@ class ConversationModel(
     fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
     fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
 
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }, opensSessions && !gone, isChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
+    var terminalOffered by mutableStateOf(false)
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }, opensSessions && !gone, isChat, terminalOffered) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 

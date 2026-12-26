@@ -70,6 +70,12 @@ class CodeFoldersTest {
         assertNull(sessions.neighbour(1))
     }
 
+    @Test fun runKeepsTheExactPositionInTheAnswer() {
+        val message = ChatMessage("c1#14", MessageRole.agent, "Build\n~~~sh\nmake test\n~~~", 1)
+        assertEquals(listOf(TerminalLine(14, 6, "make test")), com.waifucave.moss.phone.ui.runnableLines(message))
+        assertTrue(com.waifucave.moss.phone.ui.runnableLines(message.copy(role = MessageRole.user)).isEmpty())
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

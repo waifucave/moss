@@ -83,7 +83,7 @@ data class SlashCommand(val name: String, val about: String, /** What stands aft
  */
 object SlashCommands {
     /** [agent]: the session's, once it is known and a new session could be shown from here. */
-    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean, agent: AgentBackend? = null, session: Boolean = false, chat: Boolean = false): List<SlashCommand> = buildList {
+    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean, agent: AgentBackend? = null, session: Boolean = false, chat: Boolean = false, terminal: Boolean = false): List<SlashCommand> = buildList {
         // In the desktop's order.
         if (offers.models.isNotEmpty()) add(SlashCommand("model", "Choose the model this session runs on", null, SlashCommand.Does.Model))
         if (!sideChat) add(SlashCommand("permissions", "What the agent may do without asking you", null, SlashCommand.Does.Permissions))
@@ -105,6 +105,7 @@ object SlashCommands {
                 page("tasks", CodePage.Tasks)
                 page("agents", CodePage.Overview, "See agents and their work")
             }
+            if (terminal && !chat) page("terminal", CodePage.Terminal)
             page("clear", CodePage.New, "Start a new conversation")
             if (box.styles.isNotEmpty()) page("output-style", CodePage.Style)
             if (!chat) page("rewind", CodePage.Rewind)

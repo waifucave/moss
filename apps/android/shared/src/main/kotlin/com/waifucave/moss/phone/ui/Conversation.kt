@@ -493,6 +493,11 @@ fun ConversationScreen(
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
     val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
     val front = inFront() && !model.reconnecting
+    val offered = model.engine.code.controls.collectAsState().value.features
+    LaunchedEffect(model, offered) {
+        model.terminalOffered = "terminals" in offered && row?.chat == false && row.sideOf == null
+        if (!model.terminalOffered) { model.terminal = null; model.shells = emptyList() }
+    }
     LaunchedEffect(model, row, front, drawn.messages.lastOrNull()?.id) {
         if (row != null && sessions != null && front) {
             if (model.isRunning) kotlinx.coroutines.delay(300)
@@ -616,6 +621,9 @@ fun ConversationScreen(
                                         expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                                     }
                                     if (!model.reconnecting && action.callId in model.runningActions) ElapsedStep(item.m.at)
+                                    if (work != null && "toolPreview" in offered && action.failed == false && (run == null || item.m.id in unfolded)) {
+                                        ToolPictures(work, item.m, action)
+                                    }
                                     if (job != null && work != null) TextButton(onClick = { work.open(job) }) { Text("View live output") }
                                     if (started != null) TextButton(onClick = { onOpenSession(started) }) { Text(started.title ?: started.untitled) }
                                 }
@@ -642,6 +650,7 @@ fun ConversationScreen(
                                 })
                             }
                                 if (sessions != null) TurnChanges(model, item.m)
+                                if (model.terminalOffered && item.m.role == MessageRole.agent) RunLines(model, item.m)
                                 item.m.agent?.let { agent -> sessions?.rows?.firstOrNull { it.id == agent }?.let { child ->
                                     TextButton({ onOpenSession(child) }) { Text(child.title ?: "Open agent conversation") }
                                 } }
@@ -956,6 +965,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         Box {
             RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                if (model.terminalOffered) DropdownMenuItem({ Text("Terminal") }, onClick = { menu = false; model.page = CodePage.Terminal })
                 if (privateChat) DropdownMenuItem({ Text("Close private chat") }, onClick = { menu = false; closing = true })
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })

@@ -366,7 +366,10 @@ class CoreEngineClient(
     private fun setState(s: ConnectionState) {
         if (s == state) return
         state = s
-        if (s != ConnectionState.Connected) calls.controls.value = PhoneControls()
+        if (s != ConnectionState.Connected) {
+            calls.controls.value = PhoneControls()
+            calls.terminalText.value = emptyMap()
+        }
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
     }
@@ -481,6 +484,7 @@ class CoreEngineClient(
                     synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
                     events.tryEmit(EngineEvent.SecretPromptsChanged)
                 }
+                if (type == "terminal_output" && app == PhoneApp.code) calls.terminalEvent(event)
                 if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
                 if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
                 if (type?.startsWith("device_") == true) {

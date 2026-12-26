@@ -81,6 +81,26 @@ class CodeToolsTest {
         assertEquals(listOf("shown Hello", "shown Hi"), page.items.map { it.detail })
     }
 
+    @Test fun eachTerminalOperationNamesItsSession() = runBlocking {
+        val methods = mutableListOf<String>()
+        val calls = EngineCalls({ method, p ->
+            methods += method
+            assertEquals("s", p["session"].str())
+            if (method == "terminal.open") Decode.parse("""{"terminalId":"tab"}""") else {
+                assertEquals("tab", p["terminalId"].str())
+                Decode.parse("""{"ok":true}""")
+            }
+        }) { it }
+        val tab = calls.openTerminal("s", "Studio", 80, 24)
+        calls.terminalEvent(Decode.parse("""{"terminalId":"tab","data":"Ready"}"""))
+        assertEquals("Ready", calls.terminalText.value[tab]?.data)
+        calls.resizeTerminal("s", tab, 60, 28)
+        calls.writeTerminal("s", tab, "hello", true)
+        calls.closeTerminal("s", tab)
+        assertTrue(calls.terminalText.value.isEmpty())
+        assertEquals(listOf("terminal.open", "terminal.resize", "terminal.write", "terminal.close"), methods)
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())
