@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file";
 /** One file, as the engine lists it (`library.list`). */
@@ -41,6 +41,8 @@ export interface LibraryProps {
   leaving?: { onStay(): void; onLeave(): void; /** Saved first, then left. */ onSave(): void; saving?: boolean };
   /** A session in the folder of the person's own files, about this one. */
   onStart?(item: LibraryItem): void;
+  /** What makes a file one to drag out of the window. */
+  drag?(item: LibraryItem): HTMLAttributes<HTMLElement>;
   /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
   viewer?: ReactNode;
   /** For a page: whether its source shows instead, and the change of it. */

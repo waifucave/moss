@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { LibraryFiles, type LibraryHost } from "../../../../plugins/moss/plugins/panel/client/library/entry";
 import { MarkdownText } from "../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { bridge } from "./bridge";
+import { dragOf } from "./drags";
 import type { Attachment, BotRow } from "../shared/view";
 
 /** What was drawn of a file already: asked for once while the window is open. */
@@ -44,6 +45,8 @@ export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** Th
     part: (_name, _ref, given) => <div className="cl-conv-md library-page__read"><MarkdownText text={String(given.text ?? "")} onOpenLink={openLink} {...(given.small === true ? { bare: true } : {})} /></div>,
     onSession: async (id) => ((await bridge().openCodingSession?.(id).catch(() => false)) === true ? undefined : "MOSS Code couldn’t be opened."),
     onBot,
+    // (A session's own file is handed on as any other of the library: by its id, whichever bot stands with it.)
+    drag: (item) => dragOf({ bot: item.bot?.id ?? (JSON.parse(names) as { id: string }[])[0]?.id ?? "", name: item.name, kind: item.kind === "picture" ? "image" : "file", library: item.id }),
   }), [names, onBot]);
   return <div className="library-page"><LibraryFiles host={host} {...(file === undefined ? {} : { params: { item: file } })} /></div>;
 }

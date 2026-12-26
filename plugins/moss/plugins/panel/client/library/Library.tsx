@@ -46,7 +46,7 @@ function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryPro
   }, [near, item.id, item.at, preview]);
   return (
     <span className="cl-library__thumb" ref={box} aria-hidden="true">
-      {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" decoding="async" />
+      {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" draggable={false} decoding="async" />
         : got?.text !== undefined && got.text.trim() !== "" ? <Paper item={item} text={got.text} draw={draw} />
           : <span className="cl-library__blank"><Icon name={ICONS[item.kind]} size={24} /></span>}
     </span>
@@ -62,7 +62,7 @@ const last = (item: LibraryItem, now: number): string => (item.off === true ? L.
 function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps["look"]; on: boolean; props: LibraryProps }) {
   return (
     <li className="cl-library__cell">
-      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
+      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} {...(item.off === true ? {} : props.drag?.(item))} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
         <span className="cl-library__under"><span className="cl-library__from">{props.made ? L.kind[item.kind] : from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>

@@ -18,10 +18,10 @@ const ALL = [
   { id: "o.a1.Notes.md", name: "Notes.md", kind: "document", at: 2_000, computer: "Studio", session: "a1", title: "Write the notes", bot: { id: "luna", name: "Luna" } },
   { id: "o.c1.page.html", name: "page.html", kind: "page", at: 1_000, computer: "Studio", session: "c1", title: "A page" },
 ];
-let calls: [string, Record<string, unknown>][] = [], sessions: string[] = [], opens = true;
+let calls: [string, Record<string, unknown>][] = [], sessions: string[] = [], opens = true, dragged: [string | undefined, boolean][] = [];
 beforeEach(() => {
   sessionStorage.clear();
-  calls = []; sessions = []; opens = true;
+  calls = []; sessions = []; opens = true; dragged = [];
   (window as unknown as { moss: unknown }).moss = {
     settingsCall: async (method: string, params: Record<string, unknown>) => {
       calls.push([method, params]);
@@ -30,6 +30,7 @@ beforeEach(() => {
         : method === "library.read" ? id === "k.file_1" ? { name: "Harbour.jpg", dataBase64: "AA==", mediaType: "image/jpeg" } : id.endsWith(".md") ? { name: "Notes.md", text: "# The notes" } : id.endsWith(".html") ? { name: "page.html", text: "<h1>A page</h1><script>1</script>" } : { name: id }
         : method === "library.open" ? { name: id, exists: true } : {} };
     },
+    handFile: async () => undefined, dragOut: async (file: { library?: string }, start: boolean) => { dragged.push([file.library, start]); return true; },
     openCodingSession: async (id: string) => { sessions.push(id); return opens; }, openLink: async () => true,
   };
 });
@@ -91,4 +92,16 @@ test("a file the library keeps is deleted after a question", async () => {
   await act(async () => { fireEvent.click([...r.getByRole("alertdialog").querySelectorAll("button")].at(-1)!); });
   await settle();
   expect(calls.find(([m]) => m === "library.remove")![1]).toEqual({ files: ["file_1", "file_9"] });
+});
+
+test("a file is dragged out of the window as the file it is, one of a bot's and one of a session's", async () => {
+  const { r } = await draw();
+  for (const name of ["Harbour.jpg", "Notes.md"]) {
+    const file = r.container.querySelector<HTMLElement>(`[title="${name}"][data-item]`)!;
+    expect(file.getAttribute("draggable")).toBe("true");
+    await act(async () => { fireEvent.pointerDown(file); });
+    await settle();
+    await act(async () => { fireEvent.dragStart(file); });
+  }
+  expect(dragged).toEqual([["k.file_1", false], ["k.file_1", true], ["o.a1.Notes.md", false], ["o.a1.Notes.md", true]]);
 });
