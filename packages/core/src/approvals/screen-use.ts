@@ -1,0 +1,78 @@
+// Who works with this environment's whole screen now (`computers.screenUse`, `computers_screen_use_changed`): its pictures and the person's own mouse and
+// keyboard, as opposed to one app used in the background (at-work.ts lists both, for the menu bar's sign). The two apps hear of it: the window that shows such
+// a conversation goes small in a corner meanwhile, so that it isn't in the way and the person still follows the work.
+//
+// * **It begins** with the first look or act the person's answer lets through (app-access.ts), and that first one waits `ROOM_MS`, so that the window is small
+//   before the picture is taken.
+// * **It ends** with the session's turn, with the session and with OpenSky's process, at once; else `IDLE_MS` after its last call that used the screen, so the
+//   window doesn't jump while the model thinks.
+// * In memory alone, and of this environment alone.
+import { COMPUTERS_METHODS as M, type ScreenUse } from "@waifucave/moss-protocol";
+import { handler, requireUser, type MethodHandler } from "../rpc/handler";
+
+/** How long the screen counts as in use after the last call that used it, while the turn goes on. */
+export const IDLE_MS = 30_000;
+/** How long the first use waits for the window to be small. */
+export const ROOM_MS = 400;
+
+interface Row { view: ScreenUse; timer?: ReturnType<typeof setTimeout> }
+
+export class ScreenUseList {
+  readonly #rows = new Map<string, Row>();
+  /** When each took the screen first in the turn that runs: kept over a pause. */
+  readonly #since = new Map<string, number>();
+  constructor(private readonly o: { now(): number; small(): boolean; changed(now: { list: ScreenUse[]; small: boolean }): void; idleMs?: number; roomMs?: number }) {}
+
+  now(): { list: ScreenUse[]; small: boolean } { return { list: [...this.#rows.values()].map((r) => ({ ...r.view })), small: this.o.small() }; }
+
+  /** `session`: the conversation as app-access.ts keys it; `view.session` its own id. Resolves when the use may go on. */
+  async used(session: string, who: Omit<ScreenUse, "since">): Promise<void> {
+    const had = this.#rows.get(session), since = this.#since.get(session) ?? this.o.now(), view = { ...who, since };
+    this.#since.set(session, since);
+    clearTimeout(had?.timer);
+    this.#rows.set(session, { view });
+    if (had !== undefined && Bun.deepEquals(had.view, view)) return;
+    this.told();
+    if (had === undefined && this.o.small()) await Bun.sleep(this.o.roomMs ?? ROOM_MS);
+  }
+
+  /** The session's last call that ran is over; its turn may go on. */
+  callOver(session: string): void {
+    const row = this.#rows.get(session);
+    if (row === undefined) return;
+    clearTimeout(row.timer);
+    row.timer = setTimeout(() => { if (this.#rows.get(session) === row) this.#letGo(session); }, this.o.idleMs ?? IDLE_MS);
+    (row.timer as { unref?: () => void }).unref?.();
+  }
+
+  /** Its turn, or the session itself, is over. */
+  ended(session: string): void {
+    this.#since.delete(session);
+    this.#letGo(session);
+  }
+
+  #letGo(session: string): void {
+    const row = this.#rows.get(session);
+    if (row === undefined) return;
+    clearTimeout(row.timer);
+    this.#rows.delete(session);
+    this.told();
+  }
+
+  /** The process that worked for these conversations (by their own ids) is gone. */
+  gone(ids: readonly string[]): void {
+    for (const [session, row] of [...this.#rows]) if (ids.includes(row.view.session)) this.ended(session);
+  }
+
+  /** The apps hear it: who, and the person's switch as it stands. */
+  told(): void { this.o.changed(this.now()); }
+}
+
+export function screenUseMethods(use: Pick<ScreenUseList, "now">): Record<string, MethodHandler> {
+  return {
+    [M.computersScreenUse.name]: handler(M.computersScreenUse, (_p, ctx) => {
+      requireUser(ctx, "read who works with the screen");
+      return use.now();
+    }),
+  };
+}

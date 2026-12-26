@@ -1,0 +1,71 @@
+// Who works with the whole screen here now (approvals/screen-use.ts): when the apps hear that it was taken and let go.
+import { describe, expect, test } from "bun:test";
+import { ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
+import { ScreenUseList } from "../../src/approvals/screen-use";
+
+const ALPHA: Omit<ScreenUse, "since"> = { session: "alpha:main", kind: "bots", bot: "alpha", name: "Alpha" };
+const CODE: Omit<ScreenUse, "since"> = { session: "s_code", kind: "sessions", name: "The invitation" };
+function world(o: { idleMs?: number; roomMs?: number; small?: boolean } = {}) {
+  const told: { list: ScreenUse[]; small: boolean }[] = [];
+  let small = o.small ?? true, now = 0;
+  const use = new ScreenUseList({ now: () => ++now, small: () => small, changed: (now) => { told.push(now); }, idleMs: o.idleMs ?? 20, roomMs: o.roomMs ?? 0 });
+  return { use, told, names: () => use.now().list.map((u) => u.name), turn: (on: boolean) => { small = on; use.told(); } };
+}
+
+describe("who works with the screen", () => {
+  test("the first use says whose it is, and the ones after it say nothing new", async () => {
+    const w = world();
+    await w.use.used("alpha:main", ALPHA);
+    await w.use.used("alpha:main", ALPHA);
+    expect(w.told).toEqual([{ list: [{ ...ALPHA, since: 1 }], small: true }]);
+    expect(ScreenUseChangedEvent.safeParse({ type: "computers_screen_use_changed", ts: 1, ...w.told[0]! }).success).toBe(true);
+  });
+
+  test("the first use waits until the window can be small, later ones and those with the switch off don't", async () => {
+    const waited = async (use: ScreenUseList) => { const from = performance.now(); await use.used("s_code", CODE); return performance.now() - from; };
+    const on = world({ roomMs: 80 }), off = world({ roomMs: 80, small: false });
+    expect(await waited(on.use)).toBeGreaterThan(70);
+    expect(await waited(on.use)).toBeLessThan(50);
+    expect(await waited(off.use)).toBeLessThan(50);
+  });
+
+  test("between two calls it stays; without another it is let go by itself", async () => {
+    const w = world({ idleMs: 60 });
+    await w.use.used("s_code", CODE);
+    w.use.callOver("s_code");
+    await w.use.used("s_code", CODE);
+    await Bun.sleep(120);
+    expect(w.names()).toEqual(["The invitation"]);
+    w.use.callOver("s_code");
+    await Bun.sleep(120);
+    expect([w.names(), w.told.at(-1)?.list]).toEqual([[], []]);
+  });
+
+  test("after a pause in the same turn it is the same use; the next turn's is a new one", async () => {
+    const w = world({ idleMs: 10 });
+    const since = async () => { await w.use.used("s_code", CODE); return w.use.now().list[0]?.since; };
+    expect(await since()).toBe(1);
+    w.use.callOver("s_code");
+    await Bun.sleep(60);
+    expect([w.names(), await since()]).toEqual([[], 1]);
+    w.use.ended("s_code");
+    expect(await since()).not.toBe(1);
+  });
+
+  test("the end of the turn lets it go at once, each its own", async () => {
+    const w = world();
+    await w.use.used("alpha:main", ALPHA);
+    await w.use.used("s_code", CODE);
+    w.use.ended("alpha:main");
+    expect(w.names()).toEqual(["The invitation"]);
+    w.use.gone(["s_code"]);
+    expect(w.names()).toEqual([]);
+  });
+
+  test("the person's switch reaches the apps while the screen is in use", async () => {
+    const w = world();
+    await w.use.used("s_code", CODE);
+    w.turn(false);
+    expect(w.told.at(-1)).toEqual({ list: [{ ...CODE, since: 1 }], small: false });
+  });
+});

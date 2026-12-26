@@ -220,7 +220,7 @@ export function EntryRows({ door, app, page, item }: { door: SettingsDoor | unde
 /** The apps bots and agents asked to use on this environment (OpenSky's list), empty until the first answer. */
 export function AppsPage({ door, app, item }: { door: SettingsDoor | undefined; app: SettingsAppName; item?: string | undefined }) {
   const any = (ownEnvironment(door)?.entries ?? []).some((e) => e.id.startsWith(APP_ENTRY));
-  return any ? <EntryRows door={door} app={app} page="opensky" item={item} /> : <p className="cl-settings__note">{S.appsNone}</p>;
+  return <><EntryRows door={door} app={app} page="opensky" item={item} />{any ? null : <p className="cl-settings__note">{S.appsNone}</p>}</>;
 }
 
 /** A page inside a page: its name with the way back above its rows. */

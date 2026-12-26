@@ -192,6 +192,11 @@ body {
 }
 
 /* A whole screen with the small window in its corner: a menu bar, an app's window and a Dock, all stand-ins. */
+/* The small window's bar runs under the controls. */
+:is(.g-desk, .g-story[data-story^="screen/small-window"]) .g-frame__controls {
+  z-index: 2;
+}
+
 .g-desk {
   position: relative;
   height: 100%;

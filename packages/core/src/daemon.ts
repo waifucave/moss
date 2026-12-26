@@ -57,6 +57,7 @@ import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrows
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
+import { ScreenUseList, screenUseMethods } from "./approvals/screen-use";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
@@ -4289,18 +4290,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Who uses an app or the screen here now, for the menu bar's sign (approvals/at-work.ts). */
   const atWork = new AtWorkList({ now: () => Date.now(), changed: (list) => void mossServer?.coreEvent({ type: "computers_at_work_changed", list }) });
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
+  /** Who works with the whole screen here now, for the window that goes small meanwhile (approvals/screen-use.ts). */
+  const screenUse = new ScreenUseList({ now: () => Date.now(), small: () => settings?.smallWindow !== false, changed: (now) => void mossServer?.coreEvent({ type: "computers_screen_use_changed", ...now }) });
+  Object.assign(mossLaneHandlers, screenUseMethods(screenUse));
   const appAccess = new AppAccess({
     acted: (q, who) => {
       const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
       const side = daemonParts?.bots, view = side?.host.get(id);
       const bot = who.bot !== undefined && side?.bots.has(who.bot) === true ? plainText(side.bots.effective(who.bot).name) : undefined;
       const on = peer === undefined ? undefined : daemonParts?.node?.registry.byDevice(peer.device)?.name ?? "Another environment";
-      atWork.acted({
-        session: who.session, id, kind: who.bot === undefined ? "sessions" : "bots", ...(on === undefined ? {} : { on }),
-        name: (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200), action: q.action, about: q,
-      });
+      const kind = who.bot === undefined ? "sessions" as const : "bots" as const;
+      const name = (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200);
+      atWork.acted({ session: who.session, id, kind, ...(on === undefined ? {} : { on }), name, action: q.action, about: q });
+      if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
-    ended: (session) => atWork.ended(session),
+    ended: (session) => { atWork.ended(session); screenUse.ended(session); },
     store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
@@ -4441,6 +4445,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
     talks: () => settings?.talks?.enabled === true, setTalks,
+    // (On Wayland no agent has the screen, so there is nothing to switch.)
+    smallWindow: () => (waylandHere() ? undefined : settings?.smallWindow !== false),
+    setSmallWindow: async (on) => { writeSettings((s) => ({ ...s, smallWindow: on })); screenUse.told(); settingsListWire.settingsChanged(); },
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -6016,8 +6023,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); },
-        over: ({ as, session }) => atWork.callOver(as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session),
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); screenUse.gone(sessions); },
+        over: ({ as, session }) => {
+          const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
+          atWork.callOver(key); screenUse.callOver(key);
+        },
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);

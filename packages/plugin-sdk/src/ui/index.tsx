@@ -1834,21 +1834,24 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
+ *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
  *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   const [floating, setFloating] = useState<FloatingNow>({});
+  const [small, setSmall] = useState(false);
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
+    if (m.type === "small") setSmall(m.on);
     if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page

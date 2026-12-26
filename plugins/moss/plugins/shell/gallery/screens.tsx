@@ -1240,23 +1240,23 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
-/** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
 /** The small window while an agent works with the person's screen: the end of a conversation as it runs, and one with a draft in the box. */
-const SCREEN_STEP = (minute: number, title: string, status: "succeeded" | "running" = "succeeded") => tool(at(0, 15, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", status });
+const SCREEN_STEP = (minute: number, title: string, status: "succeeded" | "running" = "succeeded") => tool(at(0, 16, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", status });
 const SCREEN_WORK: ConversationItem[] = [
-  user(at(0, 15, 40), "Lay out the invitation in Keynote like the old one, then export it as a PDF."),
-  bot(at(0, 15, 40), "The old one has the date in large type over the harbour picture, with the three lines of text below it. I'll build the new slide the same way."),
-  SCREEN_STEP(41, "open Keynote and the old invitation"),
-  SCREEN_STEP(41, "put the harbour picture on the slide"),
-  SCREEN_STEP(42, "set the date in the title"),
-  bot(at(0, 15, 43), "The picture and the date are in place. Now the three lines: Keynote only lets me drag the text box, so I'm using your mouse for a moment."),
-  SCREEN_STEP(43, "drag the text box under the date", "running"),
+  user(at(0, 16, 24), "Lay out the invitation in Keynote like the old one, then export it as a PDF."),
+  bot(at(0, 16, 24), "The old one has the date in large type over the harbour picture, with the three lines of text below it. I'll build the new slide the same way."),
+  SCREEN_STEP(25, "open Keynote and the old invitation"),
+  SCREEN_STEP(25, "put the harbour picture on the slide"),
+  SCREEN_STEP(26, "set the date in the title"),
+  bot(at(0, 16, 29), "The picture and the date are in place. Now the three lines: Keynote only lets me drag the text box, so I'm using your mouse for a moment."),
+  SCREEN_STEP(29, "drag the text box under the date", "running"),
 ];
 const SMALL: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: ["files"] }, world: { transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
+  { id: "small-window", title: "The small window while an agent works with the screen", notes: "One line at the top (the name, Stop, the way back to its size), the conversation as it runs, and the box. No sidebar and no side panel.", config: { small: true, start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
   { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
 ];
 
+/** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
 export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
 
 export const screenStories: Story[] = [

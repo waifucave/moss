@@ -2718,7 +2718,14 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-small] {
+  /* The box, and the text that keeps to its edges, take the width there is. */
+  --cl-composer-edge: 12px;
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Stop stands at the top, whatever is in the box: once is enough. */
+.cl-window[data-small] .cl-composer__stop {
+  display: none;
 }
 
 /* The name takes what the two buttons leave. */

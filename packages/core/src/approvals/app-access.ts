@@ -307,7 +307,7 @@ export interface AppAccessOptions {
   /** The list changed: Settings reads it again. */
   changed?: () => void;
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
-  acted?: (q: AccessQuestion, who: AccessAsker) => void;
+  acted?: (q: AccessQuestion, who: AccessAsker) => void | Promise<void>;
   ended?: (session: string) => void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
@@ -377,7 +377,7 @@ export class AppAccess {
   /** One question. Never rejects: anything unclear is "no answer yet". */
   async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
     const answer = await this.#answer(q, who);
-    if (answer === "accept") this.#o.acted?.(q, who);
+    if (answer === "accept") await this.#o.acted?.(q, who);
     return answer;
   }
 

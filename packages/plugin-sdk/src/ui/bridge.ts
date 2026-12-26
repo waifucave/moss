@@ -249,6 +249,8 @@ export type LayerMessage =
   /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
    *  (`cannot`), and why the last press came to nothing (`problem`). */
   | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
+  /** The window's shell only: the window is small in a corner now, while an agent works with the screen, or itself again. */
+  | { type: "small"; on: boolean }
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
