@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateFeedKey, signFeed } from "@waifucave/moss-update-feed";
-import { FeedRefused, feedFileOf, IDLE_POLL_MS, INSTALL_QUIT_MS, InstallGate, installKindOf, parseUpdateConfig, unknownReleaseYml, writeInstallMarker, updatesItself, verifyingExecutor, VerifiedGitHubProvider, type InstallGateDeps } from "../src/main/updater";
+import { FeedRefused, feedFileOf, IDLE_POLL_MS, INSTALL_QUIT_MS, InstallGate, installKindOf, parseUpdateConfig, PRESSED_POLL_MS, unknownReleaseYml, writeInstallMarker, updatesItself, verifyingExecutor, VerifiedGitHubProvider, type InstallGateDeps, type UpdateStand } from "../src/main/updater";
 
 const FEED = "version: 1.2.3\nfiles:\n  - url: MOSS-Code-1.2.3-mac.zip\n    sha512: abc\n    size: 10\npath: MOSS-Code-1.2.3-mac.zip\nsha512: abc\nreleaseDate: '2026-11-06T00:00:00.000Z'\n";
 
@@ -239,6 +239,103 @@ describe("the app's updates", () => {
       expect(quiet.timers.map((t) => t.ms)).toEqual([INSTALL_QUIT_MS]);
       quiet.timers[0]!.fn();
       expect(quiet.did.at(-1)).toContain("recover (start again): the app was still running");
+    });
+  });
+
+  describe("an app whose person decides (MOSS Code): the press, and by itself only while nobody is there", () => {
+    function person(start: { busy?: string[]; away?: boolean; yes?: boolean; refuseExit?: boolean } = {}) {
+      const now = { busy: start.busy ?? [], away: start.away ?? false, yes: start.yes ?? true, up: true, refuseExit: start.refuseExit ?? false, saidYes: false, asks: 0 };
+      const did: string[] = [], stands: UpdateStand[] = [];
+      const ticks = new Map<number, () => void>();
+      const gate = new InstallGate({
+        // As the app gives it: what isn't saved counts until the person said yes to losing it.
+        status: async () => { if (!now.up) return undefined; const busy = now.saidYes ? now.busy.filter((b) => !b.startsWith("unsaved")) : [...now.busy]; return { idle: busy.length === 0, busy }; },
+        apply: async () => "now",
+        exiting: async () => { if (now.refuseExit) return false; did.push("leave"); return true; },
+        stopApp: () => {}, daemonGone: async () => {},
+        install: (relaunch) => { did.push(relaunch ? "install, then start" : "install"); return true; },
+        recover: () => {}, after: () => {}, log: () => {},
+        every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; },
+        away: () => now.away,
+        unsavedMayGo: async () => { now.asks++; now.saidYes = now.yes; return now.yes; },
+        unsavedHeldAgain: () => { now.saidYes = false; did.push("held again"); },
+        changed: (s) => { stands.push(s); },
+      });
+      const tick = async (ms: number) => { ticks.get(ms)?.(); for (let i = 0; i < 8; i++) await Bun.sleep(0); };
+      return { now, did, stands, gate, tick, ticks };
+    }
+
+    test("while the person uses the computer nothing installs by itself, however idle the engine is; a press installs and starts again", async () => {
+      const p = person();
+      await p.gate.downloaded("1.3.0");
+      await p.tick(IDLE_POLL_MS);
+      expect([p.did, p.gate.stand]).toEqual([[], { kind: "ready" }]);
+      await p.gate.press();
+      expect(p.did).toEqual(["leave", "install, then start"]);
+      expect(p.stands).toEqual([{ kind: "ready" }, { kind: "installing" }]);
+      expect(p.ticks.size).toBe(0);
+    });
+
+    test("nobody there: it installs by itself at the first idle moment, and never while something runs", async () => {
+      const p = person({ away: true, busy: ["bot-turns:1"] });
+      await p.gate.downloaded("1.3.0");
+      expect([p.did, p.gate.stand]).toEqual([[], { kind: "ready" }]);
+      p.now.busy = [];
+      p.now.away = false;
+      await p.tick(IDLE_POLL_MS);
+      expect(p.did).toEqual([]);
+      p.now.away = true;
+      await p.tick(IDLE_POLL_MS);
+      expect(p.did).toEqual(["leave", "install, then start"]);
+    });
+
+    test("pressed while work runs: it says what it waits for, cuts nothing off, and installs as soon as that is through", async () => {
+      const p = person({ busy: ["turns:1", "agents:2"] });
+      await p.gate.downloaded("1.3.0");
+      await p.gate.press();
+      await p.gate.press();
+      expect([p.did, p.gate.stand]).toEqual([[], { kind: "waiting", busy: ["turns:1", "agents:2"] }]);
+      p.now.busy = ["approvals:1"];
+      await p.tick(PRESSED_POLL_MS);
+      expect(p.gate.stand).toEqual({ kind: "waiting", busy: ["approvals:1"] });
+      p.now.up = false;
+      await p.tick(PRESSED_POLL_MS);
+      expect([p.did, p.gate.stand]).toEqual([[], { kind: "waiting", busy: [] }]);
+      Object.assign(p.now, { up: true, busy: [] });
+      await p.tick(PRESSED_POLL_MS);
+      expect(p.did).toEqual(["leave", "install, then start"]);
+    });
+
+    test("unsaved work asks once nothing else runs: Keep open takes the press back, a yes installs", async () => {
+      const p = person({ busy: ["turns:1", "unsaved:1"], yes: false });
+      await p.gate.downloaded("1.3.0");
+      await p.gate.press();
+      expect(p.now.asks).toBe(0);
+      p.now.busy = ["unsaved:1"];
+      await p.tick(PRESSED_POLL_MS);
+      expect([p.now.asks, p.did, p.gate.stand, p.ticks.has(PRESSED_POLL_MS)]).toEqual([1, [], { kind: "ready" }, false]);
+      p.now.yes = true;
+      await p.gate.press();
+      expect([p.now.asks, p.did]).toEqual([2, ["leave", "install, then start"]]);
+    });
+
+    test("a yes to unsaved work holds for that moment only: work that began meanwhile holds it again, and it asks anew", async () => {
+      const p = person({ busy: ["unsaved:1"], refuseExit: true });
+      await p.gate.downloaded("1.3.0");
+      await p.gate.press();
+      expect([p.did, p.now.saidYes, p.gate.installing]).toEqual([["held again"], false, false]);
+      p.now.refuseExit = false;
+      await p.tick(PRESSED_POLL_MS);
+      expect([p.now.asks, p.did]).toEqual([2, ["held again", "leave", "install, then start"]]);
+    });
+
+    test("nothing offered any more: the row goes and a Quit installs nothing", async () => {
+      const p = person();
+      await p.gate.downloaded("1.3.0");
+      p.gate.gone();
+      expect([p.gate.stand, p.gate.ready, p.ticks.size, await p.gate.quitting()]).toEqual([{ kind: "none" }, undefined, 0, false]);
+      await p.gate.press();
+      expect(p.did).toEqual([]);
     });
   });
 

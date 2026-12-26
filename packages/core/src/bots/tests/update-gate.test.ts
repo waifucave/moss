@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ERR, SESSIONS_METHODS as M, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { MethodError } from "../rpc";
 import type { UpdateGateLike } from "../update-gate";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
@@ -55,7 +56,7 @@ describe("the update gate", () => {
       home: tempDir(), clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, updateGate: updates,
       routines: { watchFiles: false, userTimeZone: () => "UTC" },
     });
-    expect([...updates.sources.keys()]).toEqual(["bot-turns", "bot-questions"]);
+    expect([...updates.sources.keys()]).toEqual(["bot-turns", "agent-turns", "bot-questions"]);
     const methods = b.side.methods({ localDevice: "studio" });
     const send = (text: string) => methods[M.sessionSend.name]!({ id: "b_alpha", message: { text, clientMessageId: text } }, { caller: theUser });
 
@@ -92,6 +93,23 @@ describe("the update gate", () => {
     await b.shutdown();
     expect(updates.sources.size).toBe(0);
     expect(updates.reopenListeners.size).toBe(0);
+  });
+  test("a coding agent's turn is counted as an agent's, a bot's as a bot's", async () => {
+    const updates = new FakeUpdateGate();
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, updateGate: updates });
+    const counts = () => ["bot-turns", "agent-turns"].map((n) => updates.sources.get(n)!.count());
+    const coding = new FakeSessionDriver({ canFold: false });
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, coding);
+    await b.host.sendUser("s_code", { text: "go", device: "studio", sentAt: Date.now(), clientMessageId: "c1" });
+    await flush();
+    expect(counts()).toEqual([0, 1]);
+    await b.host.sendUser("b_alpha", { text: "hello", device: "studio", sentAt: Date.now(), clientMessageId: "c2" });
+    await flush();
+    expect(counts()).toEqual([1, 1]);
+    coding.end({ text: "done" });
+    await flush();
+    expect(counts()).toEqual([1, 0]);
+    await b.shutdown();
   });
   test("a bot's question waits for nothing: an open card keeps no update waiting (the answer comes later as a message)", async () => {
     const updates = new FakeUpdateGate();

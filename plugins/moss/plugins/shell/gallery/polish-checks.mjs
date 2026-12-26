@@ -95,6 +95,8 @@ export async function readStill(page, id) {
         [".cl-recent-files__picture, .cl-recent-files__picture > *", text(12)],
         [".cv-project__suggested, .cv-project__folders > li", text(10)],
         ["[data-code-settings] .cl-settings__row", text(5.5)],
+        // Over the account: as clear in light as in dark.
+        [".cl-sidebar__footer", "color-mix(in srgb, var(--moss-color-text) 13%, transparent)"],
       ];
       const ownLine = (el) => {
         const line = own.find(([where]) => el.matches(where))?.[1];

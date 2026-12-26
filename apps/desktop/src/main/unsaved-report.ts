@@ -191,6 +191,9 @@ export class UpdateConsent {
     return true;
   }
 
+  /** The person said yes, and it still stands. */
+  get given(): boolean { return this.#yes; }
+
   /** The person pressed "Switch now" again: a no no longer stands. */
   fresh(): void { this.#no = false; }
 

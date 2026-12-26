@@ -546,7 +546,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // Held by an update's restart: started again as the gate reopens.
   const offReopen = updates?.onReopen(() => host.resume());
   // The turns running here keep an update waiting (lane M's busy registry).
-  const offBusy = updates?.register({ name: "bot-turns", count: () => host.list({ private: true }).filter((v) => host.turnOrigin(v.id) !== undefined).length });
+  // Counted apart, so an app can say who it waits for: the bots in their conversations, and the coding agents (a bot's own among them).
+  const running = (bots: boolean): number => host.list({ private: true }).filter((v) => (v.kind === "bot" || v.kind === "side-thread") === bots && host.turnOrigin(v.id) !== undefined).length;
+  const offBusy = updates?.register({ name: "bot-turns", count: () => running(true) });
+  const offAgentsBusy = updates?.register({ name: "agent-turns", count: () => running(false) });
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
@@ -683,6 +686,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       for (const stop of closers.splice(0)) stop();
       offOwnership?.();
       offBusy?.();
+      offAgentsBusy?.();
       offQuestions?.();
       offReopen?.();
       offRunnerKick?.();

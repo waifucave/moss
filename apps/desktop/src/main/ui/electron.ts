@@ -20,7 +20,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
-import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
+import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
@@ -542,6 +542,8 @@ export interface IpcHooks {
   showSession?(session: string): Promise<void>;
   /** What the last update changed (`app.news`). */
   news?: { page(): string | undefined; looked(): void };
+  /** The downloaded update (`app.update`, `app.installUpdate`). */
+  appUpdate?: TreeRoute["appUpdate"];
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
   confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
@@ -935,6 +937,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
       ...(hooks.showSession ? { showSession: (session: string) => hooks.showSession!(session) } : {}),
       ...(hooks.news ? { news: hooks.news } : {}),
+      ...(hooks.appUpdate ? { appUpdate: hooks.appUpdate } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       ...(hooks.privateChats ? { privateChats: hooks.privateChats } : {}),
