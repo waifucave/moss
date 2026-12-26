@@ -2,7 +2,7 @@
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 // `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
@@ -39,6 +39,8 @@ export interface LibraryHost {
   onBot?(id: string): void;
   onPlugins?(): void;
   onStart?(item: LibraryItem): void;
+  /** What makes a file of the list one to drag out of the window, where the app hands files on. */
+  drag?(item: LibraryItem): HTMLAttributes<HTMLElement>;
 }
 interface Page { items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }
 
@@ -317,7 +319,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
       } } })}
       {...(host.onPlugins === undefined ? {} : { onPlugins: () => leave(() => host.onPlugins!()) })}
-      {...(host.onStart === undefined ? {} : { onStart: host.onStart })}
+      {...(host.onStart === undefined ? {} : { onStart: host.onStart })} {...(host.drag === undefined ? {} : { drag: host.drag })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
