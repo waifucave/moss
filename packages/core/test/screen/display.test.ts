@@ -183,13 +183,11 @@ describe("a locked screen", () => {
     /** An app looked at, as OpenSky asks for it while the screen is locked. */
     const looks = (id?: string): AccessQuestion => ({ ...question(id), action: "get_app_state", locked: true });
 
-    test("an allowed app is looked at with the display on through the call; nothing waits, and no unlocking is asked for", async () => {
+    test("an allowed app is looked at with the display woken for it; nothing waits, and no unlocking is asked for", async () => {
       const screen = new FakeScreen(); screen.locked = true;
       const t = access(screen, () => true);
       expect(await t.access.ask(looks(), who)).toBe("accept");
-      await Bun.sleep(60);
-      expect([screen.on, screen.running, t.acted, t.waits]).toEqual([true, 1, ["com.apple.TextEdit"], []]);
-      t.d.callOver("s_a");
+      expect([screen.on, t.acted, t.waits]).toEqual([true, ["com.apple.TextEdit"], []]);
       await until(() => screen.running === 0, "the helper to end");
     });
 

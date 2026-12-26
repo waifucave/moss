@@ -37,7 +37,7 @@ export const namesScreen = (code: unknown): boolean => typeof code === "string" 
 export type LockWord = "unlocked" | "declined";
 
 export interface ScreenLockOptions {
-  display: { need(session: string, behind?: boolean): Promise<DisplayState>; waitFor(session: string): void; forget(session: string): void; ended(session: string): void };
+  display: { need(session: string): Promise<DisplayState>; waitFor(session: string): void; forget(session: string): void; ended(session: string): void };
   computer(): string;
   tell(session: string, text: string): void;
   /** The conversation waits for the person to unlock this environment, or no longer. */
@@ -90,14 +90,14 @@ export class ScreenLock {
   constructor(o: ScreenLockOptions) { this.#o = o; }
 
   /** The display is on for this act and the screen open when it resolves; else the line it is refused with. `works`: OpenSky says that it works behind the
-   *  lock, so only the display is needed. `about`: the app's id. The person's own browser through its extension needs no display. */
+   *  lock, so it only needs the display, which is woken for each such act and not held on. `about`: the app's id. The person's own browser through its extension needs no display. */
   async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS, works = false): Promise<string | undefined> {
     const until = performance.now() + waitMs;
     if (about === APP_ACCESS_OWN_BROWSER) return undefined;
     await this.#opening;
     await this.#locking;
     const behind = this.#o.behind?.() === true;
-    if (await this.#o.display.need(who.session, works && behind) !== "locked") { this.#uses(who); return undefined; }
+    if (await this.#o.display.need(who.session) !== "locked") { this.#uses(who); return undefined; }
     // Locked again meanwhile, by the person or by macOS.
     this.#letGo();
     if (works && behind) return undefined;
