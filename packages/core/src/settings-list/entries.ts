@@ -97,6 +97,9 @@ export interface SettingsSources {
   /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
   talks?(): boolean;
   setTalks?(on: boolean): Promise<void>;
+  /** Whether MOSS's window goes small while an agent works with this environment's screen (undefined: no agent can here), and the switch. */
+  smallWindow?(): boolean | undefined;
+  setSmallWindow?(on: boolean): Promise<void>;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -250,14 +253,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -559,6 +562,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  if (state.smallWindow !== undefined && s.setSmallWindow !== undefined) {
+    put({
+      id: "computer.smallWindow", section: APP_ACCESS_SECTION, title: "Small window while an agent uses your screen", help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+      apps: BOTH, kind: "toggle", value: state.smallWindow, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setSmallWindow!(value as boolean); });
+  }
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({

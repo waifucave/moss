@@ -129,7 +129,7 @@ describe("a locked screen", () => {
     const acted: string[] = [], told: [string, string][] = [], waits: (string | undefined)[] = [];
     const { d } = keeper(screen, { unlocked: (s, really) => lock.unlocked(s, really) });
     const lock = new ScreenLock({ display: d, computer: () => "Studio", tell: (s, t) => told.push([s, t]), waits: (_s, c) => waits.push(c) });
-    return { d, lock, acted, told, waits, access: new AppAccess({ store: { load: () => rows, save: () => undefined }, broker: () => undefined, computer: () => "Studio", now: () => 1, ready: (q, who) => lock.ready(q.id, who), acted: (q) => acted.push(q.id) }) };
+    return { d, lock, acted, told, waits, access: new AppAccess({ store: { load: () => rows, save: () => undefined }, broker: () => undefined, computer: () => "Studio", now: () => 1, ready: (q, who) => lock.ready(q.id, who), acted: (q) => { acted.push(q.id); } }) };
   }
   const who: AccessAsker = { session: "s_a", waits: true };
 

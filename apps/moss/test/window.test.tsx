@@ -1805,6 +1805,28 @@ test("the menu composer sends to the selected bot through the conversation bridg
   } finally { r.unmount(); }
 });
 
+test("small in a corner, the window's top has Stop and the way back to its size in place of the bell and the side's button", async () => {
+  const page = { bot: "juniper", hasMore: false, messages: [] };
+  const api = stub({ ...view(), small: true }, page);
+  const calls: string[] = [];
+  api.stopScreenWork = async (bot) => { calls.push(`stop ${bot}`); return { ok: true }; };
+  api.enlarge = () => { calls.push("enlarge"); };
+  window.moss = api;
+  const r = render(h(App, {}));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  try {
+    const top = r.container.querySelector(".conversation__actions")!;
+    expect(r.container.querySelector(".window")?.hasAttribute("data-small")).toBe(true);
+    expect([...top.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop", "Make the window large again"]);
+    for (const b of top.querySelectorAll("button")) await act(async () => { fireEvent.click(b); });
+    expect(calls.map((c) => c.split(" ")[0])).toEqual(["stop", "enlarge"]);
+    // A Stop that wasn't taken is said at once, over the message box.
+    api.stopScreenWork = async () => ({ ok: false, why: "The turn could not be stopped." });
+    await act(async () => { fireEvent.click(top.querySelector("button")!); });
+    expect(r.container.querySelector(".composer__why")?.textContent).toContain("The turn could not be stopped.");
+  } finally { r.unmount(); }
+});
+
 test("the menu panel says who uses the computer, with a Stop for each, and has no such line while nobody does", async () => {
   const { MenuPanel } = await import("../src/window/MenuPanel");
   const page = { bot: "juniper", hasMore: false, messages: [] };

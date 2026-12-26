@@ -678,6 +678,9 @@ export const Settings = z.object({
   coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
+  /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);
+   *  unset is on. */
+  smallWindow: z.boolean().optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -993,6 +996,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "botAgents",
   // A talk is with this environment's microphone, in its own window.
   "talks",
+  // How a window stands on this environment's own screen.
+  "smallWindow",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls

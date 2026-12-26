@@ -7,6 +7,7 @@ export const S = {
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",
   stop: "Stop",
+  stopFailed: "It couldn't be stopped. Press Stop again.",
   attach: "Attach files",
   add: "Add",
   addPictures: "Add pictures",

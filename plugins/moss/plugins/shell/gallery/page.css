@@ -193,3 +193,97 @@ body {
   flex: 1;
   min-height: 0;
 }
+
+/* A whole screen with the small window in its corner: a menu bar, an app's window and a Dock, all stand-ins. */
+/* The small window's bar runs under the controls. */
+:is(.g-desk, .g-story[data-story^="screen/small-window"]) .g-frame__controls {
+  z-index: 2;
+}
+
+.g-desk {
+  position: relative;
+  height: 100%;
+  background: var(--gallery-wallpaper);
+}
+
+.g-desk__menus {
+  height: 33px;
+  background: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.4));
+}
+
+.g-desk__app {
+  position: absolute;
+  inset: 60px 190px 110px 90px;
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  overflow: hidden;
+  border-radius: 12px;
+  background: light-dark(#ececec, #2b2b2b);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.28);
+}
+
+.g-desk__slides {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  padding: 54px 24px;
+  background: light-dark(#f7f7f7, #232323);
+}
+
+.g-desk__slides i {
+  height: 80px;
+  border-radius: 4px;
+  background: light-dark(#fff, #3a3a3a);
+}
+
+.g-desk__slide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: center;
+  margin: 0 60px;
+  padding: 90px 60px;
+  background: #22384a;
+  color: #fff;
+  font-size: 22px;
+}
+
+.g-desk__slide b {
+  font-size: 74px;
+  font-weight: 600;
+}
+
+.g-desk__small {
+  position: absolute;
+  right: 16px;
+  bottom: 94px;
+  width: 380px;
+  height: 520px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--moss-color-surface);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 20px 56px rgb(0 0 0 / 0.36);
+}
+
+.g-desk__small .cl-window__bar {
+  border-radius: 12px 12px 0 0;
+}
+
+.g-desk__dock {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 22px;
+  background: light-dark(rgb(255 255 255 / 0.45), rgb(40 40 40 / 0.6));
+  transform: translateX(-50%);
+}
+
+.g-desk__dock i {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.16));
+}

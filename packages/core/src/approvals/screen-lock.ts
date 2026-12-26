@@ -107,6 +107,13 @@ export class ScreenLock {
     return word === undefined ? askedLine(on) : word === "declined" ? declinedLine(on) : this.ready(about, who, until - performance.now());
   }
 
+  /** Whether the display is on and the screen open, for a call that was let through already: nobody is asked, and nothing waits. */
+  async open(session: string): Promise<boolean> {
+    await this.#opening;
+    await this.#locking;
+    return await this.#o.display.need(session) !== "locked";
+  }
+
   /** The screen is open: whoever opened it, no card asks any more. `really` false: nobody looks any more. */
   unlocked(session: string, really: boolean): void {
     // (Being opened now: said once that is over.)

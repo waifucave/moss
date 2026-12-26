@@ -90,6 +90,23 @@ export const AtWork = z.strictObject({
 });
 export type AtWork = z.infer<typeof AtWork>;
 
+/** One that works with this environment's whole screen: its pictures, the person's own mouse and keyboard. An app used in the background isn't that. */
+export const ScreenUse = z.object({
+  session: SessionId,
+  kind: z.enum(["sessions", "bots"]),
+  /** The bot it is or works for. */
+  bot: BotId.optional(),
+  name: utf16(200, 1),
+  /** When it first took the screen in this turn: the same for as long as the turn runs, also after a pause. */
+  since: Timestamp,
+});
+export type ScreenUse = z.infer<typeof ScreenUse>;
+const ScreenUses = {
+  list: z.array(ScreenUse).max(256),
+  /** The person's switch: the window that shows such a conversation goes small in a corner meanwhile. */
+  small: z.boolean(),
+};
+
 /** One of MOSS's own windows on a computer, which a computer-use plugin must not act on (§5.5). */
 export const MossWindow = z.object({
   id: utf16(128),
@@ -276,6 +293,12 @@ export const COMPUTERS_METHODS = {
     chat: "reads",
     params: Empty, result: z.object({ list: z.array(AtWork).max(256) }),
     doc: "Which bots, sessions and agents use an app or the screen of this environment now, for the menu bar's sign.",
+  }),
+  computersScreenUse: defineMethod({
+    name: "computers.screenUse", owner: "J", roles: ["app"], userOnly: true,
+    chat: "reads",
+    params: Empty, result: z.object(ScreenUses),
+    doc: "Who works with this environment's whole screen now, for the window that goes small in a corner meanwhile.",
   }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",
@@ -601,6 +624,7 @@ export const ComputerChangedEvent = coreEvent("computer_changed", { computer: Co
 export const ComputerRemovedEvent = coreEvent("computer_removed", { name: ComputerName });
 export const HoldsChangedEvent = coreEvent("holds_changed", { computer: ComputerName, holds: z.array(HoldView), userWorking: z.boolean() });
 export const AtWorkChangedEvent = coreEvent("computers_at_work_changed", { list: z.array(AtWork).max(256) });
+export const ScreenUseChangedEvent = coreEvent("computers_screen_use_changed", ScreenUses);
 export const ActionRunningEvent = coreEvent("action_running", { computer: ComputerName, running: z.boolean() });
 export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) });
 
@@ -669,6 +693,11 @@ export const COMPUTERS_EVENTS = {
     type: "computers_at_work_changed", owner: "J", roles: ["app"], schema: AtWorkChangedEvent,
     fixture: { type: "computers_at_work_changed", ts: 1781270000000, list: [{ session: "s_alpha", kind: "bots", name: "Alpha", app: "Notes", looks: false, since: 1781269990000 }] },
     doc: "A bot, a session or an agent began or ended using an app or the screen of this environment, or went to another app: the whole list.",
+  }),
+  screenUseChanged: defineEvent({
+    type: "computers_screen_use_changed", owner: "J", roles: ["app"], schema: ScreenUseChangedEvent,
+    fixture: { type: "computers_screen_use_changed", ts: 1781270000000, list: [{ session: "s_alpha", kind: "bots", bot: "alpha", name: "Alpha", since: 1781269990000 }], small: true },
+    doc: "A bot, a session or an agent took this environment's whole screen or let it go: everyone who has it now.",
   }),
   actionRunning: defineEvent({
     type: "action_running", owner: "J", roles: ["app"], schema: ActionRunningEvent,

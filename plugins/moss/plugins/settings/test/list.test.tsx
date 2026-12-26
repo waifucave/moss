@@ -37,6 +37,7 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
+  entry("computer.smallWindow", { title: "Small window while an agent uses your screen", kind: "toggle", value: true }),
   entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
   entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),

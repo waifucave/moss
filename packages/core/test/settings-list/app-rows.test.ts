@@ -43,6 +43,15 @@ describe("the apps in the settings list", () => {
     expect(shown[0]).toMatchObject({ kind: "choice", belongs: "computer", change: "yes", apps: ["moss", "moss-code"], choices: [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }] });
   });
 
+  test("the small window is one switch there, and none where no agent can use the screen", async () => {
+    let on = true;
+    const w = world([], { more: { smallWindow: () => on, setSmallWindow: async (value) => { on = value; } } });
+    expect((await w.shown()).map((e) => [e.id, e.kind, e.value, e.change])).toEqual([["computer.smallWindow", "toggle", true, "yes"]]);
+    await w.list.set({ kind: "app" } as never, { computer: "Studio", id: "computer.smallWindow", value: false });
+    expect([on, (await w.shown())[0]!.value]).toEqual([false, false]);
+    expect(await world([], { more: { smallWindow: () => undefined, setSmallWindow: async () => {} } }).shown()).toEqual([]);
+  });
+
   test("connecting their browser is one switch there, from any device; once on, a line says what is left or that it is connected", async () => {
     const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
     const set: boolean[] = [];

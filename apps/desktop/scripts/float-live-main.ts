@@ -1,11 +1,12 @@
 // The Electron side of float-live.ts: the floating picture's real window (src/main/float/) above another window, on a runner's own screen.
 // The page's picture is an invented one, drawn offscreen here; the engine's answers are played. It says what the system made of the window
 // (above the others, never the one with the keyboard, its size and place) and writes photographs of the screen. A runner only.
-import { app, BrowserWindow, desktopCapturer, nativeTheme, net, protocol, screen } from "electron";
+import { app, BrowserWindow, desktopCapturer, nativeImage, nativeTheme, net, protocol, screen } from "electron";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { answerAside, SmallWindow, smallPlace, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
 import { FloatingPicture } from "../src/main/float/controller";
 import { electronFloatWindow } from "../src/main/float/window";
 
@@ -112,7 +113,79 @@ async function main(): Promise<void> {
   check("the dot leads to the session, and it stays", back.join() === "session" && !w.isDestroyed());
   await press("close");
   check("the cross ends it", w.isDestroyed() && p.now === undefined && closed.length === opened.length);
+  await smallWindow(other, hadFocus);
   other.destroy();
+}
+
+/** MOSS's own window going small while an agent works with the screen (packages/app-release small-window.ts), as a real one above another. */
+async function smallWindow(other: BrowserWindow, hadFocus: boolean): Promise<void> {
+  const mac = process.platform === "darwin", windows = process.platform === "win32", MAGENTA = "#ff00ff";
+  const win = new BrowserWindow({ width: 900, height: 600, minWidth: 640, minHeight: 420, title: "MOSS Code", backgroundColor: MAGENTA, show: false, ...(mac ? { titleBarStyle: "hiddenInset" as const } : {}) });
+  await win.loadURL(html(`<div style="position:fixed;inset:0;background:${MAGENTA}"></div>`));
+  win.showInactive();
+  other.focus();
+  await sleep(1_000);
+  const told: boolean[] = [], area = screen.getDisplayMatching(win.getBounds()).workArea, use = (since: number) => ({ session: "s_1", since });
+  const small = new SmallWindow(win, { platform: process.platform, area: (b) => screen.getDisplayMatching(b).workArea, tell: (on) => { told.push(on); }, leftFullScreen: (then) => { win.once("leave-full-screen", then); } });
+  const near = (a: Electron.Rectangle, b: Electron.Rectangle) => Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2 && Math.abs(a.width - b.width) <= 2 && Math.abs(a.height - b.height) <= 2;
+  const isSmall = () => near(win.getBounds(), smallPlace(area)) && win.isAlwaysOnTop();
+  const own = win.getBounds();
+  small.follow(use(1));
+  await sleep(1_000);
+  say(`small: ${JSON.stringify(own)} became ${JSON.stringify(win.getBounds())} in ${JSON.stringify(area)}`);
+  check(`small: ${SMALL_SIZE.width} by ${SMALL_SIZE.height} at the bottom right, above the others`, isSmall());
+  check("small: it didn't take the keyboard", !win.isFocused() && other.isFocused() === hadFocus);
+  await photograph("small-window");
+  // Whether a picture of the screen has it: only Windows leaves it out at the app's own word.
+  const shot = nativeImage.createFromPath(join(out, "small-window.png")), size = shot.getSize(), display = screen.getPrimaryDisplay().size, at = win.getBounds();
+  const x = Math.round((at.x + at.width / 2) * size.width / display.width), y = Math.round((at.y + at.height / 2) * size.height / display.height), i = (y * size.width + x) * 4, px = shot.toBitmap();
+  const seen = px[i]! > 200 && px[i + 1]! < 60 && px[i + 2]! > 200;
+  say(`small: a picture of the screen ${seen ? "has" : "leaves out"} the window`);
+  if (windows) check("small: a picture of the screen leaves it out", !seen && win.isContentProtected());
+  // An agent is about to press where it stands (the desktop's own points).
+  const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 }, real = mac ? middle : screen.dipToScreenPoint({ x: Math.round(middle.x), y: Math.round(middle.y) });
+  const said = await answerAside({ points: [[real.x, real.y]], platform: process.platform, windows: [{ small, sourceId: () => win.getMediaSourceId() }], ...(mac ? {} : { scaled: (p) => screen.screenToDipPoint({ x: Math.round(p.x), y: Math.round(p.y) }) }) });
+  const moved = win.getBounds();
+  say(`small: asked aside it said ${JSON.stringify(said)} and stands at ${JSON.stringify(moved)}`);
+  check("small: it went off the place, at its size", said.small && !(middle.x >= moved.x && middle.x < moved.x + moved.width && middle.y >= moved.y && middle.y < moved.y + moved.height) && Math.abs(moved.width - at.width) <= 2);
+  if (mac) check("small: it says its number", (said.window ?? 0) > 0);
+  small.follow(undefined);
+  await sleep(1_800);
+  check("small: back exactly as it was, among the others", near(win.getBounds(), own) && !win.isAlwaysOnTop() && !win.isContentProtected() && told.join() === "true,false");
+  check("small: coming back it didn't take the keyboard", !win.isFocused() && other.isFocused() === hadFocus);
+  if (mac) {
+    win.setFullScreen(true);
+    await sleep(4_000);
+    // (A runner without a session that gives a window its own space says so.)
+    if (!win.isFullScreen()) say("small: this runner never gave the window full screen");
+    else {
+      small.follow(use(2));
+      await sleep(5_000);
+      say(`small: from full screen ${JSON.stringify(win.getBounds())}`);
+      check("small: it left full screen and is small", !win.isFullScreen() && isSmall());
+      small.follow(undefined);
+      await sleep(5_000);
+      check("small: it is in full screen again", win.isFullScreen());
+      win.setFullScreen(false);
+      await sleep(3_000);
+      check("small: and out of it, at its own place", near(win.getBounds(), own));
+    }
+  } else {
+    win.maximize();
+    await sleep(1_000);
+    if (!win.isMaximized()) say("small: this screen maximized no window");
+    else {
+      small.follow(use(2));
+      await sleep(1_000);
+      say(`small: from maximized ${JSON.stringify(win.getBounds())}`);
+      check("small: a maximized one is small too", !win.isMaximized() && isSmall());
+      small.follow(undefined);
+      await sleep(1_800);
+      check("small: and maximized again", win.isMaximized() && !win.isAlwaysOnTop());
+    }
+  }
+  small.closed();
+  win.destroy();
 }
 app.on("window-all-closed", () => {});
 main().catch((e: unknown) => { problems.push(e instanceof Error ? e.stack ?? e.message : String(e)); }).finally(() => {

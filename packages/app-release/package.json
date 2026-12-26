@@ -23,6 +23,7 @@
     "./opened-paths": "./src/opened-paths.ts",
     "./dev-copy": "./src/dev-copy.ts",
     "./window-pause": "./src/window-pause.ts",
+    "./small-window": "./src/small-window.ts",
     "./xvfb-visible": "./src/xvfb-visible.ts"
   },
   "scripts": {

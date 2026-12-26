@@ -18,7 +18,7 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion, type AtWork } from "@waifucave/moss-protocol";
+import { sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
@@ -657,7 +657,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -811,6 +811,7 @@ export class MossEngine {
       this.client = undefined;
       this.secretPrompts = [];
       this.atWork = [];
+      this.screenUses = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
@@ -883,6 +884,7 @@ export class MossEngine {
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     void this.refreshPrompts();
     void this.loadAtWork(client);
+    void this.loadScreenUse(client);
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
@@ -1192,6 +1194,7 @@ export class MossEngine {
       case "computers_at_work_changed":
         if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
+      case "computers_screen_use_changed": this.screenUse(e); this.heardScreenUse = true; break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
         this.pairingStep(e);
@@ -2151,6 +2154,35 @@ export class MossEngine {
     const r = await client.request<{ list: AtWork[] }>("computers.atWork", {}, 10_000).catch(() => undefined);
     if (client !== this.client || this.heardAtWork || !Array.isArray(r?.list)) return;
     this.atWork = r.list;
+    this.changed();
+  }
+
+  /** Who works with this computer's whole screen now, none with the person's switch off: the window that shows one of them goes small meanwhile (index.ts). An
+   *  older engine doesn't say. */
+  screenUses: ScreenUse[] = [];
+  private heardScreenUse = false;
+  private screenUse(now: unknown): void {
+    const { list, small } = (now ?? {}) as { list?: unknown; small?: unknown };
+    this.screenUses = small === true && Array.isArray(list) ? list as ScreenUse[] : [];
+  }
+  private async loadScreenUse(client: EngineClient): Promise<void> {
+    this.heardScreenUse = false;
+    const r = await client.request("computers.screenUse", {}, 10_000).catch(() => undefined);
+    if (client !== this.client || this.heardScreenUse) return;
+    this.screenUse(r);
+    this.changed();
+  }
+  /** The person's Stop in the small window: the one that has the screen for this bot, which can be an agent of its; none left, the bot's own turn. */
+  async stopScreenWork(bot: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const use = this.screenUses.find((u) => u.bot === bot);
+    if (use === undefined || this.client === undefined) return this.stop(bot);
+    try { await this.client.request("session.interrupt", { id: use.session }, 15_000); return { ok: true }; } catch { return { ok: false, why: "The turn could not be stopped." }; }
+  }
+  private smallNow = false;
+  /** The window went small, or back to its own size. */
+  setSmall(on: boolean): void {
+    if (this.smallNow === on) return;
+    this.smallNow = on;
     this.changed();
   }
 
