@@ -32,6 +32,8 @@ export interface ExecSession {
 /** `exec_command`'s input (Codex's shape: the command, where, how long to wait for output). */
 export interface ExecCommandInput {
   cmd: string;
+  /** Optional lifetime in milliseconds, independent of yield_time_ms. */
+  timeout?: number;
   workdir?: string;
   /** "bash" or "powershell" (Windows only: a command on macOS or Linux that asks for it is refused). On Windows Windows PowerShell runs a
    *  command unless this asks for bash, which runs Git Bash where it is installed and is answered in one line where it isn't. A named

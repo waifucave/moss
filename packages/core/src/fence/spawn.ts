@@ -43,6 +43,7 @@ export interface FencedRun {
   /** The child's stdin stays open and is handed to the port (after `stdin`, when both are given); it is closed by the port's
    *  `end` or when the command ends. Run by `runCommand` (macOS, Linux, Windows); a spawner that can't give it refuses. */
   readonly stdinPort?: StdinPort;
+  /** Zero leaves the command running until it exits or its owner stops it. */
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
   /** Windows: the shell the command runs in, Git Bash (the default) or Windows PowerShell (the PowerShell tool).
@@ -290,7 +291,7 @@ export async function runCommand(r: FencedRun, how: { shell: RunShell; argv: rea
     else try { process.kill(-proc.pid, "SIGKILL"); } catch { /* gone */ }
     try { proc.kill("SIGKILL"); } catch { /* gone */ }
   };
-  const timer = setTimeout(() => { timedOut = true; end(); }, r.timeoutMs);
+  const timer = r.timeoutMs === 0 ? undefined : setTimeout(() => { timedOut = true; end(); }, r.timeoutMs);
   const onAbort = () => { timedOut = true; end(); };
   r.signal?.addEventListener("abort", onAbort, { once: true });
   if (r.stdinPort !== undefined) {

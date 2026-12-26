@@ -8,7 +8,7 @@
 //
 // What a session's commands are: a command starts, and the call waits `yield_time_ms` for output (Codex's own waits, `execYieldMs` and
 // `writeYieldMs`). One that has ended answers with its exit code. One still running answers with a session ID, and `write_stdin`
-// continues it: it writes `chars` (empty: only reads what is new) and waits. A command has no time limit: it ends when it exits, when
+// continues it: it writes `chars` (empty: only reads what is new) and waits. Unless given a timeout a command ends when it exits, when
 // it is stopped, or when its session is closed; a session holds 64 commands at most, and past that the least recently used goes. The table remembers where each command runs: a `write_stdin` goes to the computer the command started on, whatever
 // the session is attached to now. `close(sessionId)` stops every command of a session, wherever it runs.
 import type { ApplyPatchInput, ExecCommandInput, ExecSession, ExecToolResult, MossExecTools, WriteStdinInput } from "../contracts/exec-tools";
@@ -22,6 +22,7 @@ import {
 } from "./table";
 import type { LocalStarter } from "./local";
 import { findGitBash } from "../fence/git-bash";
+import { backgroundTimeoutMs } from "../fence/command-timeout";
 
 export interface MossExecToolsDeps {
   /** How a command is started on this computer (`runtimeLocalStarter`, or `fencedLocalStarter` on Windows). */
@@ -139,6 +140,8 @@ class ExecTools implements MossExecTools {
   async exec_command(session: ExecSession, input: ExecCommandInput, signal: AbortSignal): Promise<ExecToolResult> {
     const cmd = input.cmd;
     if (typeof cmd !== "string" || cmd.trim() === "") return err("exec_command needs a command to run (cmd).");
+    const timeoutMs = backgroundTimeoutMs(input.timeout);
+    if (input.timeout !== undefined && timeoutMs === 0) return err("exec_command needs a positive timeout in milliseconds or none.");
     const notes: string[] = [];
     if (input.tty === true) notes.push(TTY_NOTE);
     if (input.login === true) notes.push(LOGIN_NOTE);
@@ -162,7 +165,7 @@ class ExecTools implements MossExecTools {
         const isFolder = await stat(cwd).then((s) => s.isDirectory(), () => false);
         if (!isFolder) return err(`cd to '${cwd}' failed: no such folder`);
       }
-      const starter = this.#d.local({ session: session.id, command: cmd, cwd, ...(shell === undefined ? {} : { shell }) });
+      const starter = this.#d.local({ session: session.id, command: cmd, cwd, ...(timeoutMs ? { timeoutMs } : {}), ...(shell === undefined ? {} : { shell }) });
       try {
         ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, starter));
       } catch (e) {
@@ -171,7 +174,7 @@ class ExecTools implements MossExecTools {
     } else {
       // A named shell goes with the command; that computer's holder runs it there or refuses it in one line (PowerShell off Windows).
       try {
-        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, asked, ctx)));
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, asked, timeoutMs, ctx)));
       } catch (e) {
         return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -221,10 +224,10 @@ class ExecTools implements MossExecTools {
   }
 
   /** A command on another computer: through the door, kept open, its output coming back as it arrives. */
-  async #startAttached(session: ExecSession, a: NonNullable<ExecSession["attached"]>, cmd: string, workdir: string | undefined, shell: "bash" | "powershell" | undefined, ctx: StartContext): Promise<CommandHandle> {
+  async #startAttached(session: ExecSession, a: NonNullable<ExecSession["attached"]>, cmd: string, workdir: string | undefined, shell: "bash" | "powershell" | undefined, timeoutMs: number, ctx: StartContext): Promise<CommandHandle> {
     const callId = `exec-${session.id}-${this.#engine}-${++this.#n}`;
     let streamed = 0;
-    const run = await a.start({ name: "Bash", input: { command: cmd, ...(workdir === undefined ? {} : { workdir }), ...(shell === undefined ? {} : { shell }) }, callId }, {
+    const run = await a.start({ name: "Bash", input: { command: cmd, ...(timeoutMs ? { timeout: timeoutMs } : {}), ...(workdir === undefined ? {} : { workdir }), ...(shell === undefined ? {} : { shell }) }, callId }, {
       onOutput: (chunk, stream) => { streamed += chunk.length; ctx.onOutput(chunk, stream); },
       signal: ctx.signal,
     });

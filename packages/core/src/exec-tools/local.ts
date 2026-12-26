@@ -9,20 +9,21 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { isOpenSandbox } from "../fence/open-level";
 import { OPEN_SPAWNER, type FencedRun, type FencedSpawner, type StdinPort, type StdinWriter } from "../fence/spawn";
 import { CORE_BRAND } from "../runtime-sdk/brand";
+import { runtimeCommandTimeoutMs } from "../runtime-sdk/command-timeout";
+import { NO_TIME_LIMIT_MS } from "../fence/command-timeout";
 import { realpath } from "node:fs/promises";
 import type { CommandEnd, CommandHandle, CommandStarter } from "./table";
 
 type SandboxEntry = typeof import("@waifucave/clover-agent-runtime/sandbox");
 type HostInputs = Parameters<SandboxEntry["buildHostSandboxRunInputs"]>[0];
 
-/** A command has no time limit of its own: it runs until it exits, is stopped, or its session closes. The runners want a number, so this is the
- *  largest a timer holds (about 24.8 days), which no command reaches. */
-export const NO_TIME_LIMIT_MS = 2_147_483_647;
+export { NO_TIME_LIMIT_MS };
 
 /** What a starter is asked to run. */
 export interface LocalRun {
   session: string;
   command: string;
+  timeoutMs?: number;
   /** A real folder on this computer. */
   cwd: string;
   /** Windows: the shell it runs in (`FencedRun.shell`: Git Bash, or Windows PowerShell). macOS and Linux run `/bin/sh` and get none. */
@@ -87,7 +88,7 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
       const done = new Promise<CommandEnd>((r) => { finish = r; });
       let spawned = false;
       e.runCommand({
-        ...inputs, command: run.command, timeoutMs: NO_TIME_LIMIT_MS, signal: ctx.signal, stdin: true,
+        ...inputs, command: run.command, timeoutMs: runtimeCommandTimeoutMs(run.timeoutMs ?? NO_TIME_LIMIT_MS), signal: ctx.signal, stdin: true,
         onStdout: (c) => ctx.onOutput(c, "stdout"),
         onStderr: (c) => ctx.onOutput(c, "stderr"),
         onSpawned: (info) => {
@@ -179,7 +180,7 @@ export function fencedLocalStarter(d: FencedStarterDeps): LocalStarter {
     const port = new QueuedInput();
     const enc = new TextEncoder();
     const result = d.spawner.run({
-      command: run.command, cwd: run.cwd, env: d.env(run.session), timeoutMs: NO_TIME_LIMIT_MS, signal: ctx.signal, stdinPort: port,
+      command: run.command, cwd: run.cwd, env: d.env(run.session), timeoutMs: run.timeoutMs ?? NO_TIME_LIMIT_MS, signal: ctx.signal, stdinPort: port,
       ...(run.shell === undefined ? {} : { shell: run.shell }),
       onOutput: (text, stream) => ctx.onOutput(text, stream),
       ...(sandbox === undefined ? {} : { sandbox }), ...(open ? { network: true } : {}),

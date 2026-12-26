@@ -8,6 +8,8 @@ import {
   type Clock, type CommandEnd, type CommandHandle, type CommandStarter, type LocalStarter, type ProcessTable, type PrunedCommand, type ShellCommand, type StartContext, type Where,
 } from "../../src/exec-tools";
 import { OUTPUT_KEEP } from "../../src/exec-tools/table";
+import { runtimeCommandTimeoutMs } from "../../src/runtime-sdk/command-timeout";
+import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 
 /** A clock whose sleeps pass at once and move it on: a wait of N ms is exactly N ms here. */
 function fakeClock(): Clock & { t: number } {
@@ -113,7 +115,13 @@ describe("the bounds of each wait", () => {
 });
 
 describe("no time limit", () => {
-  test("a command goes on past the old four hours, and the runner is given no limit short of a timer's largest", async () => {
+  test("only the older sandbox still needs a long timer for zero", () => {
+    expect(runtimeCommandTimeoutMs(0, "0.0.155")).toBe(2_147_483_647);
+    expect(runtimeCommandTimeoutMs(0, "0.0.156")).toBe(0);
+    for (const version of ["0.0.155", "0.0.156"]) expect(runtimeCommandTimeoutMs(42, version)).toBe(42);
+  });
+
+  test("a command goes on past the old four hours, and the sandbox gets the deadline its version understands", async () => {
     const clock = fakeClock();
     const long = fakeStarter();
     const t = createMossExecTools({ local: () => long.starter, clock, patch: { tempDir: () => "/tmp", home: "/tmp" } });
@@ -131,9 +139,14 @@ describe("no time limit", () => {
       runCommand: (o: { timeoutMs?: number; stdin?: boolean; onSpawned?: (i: object) => void }) => { seen = o; o.onSpawned?.({ pid: 1 }); return new Promise(() => {}); },
     };
     const starter: LocalStarter = runtimeLocalStarter({ settings: () => ({}) as never, env: () => ({}), home: "/h", mossHome: "/m", entry: async () => entry as never });
-    await starter({ session: "s1", command: "x", cwd: "/w" })({ onOutput: () => {}, signal: signal() });
-    expect(seen?.timeoutMs).toBe(NO_TIME_LIMIT_MS);
-    expect(NO_TIME_LIMIT_MS).toBeGreaterThan(24 * 24 * 60 * 60 * 1000);
+    expect(NO_TIME_LIMIT_MS).toBe(0);
+    try {
+      for (const version of ["0.0.155", "0.0.156"]) {
+        setRuntimeVersionForTestsOnly(version);
+        await starter({ session: "s1", command: "x", cwd: "/w" })({ onOutput: () => {}, signal: signal() });
+        expect(seen?.timeoutMs).toBe(version === "0.0.155" ? 2_147_483_647 : 0);
+      }
+    } finally { setRuntimeVersionForTestsOnly(undefined); }
     expect(seen?.stdin).toBe(true);
   });
 });

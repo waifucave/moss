@@ -26,7 +26,7 @@
 //   the bots are paused it waits, and starts when they resume (in memory: a restart in between doesn't start it). Before
 //   the spawn, `command_approval_started` is recorded with its task id; a second device's yes, a repeat answer or a
 //   restart can never start it again. It runs through the runner the daemon gives (`bots/approved-run.ts`: as the
-//   bot's own Bash would, so with no sandbox where its level has none, else the fenced process), for at most `runs.limitMs`. It ends when it exits, at the
+//   bot's own Bash would, so with no sandbox where its level has none, else the fenced process). It ends when it exits, at its own deadline if set, at the
 //   bot's `TaskStop` with its task id (`stopTask`), when the bots are paused or this computer stops running them, or at
 //   the engine's stop (`stopAll`). Its end is recorded (`command_approval_finished`) and ONE message reaches the bot,
 //   as a background task's notification (`from: "task"`, delivery id `approval-result:<callId>`): it starts a turn when
@@ -44,6 +44,7 @@
 //   the MOSS home, where no bot writes (the `command_approval_*` types are core-only: a driver's event of one is
 //   dropped); a record copied from another computer (`isCopiedRecord`) or naming another computer is never read as one.
 import { durationWords } from "../clock/time-words";
+import { backgroundTimeoutMs } from "../fence/command-timeout";
 export { durationWords };
 import { randomBytes } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
@@ -226,7 +227,7 @@ export interface ApprovedRuns {
   /** The count caps of a bot's background commands (Windows: each holds one of the sandbox's accounts): why this one
    *  can't start now, given how many of this module's runs go on in the session and in all. Undefined: it may. */
   cap?: (sessionId: string, mine: { session: number; all: number }) => string | undefined;
-  /** How long a run may last (the bots' own background commands' limit). */
+  /** Limit for a command originally requested in the foreground. */
   limitMs: number;
   /** The conversation's task report: a run counts as a background task while it lasts. */
   tasks?: { started(sessionId: string, taskId: string): void; ended(sessionId: string, taskId: string): void };
@@ -559,8 +560,14 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     if (why === "wait") { waiting.add(k); return; }
     if (why !== undefined) { notRun(sessionId, a, why); return; }
     const runs = o.runs!;
+    // Delivery after approval is asynchronous for both kinds. The recorded request
+    // decides whether the command itself was asked to run in the background.
+    let input: { run_in_background?: unknown; timeout?: unknown; command?: unknown };
+    try { input = JSON.parse(a.input); } catch { return notRun(sessionId, a, "the recorded command couldn't be read"); }
+    if (typeof input?.command !== "string") return notRun(sessionId, a, "the recorded command couldn't be read");
+    const timeoutMs = input.run_in_background === true ? backgroundTimeoutMs(input.timeout) : runs.limitMs;
     const taskId = a.taskId ?? newTaskId();
-    const command = commandOfInput(a.input);
+    const command = input.command;
     const at = o.clock.now();
     // Recorded before the spawn: whatever happens next, it is never started again.
     try {
@@ -576,22 +583,22 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     running.set(taskId, r);
     try { runs.tasks?.started(sessionId, taskId); } catch { /* the report never fails a run */ }
     const tool = a.tool === "PowerShell" ? "PowerShell" : "Bash";
-    void runs.runner.run({ sessionId, bot: a.request.bot, taskId, callId, tool, command, cwd: a.cwd, timeoutMs: runs.limitMs, signal: abort.signal })
+    void runs.runner.run({ sessionId, bot: a.request.bot, taskId, callId, tool, command, cwd: a.cwd, timeoutMs, signal: abort.signal })
       .catch((err: unknown): ApprovedRunEnd => ({ kind: "refused", reason: `MOSS's runner failed: ${err instanceof Error ? err.message : String(err)}`, output: "" }))
       .then((end) => {
         running.delete(taskId);
         try { runs.tasks?.ended(sessionId, taskId); } catch { /* as above */ }
-        try { finish(sessionId, a, taskId, at, end, r.why); } finally { endRun(); }
+        try { finish(sessionId, a, taskId, at, end, r.why, timeoutMs); } finally { endRun(); }
       });
   };
 
   /** A started command's end: recorded with the bot's message, then told; at the engine's stop, left for the next start. */
-  const finish = (sessionId: string, a: Asked, taskId: string, at: number, end: ApprovedRunEnd, why: Running["why"]): void => {
+  const finish = (sessionId: string, a: Asked, taskId: string, at: number, end: ApprovedRunEnd, why: Running["why"], timeoutMs: number): void => {
     if (why === "engine") return; // cut off: told at the next start, from the log
     const ms = o.clock.now() - at;
     const how: RunHow = why === "bot" || why === "paused" || why === "moved" ? why : end.kind === "timeout" ? "timed-out" : end.kind === "refused" ? "refused" : "exited";
     const command = commandOfInput(a.input);
-    const text = resultMessage(a.tool, command, { how, ms, limitMs: o.runs?.limitMs, cwd: a.cwd, ...(end.code === undefined ? {} : { code: end.code }), ...(end.reason === undefined ? {} : { reason: end.reason }), run: end });
+    const text = resultMessage(a.tool, command, { how, ms, ...(timeoutMs > 0 ? { limitMs: timeoutMs } : {}), cwd: a.cwd, ...(end.code === undefined ? {} : { code: end.code }), ...(end.reason === undefined ? {} : { reason: end.reason }), run: end });
     const approval = how === "exited" ? noteOf(a, "finished", { exitCode: end.code ?? -1 })
       : how === "timed-out" ? noteOf(a, "timed-out")
       : how === "bot" ? noteOf(a, "stopped", { stoppedBy: "bot" })

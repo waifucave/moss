@@ -1041,6 +1041,24 @@ test("host prompt input equality accepts reordered object keys", async () => {
   expect((await g.options.canUseTool!("Bash", { timeout: 1000, command: "cat note" }, { toolUseID: "call", signal: f.abort.signal, suggestions: [] } as never))?.behavior).toBe("allow");
   await expect(f.resolve(g, { timeoutMs: 1000 })).resolves.toBeDefined(); g.dispose(); f.exited.resolve(0);
 });
+for (const timeoutMs of [120_000, 0, 900_000]) {
+  test(`the broker passes the runtime's background Bash deadline of ${timeoutMs} ms through unchanged`, async () => {
+    const f = fixture();
+    f.adapter.executionLimits = (name, input) => {
+      expect(name).toBe("Bash");
+      expect(input.run_in_background).toBe(true);
+      return { timeoutMs, maxStreamedBytes: 5 * 1024 ** 3 };
+    };
+    const g = f.enroll();
+    f.spawnGeneration(g);
+    f.call(g, "main", "Bash", { command: "cat note", run_in_background: true, ...(timeoutMs === 900_000 ? { timeout: timeoutMs } : {}) });
+    const result = await f.resolve(g, { timeoutMs });
+    expect(result.commandOptions.timeoutMs).toBe(timeoutMs);
+    g.dispose();
+    f.exited.resolve(0);
+  });
+}
+
 test("execution limits come from the trusted SDK selector including finite fractional timeouts", async () => {
   const f = fixture(); f.adapter.executionLimits = () => ({ timeoutMs: 777.25, maxStreamedBytes: 4096 });
   const g = f.enroll(); f.spawnGeneration(g); f.call(g);

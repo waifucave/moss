@@ -1150,7 +1150,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(log).toBe(join(moss, "logs", "background", "bg-a", `${id}.log`));
     expect(windowsBackgroundOf("bg-a")).toEqual([id]);
     expect(readFileSync(log, "utf8")).toBe("line one\nline two\n");
-    expect(s.runs[0]!.timeoutMs).toBe(24 * 3_600_000);
+    expect(s.runs[0]!.timeoutMs).toBe(0);
     expect(wakes).toHaveLength(0);
     s.release[0]!();
     for (let i = 0; i < 50 && wakes.length === 0; i++) await Bun.sleep(10);
@@ -1160,6 +1160,20 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(readFileSync(log, "utf8")).toContain("[moss: the command exited with code 0]");
     expect(windowsBackgroundOf("bg-a")).toEqual([]);
   }, 30_000);
+  test("Bash and PowerShell keep explicit background timeouts up to two hours and report the applied limit", async () => {
+    const wakes: { task: string }[] = [];
+    const deadlines: number[] = [];
+    const { t } = make({ available: true, async run(r) {
+      deadlines.push(r.timeoutMs);
+      return { kind: "timeout", stdout: "", stderr: "", shell: "none" };
+    } }, "bg-explicit", wakes);
+    for (const [tool, timeout] of [["Bash", 900_000], ["PowerShell", 9_000_000]] as const) {
+      const r = await t[tool]!.run({ command: "long", run_in_background: true, timeout });
+      expect((await told(wakes, idOf(r.text)))?.text).toContain(`${Math.min(timeout, 7_200_000)} ms`);
+    }
+    expect(deadlines).toEqual([900_000, 7_200_000]);
+  });
+
   test("the session's task reporting hears a command start (id, short label) and end, in that order and before the wake", async () => {
     const s = slow();
     const events: string[] = [];
