@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Where macOS's two permissions (or, on a Wayland desktop, whether it kept the person's choice in its own dialog) for sharing this computer's screen with the person's phone and other computers stand, with one button.
 // They belong to MOSS Screen, the small program that shares the screen. The engine reads them (`screen.permissions`: never a prompt) and asks
 // macOS for them only when the person presses Allow… (`screen.ask`, right after their own click). Opening Settings asks nothing. An engine
@@ -82,13 +83,13 @@ export function ScreenCard() {
     setNote(undefined);
     setPolls(1);
     try {
-      if (!take(await bridge().askScreenGrants())) setNote("MOSS didn't answer. Try again in a moment.");
-    } catch { setNote("MOSS didn't answer. Try again in a moment."); }
+      if (!take(await bridge().askScreenGrants())) setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn"));
+    } catch { setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn")); }
   };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={following ? S.screenFollow : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
-        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+      <Row label={windowText("moss.bots.screenViewing")} help={screenDetailLine(grants)} detail={following ? S.screenFollow : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>{windowText("moss.bots.allow")}</button> : null}
       </Row>
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>

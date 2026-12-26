@@ -582,6 +582,8 @@ export class MossEngine {
   private devicesRev = 0;
   /** Counts the changes to any environment's settings (here, on another device, or by a bot): an open Settings reads them again. */
   private settingsRev = 0;
+  private language?: string;
+  private languageRevision = 0;
   private routinesRev = 0;
   private readonly deviceRows = new Map<string, string>();
   private connectedOnce = false;
@@ -659,7 +661,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -885,6 +887,13 @@ export class MossEngine {
     this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     void this.refreshPrompts();
+    // Never let an earlier read undo a language pick made while connecting.
+    const languageRevision = ++this.languageRevision;
+    void client.request<{ language?: string }>("ui.settings", {}, 10_000).then((settings) => {
+      if (this.client !== client || languageRevision !== this.languageRevision) return;
+      this.language = typeof settings?.language === "string" ? settings.language : undefined;
+      this.changed();
+    }, () => undefined);
     void this.loadAtWork(client);
     void this.loadScreenUse(client);
     this.deviceRows.clear();
@@ -1219,8 +1228,14 @@ export class MossEngine {
       case "routines_changed":
         this.routinesRev++;
         break;
+      case "ui_settings_changed": {
+        const lang = (e.settings as { language?: unknown } | undefined)?.language;
+        this.languageRevision++;
+        this.language = typeof lang === "string" ? lang : undefined;
+        this.settingsRev++;
+        break;
+      }
       case "tool_settings_changed":
-      case "ui_settings_changed":
         this.settingsRev++;
         break;
       case "device_removed":

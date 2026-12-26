@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge, shortTime } from "./bridge";
@@ -41,13 +42,13 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
   };
   return (
     <div className="bell" ref={box}>
-      <button type="button" className="round-button" aria-label={count > 0 ? `Notifications, ${count} new` : "Notifications"} title="Notifications" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="round-button" aria-label={count > 0 ? `Notifications, ${count} new` : windowText("moss.bots.notifications")} title={windowText("moss.bots.notifications")} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="bell__sign" data-new={count > 0 || undefined}><MossIcon name="bell" size={22} /></span>
       </button>
       {open ? (
-        <section className="bell__list" aria-label="Notifications">
-          <h2>Notifications</h2>
-          {cards.length + items.length === 0 ? <p>When a bot needs your answer, it shows up here.</p> : <ul>
+        <section className="bell__list" aria-label={windowText("moss.bots.notifications")}>
+          <h2>{windowText("moss.bots.notifications")}</h2>
+          {cards.length + items.length === 0 ? <p>{windowText("moss.bots.whenABotNeedsYourAnswerIt")}</p> : <ul>
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
               return row(`card-${c.id}`, name, c.title ?? `${name} needs you`,

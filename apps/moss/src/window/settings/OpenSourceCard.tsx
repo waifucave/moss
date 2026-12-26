@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The open-source software MOSS installs on this computer, credited as its licence asks: on Windows, WinFsp (Windows File
 // System Proxy), which `sandbox setup` installs for the live folders of the person's other computers. The words are
 // WinFsp's own notice (packages/core/src/mount/winfsp-pin.ts holds the same). Shown on Windows only, at the bottom of
@@ -13,8 +14,8 @@ export function OpenSourceCard({ windows = onWindows() }: { windows?: boolean })
   if (!windows) return null;
   return (
     <section className="settings-section" data-settings="open-source">
-      <h2>Open-source software</h2>
-      <p className="muted small">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other environments.</p>
+      <h2>{windowText("moss.bots.openSourceSoftware")}</h2>
+      <p className="muted small">{WINFSP_CREDIT}{windowText("moss.bots.mOSSInstallsItForTheLiveFolders")}</p>
       <p className="small">
         <button type="button" className="text-button" data-winfsp-link onClick={() => { void bridge().openLink(WINFSP_REPOSITORY); }}>{WINFSP_REPOSITORY}</button>
       </p>

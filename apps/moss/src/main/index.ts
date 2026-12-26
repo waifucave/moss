@@ -1,3 +1,5 @@
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import japanese from "../window/locales/ja.json" with { type: "json" };
 import { parseBasicReply, sessionKey } from "../shared/basic-reply";
 import { createRequire } from "node:module";
 import { streetTiles } from "./map-tiles";
@@ -403,6 +405,16 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
+let lastLanguage: string | undefined;
+function menuLanguage(language: string | undefined): void {
+  const lang = language ?? app.getPreferredSystemLanguages()[0] ?? app.getLocale();
+  if (lang === lastLanguage) return;
+  lastLanguage = lang;
+  setWindowStrings({ lang, strings: /^ja(?:-|$)/i.test(lang) ? japanese.strings : {} });
+  const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() });
+  Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu));
+}
+
 function showSettings(section?: string, item?: string): void {
   showInWindow({ page: "settings", ...(section !== undefined ? { section } : {}), ...(item !== undefined ? { item } : {}) });
 }
@@ -1605,6 +1617,7 @@ function wireBridge(): void {
   });
 
   engine.onView((v) => {
+    menuLanguage(v.language);
     followScreenUse();
     menuPanel?.update(v);
     const rows = headless ? undefined : botIconRows(v);
@@ -1953,7 +1966,7 @@ if (!app.requestSingleInstanceLock()) {
     applyAppIcon();
     nativeTheme.on("updated", () => applyAppIcon());
     setInterval(rotateAppIcon, APP_ICON_ROTATE_MS).unref?.();
-    { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
+    menuLanguage(engine.view().language);
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
     startGlassSeam();

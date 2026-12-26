@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The person's round button at the strip's foot, and the small menu it opens: where the bots run, the engine's notices, the Plugins
 // page and Settings. How many notices are unseen is in the button's words (the bell shows it), and it wears a bolt while the environment that
 // runs the bots can't be reached.
@@ -22,23 +23,23 @@ export function Person(props: { view: MossView; page?: "plugins" | "settings"; o
     e.preventDefault();
     rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
   };
-  const said = ["You", ...(unseen > 0 ? [NOTICE_WORDS.unseen.replace("{}", String(unseen))] : []), ...(run?.state === "paused" ? [pausedWords(run)] : [])].join(", ");
+  const said = [windowText("moss.bots.you"), ...(unseen > 0 ? [NOTICE_WORDS.unseen.replace("{}", String(unseen))] : []), ...(run?.state === "paused" ? [pausedWords(run)] : [])].join(", ");
   return (
     <>
-      <button type="button" ref={button} className={`rail-button person${props.page !== undefined || open ? " is-on" : ""}`} aria-label={said} title="Settings and plugins" aria-haspopup="dialog" aria-expanded={open} data-person onClick={() => setOpen((o) => !o)}>
+      <button type="button" ref={button} className={`rail-button person${props.page !== undefined || open ? " is-on" : ""}`} aria-label={said} title={windowText("moss.bots.settingsAndPlugins")} aria-haspopup="dialog" aria-expanded={open} data-person onClick={() => setOpen((o) => !o)}>
         <span className="person__mark"><MossIcon name="account" size={22} /></span>
         <kbd className="key-hint" aria-hidden="true">,</kbd>
         {run?.state === "paused" ? <span className="person__bolt" aria-hidden="true" data-paused-mark><MossIcon name="bolt" size={12} /></span> : null}
       </button>
       {open ? (
-        <Beside label="You" from="bottom" className="person-menu" opener={() => button.current} onClose={() => setOpen(false)}>
+        <Beside label={windowText("moss.bots.you")} from="bottom" className="person-menu" opener={() => button.current} onClose={() => setOpen(false)}>
           <div className="person-menu__rows" onKeyDown={onKey}>
             {run !== undefined ? (
               <p className="list__bots-run" data-bots-run={run.state} role="status">
                 {run.state === "running" ? `Running on ${run.name ?? "another environment"}` : pausedWords(run)}
                 {run.state === "paused" ? (
                   <HelpMark
-                    label="About your paused bots"
+                    label={windowText("moss.bots.aboutYourPausedBots")}
                     text={`Your bots carry on here as soon as ${run.name ?? "that environment"} is back. To run them here instead, make this environment the main one in a terminal with \`moss device main set\`, naming this environment.`}
                   />
                 ) : null}
@@ -47,11 +48,11 @@ export function Person(props: { view: MossView; page?: "plugins" | "settings"; o
             {props.view.notices !== undefined ? <Notices notices={props.view.notices} /> : null}
             <button type="button" className={`nav-item${props.page === "plugins" ? " is-on" : ""}`} onClick={() => go("plugins")}>
               <MossIcon name="grid" size={17} />
-              Plugins
+              {windowText("moss.bots.plugins")}
             </button>
             <button type="button" className={`nav-item account${props.page === "settings" ? " is-on" : ""}`} onClick={() => go("settings")}>
               <MossIcon name="gear" size={17} />
-              Settings
+              {windowText("moss.bots.settings")}
             </button>
           </div>
         </Beside>

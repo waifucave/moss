@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside Done, the field
 // under them. Its top stays where it is; it grows downwards with what is found, up to a limit, and then scrolls. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
 // narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as Done does, which then wears its sign.
@@ -124,29 +125,29 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
   const look = KINDS.findIndex((k) => k.id === kind);
   return (
     <div className="finder-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div className="finder" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
+      <div className="finder" role="dialog" aria-modal="true" aria-label={windowText("moss.bots.search")} onKeyDown={onKey}>
         <div className="finder__top">
-          <div className="finder__tabs" role="tablist" aria-label="Look in" style={{ "--at": look } as CSSProperties}>
+          <div className="finder__tabs" role="tablist" aria-label={windowText("moss.bots.lookIn")} style={{ "--at": look } as CSSProperties}>
             <span className="finder__mark" aria-hidden="true" />
             {/* The field keeps the keyboard. */}
             {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
           </div>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <KeyCap /> : null}</button>
+          <button type="button" className="finder__done" aria-label={windowText("moss.bots.done")} title={windowText("moss.bots.done")} onClick={close}>{windowText("moss.bots.done")}{on === undefined ? <KeyCap /> : null}</button>
         </div>
         <label className="search">
           <MossIcon name="search" size={18} />
           <input type="search" autoFocus placeholder={KINDS[look]!.hint} value={query} onChange={(e) => { setQuery(e.target.value); setAt(undefined); }}
-            role="combobox" aria-label="Search" aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
+            role="combobox" aria-label={windowText("moss.bots.search")} aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
         </label>
         <div className="finder__scroll" style={tall !== undefined ? { height: tall } : undefined}><div ref={results}>
-        <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label="Results">
+        <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label={windowText("moss.bots.results")}>
           {rows.map((r, i) => (
             <li key={r.key} id={`find-${i}`} role="option" aria-selected={i === on} className={`found${i === on ? " is-on" : ""}`} data-find={r.key} onClick={() => open(r)}>
               {r.draw}{i === on && kind !== "images" ? <ReturnSign size={18} /> : null}
             </li>
           ))}
         </ul>
-        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? "Searching…" : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
+        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? windowText("moss.bots.searching") : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
         </div></div>
       </div>
     </div>

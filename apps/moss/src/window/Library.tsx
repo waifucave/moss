@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The Library, in the right sidebar: every file that was sent, by any bot or session and by the person, the newest first (the engine's
 // `library.list`). The latest stand in a grid at the top, the older ones as rows of a card under it; at the foot the search and, beside it, what to
 // show (a kind of file, one bot's, or the open bot's own folder).
@@ -56,13 +57,13 @@ function FileMenu({ row, x, y, onDelete, onClose }: { row: LibraryRow; x: number
     return () => { document.removeEventListener("mousedown", away, true); window.removeEventListener("blur", onClose); };
   }, []);
   const onKey = (e: PressedKey): void => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } };
-  if (!asks) return <div className="bot-menu" ref={box} role="menu" aria-label={row.name} style={at} onKeyDown={onKey}><button type="button" role="menuitem" className="bot-menu__item" onClick={() => setAsks(true)}>Delete</button></div>;
+  if (!asks) return <div className="bot-menu" ref={box} role="menu" aria-label={row.name} style={at} onKeyDown={onKey}><button type="button" role="menuitem" className="bot-menu__item" onClick={() => setAsks(true)}>{windowText("moss.bots.delete")}</button></div>;
   return (
     <div className="bot-menu library__ask" ref={box} role="alertdialog" aria-label={`Delete ${row.name}?`} style={at} onKeyDown={onKey}>
-      <strong>Delete {row.name}?</strong>
-      <p>It goes from the library on {row.kept!.on}, for all your devices. Its messages can't open it any more.</p>
-      {failed ? <p role="alert">It wasn't deleted. Try again.</p> : null}
-      <div><button type="button" onClick={onClose}>Keep it</button><button type="button" onClick={() => { setFailed(false); void onDelete().then((ok) => { if (!ok) setFailed(true); }); }}>Delete</button></div>
+      <strong>{windowText("moss.bots.delete")} {row.name}?</strong>
+      <p>{windowText("moss.bots.libraryDelete", { on: row.kept!.on })}</p>
+      {failed ? <p role="alert">{windowText("moss.bots.itWasnTDeletedTryAgain")}</p> : null}
+      <div><button type="button" onClick={onClose}>{windowText("moss.bots.keepIt")}</button><button type="button" onClick={() => { setFailed(false); void onDelete().then((ok) => { if (!ok) setFailed(true); }); }}>{windowText("moss.bots.delete")}</button></div>
     </div>
   );
 }
@@ -144,9 +145,9 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
   if (folder) return (
     <div className="library">
       <div className="library__scroll">
-        <p className="library__chips"><button type="button" aria-label={`${bot.name}'s folder, remove`} onClick={() => setFolder(false)}>{bot.name}'s folder<MossIcon name="close" size={14} /></button></p>
+        <p className="library__chips"><button type="button" aria-label={`${bot.name}'s folder, remove`} onClick={() => setFolder(false)}>{bot.name}{windowText("moss.bots.sFolder")}<MossIcon name="close" size={14} /></button></p>
         <BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} />
-        {bridge().openShown !== undefined ? <button type="button" className="library__show" onClick={() => void bridge().openShown!({ bot: bot.id, name: "", kind: "file", path: "" }, "reveal")}>{MAC ? "Show in Finder" : "Show in folder"}</button> : null}
+        {bridge().openShown !== undefined ? <button type="button" className="library__show" onClick={() => void bridge().openShown!({ bot: bot.id, name: "", kind: "file", path: "" }, "reveal")}>{MAC ? windowText("moss.bots.showInFinder") : windowText("moss.bots.showInFolder")}</button> : null}
       </div>
     </div>
   );
@@ -158,15 +159,15 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
           {from !== undefined ? <button type="button" aria-label={`${from}, remove`} onClick={() => setFrom(undefined)}>{from}<MossIcon name="close" size={14} /></button> : null}
         </p> : null}
         {tiles.length > 0 ? <ul className="library__grid">{tiles.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={28} /><b>{shortName(i.name)}</b><small>{i.away === undefined ? whose(i) : `${i.away} is off`}</small></button></li>)}</ul> : null}
-        {rows.length > 0 ? <>{tiles.length > 0 ? <h3>Earlier</h3> : null}<ul className="library__rows">{rows.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={20} />
+        {rows.length > 0 ? <>{tiles.length > 0 ? <h3>{windowText("moss.bots.earlier")}</h3> : null}<ul className="library__rows">{rows.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={20} />
           <span className="side__words"><span>{shortName(i.name)}</span><small>{line(i)}</small></span></button></li>)}</ul></> : null}
-        {items !== undefined && found.length === 0 && next === undefined ? <p className="side__none">{why !== undefined ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots send you shows up here."}</p> : null}
+        {items !== undefined && found.length === 0 && next === undefined ? <p className="side__none">{why !== undefined ? windowText("moss.bots.yourEnvironmentCanTBeReachedRight") : narrowed ? windowText("moss.bots.nothingFound") : windowText("moss.bots.whatYourBotsSendYouShowsUp")}</p> : null}
         {next !== undefined ? <p ref={end} className="library__on" aria-hidden="true" /> : null}
       </div>
       <div className="library__foot" ref={foot}>
-        <label><MossIcon name="search" size={18} /><input type="search" aria-label="Search files" placeholder="Search files" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
-        <button type="button" className="library__filter" aria-label="Filter" title="Filter" aria-haspopup="menu" aria-expanded={menu} data-on={kind !== undefined || from !== undefined || undefined} onClick={() => setMenu((m) => !m)}><MossIcon name="filter-lines" size={20} /></button>
-        {menu ? <div className="library__menu" role="menu" aria-label="Filter">
+        <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.searchFiles")} placeholder={windowText("moss.bots.searchFiles")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
+        <button type="button" className="library__filter" aria-label={windowText("moss.bots.filter")} title={windowText("moss.bots.filter")} aria-haspopup="menu" aria-expanded={menu} data-on={kind !== undefined || from !== undefined || undefined} onClick={() => setMenu((m) => !m)}><MossIcon name="filter-lines" size={20} /></button>
+        {menu ? <div className="library__menu" role="menu" aria-label={windowText("moss.bots.filter")}>
           {pick("All kinds", kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(k, kind === k, () => setKind(k)))}
           <hr />{pick("All bots", from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
           {/* The open bot's own folder: the controller's choice of 2026-12-24, all of it in this entry and the page below. */}

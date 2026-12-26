@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The bot's browser tab in the side panel, which the person can take over (the owner's ruling of 2026-12-10): the picture
 // of the page is the same inert frame, and now a press, the wheel, a key or typed text on it goes to the tab as the person's own
 // input (`takeover.ts` maps it, main checks it and sends it to the engine). Taking holds the tab, so the bot's commands on
@@ -117,8 +118,8 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {props.frame !== undefined ? <img src={props.frame} alt="" draggable={false} style={{ pointerEvents: "none" }} /> : <span className="screen__wait">Connecting…</span>}
-        <span className="screen__live" aria-hidden="true">{held ? "You" : "Live"}</span>
+        {props.frame !== undefined ? <img src={props.frame} alt="" draggable={false} style={{ pointerEvents: "none" }} /> : <span className="screen__wait">{windowText("moss.bots.connecting")}</span>}
+        <span className="screen__live" aria-hidden="true">{held ? windowText("moss.bots.you") : windowText("moss.bots.live")}</span>
         <textarea
           ref={keys} aria-label={`The keyboard for ${name}'s browser tab`} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-take-over-keys style={HIDDEN_KEYS}
           onKeyDown={(e) => {
@@ -149,7 +150,7 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
         <span role="status" data-take-over-state>
           {said ?? (held ? `You have ${name}'s browser tab. ${name} waits until you give it back.` : `Click the page to take it over; ${name} waits while you have it.`)}
         </span>
-        {held ? <button type="button" className="text-button" data-give-back onClick={() => void giveBack()}>Give back</button> : null}
+        {held ? <button type="button" className="text-button" data-give-back onClick={() => void giveBack()}>{windowText("moss.bots.giveBack")}</button> : null}
       </div>
     </>
   );

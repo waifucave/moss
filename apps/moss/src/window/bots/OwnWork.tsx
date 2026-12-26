@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and what it did over the last 30 days (`bot.looks`): the looks
 // that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
 import { useEffect, useState } from "react";
@@ -6,7 +7,7 @@ import { bridge } from "../bridge";
 import { Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotLookRow, BotRecordRow } from "../../shared/view";
 
-const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { running: "Looking now", nothing: "Nothing to do", did: "", stopped: "Stopped at its limit", failed: "Didn't finish" };
+const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { get running() { return windowText("moss.bots.look_words.running"); }, get nothing() { return windowText("moss.bots.look_words.nothing"); }, did: "", get stopped() { return windowText("moss.bots.look_words.stopped"); }, get failed() { return windowText("moss.bots.look_words.failed"); } };
 
 /** A line of the list: one look, or the ones that found nothing between two of those. */
 export type LookLine = { look: BotLookRow } | { quiet: BotLookRow[]; words: string };
@@ -75,7 +76,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
     <>
       <section className="settings-section" data-settings="own-work">
         <div className="ma2-row">
-          <span className="ma2-row__label">Starts things by itself</span>
+          <span className="ma2-row__label">{windowText("moss.bots.startsThingsByItself")}</span>
           <label className="ma2-switch">
             <input
               type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={`${rec.name} starts things by itself`}
@@ -85,12 +86,12 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
           </label>
         </div>
       </section>
-      <section className="settings-section" data-settings="looks" aria-label="What it did">
-        <p className="ma2-looks__title">What it did</p>
+      <section className="settings-section" data-settings="looks" aria-label={windowText("moss.bots.whatItDid")}>
+        <p className="ma2-looks__title">{windowText("moss.bots.whatItDid")}</p>
         {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="own work" /> : (
           <>
             {seen.next !== undefined && rec.ownWork !== false ? <p className="muted small ma2-looks__next" data-next-look>{nextLookLine(seen.next)}</p> : null}
-            {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't done anything by itself yet.</p> : (
+            {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} {windowText("moss.bots.hasnTDoneAnythingByItselfYet")}</p> : (
               <ul className="ma2-memory" data-looks>
                 {(all ? lines : lines.slice(0, LINES)).map((l) => "look" in l ? <Look key={l.look.at} look={l.look} /> : (
                   <li key={l.quiet[0]!.at} data-quiet-looks={l.quiet.length}>
@@ -100,7 +101,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
                 ))}
               </ul>
             )}
-            {!all && lines.length > LINES ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>Show all</button> : null}
+            {!all && lines.length > LINES ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>{windowText("moss.bots.showAll")}</button> : null}
           </>
         )}
       </section>

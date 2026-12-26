@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // How a bot looks and what it is called, on a page of its own: it opens from the bot's name over its conversation (the owner, 2026-12-23)
 // and is no part of the bot's settings any more. Every pick is saved at once; the name with Return, or on the way out.
 import { useEffect, useRef, useState } from "react";
@@ -38,15 +39,15 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
         }}
       >
         <header className="bot-look__head">
-          <h2>Customize</h2>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={() => void done()}>Done<KeyCap /></button>
+          <h2>{windowText("moss.bots.customize")}</h2>
+          <button type="button" className="finder__done" aria-label={windowText("moss.bots.done")} title={windowText("moss.bots.done")} onClick={() => void done()}>{windowText("moss.bots.done")}<KeyCap /></button>
         </header>
         <div className="bot-look__page">
           <Face name={now} {...(face !== undefined ? { face } : {})} mood={bot.mood} size={96} surface="page" />
-          <input className="bot-look__name" value={name} maxLength={80} aria-label="The bot's name" onChange={(e) => setName(e.target.value)} />
-          {rec === "waiting" ? <p role="status">Its look shows once your environment answers.</p>
+          <input className="bot-look__name" value={name} maxLength={80} aria-label={windowText("moss.bots.theBotSName")} onChange={(e) => setName(e.target.value)} />
+          {rec === "waiting" ? <p role="status">{windowText("moss.bots.itsLookShowsOnceYourEnvironmentAnswers")}</p>
             : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void edit({ face: f })} />}
-          {failed ? <p role="alert">It couldn’t be saved. Try again.</p> : null}
+          {failed ? <p role="alert">{windowText("moss.bots.itCouldnTBeSavedTryAgain")}</p> : null}
         </div>
       </div>
     </div>

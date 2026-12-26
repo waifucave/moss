@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // One bot's own settings, in a panel for that bot (the owner, 2026-12-16: "secondary click on them should open a settings pannel for
 // them"), drawn as Settings is (the owner, 2026-12-18: "organize the bots settings by tab like we do normal settings"): the same frame,
 // list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, instructions, memory, archive and
@@ -22,7 +23,7 @@ import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRo
 /** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
 export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get "own-work"() { return windowText("moss.bots.bot_tab_titles.own-work"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
@@ -81,7 +82,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   }, [props.rev]);
   const edit = async (patch: BotEdit, said: string): Promise<boolean> => {
     const ok = await bridge().editBot(id, patch);
-    setNote(ok ? said : "The engine didn't take the change.");
+    setNote(ok ? said : windowText("moss.bots.theEngineDidnTTakeTheChange"));
     if (ok) load();
     return ok;
   };
@@ -116,7 +117,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       root={{ "data-bot-panel": id, tabIndex: -1 }}
       rootRef={box}
       title={`${props.bot.name}'s settings`}
-      closeLabel="Close"
+      closeLabel={windowText("moss.bots.close")}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel="Sections"
@@ -131,7 +132,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
           {current === "model" && rec.toolType && <AttachRow entry={rec.toolType} path={`bot:${id}.toolType`} onPick={(value) => {
             void bridge().setBotToolType?.(id, value).then((ok) => {
               if (ok) load();
-              setNote(ok ? "Tool type saved for the next turn." : "The tool type wasn't saved.");
+              setNote(ok ? windowText("moss.bots.toolTypeSavedForTheNextTurn") : windowText("moss.bots.theToolTypeWasnTSaved"));
             });
           }} />}
           {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
@@ -160,7 +161,7 @@ function BuiltIn(props: {
       return (
         <section className="settings-section" data-settings="visual-answers">
           <div className="ma2-row">
-            <span className="ma2-row__label">In {rec.name}'s replies</span>
+            <span className="ma2-row__label">{windowText("moss.bots.repliesOf", { name: rec.name })}</span>
             <label className="ma2-switch">
               <input
                 type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
@@ -184,13 +185,13 @@ function BuiltIn(props: {
     case "archive":
       return (
         <>
-          <Card title="Archive" id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
-            <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
+          <Card title={windowText("moss.bots.archive")} id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
+            <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>{windowText("moss.bots.archive")} {rec.name}</button>
           </Card>
-          <Card title="Delete" id="delete" note="Deleting is for good, on this environment." help="Your other environments keep their copies until you delete it there too; this environment never takes them back. You confirm on a card that says what goes and what stays.">
+          <Card title={windowText("moss.bots.delete")} id="delete" note="Deleting is for good, on this environment." help={windowText("moss.bots.yourOtherEnvironmentsKeepTheirCopiesUntil")}>
             <div className="ma2-pair__row">
-            <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
-            <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
+            <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the conversation."); })}>{windowText("moss.bots.deleteTheConversationWith")} {rec.name}</button>
+            <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the bot."); })}>{windowText("moss.bots.delete")} {rec.name}</button>
             </div>
           </Card>
         </>
@@ -216,7 +217,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
       {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
         <>
           <div className="ma2-row" data-settings="model">
-          <span className="ma2-row__label">Runs on</span>
+          <span className="ma2-row__label">{windowText("moss.bots.runsOn")}</span>
           <Pick
             value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
             onSave={(v) => {
@@ -227,7 +228,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
               void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
             }}
             options={[
-              { value: "", label: "Your default model" },
+              { value: "", label: windowText("moss.bots.yourDefaultModel") },
               ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
               ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: modelRowText(m) })),
             ]}
@@ -235,7 +236,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
           </div>
           {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
             <div className="ma2-row" data-settings="speed">
-              <span className="ma2-row__label">Speed</span>
+              <span className="ma2-row__label">{windowText("moss.bots.speed")}</span>
               <Pick
                 value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
                 onSave={(v) => {
@@ -245,13 +246,13 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
                   const clear = rec.effort !== undefined && !levels.includes(rec.effort);
                   void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
                 }}
-                options={[{ value: runsOnBase, label: "Standard" }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
+                options={[{ value: runsOnBase, label: windowText("moss.bots.standard") }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
               />
             </div>
           ) : null}
           {levels.length > 0 ? (
             <div className="ma2-row" data-settings="effort">
-              <span className="ma2-row__label">Effort</span>
+              <span className="ma2-row__label">{windowText("moss.bots.effort")}</span>
               <Pick
                 value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                 options={[
@@ -290,7 +291,7 @@ export function Memory(props: { bot: string; name: string }) {
   return (
     <section className="settings-section" data-settings="memory">
       {files === undefined ? <Pending /> : files === "waiting" ? <Waiting what="memory" />
-        : files.length === 0 ? <p className="side__none" data-memory-empty>What {props.name} remembers about you and your work shows up here.</p> : (
+        : files.length === 0 ? <p className="side__none" data-memory-empty>{windowText("moss.bots.memoryOf", { name: props.name })}</p> : (
           <ul className="ma2-memory" data-memory-files>
             {files.map((f) => (
               <li key={f.path} data-memory-file={f.path}>
@@ -301,7 +302,7 @@ export function Memory(props: { bot: string; name: string }) {
                 {open?.path === f.path ? (
                   open.text !== undefined ? <pre className="ma2-memory__text" data-memory-text>{open.text}</pre>
                     : open.why !== undefined ? <p className="muted small" role="status">{open.why}</p>
-                    : <p className="muted small">Reading…</p>
+                    : <p className="muted small">{windowText("moss.bots.reading")}</p>
                 ) : null}
               </li>
             ))}
@@ -341,8 +342,8 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
       <>
         <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} placeholder={`Who ${props.name} is, how ${props.name} talks…`} aria-label={`${props.name}'s instructions`} data-instructions-text />
         <div className="ma2-inline ma2-inline--end">
-          <button type="button" className="text-button" disabled={v === now} onClick={() => setV(now)}>Undo changes</button>
-          <button type="button" className="text-button text-button--solid" disabled={v === now} onClick={() => void save()}>Save instructions</button>
+          <button type="button" className="text-button" disabled={v === now} onClick={() => setV(now)}>{windowText("moss.bots.undoChanges")}</button>
+          <button type="button" className="text-button text-button--solid" disabled={v === now} onClick={() => void save()}>{windowText("moss.bots.saveInstructions")}</button>
         </div>
       </>
     );
@@ -352,9 +353,9 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
       <p className="muted small" data-instructions-size>{props.bytes === 0 ? `${props.name} has no instructions yet.` : `${props.name}'s instructions file holds ${sizeWords(props.bytes)}.`}</p>
       <textarea className="ma2-field ma2-instructions" rows={5} value="" disabled readOnly placeholder={`Who ${props.name} is, how ${props.name} talks…`} aria-label={`${props.name}'s instructions`} />
       {now === undefined ? <Pending /> : null}
-      {now === "waiting" ? <p className="muted small" data-instructions-why>Editing comes once MOSS can show you what the file says now, so nothing is replaced unseen.</p> : null}
+      {now === "waiting" ? <p className="muted small" data-instructions-why>{windowText("moss.bots.editingComesOnceMOSSCanShowYou")}</p> : null}
       <div className="ma2-inline ma2-inline--end">
-        <button type="button" className="text-button text-button--solid" disabled>Save instructions</button>
+        <button type="button" className="text-button text-button--solid" disabled>{windowText("moss.bots.saveInstructions")}</button>
       </div>
     </>
   );
@@ -364,12 +365,12 @@ export function sizeWords(bytes: number): string {
   return bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
 }
 
-const SHAPE_WORDS: Record<Shape, string> = { ball: "Ball", drop: "Drop", dome: "Dome", bowl: "Bowl", pill: "Pill", loaf: "Loaf", tile: "Tile", peak: "Peak", gem: "Gem", cup: "Cup" };
+const SHAPE_WORDS: Record<Shape, string> = { get ball() { return windowText("moss.bots.shape_words.ball"); }, get drop() { return windowText("moss.bots.shape_words.drop"); }, get dome() { return windowText("moss.bots.shape_words.dome"); }, get bowl() { return windowText("moss.bots.shape_words.bowl"); }, get pill() { return windowText("moss.bots.shape_words.pill"); }, get loaf() { return windowText("moss.bots.shape_words.loaf"); }, get tile() { return windowText("moss.bots.shape_words.tile"); }, get peak() { return windowText("moss.bots.shape_words.peak"); }, get gem() { return windowText("moss.bots.shape_words.gem"); }, get cup() { return windowText("moss.bots.shape_words.cup"); } };
 
 /** The colours a bot may wear; the last is black in light mode and white in dark. */
 const COLOURS = [...PALETTE, [NEUTRAL[0], faceCss({ colorName: NEUTRAL[0], color: "" })]] as const;
-const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm", capsule: "Capsule" };
-const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Restless", slow: "Slow", bright: "Bright" };
+const EYES_WORDS: Record<Eyes, string> = { get round() { return windowText("moss.bots.eyes_words.round"); }, get tall() { return windowText("moss.bots.eyes_words.tall"); }, get dot() { return windowText("moss.bots.eyes_words.dot"); }, get calm() { return windowText("moss.bots.eyes_words.calm"); }, get capsule() { return windowText("moss.bots.eyes_words.capsule"); } };
+const TEMPER_WORDS: Record<Temper, string> = { get steady() { return windowText("moss.bots.temper_words.steady"); }, get restless() { return windowText("moss.bots.temper_words.restless"); }, get slow() { return windowText("moss.bots.temper_words.slow"); }, get bright() { return windowText("moss.bots.temper_words.bright"); } };
 
 /** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with
  *  the one the bot has now selected, whether the person pinned it or the name gave it (the owner, 2026-12-18: no "from the name"
@@ -389,34 +390,34 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
   };
   return (
     <div className="ma2-face">
-      <p className="ma2-face__label">Shape</p>
-      <div className="ma2-swatches" role="radiogroup" aria-label="Shape">
+      <p className="ma2-face__label">{windowText("moss.bots.shape")}</p>
+      <div className="ma2-swatches" role="radiogroup" aria-label={windowText("moss.bots.shape")}>
         {SHAPES.map((s) => (
           <button key={s} type="button" role="radio" aria-checked={made.shape === s} className={`ma2-swatch ma2-swatch--shape${made.shape === s ? " is-on" : ""}`} onClick={() => set({ shape: s })} title={SHAPE_WORDS[s]} aria-label={SHAPE_WORDS[s]} data-shape={s}>
             <Face name={props.name} face={{ ...pinned, shape: s }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
-      <p className="ma2-face__label">Colour</p>
-      <div className="ma2-swatches" role="radiogroup" aria-label="Colour">
+      <p className="ma2-face__label">{windowText("moss.bots.colour")}</p>
+      <div className="ma2-swatches" role="radiogroup" aria-label={windowText("moss.bots.colour")}>
         {COLOURS.map(([c, fill]) => (
           <button key={c} type="button" role="radio" aria-checked={made.colorName === c} className={`ma2-swatch ma2-swatch--color${made.colorName === c ? " is-on" : ""}`} onClick={() => set({ color: c })} title={c} aria-label={c} data-color={c}>
             <span style={{ background: fill }} />
           </button>
         ))}
       </div>
-      <p className="ma2-face__label">Material</p>
+      <p className="ma2-face__label">{windowText("moss.bots.material")}</p>
       <MaterialPicker name={props.name} face={pinned} onPick={(material) => set({ material })} />
-      <p className="ma2-face__label">Eyes</p>
-      <div className="ma2-swatches" role="radiogroup" aria-label="Eyes">
+      <p className="ma2-face__label">{windowText("moss.bots.eyes")}</p>
+      <div className="ma2-swatches" role="radiogroup" aria-label={windowText("moss.bots.eyes")}>
         {EYES.map((x) => (
           <button key={x} type="button" role="radio" aria-checked={made.eye.kind === x} className={`ma2-swatch ma2-swatch--shape${made.eye.kind === x ? " is-on" : ""}`} onClick={() => set({ eyes: x })} title={EYES_WORDS[x]} aria-label={EYES_WORDS[x]} data-eyes={x}>
             <Face name={props.name} face={{ ...pinned, eyes: x }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
-      <p className="ma2-face__label">Temper</p>
-      <div className="ma2-swatches" role="radiogroup" aria-label="Temper">
+      <p className="ma2-face__label">{windowText("moss.bots.temper")}</p>
+      <div className="ma2-swatches" role="radiogroup" aria-label={windowText("moss.bots.temper")}>
         {TEMPERS.map((x) => (
           <button key={x} type="button" role="radio" aria-checked={made.temper === x} className={`ma2-swatch ma2-swatch--name${made.temper === x ? " is-on" : ""}`} onClick={() => set({ temper: x })} data-temper={x}>{TEMPER_WORDS[x]}</button>
         ))}
@@ -446,7 +447,7 @@ function SettingField(props: { row: BotSetting; onSet: (value: unknown) => void 
   return (
     <li className="ma2-setting ma2-row" data-bot-setting={r.key} data-type={r.type}>
       <span className="ma2-setting__text">
-        <span className="ma2-row__label">{r.title}{!r.set ? <span className="muted small"> · default</span> : null}</span>
+        <span className="ma2-row__label">{r.title}{!r.set ? <span className="muted small"> {windowText("moss.bots.defaultSuffix")}</span> : null}</span>
         {r.description !== undefined ? <span className="muted small">{r.description}</span> : null}
       </span>
       <span className="ma2-setting__control"><Control row={r} onSet={props.onSet} /></span>
@@ -467,7 +468,7 @@ function Pick(props: { value: string; label: string; options: readonly { value: 
       <select value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} aria-label={props.label} {...(props.data !== undefined ? { [`data-${props.data}`]: "" } : {})}>
         {props.options.map((o) => <option key={o.value} value={o.value} {...(o.disabled === true ? { disabled: true } : {})}>{o.label}</option>)}
       </select>
-      {changed ? <button type="button" className="text-button text-button--solid" onClick={save}>{props.button ?? "Save"}</button> : null}
+      {changed ? <button type="button" className="text-button text-button--solid" onClick={save}>{props.button ?? windowText("moss.bots.save")}</button> : null}
       {help !== undefined ? <span className="muted small ma2-pick__help">{help}</span> : null}
     </span>
   );
@@ -481,7 +482,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: "Choose…", disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }
@@ -516,10 +517,10 @@ function Typed(props: { row: BotSetting; onSet: (value: unknown) => void }) {
       <input
         className="ma2-field" type={secret ? "password" : r.type === "number" ? "number" : r.type === "color" ? "color" : "text"} value={v}
         {...(r.type === "number" && r.min !== undefined ? { min: r.min } : {})} {...(r.type === "number" && r.max !== undefined ? { max: r.max } : {})}
-        {...(secret ? { autoComplete: "off", placeholder: r.set ? "Set; type to replace" : "Not set" } : {})}
+        {...(secret ? { autoComplete: "off", placeholder: r.set ? windowText("moss.bots.setTypeToReplace") : windowText("moss.bots.notSet") } : {})}
         onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} aria-label={r.title} aria-invalid={!valid}
       />
-      <button type="button" className="text-button" disabled={!dirty} onClick={commit}>Set</button>
+      <button type="button" className="text-button" disabled={!dirty} onClick={commit}>{windowText("moss.bots.set")}</button>
     </span>
   );
 }

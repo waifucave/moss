@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The way back to the conversation's end while the person reads further up: the iPad's and the iPhone's `JumpToEnd`. An arrow; dots while the
 // bot thinks; "Answer" and the arrow once one came meanwhile. It grows in and shrinks away, and its width follows what it says.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -30,7 +31,7 @@ export function JumpToEnd({ shown, kind, onPress }: { shown: boolean; kind: Jump
   if (!there) return null;
   return (
     <button ref={ref} type="button" className="jump" data-jump={now} data-gone={!shown || undefined} aria-label={SAYS[now]} title={SAYS[now]} onMouseDown={(e) => e.preventDefault()} onClick={onPress}>
-      {now === "thinking" ? <><i /><i /><i /></> : <>{now === "answer" ? <span>Answer</span> : null}<MossIcon name="arrow-down" size={21} /></>}
+      {now === "thinking" ? <><i /><i /><i /></> : <>{now === "answer" ? <span>{windowText("moss.bots.answer")}</span> : null}<MossIcon name="arrow-down" size={21} /></>}
     </button>
   );
 }

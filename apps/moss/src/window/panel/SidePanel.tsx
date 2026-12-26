@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
 // png, jpeg or webp), with the publisher's name beside it. Nothing in it takes a pointer, a key or the focus: no button,
 // link, field or tabindex, and the image itself ignores the pointer; a click or a scroll on it is only told to main, which
@@ -137,24 +138,24 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
                 className="screen__view" role="img" aria-label={`${name}'s screen, from ${picture.publisherName ?? picture.publisher}`} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
                 data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
               >
-                {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">Connecting…</span>}
-                <span className="screen__live" aria-hidden="true">Live</span>
+                {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">{windowText("moss.bots.connecting")}</span>}
+                <span className="screen__live" aria-hidden="true">{windowText("moss.bots.live")}</span>
               </div>
             )}
             <p className="screen__from" data-publisher={picture.publisher}>
-              <span>From&nbsp;</span>
+              <span>{windowText("moss.bots.fromNbsp")}</span>
               <span className="ma2-publisher">{picture.publisherName ?? picture.publisher}</span>
-              {picture.screen ? <span> · your screen, MOSS's own windows blacked out</span> : null}
-              {port !== undefined && tab !== undefined ? <span className="ma2-watch"> · you can take it over</span> : <span className="ma2-watch"> · watch only</span>}
+              {picture.screen ? <span> {windowText("moss.bots.yourScreenMOSSSOwnWindowsBlacked")}</span> : null}
+              {port !== undefined && tab !== undefined ? <span className="ma2-watch"> {windowText("moss.bots.youCanTakeItOver")}</span> : <span className="ma2-watch"> {windowText("moss.bots.watchOnly")}</span>}
             </p>
           </>
         ) : (
           <div className="screen__view screen__view--empty ma2-screen__none" data-screen-state={pictures === "waiting" ? "waiting" : pictures === undefined ? "loading" : "none"}>
-            {pictures === "waiting" ? <span>Waiting for the engine's live pictures.</span>
+            {pictures === "waiting" ? <span>{windowText("moss.bots.waitingForTheEngineSLivePictures")}</span>
               : pictures === undefined ? <span>…</span>
               : (
                 <span className="ma2-none">
-                  <span>When {name} uses a tool that shows its work, like the browser, you can watch it here.</span>
+                  <span>{windowText("moss.bots.screenPreview", { name })}</span>
                 </span>
               )}
           </div>
@@ -163,16 +164,16 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   );
   const types = [
     { id: "screen", title: `${name}'s screen`, icon: <IconGlobe /> },
-    { id: "routines", title: "Routines", icon: <IconClock /> },
-    { id: "bot-files", title: "Files", icon: <IconFolder /> },
-    { id: "memory", title: "Memory", icon: <IconMemory /> },
-    ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: "Screen", icon: <IconScreen /> }] : []),
+    { id: "routines", title: windowText("moss.bots.routines"), icon: <IconClock /> },
+    { id: "bot-files", title: windowText("moss.bots.files"), icon: <IconFolder /> },
+    { id: "memory", title: windowText("moss.bots.memory"), icon: <IconMemory /> },
+    ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: windowText("moss.bots.screen"), icon: <IconScreen /> }] : []),
     ...available.map(p => ({ id: pageKey(p), title: titles[p.id] ?? p.publisherName ?? p.publisher, icon: <IconGlobe /> })),
     ...files.map(f => ({ id: fileKey(f), title: f.name, icon: documentIcon(f.name) })),
   ];
   const look = (t: T.PanelTab) => {
     const type = types.find(o => o.id === t.kind);
-    return { title: type?.title ?? "File", icon: type?.icon };
+    return { title: type?.title ?? windowText("moss.bots.file"), icon: type?.icon };
   };
   const views = model.tabs.map(t => {
     const file = files.find(f => fileKey(f) === t.kind);
@@ -182,9 +183,9 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
       : t.kind === "memory" ? <Memory bot={id} name={name} />
       : t.kind === "bot-files" ? <section className="panel-files">
           <BotHome bot={id} />
-          {files.length > 0 && <><h3>Files from replies</h3>{files.map(f => <button key={fileKey(f)} type="button" onClick={() => choose(fileKey(f))}>{documentIcon(f.name)}<bdi>{f.name}</bdi></button>)}</>}
+          {files.length > 0 && <><h3>{windowText("moss.bots.filesFromReplies")}</h3>{files.map(f => <button key={fileKey(f)} type="button" onClick={() => choose(fileKey(f))}>{documentIcon(f.name)}<bdi>{f.name}</bdi></button>)}</>}
         </section>
-      : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">File unavailable</p>;
+      : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">{windowText("moss.bots.fileUnavailable")}</p>;
     return { id: t.id, title: look(t).title, content };
   });
   return (
@@ -211,7 +212,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
             <MossIcon name="controls" size={17} />
           </button>
         ) : null}
-        <button type="button" className="icon-button" aria-label="Close the side panel" title="Close" onClick={props.onClose}>
+        <button type="button" className="icon-button" aria-label={windowText("moss.bots.closeTheSidePanel")} title={windowText("moss.bots.close")} onClick={props.onClose}>
           <MossIcon name="close" size={17} />
         </button>
       </UltraThinMaterial>
@@ -236,14 +237,14 @@ export function BotHome({ bot, title = "Home", onFile }: { bot: string; /** Its 
   }, [bot, path, revision]);
   return <section data-bot-home="">
     <header>
-      {path && <button type="button" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>Back</button>}
+      {path && <button type="button" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>{windowText("moss.bots.back")}</button>}
       <h3><bdi>{path || title}</bdi></h3>
-      <button type="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
+      <button type="button" onClick={() => setRevision(n => n + 1)}>{windowText("moss.bots.refresh")}</button>
     </header>
-    {!view ? <p role="status">Loading</p>
+    {!view ? <p role="status">{windowText("moss.bots.loading")}</p>
       : "why" in view ? <p role="status">{view.why}</p>
       : "text" in view ? <pre className="ma2-memory__text">{view.text}</pre>
-      : !view.entries.length ? <p className="muted">This folder is empty.</p>
+      : !view.entries.length ? <p className="muted">{windowText("moss.bots.thisFolderIsEmpty")}</p>
       : view.entries.map(({ name, folder }) =>
         <button key={name} type="button" data-home-entry={name} {...(folder ? {} : dragOf({ bot, name, kind: "file", path: path ? path + "/" + name : name }))} onClick={() => { const to = path ? path + "/" + name : name; if (folder || onFile === undefined) setPath(to); else onFile(to); }}>
           {folder ? <IconFolder /> : documentIcon(name)}<bdi>{name}</bdi>
@@ -260,18 +261,18 @@ function ReplyDocument({ bot, file }: { bot: string; file: Attachment }) {
   return <section className="panel-files">
     <h3><bdi>{file.name}</bdi></h3>
     {file.preview && <img src={file.preview} alt={file.name} />}
-    <button type="button" onClick={() => open("open")}>Open file</button>
-    <button type="button" onClick={() => open("reveal")}>Show in folder</button>
-    {failed && <p role="status">File unavailable</p>}
+    <button type="button" onClick={() => open("open")}>{windowText("moss.bots.openFile")}</button>
+    <button type="button" onClick={() => open("reveal")}>{windowText("moss.bots.showInFolder")}</button>
+    {failed && <p role="status">{windowText("moss.bots.fileUnavailable")}</p>}
   </section>;
 }
 
 const STATE_WORDS: Record<RoutineRow["state"], string> = {
-  active: "On",
-  paused: "Paused",
-  "waiting-for-ok": "Waiting for your OK",
-  duplicate: "A copy: paused",
-  "bot-removed": "Its bot is gone",
+  get active() { return windowText("moss.bots.state_words.active"); },
+  get paused() { return windowText("moss.bots.state_words.paused"); },
+  get "waiting-for-ok"() { return windowText("moss.bots.state_words.waiting-for-ok"); },
+  get duplicate() { return windowText("moss.bots.state_words.duplicate"); },
+  get "bot-removed"() { return windowText("moss.bots.state_words.bot-removed"); },
 };
 
 /** When a routine that runs once does: the day of the week for the days ahead, else the date. */
@@ -339,16 +340,16 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   };
   return (
     <section className="routines" aria-label={`${name}'s routines`}>
-      <h3>Routines</h3>
-      {routines === "waiting" ? <p className="routines__note">Waiting for the engine's routines.</p> : null}
-      {Array.isArray(routines) && routines.length === 0 ? <p className="side__none">Ask {name} to make one.</p> : null}
+      <h3>{windowText("moss.bots.routines")}</h3>
+      {routines === "waiting" ? <p className="routines__note">{windowText("moss.bots.waitingForTheEngineSRoutines")}</p> : null}
+      {Array.isArray(routines) && routines.length === 0 ? <p className="side__none">{windowText("moss.bots.ask")} {name} {windowText("moss.bots.toMakeOne")}</p> : null}
       <ul>
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
             <span className="routine__name">{r.name}</span>
-            <span className="routine__when">{r.once === true ? `Once${r.nextRunAt === undefined ? "" : `, ${onceAt(r.nextRunAt)}`}` : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}{r.on === undefined ? "" : ` · on ${r.on}`}</span>
+            <span className="routine__when">{r.once === true ? `Once${r.nextRunAt === undefined ? "" : `, ${onceAt(r.nextRunAt)}`}` : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule}{r.waitsForInternet === true ? windowText("moss.bots.waitingForTheInternet") : r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}{r.on === undefined ? "" : ` · on ${r.on}`}</span>
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
-            {r.own !== undefined ? <span className="routine__why" data-routine-own>{name}'s idea: {r.own}{r.lately === undefined ? "" : ` · ${r.lately.brought} of ${r.lately.runs} runs brought something`}</span> : null}
+            {r.own !== undefined ? <span className="routine__why" data-routine-own>{name}{windowText("moss.bots.sIdea")} {r.own}{r.lately === undefined ? "" : ` · ${r.lately.brought} of ${r.lately.runs} runs brought something`}</span> : null}
             {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
               <RoutineForm bot={id} routine={r} onGone={() => {
@@ -365,17 +366,17 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
               }} />
             ) : (
               <span className="routine__actions">
-                <button type="button" className="text-button" data-routine-run disabled={r.state !== "active" || busy === r.id} onClick={() => void run(r)}>Run now</button>
-                {r.state === "paused" ? <button type="button" className="text-button" data-routine-resume disabled={busy === r.id} onClick={() => void pause(r, false)}>Resume</button>
-                  : r.state === "active" || r.state === "waiting-for-ok" ? <button type="button" className="text-button" data-routine-pause disabled={busy === r.id} onClick={() => void pause(r, true)}>Pause</button> : null}
-                <button type="button" className="text-button" data-routine-edit disabled={r.state === "duplicate" || r.state === "bot-removed"} onClick={() => { setSaid(undefined); setEditing(r.id); }}>Edit</button>
+                <button type="button" className="text-button" data-routine-run disabled={r.state !== "active" || busy === r.id} onClick={() => void run(r)}>{windowText("moss.bots.runNow")}</button>
+                {r.state === "paused" ? <button type="button" className="text-button" data-routine-resume disabled={busy === r.id} onClick={() => void pause(r, false)}>{windowText("moss.bots.resume")}</button>
+                  : r.state === "active" || r.state === "waiting-for-ok" ? <button type="button" className="text-button" data-routine-pause disabled={busy === r.id} onClick={() => void pause(r, true)}>{windowText("moss.bots.pause")}</button> : null}
+                <button type="button" className="text-button" data-routine-edit disabled={r.state === "duplicate" || r.state === "bot-removed"} onClick={() => { setSaid(undefined); setEditing(r.id); }}>{windowText("moss.bots.edit")}</button>
               </span>
             )}
             {said?.id === r.id ? <span className="routine__said" role="status" data-routine-said>{said.words}</span> : null}
           </li>
         )) : null}
       </ul>
-      {away.map((name) => <p key={name} className="routines__note" role="status" data-routines-away>{name} can't be reached now, so its routines may be missing or out of date.</p>)}
+      {away.map((name) => <p key={name} className="routines__note" role="status" data-routines-away>{name} {windowText("moss.bots.canTBeReachedNowSoIts")}</p>)}
     </section>
   );
 }
@@ -442,11 +443,11 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
   };
   return (
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <label>Name<input data-routine-name value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
-      <label>Schedule<input data-routine-schedule value={schedule} maxLength={200} placeholder="every 6h, 0 8 * * 1-5, or at 2027-01-31 09:00" onChange={(e) => setSchedule(e.target.value)} /></label>
-      <label>Model
+      <label>{windowText("moss.bots.name")}<input data-routine-name value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
+      <label>{windowText("moss.bots.schedule")}<input data-routine-schedule value={schedule} maxLength={200} placeholder={windowText("moss.bots.every6h0815Or")} onChange={(e) => setSchedule(e.target.value)} /></label>
+      <label>{windowText("moss.bots.model")}
         <select data-routine-model value={model === "" ? "" : baseOf(model)} onChange={(e) => setModel(e.target.value)}>
-          <option value="">The bot's own model</option>
+          <option value="">{windowText("moss.bots.theBotSOwnModel")}</option>
           {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
           {listed.filter((m) => m.variantOf === undefined).map((m) => (
             <option key={m.id} value={m.id}>{modelRowText(m)}</option>
@@ -454,45 +455,45 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
         </select>
       </label>
       {modes.length > 0 ? (
-        <label>Speed
+        <label>{windowText("moss.bots.speed")}
           <select data-routine-speed value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value={baseOf(model)}>Standard</option>
+            <option value={baseOf(model)}>{windowText("moss.bots.standard")}</option>
             {modes.map((m) => <option key={m.id} value={m.id}>{m.variantOf!.label}</option>)}
           </select>
         </label>
       ) : null}
       {levels.length > 0 ? (
-        <label>Effort
+        <label>{windowText("moss.bots.effort")}
           <select data-routine-effort value={effort} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">{picked?.defaultEffort === undefined ? "Default" : `Default (${picked.defaultEffort})`}</option>
+            <option value="">{picked?.defaultEffort === undefined ? windowText("moss.bots.defaultChoice") : `Default (${picked.defaultEffort})`}</option>
             {effort !== "" && !levels.includes(effort) ? <option value={effort}>{effort}</option> : null}
             {levels.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
         </label>
       ) : null}
-      <label>No internet
+      <label>{windowText("moss.bots.noInternet")}
         <select data-routine-offline value={offline} onChange={(e) => setOffline(e.target.value as typeof offline)}>
-          <option value="">As in Settings</option>
-          <option value="wait">Wait until it is back</option>
-          <option value="local">Run on the local model</option>
-          <option value="skip">Skip the run</option>
+          <option value="">{windowText("moss.bots.asInSettings")}</option>
+          <option value="wait">{windowText("moss.bots.waitUntilItIsBack")}</option>
+          <option value="local">{windowText("moss.bots.runOnTheLocalModel")}</option>
+          <option value="skip">{windowText("moss.bots.skipTheRun")}</option>
         </select>
       </label>
-      <label>What it does
-        {instructions === undefined ? <span className="muted">{why === undefined ? "Reading…" : ""}</span>
+      <label>{windowText("moss.bots.whatItDoes")}
+        {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
       {why !== undefined ? <span className="routine__said" role="status" data-routine-said>{why}</span> : null}
       {going ? (
         <span className="routine__actions" role="group" aria-label={`Remove ${r.name}?`}>
-          <span className="routine__ask">Remove it for good?</span>
-          <button type="button" className="text-button" data-routine-remove-yes disabled={saving} onClick={() => void remove()}>Remove</button>
-          <button type="button" className="text-button" data-routine-keep autoFocus onClick={() => setGoing(false)}>Keep</button>
+          <span className="routine__ask">{windowText("moss.bots.removeItForGood")}</span>
+          <button type="button" className="text-button" data-routine-remove-yes disabled={saving} onClick={() => void remove()}>{windowText("moss.bots.remove")}</button>
+          <button type="button" className="text-button" data-routine-keep autoFocus onClick={() => setGoing(false)}>{windowText("moss.bots.keep")}</button>
         </span>
       ) : <span className="routine__actions">
-        <button type="submit" className="text-button" data-routine-save disabled={saving || instructions === undefined}>Save</button>
-        <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>Cancel</button>
-        {bridge().removeRoutine !== undefined ? <button type="button" className="text-button routine__remove" data-routine-remove disabled={saving} onClick={() => setGoing(true)}>Remove</button> : null}
+        <button type="submit" className="text-button" data-routine-save disabled={saving || instructions === undefined}>{windowText("moss.bots.save")}</button>
+        <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>{windowText("moss.bots.cancel")}</button>
+        {bridge().removeRoutine !== undefined ? <button type="button" className="text-button routine__remove" data-routine-remove disabled={saving} onClick={() => setGoing(true)}>{windowText("moss.bots.remove")}</button> : null}
       </span>}
     </form>
   );

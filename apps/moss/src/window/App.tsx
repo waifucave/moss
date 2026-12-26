@@ -1,3 +1,4 @@
+import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
@@ -34,14 +35,14 @@ declare const __MOSS_TEST_BUILD__: string | false;
 const EMPTY: MossView = { connection: { kind: "connecting" }, pieces: {}, botsLoading: true, bots: [], cards: [] };
 
 const CONNECTION_WORDS: Record<MossView["connection"]["kind"], string> = {
-  connecting: "Connecting to MOSS's engine…",
-  "starting-engine": "Starting MOSS's engine…",
+  get connecting() { return windowText("moss.bots.connection.connecting"); },
+  get "starting-engine"() { return windowText("moss.bots.connection.starting-engine"); },
   connected: "",
-  reconnecting: "The engine went away. Reconnecting…",
-  behind: "MOSS needs an update to talk to this engine.",
-  refused: "The engine refused MOSS.",
-  unavailable: "MOSS can't reach its engine.",
-  stopped: "MOSS stopped.",
+  get reconnecting() { return windowText("moss.bots.connection.reconnecting"); },
+  get behind() { return windowText("moss.bots.connection.behind"); },
+  get refused() { return windowText("moss.bots.connection.refused"); },
+  get unavailable() { return windowText("moss.bots.connection.unavailable"); },
+  get stopped() { return windowText("moss.bots.connection.stopped"); },
 };
 
 export function App() {
@@ -158,8 +159,11 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    void bridge().view().then(setView);
-    return bridge().onView(setView);
+    let current = true;
+    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
+    const off = bridge().onView(v => { current = false; show(v); });
+    void bridge().view().then(v => { if (current) show(v); });
+    return () => { current = false; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
@@ -296,8 +300,8 @@ export function App() {
   const small = view.small === true && bot !== undefined;
   const smallStop = useRef<(() => void) | undefined>(undefined);
   const corner = small ? <>
-    <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />Stop</button>
-    <button type="button" className="icon-button" aria-label="Make the window large again" title="Make the window large again" onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
+    <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />{windowText("moss.bots.stop")}</button>
+    <button type="button" className="icon-button" aria-label={windowText("moss.bots.makeTheWindowLargeAgain")} title={windowText("moss.bots.makeTheWindowLargeAgain")} onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
   </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
@@ -325,7 +329,7 @@ export function App() {
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
-          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
+          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
@@ -352,10 +356,10 @@ export function App() {
       ) : null}
       {environment.open ? <EnvironmentScreen host={environmentHost.current} hidden={!environment.front || !(panelShown || side.at === "environment")} {...(environment.computer !== undefined ? { pick: { computer: environment.computer, n: environment.asked } } : {})} /> : null}
       {screenAlone ? (
-        <aside className="panel bot-tabs" data-col="panel" aria-label="Screen">
+        <aside className="panel bot-tabs" data-col="panel" aria-label={windowText("moss.bots.screen")}>
           <UltraThinMaterial as="header" surface="bar" className="panel__head">
-            <h2>Screen</h2>
-            <button type="button" className="icon-button" aria-label="Close the screen" title="Close" onClick={() => onEnvironment({ open: false, front: false })}><MossIcon name="close" size={17} /></button>
+            <h2>{windowText("moss.bots.screen")}</h2>
+            <button type="button" className="icon-button" aria-label={windowText("moss.bots.closeTheScreen")} title={windowText("moss.bots.close")} onClick={() => onEnvironment({ open: false, front: false })}><MossIcon name="close" size={17} /></button>
           </UltraThinMaterial>
           <HostSlot host={environmentHost.current} />
         </aside>

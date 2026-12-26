@@ -1,3 +1,6 @@
+import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "../window-text";
 // MOSS's Settings IS MOSS Code's (the owner, 2026-12-16: "make settings look like moss code settings"): the settings plugin's own
 // dialog (plugins/moss/plugins/settings, SettingsModal), drawn over MOSS's window in the same form, with the same list of sections,
 // "Find a setting", rows and words. This file is the wiring: MOSS's bridge feeds the dialog's values and its doors. Only what MOSS
@@ -31,11 +34,11 @@ import { Pending, Waiting } from "./card";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
-  { value: "read-only", label: "Read only" },
-  { value: "ask", label: "Ask before every action" },
-  { value: "ask-risky", label: "Ask before risky actions" },
-  { value: "accept-edits", label: "Ask before risky actions, edits allowed" },
-  { value: "automatic", label: "Fully automatic" },
+  { value: "read-only", get label() { return windowText("moss.bots.readOnly"); } },
+  { value: "ask", get label() { return windowText("moss.bots.askBeforeEveryAction"); } },
+  { value: "ask-risky", get label() { return windowText("moss.bots.askBeforeRiskyActions"); } },
+  { value: "accept-edits", get label() { return windowText("moss.bots.askBeforeRiskyActionsEditsAllowed"); } },
+  { value: "automatic", get label() { return windowText("moss.bots.fullyAutomatic"); } },
 ];
 
 /** The sections MOSS shows, in MOSS Code's order. */
@@ -104,7 +107,7 @@ const EMPTY_VALUES: Omit<SettingsValues, "levels" | "devices"> = {
   plugins: [],
   themes: [],
   theme: "",
-  levelOptions: LEVELS.map((l) => ({ id: l.value, label: l.label })),
+  get levelOptions() { return LEVELS.map((l) => ({ id: l.value, label: l.label })); },
 };
 
 const fail = <T,>(r: T | { waiting: true }): Promise<T> => ("waiting" in (r as object) ? Promise.reject(new Error("waiting")) : Promise.resolve(r as T));
@@ -182,7 +185,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const pickTheme = (next: Theme): void => {
     const was = theme;
     setTheme(next);
-    void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
+    void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure(windowText("moss.bots.theLookWasnTSaved")); } });
   };
   // The app icon: main keeps the choice (automatic, or one face) and wears it; a failed save puts the pick back.
   const [appIcon, setAppIcon] = useState<string>("auto");
@@ -190,7 +193,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const pickAppIcon = (next: string): void => {
     const was = appIcon;
     setAppIcon(next);
-    void bridge().setAppIcon(next).then((ok) => { if (!ok) { setAppIcon(was); setFailure("The app icon wasn't saved."); } });
+    void bridge().setAppIcon(next).then((ok) => { if (!ok) { setAppIcon(was); setFailure(windowText("moss.bots.theAppIconWasnTSaved")); } });
   };
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
@@ -200,16 +203,20 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if (notices === undefined) return;
     const was = notices;
     setNotices({ ...notices, [key]: on });
-    void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure("The setting wasn't saved."); });
+    void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure(windowText("moss.bots.theSettingWasnTSaved")); });
   };
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const own = ownEnvironment(door);
+  const language = ownEntry(door, "ui.language");
+  const [choosingLanguage, chooseLanguage] = useState(false);
+  const active = languageOf(windowLanguage());
   const phoneAlerts = own?.entries.flatMap((e) => (e.id.startsWith("push.") && isOn(e.id, "moss", "notifications") && e.change === "yes" && typeof e.value === "boolean" ? [{ id: e.id, title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: e.value }] : []));
   const mode = ownEntry(door, "computers.mode");
   const attach = mode?.choices !== undefined ? { title: mode.title, ...(mode.help !== undefined ? { help: mode.help } : {}), value: String(mode.value ?? ""), choices: mode.choices.map((c) => ({ value: String(c.value), title: c.title })), change: mode.change } : undefined;
   const watchable = props.onWatchScreen === undefined ? [] : computers.filter((c) => c.self !== true);
   const values: SettingsValues = {
     ...EMPTY_VALUES,
+    language: { id: active.id, name: active.native },
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
@@ -225,14 +232,24 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const [menu, setMenu] = useState<MenuPreferences>();
   useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
-    ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
-    { id: "voice", title: "Voice", render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
-    { id: "library", title: "Library", help: "Files your bots and sessions sent, and yours. Delete one in the Library, under the right button.", icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
-    { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
-    ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
+    ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
+    { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "library", title: windowText("moss.bots.library"), help: windowText("moss.bots.filesYourBotsAndSessionsSentAnd"), icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
+    { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    ...(notices === undefined ? [{ id: "notifications", title: windowText("moss.bots.notifications"), render: () => <Pending /> }] : []),
   ];
+  if (choosingLanguage && own && door && language?.choices) {
+    return <LanguageChooser languages={language.choices.map(c => languageOf(String(c.value)))} current={active.id}
+      onClose={() => chooseLanguage(false)}
+      onPick={(value) => {
+        chooseLanguage(false);
+        setFailure(undefined);
+        void door.set(own.computer, "ui.language", value).then(setFailure, () => setFailure(S.choiceFailed(S.language)));
+      }} />;
+  }
   return (
     <SettingsModal
+      {...(language?.choices && language.change === "yes" ? { onOpenLanguage: () => chooseLanguage(true) } : {})}
       app="moss"
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
@@ -249,16 +266,16 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
         onAddBack: (id) => act("device.addBack", { id }, load, "The device wasn't added. Try again."),
         ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, "The choice wasn't kept. Try again.") } : {}),
       } satisfies Partial<Parameters<typeof SettingsModal>[0]> : {})}
-      onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure("The engine didn't take it."); }); }}
+      onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeIt")); }); }}
       {...(relay !== undefined ? { relay } : {})}
       onSetRelay={(choice) => { setFailure(undefined); void bridge().setRelay(choice).then((r) => { if (r.ok) setRelay({ mode: r.relay.mode, ...(r.relay.url !== undefined ? { url: r.relay.url } : {}) }); else { setFailure(r.why); readRelay(); } }); }}
       {...(attach !== undefined ? { attach } : {})}
-      onSetAttach={(v) => void bridge().setAttachMode?.(v).then((ok) => { void listed.reload(); if (!ok) setFailure("The setting wasn't saved."); }, () => setFailure("The setting wasn't saved."))}
-      onPairBegin={() => { setFailure(undefined); void bridge().pairBegin().then((r) => { if (!r.ok) setFailure(r.why); }, () => setFailure("No code could be shown. Try again.")); }}
+      onSetAttach={(v) => void bridge().setAttachMode?.(v).then((ok) => { void listed.reload(); if (!ok) setFailure(windowText("moss.bots.theSettingWasnTSaved")); }, () => setFailure(windowText("moss.bots.theSettingWasnTSaved")))}
+      onPairBegin={() => { setFailure(undefined); void bridge().pairBegin().then((r) => { if (!r.ok) setFailure(r.why); }, () => setFailure(windowText("moss.bots.noCodeCouldBeShownTryAgain"))); }}
       pairSlot={<PairDevice pairing={props.pairing} />}
       devicesSlot={<><ScreenCard />{watchable.map((c) => (
         <Row key={c.name} label={`${c.name}'s screen`}>
-          <button type="button" className="cl-settings__button" data-watch-screen disabled={!!c.screenUnavailable} onClick={() => props.onWatchScreen?.(c.name)}>{c.screenUnavailable ?? "Watch"}</button>
+          <button type="button" className="cl-settings__button" data-watch-screen disabled={!!c.screenUnavailable} onClick={() => props.onWatchScreen?.(c.name)}>{c.screenUnavailable ?? windowText("moss.bots.watch")}</button>
         </Row>
       ))}</>}
       section={section}
@@ -274,7 +291,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
           void bridge().setNotification(path as `push.${string}`, v).then(r => {
             if (!r.ok) setFailure(r.why);
             void listed.reload();
-          }, () => setFailure("The setting wasn't saved."));
+          }, () => setFailure(windowText("moss.bots.theSettingWasnTSaved")));
         }
         const plugin = /^plugins\.(.+)\.enabled$/.exec(path)?.[1];
         if (plugin !== undefined && typeof v === "boolean") switchPlugin(path, plugin, v);
@@ -284,9 +301,9 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(account !== undefined ? { account } : {})}
       {...(props.onSetupGuide !== undefined ? { onOpenSetup: props.onSetupGuide } : {})}
       onOpenLink={(url) => void bridge().openLink(url)}
-      {...(s !== undefined && s.account !== "waiting" && s.account.signedIn ? { onDeleteAccount: () => void bridge().deleteAccount().then((ok) => { if (!ok) setFailure("The engine didn't take the ask to delete your account."); }) } : {})}
-      onEraseEverything={() => void bridge().eraseEverything().then((ok) => { if (!ok) setFailure("The engine didn't take the ask to erase."); })}
-      onRequestLevel={(computer, level) => void bridge().setLevel(computer, level).then((ok) => { if (!ok) setFailure("The engine didn't take the change."); load(); })}
+      {...(s !== undefined && s.account !== "waiting" && s.account.signedIn ? { onDeleteAccount: () => void bridge().deleteAccount().then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheAsk")); }) } : {})}
+      onEraseEverything={() => void bridge().eraseEverything().then((ok) => { if (!ok) setFailure(windowText("moss.bots.eraseFailed")); })}
+      onRequestLevel={(computer, level) => void bridge().setLevel(computer, level).then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheChange")); load(); })}
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}
@@ -368,14 +385,14 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   if (added === undefined && renews === undefined && note === undefined) return null;
   const renewHere = async (id: string): Promise<void> => {
     const b = bridge();
-    if (b.renewHere === undefined) { setNote("Renewing here isn't available in this version."); return; }
+    if (b.renewHere === undefined) { setNote(windowText("moss.bots.renewingHereIsnTAvailableInThis")); return; }
     const res = await b.renewHere(id);
     setNote("ok" in res ? res.why : renewedNote(res.state));
     props.onChanged();
   };
   const browser = async (): Promise<void> => {
     const res = await bridge().signIn(r.pluginId, r.index);
-    setNote("ok" in res ? res.why : res.state === "signed-in" ? "Signed in." : "Finish signing in in your browser.");
+    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
     props.onChanged();
   };
   return (
@@ -384,9 +401,9 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
       {renews !== undefined ? (
         <span className="cl-settings__detail" data-key-renews>
           {renews.text}
-          {renews.renewHere !== undefined ? <button type="button" className="cl-settings__button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>Renew here instead</button> : null}
+          {renews.renewHere !== undefined ? <button type="button" className="cl-settings__button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>{windowText("moss.bots.renewHereInstead")}</button> : null}
           {renews.between}
-          {renews.signInHere === true ? <button type="button" className="cl-settings__button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? "sign in here" : "Sign in here"}</button> : null}
+          {renews.signInHere === true ? <button type="button" className="cl-settings__button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? windowText("moss.bots.signInHere") : windowText("moss.bots.signInHereOther")}</button> : null}
           {renews.end}
         </span>
       ) : null}
@@ -404,7 +421,7 @@ function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIn
   if (listed.door === undefined || plugin === undefined) return <Pending />;
   return (
     <>
-      <Row label="Voice" help="Each bot's own voice is in its settings."><Toggle label="Voice" on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
+      <Row label={windowText("moss.bots.voice")} help={windowText("moss.bots.eachBotSOwnVoiceIsIn")}><Toggle label={windowText("moss.bots.voice")} on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
       <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
       <Heard door={listed.door} signIns={signIns} onSigned={onSigned} />
       <OwnRow door={listed.door} id={`plugin:${VOICE}.language`} />
@@ -542,23 +559,23 @@ function AccountUseRow(props: { row: SignIn; underName?: true; onChanged: () => 
     }
     props.onChanged();
   };
-  const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm turning it off." : "The engine didn't take it."); };
+  const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? windowText("moss.bots.lookForTheCardToConfirmTurning") : windowText("moss.bots.theEngineDidnTTakeIt")); };
   return (
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method="core">
       {/* Under the provider's own name (the setup guide) the name isn't said again, and off needs no word: the button says it. */}
       {on || props.underName !== true ? <span className="ma2-key__who">
         {props.underName === true ? null : <span>{r.name}</span>}
-        <span className={`chip${on ? " chip--on" : " chip--paused"}`}>{on ? (r.account ?? "On") : "Off"}</span>
+        <span className={`chip${on ? " chip--on" : " chip--paused"}`}>{on ? (r.account ?? windowText("moss.bots.on")) : windowText("moss.bots.off")}</span>
       </span> : null}
       <span className="ma2-key__do">
-        {on ? <button type="button" className="text-button" onClick={() => void turnOff()} data-account-use="off">Turn off</button>
-          : r.account !== undefined ? <button type="button" className="text-button text-button--solid" onClick={() => void turnOn()} data-account-use="on">Use {r.name}</button>
+        {on ? <button type="button" className="text-button" onClick={() => void turnOff()} data-account-use="off">{windowText("moss.bots.turnOff")}</button>
+          : r.account !== undefined ? <button type="button" className="text-button text-button--solid" onClick={() => void turnOn()} data-account-use="on">{windowText("moss.bots.use")} {r.name}</button>
             : <>
-              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("discord")} data-account-use="discord">Sign in with Discord</button>
-              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("google")} data-account-use="google">Sign in with Google</button>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("discord")} data-account-use="discord">{windowText("moss.bots.signInWithDiscord")}</button>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("google")} data-account-use="google">{windowText("moss.bots.signInWithGoogle")}</button>
             </>}
       </span>
-      {waiting && note === undefined && !on ? <p className="add__note ma2-key__note" role="status">Finish signing in in your browser.</p> : null}
+      {waiting && note === undefined && !on ? <p className="add__note ma2-key__note" role="status">{windowText("moss.bots.finishSigningInInYourBrowser")}</p> : null}
       {note ?? r.reason ? <p className="add__note ma2-key__note" role="status">{note ?? r.reason}</p> : null}
     </li>
   );
@@ -583,7 +600,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     if (key === "") return;
     const res = await bridge().signIn(r.pluginId, r.index, key);
     if ("ok" in res) { setNote(res.why); return; }
-    setNote(res.state === "signed-in" ? "Key saved." : "The key wasn't taken.");
+    setNote(res.state === "signed-in" ? windowText("moss.bots.keySaved") : windowText("moss.bots.theKeyWasnTTaken"));
     setEditing(false);
     props.onChanged();
   };
@@ -593,19 +610,19 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   };
   const browser = async (): Promise<void> => {
     const res = await bridge().signIn(r.pluginId, r.index);
-    setNote("ok" in res ? res.why : res.state === "signed-in" ? "Signed in." : "Finish signing in in your browser.");
+    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
     props.onChanged();
   };
   // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
   const renewHere = async (id: string): Promise<void> => {
     const b = bridge();
-    if (b.renewHere === undefined) { setNote("Renewing here isn't available in this version."); return; }
+    if (b.renewHere === undefined) { setNote(windowText("moss.bots.renewingHereIsnTAvailableInThis")); return; }
     const res = await b.renewHere(id);
     setNote("ok" in res ? res.why : renewedNote(res.state));
     props.onChanged();
   };
   const signOut = async (): Promise<void> => {
-    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
+    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : windowText("moss.bots.theEngineDidnTTakeIt"));
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
   const added = addedLine(r.from, Date.now());
@@ -614,30 +631,30 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method={r.method}>
       <span className="ma2-key__who">
         <span>{r.name}</span>
-        <span className={`chip${signedIn ? " chip--on" : " chip--paused"}`}>{signedIn ? (r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in")) : r.method === "api-key" ? "No key" : "Signed out"}</span>
+        <span className={`chip${signedIn ? " chip--on" : " chip--paused"}`}>{signedIn ? (r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in")) : r.method === "api-key" ? windowText("moss.bots.noKey") : windowText("moss.bots.signedOut")}</span>
       </span>
       <span className="ma2-key__do">
         {askKey ? (
           <>
             <input
-              type="password" className="ma2-field" placeholder="Paste a key" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey}
+              type="password" className="ma2-field" placeholder={windowText("moss.bots.pasteAKey")} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey}
               autoComplete="off" spellCheck={false} autoCapitalize="off" aria-label={`${r.name}'s key`} data-key-field
             />
-            <button type="button" className="text-button text-button--solid" disabled={draft.trim() === ""} onClick={() => void sendKey()}>Save</button>
-            {editing ? <button type="button" className="text-button" onClick={() => { setDraft(""); setEditing(false); }}>Cancel</button> : null}
+            <button type="button" className="text-button text-button--solid" disabled={draft.trim() === ""} onClick={() => void sendKey()}>{windowText("moss.bots.save")}</button>
+            {editing ? <button type="button" className="text-button" onClick={() => { setDraft(""); setEditing(false); }}>{windowText("moss.bots.cancel")}</button> : null}
           </>
         ) : null}
-        {r.method === "api-key" && signedIn && !editing ? <button type="button" className="text-button" onClick={() => setEditing(true)}>Replace key</button> : null}
-        {(r.method === "oauth-pkce" || r.method === "custom") && !signedIn ? <button type="button" className="text-button text-button--solid" onClick={() => void browser()}>Sign in…</button> : null}
-        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>{r.method === "api-key" ? "Remove key" : "Sign out"}</button> : null}
+        {r.method === "api-key" && signedIn && !editing ? <button type="button" className="text-button" onClick={() => setEditing(true)}>{windowText("moss.bots.replaceKey")}</button> : null}
+        {(r.method === "oauth-pkce" || r.method === "custom") && !signedIn ? <button type="button" className="text-button text-button--solid" onClick={() => void browser()}>{windowText("moss.bots.signIn")}</button> : null}
+        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>{r.method === "api-key" ? windowText("moss.bots.removeKey") : windowText("moss.bots.signOut")}</button> : null}
       </span>
       {added !== undefined ? <p className="add__note ma2-key__note" data-key-from>{added}</p> : null}
       {renews !== undefined ? (
         <p className="add__note ma2-key__note" data-key-renews>
           {renews.text}
-          {renews.renewHere !== undefined ? <button type="button" className="text-button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>Renew here instead</button> : null}
+          {renews.renewHere !== undefined ? <button type="button" className="text-button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>{windowText("moss.bots.renewHereInstead")}</button> : null}
           {renews.between}
-          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? "sign in here" : "Sign in here"}</button> : null}
+          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? windowText("moss.bots.signInHere") : windowText("moss.bots.signInHereOther")}</button> : null}
           {renews.end}
         </p>
       ) : null}
@@ -654,8 +671,8 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
   const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
   return <>
     <Row label={`${sizeOf(space.bytes)} kept on ${space.on}`}>{null}</Row>
-    {space.away === true ? <p className="cl-settings__note">{space.on} can't be reached now. Only what lies here is counted.</p> : null}
-    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? "1 file is" : `${waiting} files are`} still being copied there.</p> : null}
+    {space.away === true ? <p className="cl-settings__note">{space.on} {windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : `${waiting} files are`} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
   </>;
 }
 
@@ -668,10 +685,10 @@ function Archived() {
   if (bots === undefined) return <Pending />;
   return (
     <>
-      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">None.</p> : bots.map((b) => (
+      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">{windowText("moss.bots.none")}</p> : bots.map((b) => (
         <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
-          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
-          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
+          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : windowText("moss.bots.theEngineDidnTBringTheBot")); load(); })}>{windowText("moss.bots.bringBack")}</button>
+          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
         </Row></div>
       ))}
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}

@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The Plugins page (spec §6.10, §6.7, G10): the installed plugins and, for each tool, two separate settings side by side:
 // whether bots have it at all (off / on demand / always on, the plugin's declared default marked) and what happens when a
 // bot uses it (always allow / ask / always block). "Off" hides the tool; "Always block" leaves it in sight and refuses
@@ -15,14 +16,14 @@ import type { PluginRow, ToolRow } from "../../shared/view";
 import type { ToolAvailability } from "@waifucave/moss-protocol";
 
 export const AVAILABILITY: readonly { value: ToolAvailability; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "on-demand", label: "On demand" },
-  { value: "always", label: "Always on" },
+  { value: "off", get label() { return windowText("moss.bots.off"); } },
+  { value: "on-demand", get label() { return windowText("moss.bots.onDemand"); } },
+  { value: "always", get label() { return windowText("moss.bots.alwaysOn"); } },
 ];
 export const PERMISSION: readonly { value: ToolRow["permission"]; label: string }[] = [
-  { value: "allow", label: "Always allow" },
-  { value: "ask", label: "Ask" },
-  { value: "deny", label: "Always block" },
+  { value: "allow", get label() { return windowText("moss.bots.alwaysAllow"); } },
+  { value: "ask", get label() { return windowText("moss.bots.ask"); } },
+  { value: "deny", get label() { return windowText("moss.bots.alwaysBlock"); } },
 ];
 
 /** What MOSS shows of a plugin, said once for the page (MOSS can't tell a plugin's parts apart without its manifest). */
@@ -51,39 +52,39 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   /** What one press changes in more than one tool, or takes back: Settings' own door, which main lets a change through right after a press alone. */
   const change = async (method: string, params: unknown): Promise<void> => { await bridge().settingsCall?.(method, params); load(); };
   return (
-    <main className="page" data-col="conversation" data-page="plugins" aria-label="Plugins">
-      <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>Plugins</h1></UltraThinMaterial>
+    <main className="page" data-col="conversation" data-page="plugins" aria-label={windowText("moss.bots.plugins")}>
+      <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>{windowText("moss.bots.plugins")}</h1></UltraThinMaterial>
       {props.strip}
       <div className="ma2-scroll"><div className="page__body ma2-body">
         <p className="ma2-lede" data-what-moss-shows>{WHAT_MOSS_SHOWS}</p>
         <section className="add">
-          <h2>Add a plugin</h2>
-          <p className="muted">Tools, models, voices, or something that shows on your screen. It runs only after you OK its card.</p>
+          <h2>{windowText("moss.bots.addAPlugin")}</h2>
+          <p className="muted">{windowText("moss.bots.toolsModelsVoicesOrSomethingThatShows")}</p>
           <div className="add__row">
-            <input type="url" placeholder="A link (https://… or npm:name)" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label="A plugin's link" spellCheck={false} />
-            <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>Add</button>
-            <button type="button" className="text-button" onClick={() => void add({ folder: true })}>From a folder…</button>
-            <button type="button" className="text-button" onClick={() => void add({ file: true })}>From a file…</button>
+            <input type="url" placeholder="A link (https://… or npm:name)" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label={windowText("moss.bots.aPluginSLink")} spellCheck={false} />
+            <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>{windowText("moss.bots.add")}</button>
+            <button type="button" className="text-button" onClick={() => void add({ folder: true })}>{windowText("moss.bots.fromAFolder")}</button>
+            <button type="button" className="text-button" onClick={() => void add({ file: true })}>{windowText("moss.bots.fromAFile")}</button>
           </div>
           {note !== undefined ? <p className={`add__note${note.ok ? "" : " ma2-why"}`} role="status">{note.text}</p> : null}
         </section>
-        <section className="ma2-legend" aria-label="What the two settings mean">
-          <p><strong>Bots get it</strong> decides whether bots see a tool at all: <em>Off</em> hides a tool and refuses calls to it, <em>On demand</em> lets bots look it up when they need it, <em>Always on</em> gives it to them from the start. The plugin's own choice is marked <span className="ma2-default-mark">default</span>.</p>
-          <p><strong>When a bot uses it</strong> decides what happens then: <em>Always allow</em> runs a tool without asking, <em>Ask</em> follows your environment's level, <em>Always block</em> refuses every use, and the bot is told. This holds for every bot on this environment.</p>
-          <p>A tool that only reads may run without a card at Ask. A connector's tool at Ask shows a card each time, unless the level is Fully automatic.</p>
-          <p>An always-allowed tool also runs in routines, and after its plugin is updated or edited.</p>
+        <section className="ma2-legend" aria-label={windowText("moss.bots.whatTheTwoSettingsMean")}>
+          <p><strong>{windowText("moss.bots.botsGetIt")}</strong> {windowText("moss.bots.decidesWhetherBotsSeeAToolAt")} <em>{windowText("moss.bots.off")}</em> {windowText("moss.bots.hidesAToolAndRefusesCallsTo")} <em>{windowText("moss.bots.onDemand")}</em> {windowText("moss.bots.letsBotsLookItUpWhenThey")} <em>{windowText("moss.bots.alwaysOn")}</em> {windowText("moss.bots.givesItToThemFromTheStart")} <span className="ma2-default-mark">{windowText("moss.bots.defaultOther")}</span>.</p>
+          <p><strong>{windowText("moss.bots.whenABotUsesIt")}</strong> {windowText("moss.bots.decidesWhatHappensThen")} <em>{windowText("moss.bots.alwaysAllow")}</em> {windowText("moss.bots.runsAToolWithoutAsking")} <em>{windowText("moss.bots.ask")}</em> {windowText("moss.bots.followsYourEnvironmentSLevel")} <em>{windowText("moss.bots.alwaysBlock")}</em> {windowText("moss.bots.refusesEveryUseAndTheBotIs")}</p>
+          <p>{windowText("moss.bots.aToolThatOnlyReadsMayRun")}</p>
+          <p>{windowText("moss.bots.anAlwaysAllowedToolAlsoRunsIn")}</p>
         </section>
-        {plugins === "waiting" ? <p className="muted">Loading your plugins…</p> : null}
-        {Array.isArray(plugins) && plugins.length === 0 ? <p className="muted">No plugins yet.</p> : null}
+        {plugins === "waiting" ? <p className="muted">{windowText("moss.bots.loadingYourPlugins")}</p> : null}
+        {Array.isArray(plugins) && plugins.length === 0 ? <p className="muted">{windowText("moss.bots.noPluginsYet")}</p> : null}
         {Array.isArray(plugins) ? plugins.map((p) => (
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>
-            <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">Turned off</span> : null}</h2>
-            {p.tools.length === 0 && p.unconnected === undefined ? <p className="muted">No tools: its models, voices or parts work without a setting here.</p> : null}
-            {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? `${name}: its` : "Its"} tools show here once it's connected.</p>)}
+            <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">{windowText("moss.bots.turnedOff")}</span> : null}</h2>
+            {p.tools.length === 0 && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
+            {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? `${name}: its` : windowText("moss.bots.its")} {windowText("moss.bots.toolsShowHereOnceItSConnected")}</p>)}
             {p.tools.length === 0 ? null : (
               <ul className="ma2-tools">
                 <li className="ma2-tools__head" aria-hidden="true">
-                  <span>Tool</span><span>Bots get it</span><span>When a bot uses it</span>
+                  <span>{windowText("moss.bots.tool")}</span><span>{windowText("moss.bots.botsGetIt")}</span><span>{windowText("moss.bots.whenABotUsesIt")}</span>
                 </li>
                 {groupsOf(p).flatMap((g) => [
                   ...(g.title === undefined ? [] : [
@@ -96,7 +97,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
                   ]),
                   ...g.tools.map((t) => (
                   <li key={`${t.server}/${t.tool}`} className="ma2-tool" data-tool={t.tool} data-server={t.server}>
-                    <span className="ma2-tool__name" title={t.title === undefined ? undefined : t.tool}>{t.title ?? t.tool}{t.isNew ? <span className="ma2-default-mark">new</span> : null}</span>
+                    <span className="ma2-tool__name" title={t.title === undefined ? undefined : t.tool}>{t.title ?? t.tool}{t.isNew ? <span className="ma2-default-mark">{windowText("moss.bots.new")}</span> : null}</span>
                     <Choice
                       label={`${t.tool}: bots get it`} kind="availability" value={t.availability} options={AVAILABILITY}
                       {...(t.declared !== undefined ? { declared: t.declared } : {})} onPick={(a) => void availability(t, a)}
@@ -145,7 +146,7 @@ function Choice<T extends string>(props: { label: string; kind: string; /** None
             title={declared ? `${o.label} (the plugin's default)` : o.label}
             onClick={() => props.onPick(o.value)}
           >
-            {o.label}{declared ? <span className="ma2-default-mark" aria-label="the plugin's default">default</span> : null}
+            {o.label}{declared ? <span className="ma2-default-mark" aria-label={windowText("moss.bots.thePluginSDefault")}>{windowText("moss.bots.defaultOther")}</span> : null}
           </button>
         );
       })}

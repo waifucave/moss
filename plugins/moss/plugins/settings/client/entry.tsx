@@ -1,4 +1,3 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
 // the plugins with their states, OKs and logs, each computer's level, and the bots, which open in the bot editor.
@@ -17,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
 import { type ListedEnvironment, pluginRow, settingsDoor, toolChange, type ToolsAnswer, toolsView } from "./door";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
-import { LanguageChooser } from "./LanguageChooser";
+import { languageOf, LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { SettingsRows } from "./SettingsRows";
@@ -92,32 +91,6 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
 }
 
 export { NOT_AVAILABLE_YET } from "./door";
-
-/** The languages Settings offers: English, built in, and every installed pack's. */
-const LANGUAGE_NAMES: Record<string, { native: string; name: string }> = {
-  en: { native: "English", name: "English" },
-  "en-US": { native: "English (United States)", name: "English (United States)" },
-  de: { native: "Deutsch", name: "German" },
-  es: { native: "Español", name: "Spanish" },
-  fr: { native: "Français", name: "French" },
-  ja: { native: "日本語", name: "Japanese" },
-  "pt-BR": { native: "Português (Brasil)", name: "Portuguese (Brazil)" },
-};
-export function languageOf(id: string): Language {
-  const known = LANGUAGE_NAMES[id];
-  const display = (locale: string, fallback: string) => {
-    try {
-      return new Intl.DisplayNames(locale, { type: "language", languageDisplay: "standard" }).of(id) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  return {
-    id,
-    native: known?.native ?? display(id, id),
-    name: windowLanguage().split("-")[0] === "en" && known ? known.name : display(windowLanguage(), known?.name ?? id),
-  };
-}
 
 interface Loaded {
   plugins: PluginSummary[];

@@ -43,7 +43,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "ui.newSessionKeyTaken": code("appearance", CODING),
   "ui.codeTheme": code("appearance", LOOK),
   "ui.codeFont": code("appearance", LOOK),
-  "ui.language": code("appearance", "MOSS's window has no other language yet."),
+  "ui.language": both("appearance"),
   "push.setup": both("notifications"),
   "push.enabled": both("notifications"),
   "push.message": both("notifications"),

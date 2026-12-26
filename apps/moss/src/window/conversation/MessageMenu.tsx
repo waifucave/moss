@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A message under the right button: it is lifted over the darkened window, with the reactions over it and what can be done with it under it,
 // as a held one on the iPad and the iPhone. One bubble, one file or one list at a time.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
@@ -83,23 +84,23 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
   const reveal = (f: NonNullable<Held["file"]>): void => { const door = bridge(); void (door.openReplyFile !== undefined ? door.openReplyFile(bot, f.seq, f.n, "reveal") : door.openShown?.({ bot, name: f.name, kind: "file", seq: f.seq, n: f.n }, "reveal")); };
   const act = (what: () => void) => () => { what(); close(); };
   return (
-    <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving}
+    <div ref={layer} popover="manual" className="held" role="dialog" aria-label={windowText("moss.bots.message")} data-mine={held.mine || undefined} data-leaving={leaving}
       onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <div ref={slot} className={`held__piece bubble-row bubble-row--${held.mine ? "user" : "bot"}`} aria-hidden="true" style={{ left: held.mine ? from.right - from.width * scale : from.left, top: from.top, translate: `0 ${y - from.top}px`, scale: String(scale) }} />
-      {kept && held.link === undefined ? <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
+      {kept && held.link === undefined ? <div className="held__bar" data-more={more || undefined} role="group" aria-label={windowText("moss.bots.reactions")} style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
         {FIRST.map(emoji)}
-        <button type="button" className="held__other" aria-label="Another reaction" title="Another reaction" aria-expanded={more} onClick={() => setMore((m) => !m)}><MossIcon name="smile" size={22} /></button>
+        <button type="button" className="held__other" aria-label={windowText("moss.bots.anotherReaction")} title={windowText("moss.bots.anotherReaction")} aria-expanded={more} onClick={() => setMore((m) => !m)}><MossIcon name="smile" size={22} /></button>
         {more ? MORE.map(emoji) : null}
       </div> : null}
       <div ref={menu} className="held__menu" role="menu" style={{ ...edge, top: y + from.height * scale + GAP + markOf(held.piece) }}>
         {held.link !== undefined ? <>
           <p title={held.link}>{held.link.replace(/^https?:\/\//, "")}</p>
-          <button type="button" role="menuitem" onClick={act(() => void bridge().openLink(held.link!))}><MossIcon name="browser" size={18} />Open in browser</button>
-          <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.link!))}><MossIcon name="copy" size={18} />Copy link</button>
+          <button type="button" role="menuitem" onClick={act(() => void bridge().openLink(held.link!))}><MossIcon name="browser" size={18} />{windowText("moss.bots.openInBrowser")}</button>
+          <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.link!))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copyLink")}</button>
         </> : <>
-        {kept ? <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button> : null}
-        <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />Copy</button>
-        {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />Show in folder</button> : null}
+        {kept ? <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />{windowText("moss.bots.reply")}</button> : null}
+        <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />{windowText("moss.bots.copy")}</button>
+        {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />{windowText("moss.bots.showInFolder")}</button> : null}
         </>}
       </div>
     </div>
@@ -132,7 +133,7 @@ export function Reactions({ message, all, onRemove }: { message: string; all: Re
     watch.observe(el, { childList: true, subtree: true });
     return () => { watch.disconnect(); off(); };
   });
-  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" data-of={key.slice(message.length + 1)} className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
+  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" data-of={key.slice(message.length + 1)} className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title={windowText("moss.bots.takeItAway")} aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
 }
 
 /** The right button over a conversation. A press of it can select the word under it: what was selected before is what counts. */

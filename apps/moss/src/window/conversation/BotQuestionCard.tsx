@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A bot's question: a bubble with its words and a row for each option, a bubble for each question when it asks several. A press answers; the
 // answers go once every question has its own. What was picked wears the bot's colour and a check, the rest goes grey. Whoever would rather
 // say something else writes it in the message box: that is the answer then, and the rows go grey. Where several may be picked a button
@@ -122,7 +123,7 @@ export function BotQuestionCard({ question, name, answer }: {
                 </button>
               );
             })}
-            {q.multiSelect && !over && !sent && !ended[i] ? <button type="button" className="ask__send" disabled={mine.length === 0} onMouseDown={stay} onClick={() => end(i, [...mine])}>Done{keys && mineTurn ? <KeyCap /> : null}</button> : null}
+            {q.multiSelect && !over && !sent && !ended[i] ? <button type="button" className="ask__send" disabled={mine.length === 0} onMouseDown={stay} onClick={() => end(i, [...mine])}>{windowText("moss.bots.done")}{keys && mineTurn ? <KeyCap /> : null}</button> : null}
           </section>
         );
       })}

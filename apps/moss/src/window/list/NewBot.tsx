@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A new bot, from the strip's plus: a name, what it should do (if said), one of the models the person has set up (so its first turn has a credential) and a
 // material.
 import { useEffect, useState, type KeyboardEvent } from "react";
@@ -38,20 +39,20 @@ export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: s
     if (e.key === "Enter" && !e.nativeEvent.isComposing) void make();
   };
   return (
-    <Beside label="New bot" from="top" opener={props.opener} onClose={props.onClose}>
+    <Beside label={windowText("moss.bots.newBot")} from="top" opener={props.opener} onClose={props.onClose}>
       <div className="new-bot">
         <Face name={name.trim() || "bot"} face={{ material }} mood="idle" size={36} surface="page" />
-        <input autoFocus placeholder="Name your bot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label="The new bot's name" maxLength={80} />
-        <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>Make</button>
-        <textarea className="new-bot__task" rows={3} maxLength={200_000} placeholder="What should it do?" value={task} onChange={(e) => setTask(e.target.value)} aria-label="What should it do?" aria-describedby="new-bot-task-help" />
-        <p className="new-bot__why" id="new-bot-task-help">Optional. You can change it later in its settings.</p>
+        <input autoFocus placeholder={windowText("moss.bots.nameYourBot")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label={windowText("moss.bots.theNewBotSName")} maxLength={80} />
+        <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>{windowText("moss.bots.make")}</button>
+        <textarea className="new-bot__task" rows={3} maxLength={200_000} placeholder={windowText("moss.bots.whatShouldItDo")} value={task} onChange={(e) => setTask(e.target.value)} aria-label={windowText("moss.bots.whatShouldItDo")} aria-describedby="new-bot-task-help" />
+        <p className="new-bot__why" id="new-bot-task-help">{windowText("moss.bots.optionalYouCanChangeItLaterIn")}</p>
         {Array.isArray(models) && models.length > 0 ? (
-          <select className="new-bot__model" value={model} onChange={(e) => setModel(e.target.value)} aria-label="The new bot's model" data-new-bot-model>
+          <select className="new-bot__model" value={model} onChange={(e) => setModel(e.target.value)} aria-label={windowText("moss.bots.theNewBotSModel")} data-new-bot-model>
             {models.map((m) => <option key={m.id} value={m.id}>{modelRowText(m)}</option>)}
           </select>
         ) : null}
         <MaterialPicker name={name.trim() || "bot"} face={{ material }} onPick={setMaterial} />
-        {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>No model is set up yet. Add a provider in Settings first.</p> : null}
+        {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>{windowText("moss.bots.noModelIsSetUpYetAdd")}</p> : null}
         {why !== undefined ? <p className="new-bot__why" role="status">{why}</p> : null}
       </div>
     </Beside>
