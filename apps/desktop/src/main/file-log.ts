@@ -48,7 +48,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`host: (?:safe mode ends at its next start|stop everything: kept working|stop everything: (?:stopped|kept|no-engine)|ready(?: \(safe mode\))?|a window (?:is|is no longer) in front|the engine gave up starting the host \(the notice (?:not shown: (?:headless|no notifications)|shown)\))`),
   // pair: the app's connection to the engine
   kp(String.raw`pair: (?:main\.handOver at suspend: (?:ok|no)|ignored a (?:ui_settings_changed|card_requested|card_placed) event that isn't one|the daemon's UI settings aren't valid; the defaults apply|an empty UI list while a shell is showing; keeping it until it lasts|no plugin has UI yet; asking again in ${N} ms|connected after the window said MOSS can't start|the daemon went away without saying so|no daemon for ${N} s: the window says MOSS can't start; still trying|registered the daemon's login item: ${OKFAIL}|this app \(release ${V}\) is behind the engine \(${V}\); it updates to ${V} before it connects|this app is ahead of the engine \(${V}\); only the release door is open|the daemon doesn't serve [\w.]{1,60} yet; the app runs without it and asks again)`),
-  kp(String.raw`updater: the daemon was still answering after ${N} ms; installing anyway`),
+  kp(String.raw`updater: the engine was still (?:answering|closing) after ${N} s; installing anyway`),
   // The app's end waited for answers to its own pages (leaving.ts).
   kp(String.raw`leaving: ${N} answer\(s\) to the app's pages were still going out; (?:stopped|${N} still are) after ${N} ms`),
   // The shared release code (packages/app-release: release.ts, updater.ts, engine-launch.ts) logs through the same `log`.
@@ -166,7 +166,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^pair: not starting the daemon \(.*\): the app is quitting$/, "pair: not starting the daemon: the app is quitting"],
   [/^pair: started the daemon through the OS \(.*\): (ok|failed, \S{1,8}(?:, (?:the OS refused|no answer in time|no login unit|other))?)$/, "pair: started the daemon through the OS: $1"],
   [/^pair: (main\.handOver failed|pair\.exiting\{update\} refused or not answered|pair\.exiting was not answered|pair\.quit failed|reloading the registry failed|the window's mount failed|[\w. -]{1,40} failed): .*/, "pair: $1"],
-  [/^updater: the daemon was still answering after \d{1,9} ms\b.*/, "updater: the daemon was still answering; installing anyway"],
+  [/^updater: the engine was still (?:answering|closing) after \d{1,9} s\b.*/, "updater: the engine was still there; installing anyway"],
   [/^release: (?:this app's record|this copy of MOSS Code) was not (?:recorded|written)\b.*/, "release: this copy of MOSS Code was not recorded"],
   [new RegExp(`^release: looking for release (${V}): (\\w{1,16})\\b.*`), "release: looking for release $1: $2"],
   [/^release: the engine did not take release\.bring\b.*/, "release: the engine did not take release.bring"],

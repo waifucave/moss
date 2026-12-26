@@ -70,7 +70,7 @@ export interface MossInstallGateDeps {
   client(): { request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> } | undefined;
   /** Stops MOSS's side (its connection and presence) before the install. */
   stopApp(): void;
-  /** Resolves once nothing answers on the engine's endpoint (bounded). */
+  /** Resolves once the engine answers no more and its process has ended (bounded). */
   engineGone(): Promise<void>;
   /** The updater's quit-and-install; false when it couldn't start. */
   install(relaunch: boolean): boolean;

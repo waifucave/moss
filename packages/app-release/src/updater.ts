@@ -247,7 +247,7 @@ export interface InstallGateDeps {
   exiting(): Promise<boolean>;
   /** Stops the app's side (the pair's connection, the browser, the tray) before the install. */
   stopApp(): void;
-  /** Resolves once the daemon has gone (bounded), so the installer never meets its files in use. */
+  /** Resolves once the daemon's process has ended (`engineGone`; bounded), so the installer never meets its files in use. */
   daemonGone(): Promise<void>;
   /** electron-updater's quitAndInstall; `relaunch`: start the new app after (an idle install) or not (a Quit). False
    *  (or a throw) when it couldn't start the install. */
