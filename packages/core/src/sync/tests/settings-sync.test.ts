@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
-import { memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
+import { filePluginSettings, memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
 import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
 import { computersModeFrom, DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
 import { shellModeOf } from "../../tree/route";
@@ -460,6 +460,38 @@ describe("plugin settings that arrive before their plugin", () => {
     } as Partial<Manifest>),
   });
   const id = (key: string) => JSON.stringify(["late", "account", key]);
+
+  test("a new choice travels unchanged while the older plugin waits for a manifest that offers it", async () => {
+    const { a, b } = await pair2();
+    const version = (options: string[]) => ({ id: "late", manifest: manifest({ id: "late", settings: {
+      style: { type: "enum", title: "Style", options, default: "plain" },
+    } } as Partial<Manifest>) });
+    a.registry.put(version(["plain", "later"]) as never);
+    b.registry.put(version(["plain"]) as never);
+    a.host.set("late", "style", "later");
+    const key = `p:${id("style")}`;
+    await waitFor(() => b.sync.stream.meta(key) !== undefined);
+    expect(b.host.get("late", "style")).toBe("plain");
+    await b.sync.stream.scan();
+    expect(b.sync.stream.meta(key)).toMatchObject({ by: a.d.id, deleted: false });
+    b.registry.put(version(["plain", "later"]) as never);
+    await waitFor(() => b.host.get("late", "style") === "later");
+  });
+
+  test("a local plugin edit leaves an unrecognised settings section on disk and outside the plugin view", async () => {
+    const home = tmp(), path = join(home, "settings", "plugins", "late.json");
+    const extra = { rows: [{ next: 1 }] };
+    await Bun.write(path, JSON.stringify({ extra, account: { greeting: "First", style: "later" } }));
+    const backend = filePluginSettings(home);
+    const item = late();
+    item.manifest.settings!.style = { type: "enum", title: "Style", options: ["plain"], default: "plain" };
+    const registry = new FakePluginRegistry({ plugins: [item] } as never);
+    const host = new PluginSettings({ registry, backend });
+    expect(host.valuesOf("late")).not.toHaveProperty("extra");
+    expect(host.get("late", "style")).toBe("plain");
+    host.set("late", "greeting", "Next");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ extra, account: { greeting: "Next", style: "later" } });
+  });
 
   test("values wait apart, never in the plugin's own file; a device, templated or secret field never lands when the plugin comes", () => {
     const home = tmp();

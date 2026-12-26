@@ -154,6 +154,8 @@ export interface PluginSettingsSourceDeps {
 
 /** A plugin settings source that also settles what waited for a manifest. */
 export interface PluginSettingsPart extends PartSource<unknown> {
+  /** An explicit choice here replaces a choice only a newer manifest understands. */
+  changed(id: string): void;
   /** Whether this id may sync at all (a record for a field known here to be a secret, device-scoped or templated may not). */
   accepts(id: string): boolean;
   /** Applies each parked value whose plugin and field are known now, with the full checks, and drops the ones that fail them.
@@ -170,7 +172,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
   const log = d.log ?? (() => {});
   /** The manifest's field when it syncs: not a `secret` (keys travel in the keys stream), not one that feeds a host or a
    *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`. */
-  const syncing = (pluginId: string, key: string): { scope: Slot } | "unknown" | undefined => {
+  const syncing = (pluginId: string, key: string): { scope: Slot; choices?: string[] } | "unknown" | undefined => {
     const record = d.registry.get(pluginId);
     const fields = record?.manifest?.settings;
     if (record === undefined || fields === undefined) return "unknown";
@@ -178,7 +180,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
     if (f === undefined) return "unknown";
     const scope = f.scope ?? "account";
     if (f.type === "secret" || scope === "device" || settingTemplated(record.manifest, key)) return undefined;
-    return { scope };
+    return { scope, ...(f.type === "enum" ? { choices: (f.options ?? []).map((o) => typeof o === "string" ? o : o.value) } : {}) };
   };
   // Values for a plugin or field not known here yet: plain settings values only, kept apart from the plugin's own settings
   // file until its manifest says what the field is. Never a secret (a secret doesn't sync here at all).
@@ -203,14 +205,23 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
     writeFileSync(tmp, JSON.stringify(pending ?? {}), { mode: 0o600 });
     renameSync(tmp, d.pendingPath);
   };
-  const setValue = (p: NonNullable<ReturnType<typeof parseSettingId>>, value: unknown, from: string): void => {
+  const changed = (id: string) => {
+    const waiting = loadPending();
+    if (!Object.hasOwn(waiting, id)) return;
+    delete waiting[id];
+    savePending();
+  };
+  const setValue = (p: NonNullable<ReturnType<typeof parseSettingId>>, value: unknown, from: string): boolean => {
     try {
       d.settings()!.set(p.pluginId, p.key, value, p.bot);
+      return true;
     } catch (err) {
       log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     }
   };
   return {
+    changed,
     list() {
       const out: string[] = [];
       for (const r of d.registry.list()) {
@@ -233,6 +244,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
       const s = syncing(p.pluginId, p.key);
       if (s === "unknown") return loadPending()[id];
       if (s === undefined || s.scope !== p.slot) return undefined;
+      if (Object.hasOwn(loadPending(), id)) return loadPending()[id];
       const values = d.backend.read(p.pluginId);
       const slot = p.slot === "account" ? values.account : values.bot[p.bot!];
       return slot !== undefined && Object.hasOwn(slot, p.key) ? slot[p.key] : undefined;
@@ -252,7 +264,10 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
       let size = Infinity;
       try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
       if (size > REMOTE_SETTING_MAX) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} is too large; ignored`);
-      if (s !== "unknown" && d.settings() !== undefined) return setValue(p, value, from);
+      if (s !== "unknown" && d.settings() !== undefined && !(typeof value === "string" && s.choices && !s.choices.includes(value))) {
+        if (setValue(p, value, from)) changed(id);
+        return;
+      }
       // The plugin or the field isn't known here yet (the plugin list syncs separately), or the plugin host isn't up: the
       // value waits apart, and goes in through `set` with the full checks once the manifest is there.
       if (value !== undefined && !isPlain(value)) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} isn't a plain value; ignored`);
@@ -270,7 +285,10 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
         const p = parseSettingId(id)!;
         const s = syncing(p.pluginId, p.key);
         if (s === "unknown") continue; // still no manifest, or no such field yet
-        if (s !== undefined && s.scope === p.slot && d.settings() !== undefined) setValue(p, value, "a waiting value");
+        if (s?.scope === p.slot && typeof value === "string" && s.choices && !s.choices.includes(value)) continue;
+        if (s !== undefined && s.scope === p.slot && d.settings() !== undefined) {
+          if (!setValue(p, value, "a waiting value")) continue;
+        }
         else if (s !== undefined && d.settings() === undefined) continue; // the host isn't up: wait on
         else log(`plugin settings sync: ${p.pluginId}'s ${p.key} doesn't sync here; its waiting value was dropped`);
         delete w[id];
@@ -494,7 +512,11 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
     offs.push(host.watch((c) => {
       const f = d.registry.get(c.pluginId)?.manifest?.settings?.[c.key];
       const slot: Slot | undefined = f?.scope === "bot" ? "bot" : f?.scope === "device" ? undefined : "account";
-      if (slot !== undefined) void stream.changed(`p:${settingId(c.pluginId, slot, c.key, c.bot)}`);
+      if (slot !== undefined) {
+        const id = settingId(c.pluginId, slot, c.key, c.bot);
+        plugin.changed(id);
+        void stream.changed(`p:${id}`);
+      }
     }));
   }
   if (d.pause !== undefined) offs.push(d.pause.watch(() => void stream.changed(PAUSE_RECORD)));
