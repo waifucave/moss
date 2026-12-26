@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
-import { firstOf, PanelOptions } from "../client/PanelOptions";
+import { firstOf, type PanelOption, PanelOptions } from "../client/PanelOptions";
 import { FULL_SLOT, layoutFor, PanelTabRow, revealFront, roomOf, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
@@ -343,8 +343,8 @@ describe("the row, the options page and the host", () => {
   });
 
   test("a long list shows the app's own panels and a row More, which opens the rest in its place; a short one shows them all", () => {
-    const own = ["diff", "browser", "files", "terminal", "tasks"].map((id) => ({ id, title: id, icon: <i /> }));
-    const added = Array.from({ length: 7 }, (_, i) => ({ id: `p#${i}`, title: `Panel ${i}`, icon: <i />, ...(i === 3 ? {} : { later: true }) }));
+    const own: PanelOption[] = ["diff", "browser", "files", "terminal", "tasks"].map((id) => ({ id, title: id, icon: <i /> }));
+    const added: PanelOption[] = Array.from({ length: 7 }, (_, i) => ({ id: `p#${i}`, title: `Panel ${i}`, icon: <i />, ...(i === 3 ? {} : { later: true }) }));
     const shown = () => [...document.querySelectorAll("[data-panel-option]")].map((e) => e.getAttribute("data-panel-option"));
     render(<PanelOptions options={[...own, ...added]} onOpen={none} column={{ open: false, onToggle: none }} />);
     expect(shown()).toEqual(["diff", "browser", "files", "terminal", "tasks", "p#3"]);
