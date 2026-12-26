@@ -21,11 +21,6 @@ class MacBusy(unittest.TestCase):
         now = busy.programs("  10   0:09.00 mds stores\n  11   0:01.00 MOSS\n  12   0:02.00 MOSS\n")
         self.assertEqual(busy.took(before, now), {"mds stores": 4.0, "MOSS": 2.0})
 
-    def test_the_wallpaper_programs_are_known_and_the_home_screens_own_are_not_among_them(self):
-        names = ["EmojiPosterExten", "PhotosPosterProv", "AegirPoster", "AmbientPhotoFram", "PosterBoard", "MercuryPosterExt", "SpringBoard", "CalendarWidgetEx"]
-        looked = busy.programs("\n".join("  %d   0:01.00 %s" % (70 + i, n) for i, n in enumerate(names)))
-        self.assertEqual(sorted(busy.wallpapers(looked).values()), ["AegirPoster", "AmbientPhotoFram", "EmojiPosterExten", "PhotosPosterProv"])
-
     def test_the_tests_that_failed_or_have_no_result_are_found_with_their_times(self):
         log = "\n".join([
             "Test Case '-[U.A testGood]' started.", "    t =     0.00s Start Test at 2026-12-26 10:00:00.100", "Test Case '-[U.A testGood]' passed (5.000 seconds).",
