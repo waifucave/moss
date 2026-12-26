@@ -138,6 +138,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage
     /// What the kept files take, and where.
     func librarySpace() async throws -> LibrarySpace
     /// Deletes files the library keeps, on every environment.
@@ -381,6 +382,10 @@ public extension EngineClient {
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
+        guard scope == LibraryScope() else { throw NoEngineClient.NoEngine() }
+        return try await library(query, cursor: cursor)
+    }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {

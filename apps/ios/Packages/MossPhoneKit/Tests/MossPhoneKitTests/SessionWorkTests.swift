@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testLibraryFiltersAndSortsOnTheEnvironmentBeforePaging() async {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let files = (1...65).map { n in
+            LibraryItem(id: "f\(n)", name: "Note \(n)", kind: "document", at: Int64(66 - n), on: "Studio", session: "s1")
+        }
+        await client.setLibrary(files + [.init(id: "other", name: "A", kind: "document", at: 1, on: "Studio", session: "s2")])
+        let model = LibraryModel(client: client, session: "s1")
+        model.scope.sort = "oldest"
+        await model.load()
+        XCTAssertEqual(model.items.first?.id, "f65")
+        XCTAssertEqual(model.items.count, 60)
+        await model.more()
+        XCTAssertEqual(model.items.last?.id, "f1")
+        XCTAssertEqual(model.items.count, 65)
+        model.scope.kind = "picture"
+        await model.load()
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertFalse(model.hasMore)
+    }
+
     func testCodeSettingsSnapshotExcludesSecretsUnknownControlsAndBotSettings() throws {
         let document = try CodeConfiguration(entries: [
             .init(id: "showLabels", section: "coding", title: "Labels", kind: "toggle", value: .bool(true)),

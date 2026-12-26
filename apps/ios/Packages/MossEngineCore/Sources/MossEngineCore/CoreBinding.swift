@@ -497,10 +497,14 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+        try await library(query, cursor: cursor, scope: .init())
+    }
+    func library(_ query: String, cursor: String?, scope: MossPhoneKit.LibraryScope) async throws -> MossPhoneKit.LibraryPage {
         try await mapped {
-            let page = try await c.libraryList(query: query, cursor: cursor)
+            let filter = MossPhoneCore.LibraryFilter(session: scope.session, computer: scope.computer, kind: scope.kind, origin: scope.origin, sort: scope.sort)
+            let page = try await c.libraryFiltered(query: query, cursor: cursor, filter: filter)
             return MossPhoneKit.LibraryPage(items: page.items.map { i in
-                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept, session: i.session)
             }, next: page.next, asking: page.asking)
         }
     }

@@ -1853,10 +1853,22 @@ public actor FakeEngineClient: EngineClient {
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+        try await library(query, cursor: cursor, scope: .init())
+    }
+    public func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
         try await maybeFail()
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = query.lowercased().split(separator: " ")
-        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        var all = libraryItems.filter { i in
+            if let session = scope.session, i.session != session { return false }
+            if let on = scope.computer, i.on != on { return false }
+            if let kind = scope.kind, i.kind != kind { return false }
+            if let origin = scope.origin, (origin == "own") != i.own { return false }
+            return words.allSatisfy { i.name.lowercased().contains($0) }
+        }
+        if scope.sort == "oldest" { all.sort { $0.at < $1.at } }
+        if scope.sort == "name" { all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
     public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }

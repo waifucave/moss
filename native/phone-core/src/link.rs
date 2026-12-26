@@ -1760,6 +1760,10 @@ impl Connection {
         typed!(self, |i| crate::engine::library_list(&*i, &query, cursor.as_deref()))
     }
 
+    pub async fn library_filtered(&self, query: String, cursor: Option<String>, filter: crate::engine::LibraryFilter) -> Result<crate::engine::LibraryPage, CoreError> {
+        typed!(self, |i| crate::engine::library_filtered(&*i, &query, cursor.as_deref(), &filter))
+    }
+
     pub async fn library_space(&self) -> Result<crate::engine::LibrarySpace, CoreError> {
         typed!(self, |i| crate::engine::library_space(&*i))
     }

@@ -885,6 +885,8 @@ pub struct LibraryItem {
     pub off: bool,
     /// What it is of: a session's title or a bot's name.
     pub of: Option<String>,
+    /// Only a validated session id is offered as a navigation target.
+    pub session: Option<String>,
     /// The person sent it; the person made it in the library.
     pub attached: bool,
     pub own: bool,
@@ -907,7 +909,45 @@ pub struct LibrarySpace {
 }
 
 pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
+    library_filtered(c, query, cursor, &LibraryFilter::default()).await
+}
+
+/// Apply these before paging. A filter on the first page alone could hide every match.
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct LibraryFilter {
+    pub session: Option<String>,
+    pub computer: Option<String>,
+    pub kind: Option<String>,
+    pub origin: Option<String>,
+    pub sort: Option<String>,
+}
+
+pub async fn library_filtered(c: &impl Caller, query: &str, cursor: Option<&str>, filter: &LibraryFilter) -> Result<LibraryPage, CoreError> {
     let mut p = json!({ "limit": 60 });
+    if let Some(id) = &filter.session {
+        if !is_session_id(id) { return Err(CoreError::protocol("invalid library session")); }
+        p["session"] = json!(id);
+    }
+    if let Some(name) = &filter.computer {
+        if name.len() > 63 || !name.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            return Err(CoreError::protocol("invalid library computer"));
+        }
+        p["computer"] = json!(name);
+    }
+    if let Some(kind) = filter.kind.as_deref() {
+        if !matches!(kind, "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file") {
+            return Err(CoreError::protocol("invalid library kind"));
+        }
+        p["kinds"] = json!([kind]);
+    }
+    if let Some(origin) = filter.origin.as_deref() {
+        if !matches!(origin, "own" | "sessions") { return Err(CoreError::protocol("invalid library origin")); }
+        p["from"] = json!(origin);
+    }
+    if let Some(sort) = filter.sort.as_deref() {
+        if !matches!(sort, "newest" | "oldest" | "name") { return Err(CoreError::protocol("invalid library sort")); }
+        p["sort"] = json!(sort);
+    }
     let words: String = query.trim().chars().take(100).collect();
     if !words.is_empty() { p["query"] = json!(words); }
     if let Some(at) = cursor { p["cursor"] = json!(at); }
@@ -924,6 +964,7 @@ pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) ->
             on: text(i, "computer", 64)?,
             off: boolean(i, "off") == Some(true),
             of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
+            session: raw_str(i, "session").filter(|s| is_session_id(s)).map(str::to_string),
             attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
             own: get(i, "own").is_some(),
             kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),

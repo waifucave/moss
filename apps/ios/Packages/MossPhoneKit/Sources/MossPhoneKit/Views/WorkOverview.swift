@@ -175,7 +175,11 @@ struct WorkOverview: View {
                         OutputLink(session: board.id, item: item, kept: kept)
                     } else { Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
                 }
-                if outputs.more > 0 { Text("\(outputs.more) more") }
+                if outputs.more > 0 {
+                    NavigationLink("Show all session files (\(outputs.more) more outputs)") {
+                        LibraryScreen(client: board.client, session: board.id)
+                    }
+                }
                 if let away = outputs.away { Text("\(Sealed.visible(away)) is offline") }
             }
         case "changes":
