@@ -143,6 +143,11 @@ public struct SessionWork: Decodable, Equatable, Sendable {
     }
     public var tasks: [Row]
     public var running, finished: Int
+    var activeCommands: Int { tasks.filter { $0.running && $0.kind == "command" }.count }
+    var ended: [Row] {
+        let rows = top.filter { !$0.running }
+        return rows.filter { $0.state == "failed" || $0.failed > 0 } + rows.filter { $0.state != "failed" && $0.failed == 0 }
+    }
     var top: [Row] {
         let groups = Set(tasks.filter { $0.many != nil }.map(\.id))
         return tasks.filter { !groups.contains($0.of ?? "") }

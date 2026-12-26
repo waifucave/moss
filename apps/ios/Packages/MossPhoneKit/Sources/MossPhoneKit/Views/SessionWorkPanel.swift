@@ -5,11 +5,15 @@ import SwiftUI
 final class WorkBoard {
     enum Place: Identifiable {
         case edits([String]), file(FolderMatches.Hit)
-        case simulator, messages
+        case simulator, messages, panels, files, changes, library
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
+            case .panels: "panels"
+            case .files: "files"
+            case .changes: "changes"
+            case .library: "library"
             case .simulator: "simulator"
             case .messages: "messages"
             case .edits: "edits"
@@ -42,7 +46,13 @@ final class WorkBoard {
     var selectedTab: SessionTab?
     var list: SessionWork?
     var pins: [AnswerPins.Pin]?
-    var showing: Place?
+    var showing: Place? {
+        didSet {
+            guard let page = showing.flatMap(PanelChoice.init) else { return }
+            if !tabs.contains(page) { tabs.append(page) }
+        }
+    }
+    var tabs: [PanelChoice] = []
     var jump: Int64?
     var failed = false
     var busy = false
@@ -369,6 +379,10 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .panels: PanelPicker(board: board, controls: controls)
+                case .changes: SessionChangesList(session: board.id).navigationTitle("Changes")
+                case .files: SessionFolder(session: board.id, path: "").navigationTitle("Files")
+                case .library: LibraryScreen(client: board.client)
                 case .messages: TurnList(board: board)
                 case .simulator: DevicePreviewScreen(board: board, environment: controls.row.computer)
                 case .edits(let calls): TurnChangesView(board: board, calls: calls)
@@ -389,7 +403,14 @@ private struct WorkPanel: View {
                 case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
                 }
             }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if place.id != "panels" {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Panels", moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .tint(.primary)
         .modifier(WorkFileConfirmation(board: board))
@@ -460,7 +481,7 @@ struct WorkList: View {
         List {
             if let list = board.list {
                 if list.tasks.isEmpty { Text("No background tasks").foregroundStyle(Theme.subtle) }
-                let active = list.top.filter(\.running), ended = list.top.filter { !$0.running }
+                let active = list.top.filter(\.running), ended = list.ended
                 if !active.isEmpty {
                     Section("Running · \(list.running)") {
                         ForEach(active) { TaskLink(board: board, controls: controls, row: $0) }

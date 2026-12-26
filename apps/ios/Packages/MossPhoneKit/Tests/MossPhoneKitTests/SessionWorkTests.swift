@@ -3,6 +3,46 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testPanelsFollowFeaturesAndRememberEachTabOnce() {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.showing = .files
+        board.showing = .panels
+        board.showing = .overview
+        board.showing = .file(.init(path: "notes.txt", folder: false, line: nil, text: nil))
+        XCTAssertEqual(board.tabs, [.files, .overview])
+        XCTAssertFalse(PanelChoice.simulator.offered([]))
+        XCTAssertFalse(PanelChoice.terminal.offered(["plugins"]))
+        XCTAssertTrue(PanelChoice.terminal.offered(["terminals"]))
+        XCTAssertEqual(Set(PanelChoice.allCases.map { $0.data.key }).count, PanelChoice.allCases.count)
+    }
+
+    func testFailedCommandsComeFirstWithoutChangingTheLiveCount() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        var index = try await client.work("c3")
+        var failed = try XCTUnwrap(index.ended.first)
+        let previous = index.ended.map(\.id)
+        failed.state = "failed"
+        let finished = SessionWork.Row(id: "done", kind: "command", title: "Complete", state: "done", startedAt: 1, endedAt: 2, canStop: false)
+        index.tasks = [finished, failed] + index.tasks.filter(\.running)
+        XCTAssertEqual(index.ended.map(\.id), previous + ["done"])
+        XCTAssertEqual(index.activeCommands, 1)
+    }
+
+    func testCodeAppearanceKeepsTheSourceAndSeparatesSavedPalettes() {
+        let source = "let value = 5"
+        let warm = CodeColours.coloured(source, "swift", theme: "warm")
+        let cool = CodeColours.coloured(source, "swift", theme: "cool")
+        XCTAssertNotEqual(warm, cool)
+        XCTAssertEqual(String(warm.characters), source)
+        XCTAssertEqual(CodeColours.coloured(source, "swift", theme: "plain"), AttributedString(source))
+        let appearance = CodeAppearance(entries: [
+            .init(id: "ui.codeTheme", section: "appearance", title: "Theme", kind: "choice", value: .text("strong")),
+            .init(id: "ui.codeFont", section: "appearance", title: "Font", kind: "text", value: .text("missing-phone-font"))
+        ])
+        XCTAssertEqual(appearance.theme, "strong")
+        XCTAssertNil(appearance.name)
+    }
+
     func testTerminalRedrawsTheScreenAndReturnsToTheShell() {
         var t = TerminalBuffer()
         t.resize(cols: 12, rows: 4)

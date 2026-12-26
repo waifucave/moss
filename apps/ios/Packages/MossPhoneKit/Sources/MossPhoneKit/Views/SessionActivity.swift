@@ -144,11 +144,12 @@ struct SessionActivity: View {
     @State private var seen: Int64?
     var body: some View {
         if row.many == nil, let list = board.list, list.running > 0 {
-            let commands = list.tasks.filter { $0.running && $0.kind == "command" }.count
+            let commands = list.activeCommands
             Button { board.showing = .tasks } label: {
                 let words = commands == list.running ? (commands == 1 ? "1 background command" : "\(commands) background commands") :
                     (list.running == 1 ? "1 running task" : "\(list.running) running tasks")
-                Text(row.turnTokens.map { words + " · \($0) tokens" } ?? words).font(.footnote.monospacedDigit())
+                let summary = commands > 0 && commands != list.running ? words + " · \(commands) commands" : words
+                Text(row.turnTokens.map { summary + " · \($0) tokens" } ?? summary).font(.footnote.monospacedDigit())
                     .frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
         }

@@ -65,6 +65,7 @@ struct CodeSessionHeader: View {
             }
             panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+            panels.append(Entry(title: "Panels", icon: .panel) { board.showing = .panels })
             if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }
             if !board.features.isEmpty { panels.append(Entry(title: "Browser", icon: .globe) { board.showing = .browser }) }
             if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
@@ -151,7 +152,8 @@ struct CodeSessionHeader: View {
         }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
-                let count = "\(many.running) running · \(many.finished) finished"
+                let commands = board?.list?.activeCommands ?? 0
+                let count = "\(many.running) running · \(many.finished) finished" + (commands > 0 ? " · \(commands) commands" : "")
                 Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
                     .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")

@@ -161,6 +161,25 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                Menu {
+                                    Button("Settings", menu: .gear) { onSettings(nil) }
+                                    if !available.isEmpty { Button("Usage", menu: .chart) { place = .usage } }
+                                    Button("This phone", menu: .phone) { onSettings(.phone) }
+                                    ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
+                                        Button(tab.title, menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
+                                    }
+                                    Section {
+                                        if let docs = URL(string: "https://moss.waifucave.com/docs/") {
+                                            Link(destination: docs) { Label("Help", moss: .help) }
+                                        }
+                                        if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
+                                            Link(destination: feedback) { Label("Feedback", moss: .chat) }
+                                        }
+                                        if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
+                                            Link(destination: apps) { Label("Phone apps", moss: .devices) }
+                                        }
+                                    }
+                                } label: { Label("Account", moss: .account) }
                                 if !available.isEmpty {
                                     Button("Projects", menu: .folder) { place = .projects }
                                     Button("Routines", menu: .list) { place = .routines }

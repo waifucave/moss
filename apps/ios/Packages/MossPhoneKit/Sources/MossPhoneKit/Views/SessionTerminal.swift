@@ -22,6 +22,7 @@ struct CommandChoices: View {
 }
 
 struct SessionTerminal: View {
+    @Environment(\.codeAppearance) private var codeAppearance
     @Bindable var board: WorkBoard
     let row: SessionRow
     @Environment(\.scenePhase) private var scene
@@ -112,7 +113,7 @@ struct SessionTerminal: View {
             VStack(alignment: .leading) {
                 if display.pipes { Text("Running without a console").font(.caption) }
                 if display.clipped { Text("Showing recent output").font(.caption) }
-                Text(rendered).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(rendered).font(codeAppearance?.font(.footnote) ?? .footnote.monospaced()).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.padding(10)
         }

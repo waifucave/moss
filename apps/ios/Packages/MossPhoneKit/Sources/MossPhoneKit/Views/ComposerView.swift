@@ -150,7 +150,18 @@ struct ComposerView: View {
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
     /// None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
-    private var hasRows: Bool { model.anew == nil && (offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty || canListCommands) }
+    private var hasRows: Bool { model.anew == nil && (offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty || canListCommands || canListPanels) }
+    private var canListPanels: Bool { twoRow && board != nil && model.offersWork }
+    private func listPanels() {
+        if isPickerPresented { close() }
+        letGoOfKeyboard()
+        board?.showing = .panels
+    }
+    private func permissionsFromMenu() {
+        if isPickerPresented { close() }
+        letGoOfKeyboard()
+        showPermissionSheet = true
+    }
     private var canListCommands: Bool { twoRow && board != nil && model.offersWork && !model.commands.isEmpty }
     private func listCommands() {
         if isPickerPresented { close() }
@@ -548,7 +559,8 @@ struct ComposerView: View {
                                        camera: { close(); showCamera = true }, photos: { close(); showPhotos = true }, files: { close(); showFiles = true },
                                        command: { item in Task { await model.run(item) }; close() },
                                        choose: { mode in close(); Task { await model.setMode(mode) } },
-                                       commands: canListCommands ? listCommands : nil)
+                                       commands: canListCommands ? listCommands : nil,
+                                       panels: canListPanels ? listPanels : nil, permissions: !model.isSideChat ? permissionsFromMenu : nil)
                 }
             }
         } else if twoRow {
@@ -556,7 +568,8 @@ struct ComposerView: View {
                                camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
                                choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() },
-                               commands: canListCommands ? listCommands : nil)
+                               commands: canListCommands ? listCommands : nil,
+                               panels: canListPanels ? listPanels : nil, permissions: !model.isSideChat ? permissionsFromMenu : nil)
         } else {
             botAttachmentMenu(slot: slot)
         }

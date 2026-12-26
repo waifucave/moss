@@ -143,6 +143,7 @@ private struct SessionPatch: View {
     @Environment(SessionsListModel.self) private var model
     @State private var seen: Bool?
     @State private var split = false
+    @Environment(\.codeAppearance) private var codeAppearance
     @State private var updating = false
     @State private var failed = false
 
@@ -179,7 +180,7 @@ private struct SessionPatch: View {
                 } else {
                     Text(file.binary == true ? "Binary file" : file.tooLarge == true ? "Too large to compare" : "No line changes")
                 }
-            }.font(.callout.monospaced()).textSelection(.enabled).padding()
+            }.font(codeAppearance?.font(.callout) ?? .callout.monospaced()).textSelection(.enabled).padding()
         }
         .navigationTitle((file.path as NSString).lastPathComponent)
         .toolbar {

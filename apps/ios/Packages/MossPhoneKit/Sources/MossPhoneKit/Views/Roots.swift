@@ -913,6 +913,7 @@ public struct MossCodeRoot: View {
             if archived == true { path = []; sidebarOpen = true }
         }
         .environment(\.personalShard, settings.shardDesign)
+        .environment(\.codeAppearance, CodeAppearance(entries: settings.environments.first(where: \.isSelf)?.entries ?? []))
         .task {
             guard launch.cycleDrawer else { return }
             while !Task.isCancelled {
