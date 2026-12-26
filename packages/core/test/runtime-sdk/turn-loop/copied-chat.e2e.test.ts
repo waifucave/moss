@@ -129,6 +129,23 @@ describe("a run that knows the conversation", () => {
     }
   }, 120_000);
 
+  test("what a run wanted to send the person is never lost: the tool says it wasn't sent and where to write it, and a run that ends without repeating it has it as its report", async () => {
+    const w = await engine();
+    await talk(w);
+    const say = { call: "mcp__moss_core__MessagePerson", input: { text: "The parcel comes at four." } };
+    const { all } = await run(w, "alpha", undefined, say, { say: "Nothing to add." });
+    const refused = JSON.stringify(all.at(-1)!.messages);
+    for (const words of ["Not sent, and nobody has read it", "write there, in full, what you wanted to say, beginning with REPORT:"]) expect(refused).toContain(words);
+    // It isn't asked back: what it tried to send says that there was something.
+    expect(all).toHaveLength(2);
+    expect(JSON.stringify((await nextOf(w, "And row-three?")).messages)).toContain("The parcel comes at four.");
+    // Its own report comes before that, and a clear NOTHING is one.
+    await run(w, "beta", undefined, say, { say: "REPORT: At four, by the blue van." });
+    await run(w, "gamma", undefined, say, { say: "NOTHING" });
+    const runs = daemon!.mossParts.bots()!.routines!;
+    expect(["alpha", "beta", "gamma"].map((m) => runs.runs(`${ID}${m}`).runs[0]!.summary)).toEqual(["The parcel comes at four.", "At four, by the blue van.", "Nothing to report."]);
+  }, 120_000);
+
   test("without the conversation it knows its instructions alone, as every routine did", async () => {
     const w = await engine();
     await talk(w);
