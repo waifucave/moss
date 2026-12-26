@@ -313,6 +313,8 @@
     "moss.plugin-index.chip.Translation": "翻訳",
     "moss.plugin-index.chip.Openfiles": "ファイルを開く",
     "moss.plugin-index.chip.Showfiles": "ファイルを表示",
-    "moss.plugin-index.chip.Editfiles": "ファイルを編集"
+    "moss.plugin-index.chip.Editfiles": "ファイルを編集",
+    "moss.plugin-index.dynamic.hoursAgo": "{hours}時間前",
+    "moss.plugin-index.dynamic.daysAgo": "{days}日前"
   }
 }

@@ -316,6 +316,8 @@
     "moss.plugin-index.chip.Translation": "Translation",
     "moss.plugin-index.chip.Openfiles": "Open files",
     "moss.plugin-index.chip.Showfiles": "Show files",
-    "moss.plugin-index.chip.Editfiles": "Edit files"
+    "moss.plugin-index.chip.Editfiles": "Edit files",
+    "moss.plugin-index.dynamic.hoursAgo": "{hours} h ago",
+    "moss.plugin-index.dynamic.daysAgo": "{days} d ago"
   }
 }

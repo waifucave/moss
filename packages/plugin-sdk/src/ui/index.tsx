@@ -1375,7 +1375,12 @@ function layerStreams(mount: string, pluginId: string): StreamsTransport {
  *  own plugin's events; `net.fetch`, which carries bytes). */
 export function usePluginApi(): PluginApi {
   const part = usePart();
-  const t = useT();
+  // A plugin being enabled or removed replaces the document's table, even in the same language.
+  // Read the new words without tearing down the mounted part's API and its live subscriptions.
+  const translateNow = useT();
+  const latest = useRef(translateNow);
+  latest.current = translateNow;
+  const t = useCallback<PluginApi["t"]>((key, params) => latest.current(key, params), []);
   const fake = rt().testApi?.(part.entry.pluginId, part.mount);
   return useMemo(() => {
     if (fake !== undefined) return fake;
