@@ -60,9 +60,10 @@ try {
   const paper = join(out, "Quarterly report.pdf"), wire = await page.context().newCDPSession(page);
   writeFileSync(paper, "%PDF-1.4\n");
   const cardAt = async () => { const r = await (await mac().locator(".box-card iframe").elementHandle()).boundingBox(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
-  for (const look of ["light", "dark"]) {
+  // (An answered card is gone for good, so each look has one of its own.)
+  for (const [look, bot, no] of [["light", "pip", "Deny"], ["dark", "wren", "Don't send"]]) {
     await open({ look });
-    await press('[data-bot-row="pip"]');
+    await press(`[data-bot-row="${bot}"]`);
     await mac().locator(".box-card iframe").waitFor({ timeout: 10_000 });
     await page.waitForTimeout(1_200);
     const at = await cardAt(), data = { items: [], files: [paper], dragOperationsMask: 1 };
@@ -76,7 +77,7 @@ try {
     const now = await cardAt();
     check(`${look}: the card stays where it was (${JSON.stringify(at)}, ${JSON.stringify(now)})`, Math.abs(at.x - now.x) <= 1 && Math.abs(at.y - now.y) <= 1);
     await shot(`file-over-card-${look}`);
-    await mac().frameLocator(".box-card iframe").getByRole("button", { name: "Deny" }).click();
+    await mac().frameLocator(".box-card iframe").getByRole("button", { name: no }).click();
     await mac().locator(".composer .staged__item").waitFor({ timeout: 10_000 });
     check(`${look}: it lies in the box once the card is answered`, await line.count() === 0);
     await page.waitForTimeout(600);
