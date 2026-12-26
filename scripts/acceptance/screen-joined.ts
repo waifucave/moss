@@ -534,6 +534,16 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));
     if (OUTPUT) return await remoteOutput({
       cdp, until, press, check, rests,
+      inspect: async () => {
+        for (const e of [alpha, beta]) {
+          const v = (await e.app.request<{ session: { waiting?: { tasks: number }; listed?: boolean } }>("session.get", { id: session })).session;
+          const t = await e.app.request<{ tasks: { step?: string; output?: boolean; state: string }[] }>("session.tasks", { id: session });
+          const events = (await e.app.request<{ events: { type: string; callId?: string; isError?: boolean }[] }>("session.history", { id: session, limit: 50 })).events;
+          row(e.name + "_commands", J({ count: v.waiting?.tasks ?? 0, listed: v.listed === true,
+            tasks: t.tasks.map((x) => [x.state, x.output === true, !!x.step && events.some((y) => y.callId === x.step)]),
+            events: events.slice(-10).map((x) => [x.type, x.isError === true]) }));
+        }
+      },
       approve: async () => {
         const card = await until("Beta's permission card", 60_000, async () => (await cardsOf(beta))[0]);
         await until("Allow once in Alpha's window", 45_000, () => allow(card.id));

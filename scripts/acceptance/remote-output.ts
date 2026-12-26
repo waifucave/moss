@@ -8,11 +8,12 @@ interface Window {
   check(name: string, ok: boolean, detail?: string): void;
   rests(): Promise<unknown>;
   approve(): Promise<void>;
+  inspect(): Promise<void>;
   disconnect(): void;
   offline(): Promise<boolean>;
 }
 
-export async function remoteOutput({ cdp, until, press, check, rests, approve, disconnect, offline }: Window) {
+export async function remoteOutput({ cdp, until, press, check, rests, approve, inspect, disconnect, offline }: Window) {
   const box = ".cl-composer__field";
   const doc = await until("the composer", 30_000, async () => {
     for (const d of await cdp.documents()) if (await cdp.centerOf(d.session, box).catch(() => undefined)) return d.session;
@@ -43,9 +44,15 @@ export async function remoteOutput({ cdp, until, press, check, rests, approve, d
       return { link: document.querySelector(".cl-conv-tools__live")?.innerText ?? "", heading: card?.closest("section")?.getAttribute("aria-label") ?? "",
         lines: (card?.querySelector(".cl-tasks__output")?.innerText ?? "").split("\\n").filter(Boolean), visible: !!rect && rect.width > 0 && rect.top < innerHeight && rect.bottom > 0, tasks: tasks?.innerText ?? "" };
     })()`);
-    const step = await until("the live output link", 25_000, async () => (await read()).link === "View live output");
+    const observed = setTimeout(() => { void inspect().catch(() => console.log("No command snapshot")); }, 4_000);
+    const step = await until("the live output link", 25_000, async () => (await read()).link === "View live output").catch(() => false);
     check(fruit + "_step_has_its_link_on_alpha", step);
     await shot(fruit + "-link");
+    if (!step) {
+      clearTimeout(observed);
+      await inspect();
+      throw new Error("Missing live output link");
+    }
     await press("View live output", link);
     const first = await until("printed lines in the right task", 15_000, async () => {
       const card = await read();
