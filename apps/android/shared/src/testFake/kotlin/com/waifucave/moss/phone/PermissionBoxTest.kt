@@ -80,11 +80,15 @@ class PermissionBoxTest {
 
     @Test fun theDraftIsThereAgainOnceNothingWaits() {
         open(first)
+        compose.onNodeWithTag("kept-draft").assertDoesNotExist()
         compose.runOnIdle { model.draft = "And the tests" }
+        compose.onNodeWithText("Your draft is kept until you answer").assertIsDisplayed()
+        compose.onNodeWithText("And the tests").assertDoesNotExist()
         compose.onNodeWithContentDescription("Deny").assertIsEnabled().performClick()
         settle()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer-row").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("And the tests").assertIsDisplayed()
+        compose.onNodeWithTag("kept-draft").assertDoesNotExist()
     }
 
     @Test fun oneThatWasAnsweredElsewhereLeavesByItselfButNotUnderAFinger() {
