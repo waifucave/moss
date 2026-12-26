@@ -1,0 +1,251 @@
+import SwiftUI
+
+struct RepositorySection: View {
+    let session: String
+    @Binding var revision: Int
+    @Environment(SessionsListModel.self) private var sessions
+    @State private var summary: RepositoryChanges?
+    @State private var branches: BranchList?
+    @State private var points: FilePoints?
+    @State private var failed = false
+    @State private var unlink: RepositoryChanges.Pull?
+    @State private var creating = false
+    @State private var loaded = false
+
+    var body: some View {
+        Group {
+            if !loaded { ProgressView("Checking branch") }
+            if let summary {
+                Section {
+                    if let repo = summary.repository { Text(verbatim: Sealed.visible(repo)).textSelection(.enabled) }
+                    if let branches, !branches.branches.isEmpty {
+                        NavigationLink {
+                            BranchPicker(session: session, list: branches, revision: $revision)
+                        } label: { LabeledContent("Branch", value: Sealed.visible(branches.current ?? summary.label)) }
+                    } else { Text(verbatim: Sealed.visible(summary.label)) }
+                    LabeledContent("\(summary.files) files", value: "+\(summary.added)  −\(summary.removed)")
+                        .monospacedDigit()
+                }
+                if !summary.prs.isEmpty || summary.canCreatePr {
+                    Section("Pull requests") {
+                        ForEach(summary.prs) { pull in
+                            VStack(alignment: .leading, spacing: 5) {
+                                if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
+                                    Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
+                                } else { Text(Sealed.visible(pull.title)) }
+                                Text([pull.state.capitalized, pull.checks.map { "Checks " + $0 }].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.subheadline).foregroundStyle(Theme.subtle)
+                                if let counts = pull.counts {
+                                    Text("\(counts.done) of \(counts.total) checks finished · \(counts.failed) failed").font(.footnote)
+                                }
+                                if let added = pull.added, let removed = pull.removed { Text("+\(added)  −\(removed)").font(.caption.monospacedDigit()) }
+                                if pull.linked == true { Button("Unlink") { unlink = pull }.buttonStyle(.borderless) }
+                            }
+                        }
+                        if summary.canCreatePr {
+                            Button("Create pull request") { creating = true }
+                                .sheet(isPresented: $creating) {
+                                    CreatePull(session: session, summary: summary, revision: $revision)
+                                }
+                        }
+                    }
+                }
+            }
+            if let points, !points.points.isEmpty {
+                NavigationLink("Restore files from an earlier message") {
+                    List(points.points) { point in
+                        NavigationLink {
+                            RestoreFiles(session: session, point: point, revision: $revision)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(Sealed.visible(point.text)).fadesWhenLong()
+                                Text(Date(timeIntervalSince1970: Double(point.at) / 1000), format: .dateTime.month().day().hour().minute()).font(.caption)
+                            }
+                        }
+                    }.navigationTitle("Restore files")
+                }
+            }
+        }
+        .task(id: revision) {
+            async let work = try? sessions.repository.repositoryChanges(session)
+            async let refs = try? sessions.repository.branches(session)
+            async let restore = try? sessions.repository.filePoints(session)
+            (summary, branches, points) = await (work, refs, restore)
+            if !Task.isCancelled { loaded = true }
+        }
+        .confirmationDialog("Unlink pull request?", isPresented: Binding(get: { unlink != nil }, set: { if !$0 { unlink = nil } }), presenting: unlink) { pull in
+            Button("Unlink", role: .destructive) {
+                Task {
+                    do { try await sessions.repository.repositoryAction(session, .unlinkPR(pull.url)); revision += 1 }
+                    catch { failed = true }
+                }
+            }
+        } message: { _ in Text("The pull request stays open on GitHub.") }
+        .alert("Couldn’t remove the link", isPresented: $failed) { Button("OK") {} }
+    }
+}
+
+private struct BranchPicker: View {
+    let session: String
+    let list: BranchList
+    @Binding var revision: Int
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var busy = false
+    @State private var failed = false
+    var body: some View {
+        List {
+            if let current = list.current {
+                Section("Current branch") { Text(Sealed.visible(current)).textSelection(.enabled) }
+            }
+            Section("New branch") {
+                TextField("Branch name", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never)
+                Button("Create and switch") { choose(name, create: true) }.disabled(name.isEmpty || name.utf16.count > 256)
+            }
+            Section("Switch to") {
+                ForEach(list.branches, id: \.name) { b in
+                    Button { choose(b.name, create: false) } label: {
+                        HStack {
+                            Text(verbatim: Sealed.visible(b.name)).fadesWhenLong()
+                            if b.elsewhere == true { Text("In use").font(.caption) }
+                            if b.name == list.current { MossGlyph(.check) }
+                        }.frame(minHeight: 44)
+                    }.disabled(b.name == list.current || b.elsewhere == true)
+                }
+            }
+        }
+        .disabled(busy).navigationTitle("Branches")
+        .alert("Couldn’t switch branches", isPresented: $failed) { Button("OK") {} } message: { Text("Check your changes and wait for work in this folder to finish.") }
+    }
+    private func choose(_ branch: String, create: Bool) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await sessions.repository.repositoryAction(session, .branch(branch, create: create))
+                revision += 1; dismiss()
+            } catch { failed = true }
+        }
+    }
+}
+
+private struct CreatePull: View {
+    let session: String
+    let summary: RepositoryChanges
+    @Binding var revision: Int
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var words = ""
+    @State private var base = ""
+    @State private var draft = false
+    @State private var busy = false
+    @State private var failed = false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(Sealed.visible(summary.repository ?? summary.label))
+                    TextField("Title from commits", text: $title)
+                    TextField("Description from commits", text: $words, axis: .vertical).lineLimit(4...12)
+                    TextField("Base branch", text: $base).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Toggle("Draft", isOn: $draft).tint(Theme.switchTint)
+                } footer: {
+                    Text("This pushes the branch to GitHub. Uncommitted changes stay in your folder.")
+                }
+                Button("Push and create pull request") {
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        do {
+                            try await sessions.repository.repositoryAction(session, .createPR(title: title.isEmpty ? nil : title, body: words, base: base.isEmpty ? nil : base, draft: draft))
+                            revision += 1; dismiss()
+                        } catch { failed = true }
+                    }
+                }.disabled(title.utf16.count > 300 || words.utf16.count > 20000 || base.utf16.count > 256)
+            }
+            .disabled(busy).navigationTitle("New pull request").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
+            .interactiveDismissDisabled(busy)
+            .alert("Couldn’t confirm creation", isPresented: $failed) { Button("OK") {} } message: { Text("Check GitHub before trying again.") }
+        }.tint(.primary)
+    }
+}
+
+private struct RestoreFiles: View {
+    let session: String
+    let point: FilePoints.Point
+    @Binding var revision: Int
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.dismiss) private var dismiss
+    @State private var preview: RestorePreview?
+    @State private var failed = false
+    @State private var confirm = false
+    @State private var busy = false
+    @State private var count: Int?
+    var body: some View {
+        List {
+            if let count { Text("Restored \(count) files") }
+            else if let preview {
+                Text(Sealed.visible(point.text)).font(.headline)
+                if preview.after > 0 { Text("\(preview.after) files also changed outside an agent turn.") }
+                if preview.largeTotal > 0 { Text("\(preview.largeTotal) large files will stay as they are.") }
+                ForEach(preview.files, id: \.path) { file in
+                    VStack(alignment: .leading) {
+                        Text(verbatim: Sealed.visible(file.path))
+                        Text(file.what == "goes" ? "Remove" : file.what == "comes-back" ? "Bring back" : "Change")
+                            .foregroundStyle(Theme.subtle).font(.footnote)
+                    }
+                }
+                if preview.total > preview.files.count { Text("\(preview.total - preview.files.count) more files") }
+                Button("Restore \(preview.total) files", role: .destructive) { confirm = true }.disabled(busy || preview.total == 0)
+                    .confirmationDialog("Restore files to before this message?", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("Restore files", role: .destructive) {
+                            busy = true
+                            Task {
+                                defer { busy = false }
+                                do {
+                                    try await sessions.repository.repositoryAction(session, .restore(point: point.id, now: preview.now))
+                                    count = preview.total; revision += 1
+                                } catch { self.preview = nil; failed = true }
+                            }
+                        }
+                    } message: { Text("This replaces the listed files and removes new ones. The conversation and commits stay.") }
+            } else if failed { Text("Couldn’t restore. Open the preview again to check the latest changes.") }
+            else { ProgressView() }
+        }
+        .navigationTitle("Before this message")
+        .task {
+            do { preview = try await sessions.repository.restorePreview(session, point: point.id) }
+            catch { failed = !Task.isCancelled }
+        }
+    }
+}
+
+struct PatchGap: View {
+    let session, path: String
+    let base, target: String?
+    let start, end: Int
+    @Environment(SessionsListModel.self) private var sessions
+    @State private var lines: [String] = []
+    @State private var loading = false
+    @State private var failed = false
+    var body: some View {
+        ForEach(lines.indices, id: \.self) { i in Text(verbatim: "  " + Sealed.visible(lines[i])) }
+        let from = start + lines.count
+        if from <= end {
+            Button(failed ? "Try again" : "Show \(min(100, end - from + 1)) unchanged lines") {
+                loading = true
+                Task {
+                    defer { loading = false }
+                    do {
+                        let got = try await sessions.repository.unchanged(session, path: path, base: base, target: target, from: from, to: from + min(99, end - from))
+                        guard !got.isEmpty else { throw SessionPanelUnavailable() }
+                        lines += got; failed = false
+                    } catch { failed = true }
+                }
+            }.font(.subheadline).frame(minHeight: 44).disabled(loading)
+        }
+    }
+}

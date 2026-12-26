@@ -1469,6 +1469,54 @@ public actor CoreEngineClient: EngineClient {
         return states
     }
     public func changes(session: String) async throws -> SessionChanges { try await link().changes(session: session) }
+    private func comparison(_ id: String, _ base: String?, _ target: String?) -> [String: Any] {
+        var p: [String: Any] = ["id": id]
+        if let base { p["base"] = base }
+        if let target { p["target"] = target }
+        return p
+    }
+    public func compare(_ id: String, base: String?, target: String?) async throws -> SessionChanges {
+        let c = try await link()
+        return try JSONDecoder().decode(SessionChanges.self, from: try await boxCall("session.diff", comparison(id, base, target), c))
+    }
+    public func unchanged(_ id: String, path: String, base: String?, target: String?, from: Int, to: Int) async throws -> [String] {
+        struct Lines: Decodable { let lines: [String] }
+        let c = try await link()
+        var p = comparison(id, base, target)
+        p["path"] = path; p["from"] = from; p["to"] = to
+        return try JSONDecoder().decode(Lines.self, from: try await boxCall("session.diffLines", p, c)).lines
+    }
+    public func repositoryChanges(_ id: String) async throws -> RepositoryChanges? {
+        try JSONDecoder().decode(RepositoryChanges?.self, from: try await boxCall("session.changes", ["id": id], link()))
+    }
+    public func branches(_ id: String) async throws -> BranchList {
+        try JSONDecoder().decode(BranchList.self, from: try await boxCall("session.branches", ["id": id], link()))
+    }
+    public func filePoints(_ id: String) async throws -> FilePoints {
+        try JSONDecoder().decode(FilePoints.self, from: try await boxCall("session.points", ["id": id], link()))
+    }
+    public func restorePreview(_ id: String, point: String) async throws -> RestorePreview {
+        try JSONDecoder().decode(RestorePreview.self, from: try await boxCall("session.pointLook", ["id": id, "point": point], link()))
+    }
+    public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
+        let c = try await link()
+        switch action {
+        case .seen(let path, let mark, let seen):
+            _ = try await boxCall("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
+        case .branch(let name, let create):
+            _ = try await boxCall("session.switchBranch", ["id": id, "branch": name, "create": create], c)
+        case .createPR(let title, let body, let base, let draft):
+            var params: [String: Any] = ["id": id, "draft": draft]
+            if let title { params["title"] = title }
+            if let base { params["base"] = base }
+            if !body.isEmpty { params["body"] = body }
+            _ = try await boxCall("session.createPr", params, c)
+        case .unlinkPR(let url):
+            _ = try await boxCall("session.unlinkPr", ["id": id, "url": url], c)
+        case .restore(let point, let now):
+            _ = try await boxCall("session.goBack", ["id": id, "point": point, "now": now], c)
+        }
+    }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
     }

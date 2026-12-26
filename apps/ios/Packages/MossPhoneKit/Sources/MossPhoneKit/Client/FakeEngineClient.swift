@@ -338,6 +338,7 @@ public actor FakeEngineClient: EngineClient {
         case .work:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            libraryBytes["o.c3.Test report.html"] = Data("<h1>Folder picker</h1><p>12 passed. 0 failed.</p>".utf8)
             if let i = sessionList.firstIndex(where: { $0.id == "c3" }) {
                 sessionList[i].title = "Check the folder picker"
                 sessionList[i].backend = "moss-code"
@@ -1255,7 +1256,7 @@ public actor FakeEngineClient: EngineClient {
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? "c1" : nil }
     public func outputs(_ id: String) async throws -> SessionOutputs {
-        SessionOutputs(items: [.init(id: "report", name: "Test report.html", kind: "page")], more: 0)
+        SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }
     public func pins(_ id: String) async throws -> AnswerPins {
         guard scenario == .work else { throw SessionPanelUnavailable() }
@@ -1266,8 +1267,53 @@ public actor FakeEngineClient: EngineClient {
         if on { pinnedAnswers.append(.init(seq: seq, text: conversations[id]?.first(where: { $0.id == "\(id)#\(seq)" })?.text ?? "")) }
     }
 
+    private var currentBranch = "folder-picker"
+    private var seenPatch = false
+    private var pullMade = false
+    public func repositoryChanges(_ id: String) async throws -> RepositoryChanges? {
+        guard scenario == .work else { return nil }
+        let pulls: [RepositoryChanges.Pull] = pullMade ? [.init(number: 7, title: "Check keyboard navigation", url: "https://example.com/pull/7",
+            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: nil)] : []
+        return RepositoryChanges(label: currentBranch, base: "main", repository: "sample/shop", added: 1, removed: 1, files: 1, uncommitted: 0, prs: pulls, canCreatePr: !pullMade)
+    }
+    public func branches(_ id: String) async throws -> BranchList {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return BranchList(current: currentBranch, branches: ["main", "folder-picker", "release"].map { .init(name: $0, elsewhere: nil, remote: nil) })
+    }
+    public func filePoints(_ id: String) async throws -> FilePoints {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return FilePoints(git: true, points: [.init(id: "first", at: SampleData.ago(80), text: "Check the folder picker")])
+    }
+    public func restorePreview(_ id: String, point: String) async throws -> RestorePreview {
+        RestorePreview(now: "current", total: 1, after: 0, largeTotal: 0, files: [.init(path: "Sources/Retry.swift", what: "changes", after: nil)], large: [])
+    }
+    public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
+        switch action {
+        case .seen(_, let mark, let seen):
+            guard mark == "revision" else { throw SessionPanelUnavailable() }
+            seenPatch = seen
+        case .branch(let name, _): currentBranch = name
+        case .createPR: pullMade = true
+        case .unlinkPR: pullMade = false
+        case .restore(_, let now): guard now == "current" else { throw SessionPanelUnavailable() }
+        }
+    }
+    public func compare(_ id: String, base: String?, target: String?) async throws -> SessionChanges {
+        var patch = try await changes(session: id)
+        patch.base = base ?? "main"; patch.target = target ?? "working tree"
+        return patch
+    }
+    public func unchanged(_ id: String, path: String, base: String?, target: String?, from: Int, to: Int) async throws -> [String] {
+        (from...to).map { "// Line \($0)" }
+    }
     public func changes(session: String) async throws -> SessionChanges {
         try await maybeFail()
+        if scenario == .work {
+            let lines = [SessionChanges.Line(old: 3, kind: "del", text: "let delay = 2"), SessionChanges.Line(new: 3, kind: "add", text: "let delay = 4")]
+            return SessionChanges(files: [.init(mark: "revision", seen: seenPatch, path: "Sources/Retry.swift", status: "modified", from: nil,
+                added: 1, removed: 1, hunks: [.init(header: "@@ -3 +3 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil,
+                base: "main", target: "working tree", bases: ["main", "release"], targets: ["working tree", "last commit"])
+        }
         let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
         return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
                                              hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)

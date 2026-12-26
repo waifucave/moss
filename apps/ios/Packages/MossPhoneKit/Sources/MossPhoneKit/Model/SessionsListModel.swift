@@ -96,6 +96,7 @@ public final class SessionsListModel {
     func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
+    var repository: RepositoryClient { client }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await client.files(session: session, path: path, offset: offset)
     }

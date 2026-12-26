@@ -3,6 +3,25 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testCompareAndMarkTheSameRevision() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.compare("c3", base: "release", target: "last commit")
+        XCTAssertEqual(result.base, "release")
+        XCTAssertEqual(result.target, "last commit")
+        let file = try XCTUnwrap(result.files.first)
+        let mark = try XCTUnwrap(file.mark)
+        try await client.repositoryAction("c3", .seen(path: file.path, mark: mark, seen: true))
+        let read = try await client.changes(session: "c3")
+        XCTAssertEqual(read.files.first?.seen, true)
+        let preview = try await client.restorePreview("c3", point: "first")
+        XCTAssertEqual(preview.files.first?.path, file.path)
+        try await client.repositoryAction("c3", .restore(point: "first", now: preview.now))
+        do {
+            try await client.repositoryAction("c3", .restore(point: "first", now: "earlier"))
+            XCTFail("An outdated preview cannot be used")
+        } catch is SessionPanelUnavailable {}
+    }
+
     func testSessionControlsAreReadBackAndHiddenWhereUnavailable() async throws {
         let client = FakeEngineClient(scenario: .work)
         let old = try JSONDecoder().decode(MessageBox.self, from: Data(#"{"joins":false,"compacts":false,"commands":[],"waiting":[]}"#.utf8))

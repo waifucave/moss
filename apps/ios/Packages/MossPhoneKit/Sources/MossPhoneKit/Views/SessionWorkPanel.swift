@@ -251,7 +251,16 @@ private struct WorkPanel: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(.primary)
+        .modifier(WorkFileConfirmation(board: board))
         .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
+    }
+}
+
+private struct WorkFileConfirmation: ViewModifier {
+    let board: WorkBoard
+    func body(content: Content) -> some View {
+        if let kept = board.conversation?.keptFiles { content.modifier(AsksBeforeLarge(kept: kept)) }
+        else { content }
     }
 }
 

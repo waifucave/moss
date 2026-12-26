@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 
 /// The panel's section names and default positions (moss/panel, client/order.ts).
 enum OverviewOrder {
@@ -142,7 +143,11 @@ struct WorkOverview: View {
             }
         case "outputs":
             if let outputs {
-                ForEach(outputs.items) { item in Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
+                ForEach(outputs.items) { item in
+                    if let kept = board.conversation?.keptFiles {
+                        OutputLink(session: board.id, item: item, kept: kept)
+                    } else { Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
+                }
                 if outputs.more > 0 { Text("\(outputs.more) more") }
                 if let away = outputs.away { Text("\(Sealed.visible(away)) is offline") }
             }
@@ -173,5 +178,32 @@ struct WorkOverview: View {
             }
         default: EmptyView()
         }
+    }
+}
+
+private struct OutputLink: View {
+    let session: String
+    let item: SessionOutputs.Item
+    let kept: KeptFiles
+    @State private var file: URL?
+    @State private var failed = false
+    var body: some View {
+        let id = "o." + session + "." + item.id
+        let getting = kept.coming[id] != nil
+        Button {
+            if getting { kept.stop(id); return }
+            Task {
+                file = await kept.fetch(id, kept: false, name: item.name, at: .library(id: id))
+                failed = file == nil && kept.refused[id] != nil
+            }
+        } label: {
+            HStack {
+                Label(Sealed.visible(item.name), moss: AttachmentSymbol.forName(item.name)).fadesWhenLong()
+                Spacer()
+                if getting { ProgressView(); Text("Stop") }
+            }.frame(minHeight: 44)
+        }
+        .quickLookPreview($file)
+        .alert("Couldn’t open this output", isPresented: $failed) { Button("OK") {} }
     }
 }
