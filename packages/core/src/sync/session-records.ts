@@ -125,6 +125,9 @@ export class SessionRecordSync {
   readonly #noneYet = new Set<string>();
   /** The computers asked again since their link came up (`#askBack`): two with no sessions never ask each other in turns. */
   readonly #askedBack = new Set<string>();
+  /** The computers whose link is up, each with a number of its own for every time it came up. */
+  readonly #up = new Map<string, number>();
+  #ups = 0;
   /** The computers whose first catch-up this engine start has logged (`first sync with … done`). */
   readonly #firstSynced = new Set<string>();
   /** Per peer, sessions whose push needs a resend from history. */
@@ -202,10 +205,9 @@ export class SessionRecordSync {
       },
     }));
     // A link coming up: catch up from that computer, and offer it what this one writes.
-    const up = new Set<string>();
     const linked = (v: { peer: string; up: boolean }) => {
-      if (v.up && !up.has(v.peer)) {
-        up.add(v.peer);
+      if (v.up && !this.#up.has(v.peer)) {
+        this.#up.set(v.peer, ++this.#ups);
         if (this.#isComputer(v.peer)) {
           const began = Date.now();
           void this.catchUpFrom(v.peer).then((records) => {
@@ -217,7 +219,7 @@ export class SessionRecordSync {
           }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
-      } else if (!v.up) { up.delete(v.peer); this.#askedBack.delete(v.peer); }
+      } else if (!v.up) { this.#up.delete(v.peer); this.#askedBack.delete(v.peer); }
     };
     this.#offs.push(t.watch(linked));
     // At a start the link is often up before this is: that computer is caught up from now, not when its link next drops.
@@ -245,10 +247,12 @@ export class SessionRecordSync {
   }
 
   /** A computer that asks for every session's head has its sessions up now. Where it had none when this one asked (it was
-   *  still starting), it is asked again; one that answered with its sessions isn't. */
+   *  still starting), it is asked again; one that answered with its sessions isn't. Nor is one whose link went meanwhile, which is why this one's own
+   *  question failed: it is caught up when its link comes back, or was already. */
   #askBack(peer: string): void {
+    const link = this.#up.get(peer);
     const ask = () => {
-      if (this.#closed || !this.#noneYet.has(peer) || this.#askedBack.has(peer)) return;
+      if (this.#closed || this.#up.get(peer) !== link || !this.#noneYet.has(peer) || this.#askedBack.has(peer)) return;
       this.#askedBack.add(peer);
       void this.catchUpFrom(peer).catch((e: unknown) => this.#log(`catching up from ${peer}: ${errText(e)}`));
     };
