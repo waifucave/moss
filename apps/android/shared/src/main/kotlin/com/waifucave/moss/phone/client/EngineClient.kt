@@ -23,6 +23,7 @@ data class MessagePage(
  * fingerprint, face or device-credential prompt is asked for).
  */
 interface EngineClient {
+    val code: CodeTools
     /** The computer this phone is paired with; `null` before the first pairing. */
     suspend fun pairedComputer(): PairedComputer?
     suspend fun joinSharedEnvironments() {}

@@ -20,6 +20,7 @@ class FakeEngineClient(
     private val scenario: Scenario = Scenario.idle,
     private val clock: () -> Long = { SampleData.now },
 ) : EngineClient {
+    override val code = FakeCodeTools()
     enum class Scenario {
         /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
         connectToken, connectTokenKept,

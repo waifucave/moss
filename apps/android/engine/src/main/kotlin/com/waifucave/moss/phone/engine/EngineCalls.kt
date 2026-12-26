@@ -113,10 +113,55 @@ internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.takeIf { 
 internal operator fun JsonElement?.get(key: String): JsonElement? = (this as? JsonObject)?.get(key)?.takeIf { it !is JsonNull }
 
 /** The calls the core doesn't type yet, raw over `call(method, paramsJson)`. */
-class EngineCalls(private val call: suspend (method: String, params: JsonObject) -> JsonElement?, private val clean: (String) -> String) {
+class EngineCalls(private val call: suspend (method: String, params: JsonObject) -> JsonElement?, private val clean: (String) -> String) : CodeTools {
     private fun p(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.mapNotNull { (k, v) ->
-        when (v) { null -> null; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
+        when (v) { null -> null; is JsonElement -> k to v; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
     }.toMap())
+
+    private fun folder(o: JsonElement?): CodeFolder? {
+        val root = o["root"].str() ?: return null
+        return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
+    }
+    private fun branchesOf(o: JsonElement?) = o["branches"].arr().mapNotNull { b ->
+        val id = b["name"].str() ?: return@mapNotNull null
+        CodeBranch(id, clean(id), b["elsewhere"].bool() == true, b["remote"].bool() == true)
+    }
+    override suspend fun folders(computer: String, root: String?): FolderList {
+        val o = call("agent.folders", p("computer" to computer, "root" to root))
+        val git = o["git"]
+        return FolderList(requireNotNull(folder(o)).copy(branch = git["branch"].str()?.let(clean)), o["parent"].str(),
+            o["folders"].arr().mapNotNull(::folder), o["more"].bool() == true, git["repository"].str()?.let(clean), branchesOf(git))
+    }
+    override suspend fun repositories(computer: String, refresh: Boolean): Repositories {
+        val o = call("agent.repositories", p("computer" to computer, "refresh" to refresh))
+        return Repositories(o["signedIn"].bool() == true, o["repositories"].arr().mapNotNull {
+            Repository(it["repo"].str() ?: return@mapNotNull null, it["root"].str(), it["private"].bool() == true)
+        }, o["more"].bool() == true)
+    }
+    override suspend fun cloneRepo(computer: String, repo: String) =
+        requireNotNull(call("agent.clone", p("computer" to computer, "repo" to repo))["clone"].str())
+    override suspend fun cloneStatus(computer: String, clone: String): CloneStatus {
+        val o = call("agent.cloneStatus", p("computer" to computer, "clone" to clone))
+        return when (o["state"].str()) {
+            "running" -> CloneStatus.Running(clean(o["step"].str().orEmpty()), o["percent"].long()?.toInt())
+            "done" -> CloneStatus.Done(requireNotNull(folder(o["folder"])))
+            "failed" -> CloneStatus.Failed(clean(o["why"].str() ?: "Couldn't clone this repository."))
+            "stopped" -> CloneStatus.Stopped
+            else -> error("Unknown clone state")
+        }
+    }
+    override suspend fun stopClone(computer: String, clone: String) {
+        check(call("agent.cloneStop", p("computer" to computer, "clone" to clone))["ok"].bool() == true)
+    }
+    suspend fun startWorktree(request: StartRequest): String {
+        require(!request.chat)
+        val o = call("agent.start", p("backend" to request.backend, "computer" to request.computer, "root" to request.root,
+            "model" to request.model, "effort" to request.effort, "projectName" to request.projectName,
+            "worktree" to p("base" to requireNotNull(request.worktree).base)))
+        val id = requireNotNull(o["session"].str()?.takeIf { it.isNotBlank() })
+        o["note"].str()?.takeIf { it.isNotBlank() }?.let { throw StartedElsewhere(id, clean(it)) }
+        return id
+    }
 
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }

@@ -194,10 +194,11 @@ class CoreEngineClient(
      */
     private suspend fun <T> io(f: suspend () -> T): T = withContext(Dispatchers.IO) { f() }
 
-    private val calls = EngineCalls({ method, params ->
+    private val calls = EngineCalls({ method, params -> io {
         val text = try { c().call(method, params.toString()) } catch (e: CoreException.Rpc) { throw EngineRpcError(e.code, e.computersWords) }
         Decode.parse(text)
-    }, clean)
+    } }, clean)
+    override val code: CodeTools get() = calls
 
     init {
         // A network change or a wake: the core re-dials at once instead of waiting out its backoff.
@@ -1503,7 +1504,9 @@ class CoreEngineClient(
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
         val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
         ReadBack.afterUncertain(
-            { (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
+            { if (request.worktree != null) {
+                try { calls.startWorktree(request) } catch (e: EngineRpcError) { throw EnvironmentRefused(visibleText(e.words, true)) }
+            } else (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
             ::uncertain,
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }

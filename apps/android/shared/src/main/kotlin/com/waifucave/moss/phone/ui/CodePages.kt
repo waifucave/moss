@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** What the start page has open. */
-private enum class StartSheet { Place, Model, Environment, Level, Confirm }
+private enum class StartSheet { Place, Browse, Model, Environment, Level, Confirm }
 
 /** Where a new one begins, as on the iPhone: the person's sign and a word in the middle, the choices as pills over the box, and the
  *  first words begin it. */
@@ -129,7 +129,7 @@ private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (Sta
             }
         } else {
             val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder" }
-            StartPill(MossIcon.Folder, folder, "Folder, " + model.folder, "start-in", fits) { show(StartSheet.Place) }
+            StartPill(if (model.worktree == null) MossIcon.Folder else MossIcon.Worktree, folder, (if (model.worktree == null) "Folder, " else "New worktree, ") + model.folder, "start-in", fits) { show(StartSheet.Place) }
             val agent = model.backends.firstOrNull { it.id == model.backend }?.name ?: "Agent"
             // An agent's name is short and stands whole; a folder's and an environment's give way.
             StartPill(MossIcon.Chip, agent, "Agent, $agent", "start-model") { show(StartSheet.Model) }
@@ -156,19 +156,22 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
     val block = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)
     when (open) {
         null -> {}
+        StartSheet.Browse -> StartFolders(model) { scope.launch { model.begin(false) }; show(null) }
         StartSheet.Place -> BottomSheet(if (model.canChat) "Chat or folder" else "Folder", "start-places", { show(null) }) {
             if (model.canChat) Column(block) {
                 SheetRow("Chat", "Sees only what you send it", model.chat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
             }
             SheetSection("Folders") {
+                SheetRow(if (model.cloning != null) "Clone progress" else "Browse folders and repositories",
+                    model.worktree?.let { "New worktree from " + (it.base ?: "current commit") }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
                 model.folders.forEach { path ->
                     SheetRow(path, null, !model.chat && model.folder == path, "start-folder", MossIcon.Folder.vector) {
-                        model.pickedFolder = path; model.typedFolder = ""
+                        model.chooseFolder(path)
                         scope.launch { model.begin(false) }
                         show(null)
                     }
                 }
-                TextField(model.typedFolder, { model.typedFolder = it; if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text("Folder path") }, singleLine = true,
+                TextField(model.typedFolder, { model.typeFolder(it); if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text("Folder path") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("start-path"),
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = c.text))
