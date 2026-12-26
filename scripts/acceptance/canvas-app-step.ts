@@ -284,11 +284,23 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   // The new page draws its box slowly whenever words come from the old one, slower than one letter follows the other: so the next always falls into the very
   // moment in which what was typed was lost, which on a fast machine happened now and then only. The old page sees to it, beside the new one from its first
   // moment (from out here it came too late); how often it was so while the old one stood is counted.
-  await page.eval(`(() => { sessionStorage.setItem("acceptance.slow", "0"); setInterval(() => { for (let i = 0; i < parent.length; i++) try {
-    const w = parent[i]; if (w === window || w.__slow || !w.document.URL.startsWith(location.origin)) continue;
-    w.__slow = true;
-    w.document.addEventListener("input", (e) => { if (e.isTrusted || w.parent.length < 2) return; sessionStorage.setItem("acceptance.slow", String(Number(sessionStorage.getItem("acceptance.slow")) + 1)); for (const t = w.performance.now(); w.performance.now() - t < 150;); }, true);
-  } catch { /* another origin's */ } }, 2); return true; })()`);
+  await page.eval(`(() => {
+    const said = (m) => { const l = JSON.parse(sessionStorage.getItem("acceptance.said") ?? "[]"); if (l.length < 60) l.push(m); sessionStorage.setItem("acceptance.said", JSON.stringify(l)); };
+    sessionStorage.setItem("acceptance.slow", "0"); sessionStorage.setItem("acceptance.said", "[]");
+    const began = Date.now(), at = () => Date.now() - began;
+    let errors = 0;
+    setInterval(() => { for (let i = 0; i < parent.length; i++) try {
+      const w = parent[i]; if (w === window || w.__slow || !w.document.URL.startsWith(location.origin)) continue;
+      w.__slow = true;
+      said(at() + " beside " + w.document.URL.slice(0, 24) + " " + w.document.readyState + " of " + parent.length);
+      for (const type of ["input", "focusin", "focusout"]) w.document.addEventListener(type, (e) => {
+        said(at() + " " + type + " " + e.isTrusted + " " + w.parent.length + " " + e.target.tagName);
+        if (type !== "input" || e.isTrusted || w.parent.length < 2) return;
+        sessionStorage.setItem("acceptance.slow", String(Number(sessionStorage.getItem("acceptance.slow")) + 1));
+        for (const t = w.performance.now(); w.performance.now() - t < 150;);
+      }, true);
+    } catch (e) { if (errors++ === 0) said(at() + " " + e.name); } }, 2);
+    return true; })()`);
   await sleep(800);
   await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
   await s.x.until(`a window that loaded anew for ${line}`, 60_000, async () => {
@@ -304,7 +316,7 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   const at = from + typed.length;
   const now = await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`);
   const slowed = await now.eval<number>("Number(sessionStorage.getItem('acceptance.slow'))");
-  if (slowed === 0) s.x.fail("the new page's box was never drawn slowly while the old one stood, so the moment this row is for never came");
+  if (slowed === 0) s.x.fail(`the new page's box was never drawn slowly while the old one stood, so the moment this row is for never came: ${await now.eval<string>("sessionStorage.getItem('acceptance.said')")}`);
   return { typed, slowed, page: now };
 }
 
