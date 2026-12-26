@@ -63,6 +63,16 @@ describe("a run that knows the conversation", () => {
     expect(JSON.stringify(next.messages)).not.toContain("Do alpha.");
   }, 120_000);
 
+  test("asks for the hour of cache its conversation asks for; one without the conversation for nothing longer", async () => {
+    const w = await engine();
+    await talk(w);
+    const lives = (b: Sent): string[] => [...new Set([...JSON.stringify([b.system, b.messages]).matchAll(/"cache_control":(\{[^}]*\})/g)].map((m) => (JSON.parse(m[1]!) as { ttl?: string }).ttl ?? "default"))];
+    const { asked } = await run(w, "alpha", undefined, { say: "NOTHING" });
+    const alone = await run(w, "beta", "chat: false\n", { say: "NOTHING" });
+    const next = await nextOf(w, "And row-three?");
+    expect([lives(asked), lives(next), lives(alone.asked)]).toEqual([["1h"], ["1h"], ["default"]]);
+  }, 120_000);
+
   test("the same when its memory changed since the conversation's runtime opened, and when the cache had run out and the conversation begins anew", async () => {
     for (const cold of [false, true]) {
       const w = await engine();
