@@ -262,11 +262,11 @@ export class PhoneBrowsers {
       if (!view.up) this.streams.get(view.peer)?.close();
       else this.discover(view.peer);
     });
-    for (const v of opts.transport.links?.() ?? []) if (v.up) this.discover(v.peer);
   }
 
   private discover(device: string): void {
-    if (!this.streams.has(device) && !this.opening.has(device) && this.opts.list().some((p) => p.device === device && p.os !== undefined)) {
+    // Android pairings can omit the OS. An app response, never the OS label, proves availability.
+    if (!this.streams.has(device) && !this.opening.has(device) && this.opts.list().some((p) => p.device === device)) {
       void this.stream(device).catch(() => undefined);
     }
   }
@@ -293,7 +293,8 @@ export class PhoneBrowsers {
       const d = byDevice.get(p.device);
       const online = up.has(p.device);
       if (online) this.discover(p.device);
-      return { name: p.name, device: p.device, online, ...(d?.os === undefined ? {} : { os: d.os, browser: online && this.streams.get(p.device)?.available === true }), ...(d === undefined || d.name === p.name ? {} : { alias: d.name }) };
+      return { name: p.name, device: p.device, online, browser: online && this.streams.get(p.device)?.available === true,
+        ...(d?.os === undefined ? {} : { os: d.os }), ...(d === undefined || d.name === p.name ? {} : { alias: d.name }) };
     });
   }
 
@@ -388,7 +389,7 @@ export class PhoneBrowsers {
     this.streams.set(device, s);
     try {
       await s.ready;
-      if (this.opts.list().some((p) => p.device === device && p.os !== undefined)) s.checkApp();
+      s.checkApp();
     } catch (e) {
       this.streams.delete(device);
       try { raw.end(); } catch { /* gone */ }

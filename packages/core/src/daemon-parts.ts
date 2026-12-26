@@ -1492,6 +1492,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           .filter((d) => d.kind === "phone" && d.revokedAt === undefined)
           .map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" || d.os === "android" ? { os: d.os } : {}) })), log: (line) => log(line) });
         phoneBrowsers = () => br.service.phoneEnvironments();
+        phoneBrowsers(); // Start the app check for links that came up before the browser service.
         const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));

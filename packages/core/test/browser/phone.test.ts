@@ -444,15 +444,15 @@ describe("a tab follows the session's attach (the owner's ruling of 12-18)", () 
 
   test("a phone is an environment, online only while its link is up", () => {
     const { service, wire } = setup();
-    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, alias: "Sam's iPhone" }]);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, browser: false, alias: "Sam's iPhone" }]);
     wire.down(PHONE);
-    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, alias: "Sam's iPhone" }]);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, browser: false, alias: "Sam's iPhone" }]);
   });
 
-  for (const os of ["android", "ios"] as const) {
-    test(`${os}: the app answers before the browser is offered, and comes back on the same link`, async () => {
+  for (const os of ["android", "ios", undefined] as const) {
+    test(`${os ?? "a pairing without an OS"}: the app answers before the browser is offered, and comes back on the same link`, async () => {
       const { paired, wire, service, phone, openOn, app, call } = setup({ readyMs: 50 });
-      Object.assign(paired[0]!, { os });
+      if (os !== undefined) Object.assign(paired[0]!, { os });
       phone.silent = true;
       const browser = () => service.phoneEnvironments()[0]!.browser;
       expect(browser()).toBe(false);
