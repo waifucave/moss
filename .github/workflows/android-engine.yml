@@ -255,7 +255,8 @@ jobs:
           api-level: 34
           system-image-api-level: "37.2"
           arch: x86_64
-          target: google_apis
+          # The test image has the system WebView without the launcher's region sampling.
+          target: google_atd
           avd-name: browser
           emulator-port: 5556
           profile: pixel_7
@@ -263,7 +264,7 @@ jobs:
           heap-size: 512M
           disk-size: 6G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           script: |
             adb reverse tcp:8794 tcp:8794
