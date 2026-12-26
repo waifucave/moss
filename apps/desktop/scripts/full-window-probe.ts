@@ -15,6 +15,7 @@ import type { MossClient } from "../../../scripts/acceptance/client";
 import { serveFeed } from "../../../scripts/acceptance/feed-update-step";
 import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
 import { writeFeed } from "../../../scripts/acceptance/update-row-step";
+import { languageScenes } from "./language-scenes";
 import { startWalkModel, type Call, type Turn } from "./walk-model";
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -257,6 +258,26 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await open(work);
   await end();
   say(`the sidebar: ${await page<string>("[...document.querySelectorAll('.cl-sidebar__project-name, .cl-sidebar__agent .cl-sidebar__title')].map((e) => e.innerText).join(' | ')")}`);
+
+  if (ONLY.includes("window-languages")) {
+    await scene("window-languages", 180_000, async () => {
+      const frame = await until("the window root", 15_000, async () => (await docs()).find(d => d.url === "moss-core://app/"));
+      try {
+        await languageScenes({
+          press, shoot, escape, point, page,
+          ready: (selector, text) => until(selector, 15_000, () => doc(selector, text)),
+          narrow: async () => {
+            await cdp.send("Emulation.setDeviceMetricsOverride", { width: 760, height: H, deviceScaleFactor: 2, mobile: false }, frame.session);
+            await until("narrow window", 10_000, async () => await page<number>("innerWidth") <= 760 ? true : undefined);
+          },
+          restore: async () => {
+            await cdp.send("Emulation.clearDeviceMetricsOverride", {}, frame.session);
+            await until("restored width", 10_000, async () => await page<number>("innerWidth") === W ? true : undefined);
+          },
+        });
+      } finally { await rpc.request("ui.set", { patch: { language: "en-US" } }); }
+    });
+  }
 
   // ---- The scenes, named as the pictures they stand beside.
   const pill = (sel: string) => async () => { await escape(); await escape(); await end(); await press(sel, sel); };
