@@ -4,12 +4,18 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
 import android.webkit.WebView
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,14 +29,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** The real app, a fresh pairing, the real OpenSky kernel and an offline sample route. Run in both packages. */
 @RunWith(AndroidJUnit4::class)
 class PhoneBrowserTest {
-    @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val app = if (context.packageName.endsWith(".code.android")) PhoneApp.code else PhoneApp.moss
@@ -47,6 +51,58 @@ class PhoneBrowserTest {
     private fun row(name: String) {
         check(request("/browser?step=$name&app=$app") == "true")
         Log.i("MossE2E", "OpenSky js on $app: $name passed")
+    }
+
+    // Use the device's input dispatcher and the visible window. The Compose test rule's Espresso
+    // dependency expects an InputManager method that Android 17 no longer has.
+    private fun View.page(): WebView? {
+        if (!isShown || width == 0 || height == 0) return null
+        if (this is WebView && title == "Harbour walks") return this
+        if (this is ViewGroup) for (i in 0 until childCount) getChildAt(i).page()?.let { return it }
+        return null
+    }
+
+    private fun onPage(block: (WebView) -> Unit): Boolean {
+        var found = false
+        instrumentation.runOnMainSync {
+            WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { it.page() }?.let {
+                block(it)
+                found = true
+            }
+        }
+        return found
+    }
+
+    private fun bounds(label: String): Rect? {
+        fun find(node: AccessibilityNodeInfo): Rect? {
+            if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label)) {
+                return Rect().also { node.getBoundsInScreen(it) }
+            }
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                find(child)?.let { return it }
+            }
+            return null
+        }
+        return instrumentation.uiAutomation.rootInActiveWindow?.let(::find)
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { check(instrumentation.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+    }
+
+    private suspend fun shown(what: String, ready: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (!ready()) {
+            check(SystemClock.uptimeMillis() < end) { "Waiting for $what" }
+            delay(50)
+        }
+        instrumentation.waitForIdleSync()
     }
 
     @Test fun agentAndPersonUseTheSameTab(): Unit = runBlocking {
@@ -69,25 +125,26 @@ class PhoneBrowserTest {
         ActivityScenario.launch<Activity>(intent).use { scenario ->
             row("foreground")
             row("open")
-            val page = compose.onNodeWithTag("phone-tab")
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Harbour walks").fetchSemanticsNodes().isNotEmpty() }
-            page.assertIsDisplayed()
-            compose.onNodeWithText("Harbour walks").assertIsDisplayed()
+            shown("the page and its title") { onPage {} && bounds("Harbour walks") != null }
             row("act")
-            page.assertIsDisplayed().performTouchInput { click(Offset(36f, 36f)) }
-            compose.onNodeWithTag("phone-tab-give-back").assertIsDisplayed()
+            val point = IntArray(2)
+            check(onPage { it.getLocationOnScreen(point) })
+            tap(point[0] + 52f, point[1] + 52f)
+            shown("Give back") { bounds("Give back") != null }
             row("held")
             if (app == PhoneApp.moss) pictures(scenario)
-            compose.onNodeWithTag("phone-tab-give-back").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("phone-tab-give-back").fetchSemanticsNodes().isEmpty() }
+            shown("the held page") { onPage {} && bounds("Give back") != null }
+            val button = checkNotNull(bounds("Give back"))
+            tap(button.exactCenterX(), button.exactCenterY())
+            shown("the released page") { onPage {} && bounds("Give back") == null }
             row("foreground")
             row("finish")
-            page.assertDoesNotExist()
+            shown("the tab to close") { !onPage {} }
         }
         client.unpair()
     }
 
-    private fun pictures(scenario: ActivityScenario<Activity>) {
+    private suspend fun pictures(scenario: ActivityScenario<Activity>) {
         fun system(command: String) {
             ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
         }
@@ -101,19 +158,21 @@ class PhoneBrowserTest {
                 }
                 for (dark in listOf(false, true)) {
                     system("cmd uimode night " + if (dark) "yes" else "no")
-                    compose.waitUntil(10_000) {
+                    shown("the held tab in the selected appearance and size") {
                         var ready = false
                         scenario.onActivity { activity ->
                             val config = activity.resources.configuration
                             ready = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) == dark &&
                                 (config.smallestScreenWidthDp >= 600) == (device == "tablet")
                         }
-                        ready && compose.onAllNodesWithTag("phone-tab-give-back").fetchSemanticsNodes().isNotEmpty()
+                        ready && onPage {} && bounds("Give back") != null && bounds("Harbour walks") != null
                     }
-                    compose.onNodeWithTag("phone-tab").assertIsDisplayed()
-                    compose.onNodeWithText("Harbour walks").assertIsDisplayed()
-                    compose.waitForIdle()
-                    val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+                    lateinit var image: Bitmap
+                    check(onPage { page ->
+                        val root = page.rootView
+                        image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                        root.draw(Canvas(image))
+                    })
                     val theme = if (dark) "dark" else "light"
                     File(dir, "android-$device-browser-$theme.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                     image.recycle()
