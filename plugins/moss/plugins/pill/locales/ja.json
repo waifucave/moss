@@ -1,0 +1,39 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.pill.name": "メッセージバー",
+    "moss.pill.label": "{name}にメッセージ",
+    "moss.pill.placeholder": "{name}にメッセージ",
+    "moss.pill.working": "{name}が作業中です",
+    "moss.pill.send": "送信",
+    "moss.pill.stop": "停止する",
+    "moss.pill.stopping": "停止中…",
+    "moss.pill.voice": "音声",
+    "moss.pill.more": "その他",
+    "moss.pill.fullScreen": "全画面",
+    "moss.pill.openInApp": "MOSSで{name}を開く",
+    "moss.pill.clearDraft": "下書きを消去",
+    "moss.pill.target": "送信先を選択",
+    "moss.pill.targets": "別の相手に送信",
+    "moss.pill.asks": "{name}からの質問",
+    "moss.pill.aQuestion": "あなたへの質問",
+    "moss.pill.chooseAny": "複数選択可",
+    "moss.pill.moreOptions": "その他のオプション",
+    "moss.pill.typeAnswer": "回答を入力",
+    "moss.pill.somethingElse": "その他",
+    "moss.pill.next": "次へ",
+    "moss.pill.back": "戻る",
+    "moss.pill.sending": "送信中…",
+    "moss.pill.childStop": "{name}を停止",
+    "moss.pill.childOpen": "{name}を開く",
+    "moss.pill.childMore": {
+      "other": "他にエージェント{count}件"
+    },
+    "moss.pill.untitled": "エージェント",
+    "moss.pill.leavePreview": "メッセージ欄に戻る",
+    "moss.pill.turn": "ターン{position}",
+    "moss.pill.notSent": "回答を送信できませんでした。もう一度お試しください。",
+    "moss.pill.update": "ボットからの新着情報"
+  }
+}
