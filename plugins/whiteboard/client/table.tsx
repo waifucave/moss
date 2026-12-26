@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
@@ -90,8 +90,17 @@ function Editor(props: Props) {
 }
 
 interface ReportProps { d: DataPage; commit?(d: DataPage): void; busy?: boolean; read?(table?: string): void }
+/** Let a long column name wrap while keeping a native selector for mouse, keyboard and accessibility. */
+function Column({ label, value, options, onChange }: { label: string; value: string; options: ReactNode; onChange(value: string): void }) {
+  return <div className="dp-column">
+    <span aria-hidden="true">{value || L.count}</span><MossIcon name="chevron-down" size={14} />
+    <select aria-label={label} title={label} value={value} onChange={e => onChange(e.target.value)}>{options}</select>
+  </div>;
+}
 function Report({ d, commit, read, busy }: ReportProps) {
   const { rows, count, sum, average, groups } = useMemo(() => query(d), [d]);
+  const numbers = useMemo(() => d.columns.map((_, n) => d.rows.some(row => numeric(row[n]) !== undefined)
+    && d.rows.every(row => row[n] == null || row[n] === "" || numeric(row[n]) !== undefined)), [d.rows, d.columns]);
   const [start, offset] = useState(0);
   const first = Math.min(start, Math.max(0, Math.floor((count - 1) / PAGE) * PAGE));
   const set = (patch: Partial<DataPage>) => { offset(0); commit?.({ ...d, ...patch }); };
@@ -112,8 +121,8 @@ function Report({ d, commit, read, busy }: ReportProps) {
       <dl>{figures.map(([title, n]) => <div key={title}><dt>{title}</dt><dd title={String(n ?? "")}>{number(n)}</dd></div>)}</dl>
       {commit && <div className="dp-line">
         <select aria-label={L.chart} value={d.chart ?? "none"} onChange={e => set({ chart: e.target.value as DataPage["chart"] })}>{charts.map(c => <option key={c} value={c}>{L.charts[c]}</option>)}</select>
-        <select aria-label={L.labelBy} title={L.labelBy} value={d.label} onChange={e => set({ label: e.target.value })}>{cols}</select>
-        <select aria-label={L.measure} title={L.measure} value={d.measure ?? ""} onChange={e => set({ measure: e.target.value || undefined })}><option value="">{L.count}</option>{cols}</select>
+        <Column label={L.labelBy} value={d.label ?? d.columns[0]!} options={cols} onChange={label => set({ label })} />
+        <Column label={L.measure} value={d.measure ?? ""} options={<><option value="">{L.count}</option>{cols}</>} onChange={measure => set({ measure: measure || undefined })} />
       </div>}
       {d.chart && d.chart !== "none" && <Chart groups={groups} d={d} />}
       {commit && <div className="dp-line">
@@ -121,17 +130,17 @@ function Report({ d, commit, read, busy }: ReportProps) {
         <button aria-pressed={!!f} onClick={() => set({ filter: f ? null : { column: d.columns[0]!, op: "contains", value: "" } })}><MossIcon name="filter-lines" size={15} />{L.filter}</button>
       </div>}
       {commit && f && <div className="dp-line">
-        <select aria-label={L.column} value={f.column} onChange={e => set({ filter: { ...f, column: e.target.value } })}>{cols}</select>
+        <Column label={L.column} value={f.column} options={cols} onChange={column => set({ filter: { ...f, column } })} />
         <select aria-label={L.comparison} value={f.op} onChange={e => set({ filter: { ...f, op: e.target.value as typeof f.op } })}>{comparisons.map(op => <option key={op} value={op}>{L.comparisons[op]}</option>)}</select>
         <input aria-label={L.value} placeholder={L.value} value={f.value} onChange={e => set({ filter: { ...f, value: e.target.value } })} />
         <button aria-label={L.clear} onClick={() => set({ filter: null })}><MossIcon name="close" size={15} /></button>
       </div>}
     </fieldset>
     <div className="dp-table" role="region" aria-label={L.table} tabIndex={0}>
-      <table><thead><tr>{d.columns.map(col => <th key={col} scope="col" aria-sort={sort?.column === col ? sort.descending ? "descending" : "ascending" : "none"}>
-        {commit ? <button disabled={busy} aria-label={L.sort(col)} onClick={() => sortBy(col)}>{col}<MossIcon name={sort?.column === col ? sort.descending ? "arrow-down" : "arrow-up" : "chevrons-vertical"} size={14} /></button> : col}
+      <table><thead><tr>{d.columns.map((col, i) => <th key={col} data-number={numbers[i] || undefined} scope="col" aria-sort={sort?.column === col ? sort.descending ? "descending" : "ascending" : "none"}>
+        {commit ? <button disabled={busy} aria-label={L.sort(col)} onClick={() => sortBy(col)}><span>{col}</span><MossIcon name={sort?.column === col ? sort.descending ? "arrow-down" : "arrow-up" : "chevrons-vertical"} size={14} /></button> : col}
       </th>)}</tr></thead>
-      <tbody>{rows.slice(first, first + PAGE).map((row, i) => <tr key={i}>{row.map((v, j) => <td data-number={numeric(v) !== undefined || undefined} key={j}>{String(v ?? "")}</td>)}</tr>)}</tbody></table>
+      <tbody>{rows.slice(first, first + PAGE).map((row, i) => <tr key={i}>{row.map((v, j) => <td data-number={numbers[j] || undefined} key={j}>{String(v ?? "")}</td>)}</tr>)}</tbody></table>
       {!count && <p role="status">{L.noRows}</p>}
     </div>
     {count > PAGE && <div className="dp-nav">
@@ -154,7 +163,7 @@ function Chart({ groups, d }: { groups: ReturnType<typeof query>["groups"]; d: D
   const width = Math.min(44, slot * .57);
   const name = (g: typeof visible[number]) => (g.label || L.blank) + " " + number(g.amount);
   return <div className="dp-chart">
-    <svg viewBox="0 0 440 115" role="img" aria-label={[d.label, d.measure || L.count, ...visible.map(name)].join(", ")}>
+    <svg viewBox="0 0 440 104" role="img" aria-label={[d.label, d.measure || L.count, ...visible.map(name)].join(", ")}>
       <path d={`M0 ${y(0)}H440`} stroke="currentColor" opacity=".24" />
       {d.chart === "line" && <polyline strokeWidth="2" fill="none" stroke="currentColor" points={visible.map((g, n) => [x(n), y(g.amount)].join(",")).join(" ")} />}
       {visible.map((g, i) => <g key={g.label} fill="currentColor" textAnchor="middle" fontSize="12">
@@ -162,9 +171,9 @@ function Chart({ groups, d }: { groups: ReturnType<typeof query>["groups"]; d: D
         {d.chart === "bar" ? <rect x={x(i) - width / 2} width={width} rx={3} y={Math.min(y(0), y(g.amount))} height={Math.abs(y(0) - y(g.amount))} opacity=".82" /> :
           <circle cx={x(i)} cy={y(g.amount)} r="3.5" />}
         <text x={x(i)} y={y(g.amount) + (g.amount < 0 ? 13 : -7)}>{number(g.amount)}</text>
-        <text x={x(i)} y="114">{[...(g.label || L.blank)].slice(0, Math.floor((slot - 6) / 8)).join("")}</text>
       </g>)}
     </svg>
+    <div className="dp-labels" aria-hidden="true">{visible.map(g => <span key={g.label}>{g.label || L.blank}</span>)}</div>
     {groups.length > 8 && <div className="dp-nav">
       <button aria-label={L.before} disabled={!start} onClick={() => show(start - 8)}><MossIcon name="chevron-left" size={16} /></button>
       {L.showing(start + 1, start + visible.length, groups.length)}

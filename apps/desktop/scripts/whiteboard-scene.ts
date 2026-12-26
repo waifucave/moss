@@ -22,7 +22,15 @@ export async function whiteboardScene({ cdp, press, shoot, doc }: {
   const id = await until(".wb-plane");
   const read = <T>(js: string) => cdp.evaluate(id, js) as Promise<T>;
   const box = () => read<{ width: number; height: number; x: number; y: number }>("document.querySelector('.wb-plane').getBoundingClientRect().toJSON()");
-  const size = async () => console.log("whiteboard panel", await box());
+  const size = async () => {
+    const r = await box();
+    const result = await read<{ scale: number; left: number; right: number }>(`(() => {
+      const g = document.querySelector(".wb-plane > g"), box = g.getBoundingClientRect();
+      return { scale: g.getCTM().a, left: box.left, right: box.right };
+    })()`);
+    console.log("whiteboard panel", r.width, result);
+    if (result.scale > 1 || result.left < r.x - 1 || result.right > r.x + r.width + 1) throw new Error("The board did not fit");
+  };
   await shoot("whiteboard-empty-narrow", size);
   await press("Fill", "[data-panel-expand]");
   await shoot("whiteboard-empty-wide", size);
@@ -64,4 +72,11 @@ export async function whiteboardScene({ cdp, press, shoot, doc }: {
   await shoot("whiteboard-full-wide", size);
   await press("Split", "[data-panel-expand]");
   await shoot("whiteboard-full-narrow", size);
+  await button("Zoom in");
+  const chosen = await read<string>("document.querySelector('.wb-zoom').textContent");
+  await press("Fill", "[data-panel-expand]");
+  if (chosen !== await read<string>("document.querySelector('.wb-zoom').textContent")) throw new Error("Resizing changed the person's zoom");
+  await press("Split", "[data-panel-expand]");
+  await button("Fit drawing");
+  await size();
 }
