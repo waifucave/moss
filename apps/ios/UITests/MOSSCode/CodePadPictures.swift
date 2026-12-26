@@ -26,17 +26,18 @@ final class CodePadPictures: XCTestCase {
         for look in ["light", "dark"] {
             app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "branches", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
             app.launch()
-            func shot(_ name: String, when there: XCUIElement) throws {
-                XCTAssertTrue(there.waitForExistence(timeout: 40), name)
-                Thread.sleep(forTimeInterval: 1.5)
+            func shot(_ name: String, when there: XCUIElement, file: StaticString = #filePath, line: UInt = #line) throws {
+                // Existence alone can catch the popover behind the transition. Capture its visible control.
+                XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 40), name, file: file, line: line)
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)-\(look).png")
                 try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
             }
-            try shot("branch-answer", when: app.buttons["branch-answer"])
-            app.buttons["session-more"].tap()
-            try shot("branch-menu", when: app.buttons["Branch off"].firstMatch)
-            app.buttons["Branch off"].firstMatch.tap()
-            try shot("branch-where", when: app.buttons["branch-worktree"])
+            try shot("branch-answer", when: app.buttons.matching(identifier: "branch-answer").firstMatch)
+            app.buttons.matching(identifier: "session-more").firstMatch.tap()
+            let branch = app.buttons.matching(NSPredicate(format: "label == %@", "Branch off")).firstMatch
+            try shot("branch-menu", when: branch)
+            branch.tap()
+            try shot("branch-where", when: app.buttons.matching(identifier: "branch-worktree").firstMatch)
             app.launch()
             let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
             XCTAssertTrue(answer.waitForExistence(timeout: 40))
@@ -44,7 +45,7 @@ final class CodePadPictures: XCTestCase {
             let about = app.buttons["Ask about this in a side chat"].firstMatch
             try shot("side-ask-held", when: about)
             about.tap()
-            try shot("side-ask-about", when: app.descendants(matching: .any)["side-ask-about"].firstMatch)
+            try shot("side-ask-about", when: app.staticTexts.matching(identifier: "side-ask-about").firstMatch)
         }
     }
 }
