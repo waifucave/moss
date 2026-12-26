@@ -215,6 +215,12 @@ jobs:
       - name: What kept the Mac busy
         if: ${{ !cancelled() && steps.package_tests.conclusion != 'skipped' }}
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/package.log"
+      - name: Which background jobs the simulator lists
+        if: inputs.measure == 'settle' || inputs.measure == 'settings'
+        timeout-minutes: 1
+        run: |
+          set -o pipefail
+          xcrun simctl spawn "$SIM" launchctl list | awk 'tolower($3) ~ /suggest|search|index|spotlight|poster|wallpaper/ {print "Simulator job", $3}'
 
   release:
     name: release builds carry no launch-argument door
