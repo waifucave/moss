@@ -203,13 +203,17 @@ describe("lane start", () => {
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     const without = lane(["start"]);
     expect(without.err).toContain("cut before the path-map check");
-    mkdirSync(join(repo, "scripts", "ci"), { recursive: true });
-    writeFileSync(join(repo, "scripts", "ci", "test-reads.test.ts"), "// the check\n");
-    sh(["git", "add", "scripts/ci/test-reads.test.ts"], repo);
-    sh(["git", "commit", "-q", "-m", "the check"], repo);
+    // The added check is pushed to the fixture's remote. Keep that commit off the branch later rows use.
+    sh(["git", "checkout", "-b", "lane/with-check"], repo);
     try {
-      expect(lane(["start"]).err).not.toContain("cut before the path-map check");
-    } finally { sh(["git", "reset", "-q", "--hard", "HEAD~1"], repo); }
+      mkdirSync(join(repo, "scripts", "ci"), { recursive: true });
+      writeFileSync(join(repo, "scripts", "ci", "test-reads.test.ts"), "// the check\n");
+      sh(["git", "add", "scripts/ci/test-reads.test.ts"], repo);
+      sh(["git", "commit", "-q", "-m", "the check"], repo);
+      const withCheck = lane(["start"], { FAKE_SHA: sh(["git", "rev-parse", "HEAD"], repo) });
+      expect(withCheck.code).toBe(0);
+      expect(withCheck.err).not.toContain("cut before the path-map check");
+    } finally { sh(["git", "checkout", "lane/x"], repo); }
   });
 
   test("lane wait warns loudly over a run that counted zero changed files", () => {
@@ -238,7 +242,8 @@ describe("lane start", () => {
     fixtures({});
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
-    expect(lane(["start", "--at-once", "--keep"]).code).toBe(0);
+    const run = lane(["start", "--at-once", "--keep"]);
+    expect(run.code, run.err).toBe(0);
     for (const extra of [["--all"], ["--scoped"], ["--only", "acceptance"]]) expect(lane(["start", "--at-once", ...extra]).code).toBe(2);
     const calls = readFileSync(join(dir, "gh.log"), "utf8").split("\n").filter((l) => l.startsWith("workflow run "));
     expect(calls).toHaveLength(1);
@@ -253,7 +258,6 @@ describe("lane start", () => {
 
   test("own: --areas and --units go to the run; --areas is for an own run only, --units for an own or an acceptance run", () => {
     fixtures({});
-    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo); // (an earlier row pushed a commit it then took back)
     const mergeBase = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
@@ -273,7 +277,6 @@ describe("lane start", () => {
 
   test("--only takes a comma list: one run per item, each as one --only run starts", () => {
     fixtures({});
-    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo); // (an earlier row pushed a commit it then took back)
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     const r = lane(["start", "--only", "acceptance,acceptance-windows"]);
@@ -292,7 +295,6 @@ describe("lane start", () => {
 
   test("--only acceptance-upgrade starts the upgrade pair's run, and --from names its old build (only there)", () => {
     fixtures({});
-    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo);
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     expect(lane(["start", "--only", "acceptance-upgrade", "--from", "try-31"]).code).toBe(0);
@@ -303,7 +305,6 @@ describe("lane start", () => {
 
   test("--only macos starts the macOS job alone, for the core's test files --units names", () => {
     fixtures({});
-    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo);
     writeFileSync(join(dir, "gh.log"), "");
     writeFileSync(join(fixDir, "runlist.json"), "[]");
     expect(lane(["start", "--only", "macos", "--units", "packages/core/test/platform/keychain.darwin.test.ts"]).code).toBe(0);
