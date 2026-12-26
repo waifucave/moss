@@ -196,6 +196,19 @@
     "moss.core.tray.updating": "MOSS Codeを更新中…",
     "moss.core.notices.review-folder": "変更を再び許可",
     "moss.core.notices.reviewing": "回答待ち",
-    "moss.core.notices.review-failed": "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。"
+    "moss.core.notices.review-failed": "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。",
+    "moss.core.guide.join": "他の環境でMOSSをお使いですか？ここでペアリング",
+    "moss.core.guide.provider": "プロバイダーを選択",
+    "moss.core.guide.check": "再確認",
+    "moss.core.guide.repair": "ログインを修復",
+    "moss.core.guide.back": "戻る",
+    "moss.core.guide.saveFailed": "モデルを保存できませんでした。もう一度お試しください。",
+    "moss.core.guide.shard": "シャードを作成",
+    "moss.core.guide.use": "これを使う",
+    "moss.core.guide.failed": "シャードを読み込めませんでした。",
+    "moss.core.guide.retry": "再試行",
+    "moss.core.guide.welcome": "最初のシャードです。",
+    "moss.core.guide.intro": "プロバイダー、モデル、シャードの外観を選んでください。",
+    "moss.core.guide.new": "初めて使う"
   }
 }
