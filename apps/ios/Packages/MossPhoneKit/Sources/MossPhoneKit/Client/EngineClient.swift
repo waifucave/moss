@@ -174,6 +174,10 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
     func secretPending() async throws -> [PrivatePrompt]
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool
+    /// `unlock.about` and `unlock.enter`: a card that asks to unlock an environment's screen, and the password typed on it, sealed by the phone's core. Nil: it was
+    /// taken; else the card's words for why not.
+    func unlockAbout(card: String) async throws -> UnlockAbout?
+    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
@@ -351,6 +355,8 @@ public extension EngineClient {
     /// A client that doesn't offer the one settings list reads as an older MOSS.
     func secretPending() async throws -> [PrivatePrompt] { [] }
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
+    func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
+    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

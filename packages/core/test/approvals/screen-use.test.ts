@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { APP_ACCESS_FOREGROUND, BOT_FACE_COLORS, ScreenUseChangedEvent, type ScreenUse } from "@waifucave/moss-protocol";
 import { AccessQuestion, AppAccess } from "../../src/approvals/app-access";
+import { ScreenLock } from "../../src/approvals/screen-lock";
 import { AsideQuestion, asideAnswer, ScreenUseList, StoppedNotice, whoOnScreen } from "../../src/approvals/screen-use";
 
 const ALPHA: Omit<ScreenUse, "since"> = { session: "alpha:main", kind: "bots", bot: "alpha", name: "Alpha" };
@@ -113,18 +114,52 @@ test("a locked screen refuses the act and the window keeps its size; unlocked, t
 });
 
 describe("the small window, when OpenSky asks about it", () => {
+  const open = async (): Promise<boolean> => true;
   const ask = (answer: unknown, seen: unknown[] = []) => async (method: string, params: unknown) => { seen.push([method, params]); if (answer instanceof Error) throw answer; return answer; };
   const question = (points?: [number, number][]) => AsideQuestion.parse({ version: 1, kind: "aside", id: "foreground", name: "your mouse and keyboard", system: "mac", action: "click", session: "s_code", ...(points === undefined ? {} : { points }) });
 
   test("each app is asked with the points, and the one whose window is small says its number", async () => {
     const seen: unknown[] = [];
-    expect(await asideAnswer(question([[500, 400]]), [ask(new Error("an older app")), ask({ small: false }, seen), ask({ small: true, window: 4711 }, seen)])).toEqual({ accept: { window: 4711 } });
+    expect(await asideAnswer(question([[500, 400]]), [ask(new Error("an older app")), ask({ small: false }, seen), ask({ small: true, window: 4711 }, seen)], open)).toEqual({ accept: { window: 4711 } });
     expect(seen).toEqual([["app.window.aside", { points: [[500, 400]] }], ["app.window.aside", { points: [[500, 400]] }]]);
   });
 
+  test("while the screen is locked no app is asked: no window makes room for an act that the lock refuses", async () => {
+    const seen: unknown[] = [];
+    expect(await asideAnswer(question([[500, 400]]), [ask({ small: true, window: 4711 }, seen)], async () => false)).toBe("decline");
+    expect(seen).toEqual([]);
+  });
+
   test("small without a number (Windows, X11) is a plain yes, and no small window a no", async () => {
-    expect(await asideAnswer(question(), [ask({ small: true })])).toEqual({ accept: {} });
-    expect(await asideAnswer(question(), [ask({ small: false }), ask("nothing I know")])).toBe("decline");
-    expect(await asideAnswer(question(), [])).toBe("decline");
+    expect(await asideAnswer(question(), [ask({ small: true })], open)).toEqual({ accept: {} });
+    expect(await asideAnswer(question(), [ask({ small: false }), ask("nothing I know")], open)).toBe("decline");
+    expect(await asideAnswer(question(), [], open)).toBe("decline");
+  });
+});
+
+describe("the order of an act on the screen", () => {
+  const act = AccessQuestion.parse({ version: 1, kind: "foreground", id: APP_ACCESS_FOREGROUND, name: "", action: "click", session: "s_code" });
+  const who = { session: "s_code", agent: "MOSS Code", waits: false, quiet: true as const };
+
+  test("first the display, then the lock, then room for the small window; one the lock refuses makes no room and ends the use from before", async () => {
+    const steps: string[] = [];
+    let locked = false;
+    const use = new ScreenUseList({ now: () => 1, small: () => true, changed: (now) => { steps.push(now.list.length > 0 ? "small" : "large"); }, idleMs: 1_000, roomMs: 0 });
+    const lock = new ScreenLock({
+      display: { need: async () => { steps.push("display", locked ? "locked" : "open"); return locked ? "locked" : "on"; }, waitFor: () => {}, forget: () => {}, ended: () => {} },
+      computer: () => "Studio", tell: () => {}, waits: () => {},
+    });
+    const access = new AppAccess({
+      store: { load: () => [{ id: APP_ACCESS_FOREGROUND, kind: "foreground", name: "", answer: "always", at: 1 }], save: () => {} }, broker: () => undefined, computer: () => "Studio", now: () => 1,
+      ready: async (q, w, waitMs) => { const refused = await lock.ready(q.id, w, waitMs); if (refused !== undefined) use.ended(w.session); return refused; }, acted: (_q, w) => use.used(w.session, CODE),
+    });
+    expect(await access.ask(act, who)).toBe("accept");
+    expect(steps.splice(0)).toEqual(["display", "open", "small"]);
+    locked = true;
+    expect(await access.ask(act, who)).toMatchObject({ refused: expect.stringContaining("is locked") });
+    expect(steps.splice(0)).toEqual(["display", "locked", "large"]);
+    expect(await access.ask(act, who)).toMatchObject({ refused: expect.stringContaining("is locked") });
+    expect([steps.splice(0), use.now().list]).toEqual([["display", "locked"], []]);
+    expect([await lock.open("s_code"), steps]).toEqual([false, ["display", "locked"]]);
   });
 });

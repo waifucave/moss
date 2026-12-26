@@ -413,6 +413,9 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS card-unlock -screen conversation -scenario unlockScreen
+    shoot $AP moss $MOSS card-unlock-kept -screen conversation -scenario unlockKept
+    shoot $AP moss $MOSS card-unlock-wrong -screen conversation -scenario unlockWrong
     shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
     shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
     shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions

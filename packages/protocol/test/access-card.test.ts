@@ -32,7 +32,7 @@ describe("the access card's drawing", () => {
 
   test("the marks are the ones of MOSS's icon set", async () => {
     const { paths } = await Bun.file(`${import.meta.dir}/../../plugin-sdk/src/ui/icons/icons.json`).json() as { paths: Record<string, string> };
-    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, browser: paths.window! });
+    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, browser: paths.window!, lock: paths.lock! });
   });
 
   test("the note comes before the line on how far Always allow reaches, each a line of its own", () => {

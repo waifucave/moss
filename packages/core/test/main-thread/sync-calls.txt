@@ -1823,7 +1823,7 @@ runtime-state/transcript-rekey.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 runtime-state/transcript-rekey.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 runtime-state/transcript-rekey.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-state/transcript-rekey.ts | renameSync | 2 | NOT YET JUDGED (LS)
-screen/binary.ts | existsSync | 2 | NOT YET JUDGED (LS)
+screen/binary.ts | existsSync | 3 | NOT YET JUDGED (LS)
 screen/binary.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 screen/part.ts | existsSync | 1 | kept sync: one look at the engine's own installed program, when a helper is resolved
 screen/restore-token.ts | chmodSync | 1 | NOT YET JUDGED (LS)
@@ -1831,6 +1831,10 @@ screen/restore-token.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | renameSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+screen/unlock.ts | existsSync | 1 | kept sync: one look at an empty note, once, when Settings or an erase first asks
+screen/unlock.ts | mkdirSync | 1 | kept sync: the note's folder, when the person keeps a password for this Mac
+screen/unlock.ts | rmSync | 1 | kept sync: the empty note goes with the password
+screen/unlock.ts | writeFileSync | 1 | kept sync: an empty note, when the person keeps a password for this Mac
 sdk-files.ts | closeSync | 2 | NOT YET JUDGED (LS)
 sdk-files.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)

@@ -133,7 +133,7 @@ describe("the app's own fallback card page", () => {
     expect(p).toContain('data-option="always"');
     expect(p).toContain(">Always allow</span>");
     expect(p).toContain('data-token="' + TOKEN + '"');
-    expect(p).toContain("b.answer(b2.dataset.option, undefined, press)");
+    expect(p).toContain("b.answer(b2.dataset.option, picked, press, given ?? undefined)");
   });
 
   test("the page's inline script parses: plain script alone, never the author's types (a `as` or `: string` in it kills the page's own listeners at parse)", () => {

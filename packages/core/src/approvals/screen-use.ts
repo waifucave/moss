@@ -45,8 +45,10 @@ export type AsideQuestion = z.infer<typeof AsideQuestion>;
 /** How long an app may take for it. */
 const ASIDE_MS = 2_000;
 
-/** Every app here is asked (an older one doesn't know the question): `accept` with the window's number when one of them has a small window now. */
-export async function asideAnswer(q: AsideQuestion, asks: readonly ((method: string, params: unknown, ms: number) => Promise<unknown>)[]): Promise<"decline" | { accept: { window?: number } }> {
+/** `open`: the display is on and the screen isn't locked. For an act that the lock refuses no window makes room, and no app is asked.
+ *  Every app here is asked (an older one doesn't know the question): `accept` with the window's number when one of them has a small window now. */
+export async function asideAnswer(q: AsideQuestion, asks: readonly ((method: string, params: unknown, ms: number) => Promise<unknown>)[], open: () => Promise<boolean>): Promise<"decline" | { accept: { window?: number } }> {
+  if (!(await open())) return "decline";
   const said = await Promise.all(asks.map((ask) => ask("app.window.aside", { points: q.points ?? [] }, ASIDE_MS).then((r) => APP_METHODS.appWindowAside.result.safeParse(r).data, () => undefined)));
   const has = said.find((r) => r?.small === true);
   return has === undefined ? "decline" : { accept: has.window === undefined ? {} : { window: has.window } };

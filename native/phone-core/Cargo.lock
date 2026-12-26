@@ -1811,6 +1811,7 @@ dependencies = [
 name = "moss-phone-core"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
  "curve25519-dalek",
  "ed25519-dalek",

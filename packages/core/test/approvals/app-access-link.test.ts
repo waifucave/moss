@@ -71,10 +71,10 @@ describe("a bot that works on another environment", () => {
     who.there!.lock!(true);
     await settle();
     expect([w.studio.waits, w.studio.told]).toEqual([[["s_alpha", "unlock Laptop"]], []]);
-    who.there!.lock!(false, true);
+    who.there!.lock!(false, "unlocked");
     await settle();
     expect(w.studio.waits).toEqual([["s_alpha", "unlock Laptop"], ["s_alpha", undefined]]);
-    expect(w.studio.told).toEqual([["s_alpha", "Laptop is unlocked now. Look at it again and go on where you were."]]);
+    expect(w.studio.told).toEqual([["s_alpha", "Laptop is unlocked. Look at it again and go on where you were."]]);
     expect((await world().laptop.link.asker(STUDIO, "s_alpha"))!.there!.lock).toBeUndefined();
   });
 

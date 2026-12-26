@@ -183,6 +183,8 @@ does too, always on the environment it is linked to (none of these names another
   `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
+- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, and the key it is sealed to) and `unlock.enter`, sent
+  once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
 - A provider's first key: `plugin.auth.list` and `plugin.auth.signIn`, from a phone with a key only. A browser sign-in ends on the
   environment itself, so it starts there.

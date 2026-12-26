@@ -13,7 +13,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, KeptTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, KeptTicks, programCardAnswerSigningInput, type AccessKind, UNLOCK_OWN_CARD_ONLY, UnlockEntries } from "@waifucave/moss-protocol";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -148,6 +148,9 @@ export class SealedFrames {
   }
 
   /** The store takes the app's incoming cards off the core events and the re-reads. */
+  /** The cards that ask to unlock a screen, and whether they have a field for its password. */
+  unlocks = new UnlockEntries(async () => undefined);
+
   fromCore(card: unknown): void {
     const c = card as Partial<SealedCard>;
     if (c === null || typeof c !== "object" || typeof c.id !== "string" || typeof c.hash !== "string" || !Array.isArray(c.options)) return;
@@ -373,7 +376,7 @@ export class SealedFrames {
     const card = this.cards.get(cardId);
     if (card === undefined) return false;
     // A card with boxes is drawn only on the app's own card (a part's buttons carry no ticks): never "in place" in a part, so the own card stands.
-    if ((card.children?.length ?? 0) > 0) return false;
+    if ((card.children?.length ?? 0) > 0 || this.unlocks.fieldOf(card.id) !== undefined) return false;
     // A card whose other answers are behind "More options" is in place when every answer it keeps in view shows.
     const inView = card.options.filter((o) => o.more !== true);
     if (inView.length > 0 && inView.length < card.options.length) {
@@ -458,6 +461,7 @@ export class SealedFrames {
     // The boxes: an approve is signed with exactly the ticked ids of boxes this card carries (each once), a deny with none, and a card whose
     // boxes can't be drawn whole is never approved. A part's own button carries no ticks, so it never approves a card that has boxes.
     if (!whole && opt.kind === "approve" && (card.children?.length ?? 0) > 0) return { error: CHILDREN_OWN_CARD_ONLY };
+    if (!whole && opt.kind === "approve" && this.unlocks.fieldOf(card.id) !== undefined) return { error: UNLOCK_OWN_CARD_ONLY };
     const ticks = checkTicks(card.children, opt.kind, children);
     if (!ticks.ok) return { error: ticks.why };
     this.channels.delete(token);
@@ -478,7 +482,7 @@ export class SealedFrames {
   needsReview(token: string, option?: string): boolean {
     const ch = this.channels.get(token);
     const card = ch === undefined ? undefined : this.cards.get(ch.cardId);
-    if (ch === undefined || card === undefined || !this.isPending(card.id) || !ch.element.startsWith("button:") || (card.children?.length ?? 0) === 0) return false;
+    if (ch === undefined || card === undefined || !this.isPending(card.id) || !ch.element.startsWith("button:") || ((card.children?.length ?? 0) === 0 && this.unlocks.fieldOf(card.id) === undefined)) return false;
     const pick = option ?? ch.element.slice("button:".length);
     return card.options.find((o) => o.id === pick)?.kind === "approve";
   }

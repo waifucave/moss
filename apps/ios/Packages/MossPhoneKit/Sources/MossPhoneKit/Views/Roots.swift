@@ -66,6 +66,9 @@ public struct AppLaunch {
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "unlockScreen": l.scenario = .unlockScreen
+            case "unlockKept": l.scenario = .unlockKept
+            case "unlockWrong": l.scenario = .unlockWrong
             case "browserAsks": l.scenario = .browserAsks
             case "browserRefused": l.scenario = .browserRefused
             case "browserPermissions": l.scenario = .browserPermissions

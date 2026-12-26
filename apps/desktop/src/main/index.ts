@@ -23,7 +23,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -643,6 +643,7 @@ async function ready(): Promise<void> {
   runtime.setOpaque(drawnPlain());
   runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
+  sealed.unlocks = new UnlockEntries(async (card) => (await pair?.client?.request<{ card: UnlockAbout | null }>("unlock.about", { card }, 10_000))?.card);
   runtime.appIcon = async (computer, id) => (await pair?.client?.request<{ png?: unknown }>("settings.icon", { computer, id }, 5_000))?.png;
   // What came of each part's ask for a card's frames, before the first one was made (the narrow card's diagnosis).
   runtime.onSealedAsk = noteAsk;
@@ -887,7 +888,7 @@ async function ready(): Promise<void> {
     // the hour it stood visible), and here the app signs with the answer key over the card's id and hash and takes the
     // core's answer. The computer-use gate runs here in the main process, on both this button path and the fallback
     // (B3): fail closed — anything the core can't answer about it, the answer is refused.
-    sealedAnswer: async (token, option, senderKey, children, press) => {
+    sealedAnswer: async (token, option, senderKey, children, press, given) => {
       // A press counts only if the visibility report that FOLLOWS it (a new observer the page made at the press) says the button
       // showed whole and uncovered: a cover drawn a moment before the press is in that report, while the page's last timer-driven
       // verdict (up to ~200 ms old and longer when the renderer is starved) is not. Taken first, so a refused answer spends it.
@@ -982,6 +983,16 @@ async function ready(): Promise<void> {
       const out = sealed.buildAnswer(token, option_, children, senderKey, key, signedDevice ?? "", undefined, program === "host" ? "host" : undefined);
       if ("error" in out) { log(`sealed: answer refused (${out.error})`); return { accepted: false, reason: out.error }; }
       disarmFallback(out.card.id); // a part's own button answered first: the fallback's timer is gone.
+      // The password goes first, by its own door: only a right one lets the answer go.
+      if (given !== undefined) {
+        const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: out.card.id, ...given }, 40_000).catch(() => ({ ok: false, say: "The password couldn't be sent. Try again." }));
+        if (!taken.ok) {
+          sealed.confirmedAnswer(out.card.id, false);
+          if (sealed.isPending(out.card.id) && fallbacks.get(out.card.id)?.win === undefined) void armFallback(out.card.id);
+          log("sealed: the password wasn't taken");
+          return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+        }
+      }
       const r = await client.request<{ accepted: boolean; reason?: string }>("card.answer", { id: out.card.id, hash: out.card.hash, option: option_, proof: out.proof, ...(out.kids !== undefined ? { children: out.kids } : {}) }, 15_000).catch((err: unknown) => ({ accepted: false, reason: err instanceof Error ? err.message.slice(0, 200) : "refused" }));
       if (r.accepted !== true) {
         sealed.confirmedAnswer(out.card.id, false);
@@ -1928,6 +1939,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   sealed.fromCore(card);
   if (!sealed.isPending(card.id)) return;
   runtime.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
+  sealed.unlocks.want(card as { id?: unknown; accessRow?: unknown });
   restack(); // lane HS (R12): every third-party on-screen part hides at once, before any of the card's buttons can show
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);

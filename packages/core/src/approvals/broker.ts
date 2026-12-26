@@ -38,7 +38,7 @@ import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } 
 import { ruleShapeOf } from "./bot-check";
 import { cardSay, type CardWords } from "./card-words";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
-import { isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
+import { APP_ACCESS_ID_PREFIX, APP_ACCESS_UNLOCK, isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
 import { nameInLine } from "./title-name";
 
 /** A saved rule as it sits on disk: its key's hash (what a request matches on) and a scrubbed display string. */
@@ -191,6 +191,7 @@ function folderName(folder: string): string {
 /** The two lines of the small card about an app, or the person's own mouse and keyboard. It has no details, so what is good to know
  *  about the app stands in view. */
 function accessWords(req: MossApprovalRequest): Pick<CardWords, "title" | "does" | "acts" | "by"> {
+  if (req.access!.row === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_UNLOCK}`) return { acts: ["reason"], ...(req.access!.who === undefined || req.bot !== undefined ? {} : { by: req.access!.who }) };
   const a = req.access!, on = plainOf((a.on ?? req.computers[0] ?? "").toWellFormed()), where = on === "" ? "" : ` on ${on}`;
   return {
     title: a.kind === "foreground" ? "Use your mouse and keyboard?" : `Use ${plainOf(a.name.toWellFormed())}?`,

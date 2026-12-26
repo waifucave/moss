@@ -20,7 +20,7 @@ import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import type { Clip } from "./clip";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
 import type { DisplayHelper, DisplayHelperSays } from "./display";
-import type { HelperIo, ScreenHelperStart } from "./helper";
+import type { HelperIo, HelperProcess, ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
 import { spawnHelperDirect, spawnHelperProcess, spawnProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
@@ -67,6 +67,15 @@ export async function startDisplayHelper(says: DisplayHelperSays, o: Pick<Screen
   if (!(o.exists ?? existsSync)(binary)) return undefined;
   const env = platform === "win32" ? windowsHelperEnv(o.env) : platform === "linux" ? (await (o.desktop ?? readDesktopSession)())?.env : {};
   return env === undefined ? undefined : displayProcess([binary, "--awake"], env, says);
+}
+
+/** Starts what opens this Mac's lock screen (`--unlock`), for `MossScreenOpener`: MOSS Screen itself, so that macOS's permission is its own. `undefined`: there
+ *  is none here. */
+export function startUnlockHelper(io: HelperIo, o: Pick<ScreenHelperOptions, "platform" | "execPath" | "realpath" | "exists" | "mossHome" | "launch"> = {}): HelperProcess | undefined {
+  if ((o.platform ?? process.platform) !== "darwin") return undefined;
+  const binary = bundledScreenBinary({ platform: "darwin", ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
+  if (!(o.exists ?? existsSync)(binary)) return undefined;
+  return spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))(), ["--unlock"]);
 }
 
 /** The process behind it, by its command line (tests start a stand-in). */

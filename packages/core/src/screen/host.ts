@@ -363,6 +363,8 @@ export class ScreenHost {
   /** What the helper was last told of the sound; 0: none. */
   private soundKbps = 0;
 
+  private blinded = false;
+
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
     this.timeouts = { ...DEFAULT_HELPER_TIMEOUTS, ...opts.helperTimeouts };
@@ -1119,9 +1121,22 @@ export class ScreenHost {
   // Video: the helper's frames to each viewer
   // -----------------------------------------------------------------------------------------------
 
+  /** While this Mac's lock screen is opened with the person's password no picture of it goes to anybody, and no viewer types into it (screen/unlock.ts). */
+  blind(on: boolean): void {
+    this.blinded = on;
+    const cap = this.capture;
+    if (on || cap === undefined) return;
+    for (const v of cap.viewers) v.needKey = true;
+    this.askKey(cap, true);
+  }
+
   private onVideo(frame: Uint8Array): void {
     const head = peekFrame(frame);
     const cap = this.capture;
+    if (this.blinded && head !== undefined && (head.kind === FRAME_KIND.frame || head.kind === FRAME_KIND.sound)) {
+      if (head.kind === FRAME_KIND.frame) this.helperAck(head.timestamp);
+      return;
+    }
     if (head === undefined) {
       this.opts.log?.("helper: a video message that is not a stream frame was dropped");
       return;
@@ -1539,7 +1554,7 @@ export class ScreenHost {
   private forwardInput(v: Viewer, c: Control, input: HeldInput): void {
     const cap = this.capture;
     const helper = this.helper;
-    if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
+    if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c || this.blinded) return;
     // Recheck on input so both a new Accessibility grant and its withdrawal reach an
     // existing session. No process restart; while the person is at work the read is renewed beside the input (`keepGrantsFresh`), so theirs rarely waits. The input that arrives
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once

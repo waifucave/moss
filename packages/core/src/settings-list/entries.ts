@@ -81,6 +81,9 @@ export interface SettingsSources {
   /** Connecting the person's own browser (browser/own-browser.ts): none where it isn't offered. */
   ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
   setOwnBrowser?(on: boolean): Promise<void>;
+  /** Whether this Mac keeps the password that unlocks it for the person's bots and agents (screen/unlock.ts), and its deletion. Never the password. */
+  unlockKept?(): boolean;
+  forgetUnlock?(): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents at once" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
@@ -252,14 +255,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -578,6 +581,10 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }
+  if (state.unlockKept) put({
+    id: "opensky:unlock", section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only when you press Unlock on its card.`, apps: BOTH, kind: "choice",
+    choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",
+  }, async (value) => { if (value === "removed") await s.forgetUnlock?.(); });
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;

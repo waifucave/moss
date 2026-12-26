@@ -162,12 +162,12 @@ describe("a locked screen", () => {
 
   test("a conversation of another environment shows it and hears it there; one of an older MOSS is told what it can't do", async () => {
     const screen = new FakeScreen(); screen.locked = true;
-    const t = access(screen), there: [boolean, boolean | undefined][] = [];
+    const t = access(screen), there: [boolean, string | undefined][] = [];
     const far: AccessAsker = { session: "peer:d:s_a", waits: true, there: { ask: async () => undefined, close: () => undefined, lock: (w, r) => there.push([w, r]) } };
     expect(await t.access.ask(question(), far)).toEqual({ refused: lockedLine("Studio", true) });
     expect(await t.access.ask(question(), { ...far, session: "peer:e:s_b", there: { ask: async () => undefined, close: () => undefined } })).toEqual({ refused: lockedLine("Studio", false) });
     screen.unlock();
-    expect([there, t.told, t.waits]).toEqual([[[true, undefined], [false, true]], [], []]);
+    expect([there, t.told, t.waits]).toEqual([[[true, undefined], [false, "unlocked"]], [], []]);
   });
 
   test("a conversation that ended waits no longer, and the helper goes with it", async () => {

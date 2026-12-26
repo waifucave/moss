@@ -61,7 +61,10 @@ import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
-import { startDisplayHelper } from "./screen/binary";
+import { BoxKey } from "./identity/box-key";
+import { startDisplayHelper, startUnlockHelper } from "./screen/binary";
+import { MossScreenOpener, UnlockNoted, forgetUnlockPassword } from "./screen/unlock";
+import { UnlockCards, openPassword } from "./approvals/unlock-card";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
@@ -4333,9 +4336,33 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     unlocked: (session, really) => screenLock.unlocked(session, really), log: (line) => console.error(line),
   });
-  const screenLock = new ScreenLock({ display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock });
+  /** This Mac's lock screen opened with the person's password on their yes (screen/unlock.ts), and the cards that ask for it (approvals/unlock-card.ts). */
+  const unlockNoted = new UnlockNoted(mossHome, () => settingsListWire.settingsChanged());
+  const screenOpener = process.platform !== "darwin" ? undefined : new MossScreenOpener({
+    // While macOS's permission window is open no copy of MOSS Screen may run, as above.
+    start: (io) => (daemonParts?.screen?.host.guiding === true ? undefined : startUnlockHelper(io, { mossHome })), noted: (kept) => unlockNoted.set(kept), log: (line) => console.error(line),
+  });
+  const unlockCards = new UnlockCards(() => daemonParts?.broker);
+  Object.assign(mossLaneHandlers, laneMethodHandlers(unlockCards.methods((device) => mayStartSessions(ownDevices?.get(device)))));
+  const askerName = (session: string, bot: string | undefined, agent?: string): string => {
+    const side = daemonParts?.bots;
+    const named = bot !== undefined && side?.bots.has(bot) === true ? plainText(side.bots.effective(bot).name) : undefined;
+    return (named ?? agent ?? (side?.host.get(session)?.title?.trim() || (bot === undefined ? "the agent" : "the bot"))).slice(0, 200);
+  };
+  const screenLock = new ScreenLock({
+    display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener }), cards: unlockCards,
+    key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
+    named: (who) => askerName(who.session, who.bot, who.agent), blind: (on) => daemonParts?.screen?.host.blind(on), log: (line) => console.error(line),
+  });
+  /** The display, then the lock; only an act that both let through makes room for itself (`acted`). One the lock refuses ends the screen's use from before it,
+   *  so no window stays small for it. */
+  const readyFor = async (about: string, who: AccessAsker, waitMs?: number): Promise<string | undefined> => {
+    const refused = await screenLock.ready(about, who, waitMs);
+    if (refused !== undefined) screenUse.ended(who.session);
+    return refused;
+  };
   const appAccess = new AppAccess({
-    ready: (q, who) => screenLock.ready(q.id, who),
+    ready: (q, who, waitMs) => readyFor(q.id, who, waitMs),
     acted: (q, who) => {
       const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
       const side = daemonParts?.bots, view = side?.host.get(id);
@@ -4347,7 +4374,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
     // Its turn, the person's stop and its own end, here and of a conversation on another environment (app-access-link.ts).
-    ended: (session) => { atWork.ended(session); display.ended(session); screenUse.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
+    ended: (session) => {
+      atWork.ended(session);
+      screenUse.ended(session);
+      pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session);
+      const more = screenLock.turnEnded(session);
+      if (!more) display.ended(session);
+      return more;
+    },
     screenBack: () => { for (const session of pluginMcp?.screenSessions() ?? []) pluginMcp?.screenEnded(session); },
     store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: accessComputer,
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
@@ -4458,6 +4492,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
+    ...(screenOpener === undefined ? {} : { unlockKept: () => unlockNoted.kept, forgetUnlock: () => screenOpener.forget() }),
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
     home: mossHome, carry: (...of) => daemonParts?.there?.carry(...of),
     node: () => daemonParts?.node,
@@ -6091,17 +6126,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         before: async ({ as, session, input }) => {
           if (!namesScreen((input as { code?: unknown } | undefined)?.code) || appAccess.refused(APP_ACCESS_FOREGROUND) || attachedPhone(session) !== undefined) return undefined;
           const who = await accessWho(as, session);
-          return who === undefined ? undefined : screenLock.ready(APP_ACCESS_FOREGROUND, who);
+          return who === undefined ? undefined : readyFor(APP_ACCESS_FOREGROUND, who);
         },
         over: ({ as, session }) => {
           const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
           atWork.callOver(key);
-          display.callOver(key);
+          if (!screenLock.callOver(key)) display.callOver(key);
           screenUse.callOver(key);
         },
         answer: async (question, { as, session, icon }) => {
           const aside = AsideQuestion.safeParse(question);
-          if (aside.success) return asideAnswer(aside.data, (mossServer?.connections() ?? []).filter((c) => c.role === "app").map((c) => (method, params, ms) => mossServer!.ask(c, method, params, ms)));
+          if (aside.success) return asideAnswer(aside.data, (mossServer?.connections() ?? []).filter((c) => c.role === "app").map((c) => (method, params, ms) => mossServer!.ask(c, method, params, ms)),
+            () => screenLock.open(as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session));
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
           if (blocked.success || busy?.success === true) {
@@ -6232,7 +6268,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); accessLink?.botGone(e.id); }
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
           if (e.type === "session_removed") { talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
@@ -7148,6 +7184,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopMcpSettings?.();
     stopMcpSettings = undefined;
     display.close();
+    screenOpener?.close();
     pluginMcp?.close();
     pluginMcp = undefined;
     const stdio = stdioMcp;
@@ -7672,11 +7709,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
+      // This Mac is no longer one of the person's devices: the password that unlocks it goes too.
+      links.onAlone(() => { if (unlockNoted.kept) void screenOpener?.forget().catch(() => console.error("[unlock] the kept password couldn't be deleted")); });
       // A question whether a bot may use an app, between the person's environments: asked where the bot's conversation is.
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock, log: (line) => console.error(line),
+          transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
+          named: (session) => { const view = daemonParts?.bots?.host.get(session); return askerName(session, view?.bot, accessAgentName({ kind: "session", sessionId: session, ...(view?.bot === undefined ? {} : { bot: view.bot }) } as Caller, session)); }, log: (line) => console.error(line),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
           nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
@@ -7893,6 +7933,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // store is the real one (a test daemon's is in memory and its service a throwaway).
         const realStore = opts.contractSecrets === undefined && opts.secrets === undefined;
         await socketDisks?.removeAll(); // every socket disk detached and its image deleted before the home is erased; one that will not detach keeps its image and record and is logged (the erase after it does not tell volumes from folders)
+        // (The password that unlocks this Mac is MOSS Screen's own Keychain item: it deletes that itself.)
+        await forgetUnlockPassword(mossHome, (io) => startUnlockHelper(io, { mossHome })).catch(() => console.error("[erase] the password to unlock this Mac couldn't be deleted: delete it in Keychain Access"));
         const out = await eraseHome({ home: mossHome, secrets: contractSecrets, ...(realStore ? { dropOsItems: dropMossOsItems(keychainService(profile, home)) } : {}), log: (l) => console.error(l) });
         process.stderr.write(`[erase] erased the home and ${out.secrets} saved key(s); ${out.secretsLeft} could not be deleted\n`);
       } catch (err) {

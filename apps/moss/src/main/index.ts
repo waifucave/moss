@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_METHODS, shortAccessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -627,12 +627,13 @@ async function hardenSession(ses: Session): Promise<void> {
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
     const access = shortAccessCardOf(card);
-    if (access !== undefined) await engine.appIcons.ready(card);
+    if (access !== undefined) await Promise.all([engine.appIcons.ready(card), sealed.unlocks.ready(card)]);
+    const unlock = sealed.unlocks.fieldOf(card.id);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
       ...(card.children !== undefined ? { children: sealed.childrenOf(card)! } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
-      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
+      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       // A connector's OK names no plugin: it has no files to review.
       ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
@@ -1772,7 +1773,7 @@ function wireSealed(): void {
     const f = frameKey(event.senderFrame);
     if (w !== null && f !== undefined) record.frameSaw(w.id, f);
   });
-  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown }) => {
+  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown; unlock?: unknown }) => {
     // The binding is the answer's own (the sender's parent frame), checked in the store; here the sender and its token.
     const f = event.senderFrame;
     const w = senderWindow(event);
@@ -1781,7 +1782,7 @@ function wireSealed(): void {
     if (t === undefined || new URL(f.url).searchParams.get("token") !== t) throw new Error("bad sealed answer");
     const key = f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`;
     const children = Array.isArray(a?.children) && a.children.every((c) => typeof c === "string") ? a.children as string[] : undefined;
-    const press = parsePressRef(a?.press);
+    const press = parsePressRef(a?.press), given = unlockGivenOf(a?.unlock);
     const cardId = sealed.cardOf(t);
     return answerPress({
       sealed, record, log,
@@ -1794,12 +1795,17 @@ function wireSealed(): void {
       answer: async (x) => {
         const client = connection.client;
         if (client === undefined) return { accepted: false, reason: "MOSS isn't connected to its engine" };
+        // The password goes first, by its own door: only a right one lets the answer go.
+        if (given !== undefined) {
+          const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: x.id, ...given }, 40_000).catch(() => ({ ok: false, say: "The password couldn't be sent. Try again." }));
+          if (!taken.ok) return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+        }
         return client.request<{ accepted: boolean; reason?: string }>("card.answer", x, 15_000);
       },
     }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}), ...(press !== undefined ? { press } : {}) }).then((r) => {
       // Why a press was refused, in plain words, beside the card in MOSS's own window (the sealed page shows only that it
       // was refused; its own line is lane RT's): what the engine said, or what covers the button and what to do.
-      if (!r.accepted && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
+      if (!r.accepted && r.say === undefined && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
       return r;
     });
   });

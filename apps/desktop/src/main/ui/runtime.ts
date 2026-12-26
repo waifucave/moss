@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { accessCardOf, AccessIcons, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { accessCardOf, AccessIcons, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -1624,7 +1624,7 @@ export class UiRuntime {
   /** Waits a moment for the icon a token's card shows, where one is on its way (AccessIcons). */
   async iconReady(token: string): Promise<void> {
     const card = this.sealed?.sealedCardOf(token);
-    if (card !== undefined) await this.appIcons.ready(card);
+    if (card !== undefined) await Promise.all([this.appIcons.ready(card), this.sealed!.unlocks.ready(card)]);
   }
 
   /** A part asks for one sealed element's frame: `field:<name>` or `button:<option>` (with the look it asks the button
@@ -1835,7 +1835,7 @@ export class UiRuntime {
       return always === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "always", always, tokens });
     }
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
-    const access = element === "field:summary" || element === "own" ? accessCardOf(card) : undefined;
+    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
@@ -1863,14 +1863,14 @@ export class UiRuntime {
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
-      const review = option.kind === "approve" && (card.children?.length ?? 0) > 0;
+      const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
       return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
         ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
-      const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      const always = this.alwaysOf(card), unlock = this.sealed?.unlocks.fieldOf(card.id);
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }

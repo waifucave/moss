@@ -79,6 +79,8 @@ When a bot works on another of your environments, the question comes up where it
 
 **Settings** → **OpenSky** lists the apps you answered for, each with **Always allow**, **Ask** and **Refuse**. A change there counts at once.
 
+**A locked Mac.** When a bot or an agent needs an app on a Mac that is locked, you get a card: "Unlock Delta?", **Unlock** or **Not now**, every time. The first time it asks for that Mac's password. Leave the switch on and the password stays on that Mac alone, so the next card needs only **Unlock**; turn it off and it is used once. MOSS checks the password first, types it only at that Mac's own lock screen, and locks the Mac again when the bot is done, unless you have started using it. No bot, agent or plugin sees it. **Settings** → **OpenSky** has **Delete** for it. This is new and hasn't been shown end to end yet.
+
 ## The sandbox around commands
 
 Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.

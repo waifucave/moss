@@ -164,7 +164,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
       // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
-      if (entry.id === "model.localFiles") {
+      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock") {
         const all = entry.choices ?? [];
         return row(
           <>

@@ -190,7 +190,7 @@ if (isRoot && location.pathname === "/menu.html") {
   ipcRenderer.on("moss:scheme", (_event, scheme: unknown) => page.hear(scheme));
   document.addEventListener("DOMContentLoaded", () => page.apply());
   contextBridge.exposeInMainWorld("mossSealed", {
-    answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
+    answer: (option: string, children?: readonly string[], press?: unknown, unlock?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press, ...(unlock !== undefined ? { unlock } : {}) }),
     // The key that allows a card (Command or Ctrl with Return), handed over by the main process once it saw it go down itself.
     onKey: (press: () => void) => void ipcRenderer.on("moss:sealed-key", () => press()),
     visible: (visible: boolean, terms?: unknown) => void ipcRenderer.send("moss:sealed-visible", { token, visible, terms }),

@@ -1938,6 +1938,16 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
     }
 
+    /// What a card that asks to unlock an environment's screen is drawn with (`unlock.about`); None once it is over, or from an older engine.
+    pub async fn unlock_about(&self, card: String) -> Result<Option<crate::unlock::UnlockAbout>, CoreError> {
+        typed!(self, |i| crate::unlock::about(&*i, &card))
+    }
+
+    /// The password typed on it, sealed to the environment it opens (`unlock.enter`). Sent once, on the live link, before the card's answer.
+    pub async fn unlock_enter(&self, card: String, about: crate::unlock::UnlockAbout, password: String, keep: bool) -> Result<crate::unlock::UnlockEntered, CoreError> {
+        typed!(self, |i| crate::unlock::enter(&*i, &card, &about, password, keep))
+    }
+
     /// `secret.save`: adds or replaces a saved secret from Settings. Sent once, on the live link; a failure says a fixed sentence.
     pub async fn secret_save(&self, name: String, purpose: String, value: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::secret_save(&*i, &name, &purpose, value))
