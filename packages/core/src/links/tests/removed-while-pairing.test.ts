@@ -41,19 +41,21 @@ class Daemon {
   readonly store = new MemorySecretStore();
   readonly clock = new LaterClock();
   links!: DeviceLinks;
+  broker!: FakeApprovalBroker;
   running = false;
   /** What a request to the service waits for; one that throws never gets there. */
   before: (req: { method: string; path: string }) => Promise<void> | void = () => undefined;
   constructor(readonly net: MemoryNetwork, readonly hs: FakeHandshake, readonly name: string, readonly oneGroup: boolean) {}
   get id(): string { return this.links.key.id; }
   async on(): Promise<void> {
+    this.broker = new FakeApprovalBroker({ clock: new FakeClock() });
     this.links = await startDeviceLinks({
       home: this.home, store: this.store, clock: this.clock, self: { name: this.name }, wire: (k) => this.net.endpoint(k.publicKey),
       handshake: new HandshakeClient({
         baseUrl: this.hs.url, clock: new SystemClock(),
         fetch: async (req) => { await this.before({ method: req.method, path: new URL(req.url).pathname }); return fetch(req); },
       }),
-      openCard: brokerCardOpener(new FakeApprovalBroker({ clock: new FakeClock() })), mainComputer: false, driver: false, memory: false,
+      openCard: brokerCardOpener(this.broker), mainComputer: false, driver: false, memory: false,
       transport: { redialBackoffMs: [50, 100, 200], fastRedialWindowMs: 0, failFastMs: 50 },
       ...(this.oneGroup ? {} : { oneGroup: false as const }),
     });
@@ -80,14 +82,14 @@ function gate(): { open(): void; wait(): Promise<void>; came: number } {
 const isJoin = (r: { method: string; path: string }) => r.method === "POST" && r.path.endsWith("/members");
 const isGroupRead = (r: { method: string; path: string }) => r.method === "GET" && /\/groups\/[^/]+$/.test(r.path);
 
-async function start(oneGroup: boolean, ...names: string[]): Promise<{ hs: FakeHandshake; ds: [Daemon, Daemon, Daemon] }> {
+async function start(oneGroup: boolean, ...names: string[]): Promise<{ hs: FakeHandshake; ds: [Daemon, Daemon, Daemon, Daemon] }> {
   const hs = startFakeHandshake({ registrationsPerMinute: 1000, voteAfterMs: 0 });
   stops.push(() => hs.stop());
   const net = new MemoryNetwork();
   const ds = names.map((n) => new Daemon(net, hs, n, oneGroup));
   for (const d of ds) { await d.on(); stops.push(() => d.off()); }
   // A row takes as many as it named.
-  return { hs, ds: ds as [Daemon, Daemon, Daemon] };
+  return { hs, ds: ds as [Daemon, Daemon, Daemon, Daemon] };
 }
 
 /** The person pairs the two and says yes on both; `both` settles when both are through. */
@@ -134,7 +136,7 @@ for (const oneGroup of [true, false]) {
       expect(await refused(d, a)).toBe("refused");
     }, 40_000);
 
-    test("a device removed before it came into the group at the service is taken out there by itself, and only then is the removal done", async () => {
+    test("a device removed while it is being paired is out of the group at the service too, and only then is the removal done", async () => {
       const { hs, ds: [a, d] } = await start(oneGroup, "Studio", "Mini");
       const { join: held, key, g, id } = await removedBeforeItsJoin(a, d);
       expect([hs.groups.get(g)?.members.has(key), a.open(id)]).toEqual([false, true]);
@@ -172,10 +174,12 @@ for (const oneGroup of [true, false]) {
       const { hs, ds: [a, d] } = await start(oneGroup, "Studio", "Mini");
       const { join: held, g, id, done } = await removedBeforeItsJoin(a, d);
       expect(a.open(id)).toBe(true);
+      d.before = (r) => (isJoin(r) ? held.wait() : undefined);
       held.open();
       await done;
       await d.links.pairing.settled();
-      d.before = () => undefined;
+      // In one group the Mini hears that it is out, and leaves first; in the older rules it goes on with the key it had.
+      if (oneGroup) await waitFor(() => !d.has(a) && d.links.registry.group() === undefined, "the Mini to have left");
       await pair(a, d);
       await waitFor(() => a.member(d) === d.links.registry.group()?.ownKey, "both to hold the key it came with now");
       const own = d.links.registry.group()!;
@@ -191,19 +195,49 @@ for (const oneGroup of [true, false]) {
   });
 }
 
-test("another of the person's computers finishes the removal while the one it was made on is off", async () => {
-  const { hs, ds: [a, b, d] } = await start(true, "Studio", "Laptop", "Mini");
+for (const third of [true, false]) {
+  test(`another of the person's computers finishes the removal while the one it was made on is off${third ? "" : ", also when it is the only one left on"}`, async () => {
+    const { hs, ds: [a, b, d, c] } = await start(true, "Studio", "Laptop", "Mini", ...(third ? ["Server"] : []));
+    await pair(a, b);
+    if (third) {
+      await pair(a, c);
+      await waitFor(() => b.member(c) !== undefined && c.member(b) !== undefined, "Laptop and Server to know each other's key");
+    }
+    const { join: held, key, g, id } = await removedBeforeItsJoin(a, d);
+    await waitFor(() => b.open(id), "the Laptop to know of it");
+    await a.off();
+    held.open();
+    await waitFor(() => hs.groups.get(g)?.members.has(key) === true, "the join to get there");
+    b.clock.later = JOIN_LASTS_MS;
+    await b.links.refresh();
+    expect([b.open(id), b.has(d), await refused(d, b)]).toEqual([false, false, "refused"]);
+    // Two of them agree, and the device leaves the record. One alone goes on in a new record, and the other follows it there.
+    const now = b.links.registry.group()!;
+    expect(now.id === g).toBe(third);
+    expect([hs.groups.get(now.id)!.members.has(key), hs.groups.get(now.id)!.members.has(now.ownKey)]).toEqual([false, true]);
+    await a.on();
+    await a.links.refresh();
+    await waitFor(() => a.links.registry.group()?.id === now.id && hs.groups.get(now.id)!.members.has(a.links.registry.group()!.ownKey), "the Studio to be in the same record");
+    expect([hs.groups.get(now.id)!.members.has(key), a.has(d), await refused(d, a)]).toEqual([false, false, "refused"]);
+  }, 60_000);
+}
+
+test("an older MOSS's rules: the other computer is asked once for a removal's last step, also when it is looked at twice", async () => {
+  const { hs, ds: [a, b, d] } = await start(false, "Studio", "Laptop", "Mini");
   await pair(a, b);
   const { join: held, key, g, id } = await removedBeforeItsJoin(a, d);
-  await waitFor(() => b.open(id), "the Laptop to know of it");
-  await a.off();
   held.open();
   await waitFor(() => hs.groups.get(g)?.members.has(key) === true, "the join to get there");
-  b.clock.later = JOIN_LASTS_MS;
-  await b.links.refresh();
-  expect([b.open(id), b.has(d), await refused(d, b)]).toEqual([false, false, "refused"]);
-  const now = hs.groups.get(b.links.registry.group()!.id)!;
-  expect([now.members.has(key), now.members.has(b.links.registry.group()!.ownKey)]).toEqual([false, true]);
+  await waitFor(() => b.broker.cards().length > 0, "the Laptop's card", 25_000);
+  const looks = [a.links.refresh(), a.links.refresh()];
+  await Bun.sleep(500);
+  const cards = b.broker.cards();
+  expect(cards.map((c) => c.change)).toEqual(["device-revoke"]);
+  await b.broker.answer(cards[0]!.id, {
+    optionId: "approve", hash: cards[0]!.hash, proof: { via: "sealed-frame", frame: b.broker.frameChannel(cards[0]!.id)!, input: "click", at: Date.now() },
+  }, { role: "app" });
+  await Promise.all(looks);
+  expect([hs.groups.get(g)?.members.has(key), a.open(id), a.has(d)]).toEqual([false, false, false]);
 }, 60_000);
 
 /** The person pairs `d` with `a` and removes it there while its join is still on its way; `d` reaches the service with nothing else. */

@@ -14,7 +14,7 @@ import type { BoxKey } from "../identity/box-key";
 import type { DeviceKey } from "../identity/device-key";
 import { ed25519FromSecret } from "../identity/keys";
 import { groupKeyRef, HANDSHAKE_AUDIENCE, type HandshakeClient, pairKeyRef, pairSecretRef } from "../links/handshake";
-import { computerNameFor, JOIN_LASTS_MS, type FileDeviceRegistry } from "./registry";
+import { computerNameFor, JOIN_LASTS_MS, type FileDeviceRegistry, type PendingRevoke } from "./registry";
 
 /** A waifucave service that keeps per-device state, and the audience its account tokens name. */
 export interface DeviceService {
@@ -175,10 +175,22 @@ export async function retryRevokes(o: RevokeOptions, only?: string): Promise<voi
   for (const r of o.registry.pendingRevokes()) if (only === undefined || r.device === only) await runRevokeSteps(o, r.device);
 }
 
+/** The removals whose steps are being sent now: who comes meanwhile waits for the same ones, so nobody is asked twice. */
+const running = new WeakMap<object, Map<string, Promise<RevokeOutcome>>>();
+
 async function runRevokeSteps(o: RevokeOptions, id: string): Promise<RevokeOutcome> {
   const pending = o.registry.pendingRevokes().find((r) => r.device === id);
+  if (!pending) return { steps: [] };
+  const here = running.get(o.registry) ?? new Map<string, Promise<RevokeOutcome>>();
+  running.set(o.registry, here);
+  const which = `${id}|${pending.at}`;
+  const now = here.get(which) ?? sendRevokeSteps(o, id, pending).finally(() => here.delete(which));
+  here.set(which, now);
+  return now;
+}
+
+async function sendRevokeSteps(o: RevokeOptions, id: string, pending: PendingRevoke): Promise<RevokeOutcome> {
   const steps: RevokeOutcome["steps"] = [];
-  if (!pending) return { steps };
   const run = async (step: RevokeStep, fn: () => Promise<void>) => {
     if (!pending.steps.includes(step)) return;
     try {
