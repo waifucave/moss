@@ -1,8 +1,7 @@
 // A still picture of a film, made with what the system has and nothing MOSS brings: macOS's own thumbnails, Windows's own, and on Linux
 // the film tools a desktop usually has (ffmpeg, or the thumbnailer of its file manager). Without one there is no still, and the film
 // stays a file's card. The film is only read; the picture goes into the folder given.
-import { existsSync } from "node:fs";
-import { constants, copyFile, link, readdir, symlink } from "node:fs/promises";
+import { access, constants, copyFile, link, readdir, symlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 
 export const isFilmName = (name: string): boolean => /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(name);
@@ -10,6 +9,8 @@ export const isFilmName = (name: string): boolean => /\.(mp4|m4v|mov|webm|mkv|av
 /** How long one tool may take. */
 const TOOL_MS = 5_000;
 
+const isThere = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
+/** Whether it ran well; a program that isn't there didn't. */
 async function run(command: string[], env: Record<string, string> = {}): Promise<boolean> {
   try {
     const p = Bun.spawn(command, { env: { ...process.env, ...env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: TOOL_MS });
@@ -51,15 +52,14 @@ export async function filmStill(path: string, name: string, into: string, side: 
   }
   if (process.platform === "win32") {
     const shell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    return (await run([shell, "-NoProfile", "-NonInteractive", "-Command", WINDOWS], { MOSS_FILM: film, MOSS_STILL: to, MOSS_SIDE: String(side) })) && existsSync(to) ? to : undefined;
+    return (await run([shell, "-NoProfile", "-NonInteractive", "-Command", WINDOWS], { MOSS_FILM: film, MOSS_STILL: to, MOSS_SIDE: String(side) })) && await isThere(to) ? to : undefined;
   }
-  const ffmpeg = Bun.which("ffmpeg"), nailer = Bun.which("ffmpegthumbnailer"), totem = Bun.which("totem-video-thumbnailer");
   const tries: string[][] = [
     // A second in, where a film no longer begins black; one that is shorter from its beginning.
-    ...(ffmpeg === null ? [] : ["1", "0"].map((at) => [ffmpeg, "-v", "error", "-nostdin", "-ss", at, "-i", film, "-frames:v", "1", "-vf", `scale=${side}:${side}:force_original_aspect_ratio=decrease`, "-y", to])),
-    ...(nailer === null ? [] : [[nailer, "-i", film, "-o", to, "-s", String(side)]]),
-    ...(totem === null ? [] : [[totem, "-s", String(side), film, to]]),
+    ...["1", "0"].map((at) => ["ffmpeg", "-v", "error", "-nostdin", "-ss", at, "-i", film, "-frames:v", "1", "-vf", `scale=${side}:${side}:force_original_aspect_ratio=decrease`, "-y", to]),
+    ["ffmpegthumbnailer", "-i", film, "-o", to, "-s", String(side)],
+    ["totem-video-thumbnailer", "-s", String(side), film, to],
   ];
-  for (const command of tries) if ((await run(command)) && existsSync(to)) return to;
+  for (const command of tries) if ((await run(command)) && await isThere(to)) return to;
   return undefined;
 }
