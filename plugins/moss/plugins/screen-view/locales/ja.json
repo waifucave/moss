@@ -28,6 +28,12 @@
     "moss.screen-view.named.watch": "{computer}の画面（表示のみ）",
     "moss.screen-view.named.keyboard": "{computer}の画面用キーボード",
     "moss.screen-view.named.watching": "{computer}の画面を表示中です。",
-    "moss.screen-view.entry.panel.title": "画面"
+    "moss.screen-view.entry.panel.title": "画面",
+    "moss.screen-view.dynamic.primary": "メインディスプレイ",
+    "moss.screen-view.dynamic.display": "ディスプレイ",
+    "moss.screen-view.dynamic.noDisplay": "{name}には表示できる画面がありません。",
+    "moss.screen-view.dynamic.unavailable": "{computer}の画面を表示できませんでした。",
+    "moss.screen-view.dynamic.missing": "{computer}からディスプレイ情報が届きませんでした。",
+    "moss.screen-view.dynamic.openFailed": "{computer}の画面を開けませんでした。"
   }
 }

@@ -37,7 +37,7 @@ export interface ScreenViewProps {
 
 const LIST_EVERY_MS = 10_000;
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
-const label = (d: Display): string => `${d.main ? "Main display" : "Display"} ${d.width} by ${d.height}`;
+const label = (d: Display): string => `${d.main ? windowText("moss.screen-view.dynamic.primary") : windowText("moss.screen-view.dynamic.display")} ${d.width} by ${d.height}`;
 
 /** Whether he wants to hear the computers he watches: yes, until he mutes one; kept on this computer. */
 const MUTED = "moss/screen-view.muted";
@@ -119,7 +119,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
     if (r.away !== undefined) setAway(r.away);
     if ("displays" in r) {
       setDisplays(r.displays);
-      if (r.displays.length === 0) setSaid(r.reason === undefined ? `${name} has no display to watch.` : r.reason.startsWith(name) ? r.reason : `${name} — ${r.reason}`);
+      if (r.displays.length === 0) setSaid(r.reason === undefined ? windowText("moss.screen-view.dynamic.noDisplay", { name }) : r.reason.startsWith(name) ? r.reason : `${name} — ${r.reason}`);
       return;
     }
     if (gone.current) { void r.view.close(); return; }

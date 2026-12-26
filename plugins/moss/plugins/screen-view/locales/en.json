@@ -28,6 +28,12 @@
     "moss.screen-view.named.watch": "{computer}'s screen, viewing only",
     "moss.screen-view.named.keyboard": "The keyboard for {computer}'s screen",
     "moss.screen-view.named.watching": "Watching {computer}'s screen.",
-    "moss.screen-view.entry.panel.title": "Screen"
+    "moss.screen-view.entry.panel.title": "Screen",
+    "moss.screen-view.dynamic.primary": "Main display",
+    "moss.screen-view.dynamic.display": "Display",
+    "moss.screen-view.dynamic.noDisplay": "{name} has no display to watch.",
+    "moss.screen-view.dynamic.unavailable": "{computer}'s screen couldn't be watched.",
+    "moss.screen-view.dynamic.missing": "{computer} didn't say which display it shows.",
+    "moss.screen-view.dynamic.openFailed": "{computer}'s screen couldn't be opened."
   }
 }
