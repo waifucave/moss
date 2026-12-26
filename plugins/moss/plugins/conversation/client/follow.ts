@@ -20,8 +20,8 @@ export function isAtBottom(m: ScrollMetrics, threshold = FOLLOW_THRESHOLD_PX): b
   return distanceFromBottom(m) <= threshold;
 }
 
-/** After content changed: scroll to the bottom when following, otherwise say there is more below. */
+/** After content changed: scroll to the bottom when following, otherwise say there is more below, from a little way up. */
 export function afterContentChange(following: boolean, m: ScrollMetrics): { scrollToBottom: boolean; showJump: boolean } {
   if (following) return { scrollToBottom: true, showJump: false };
-  return { scrollToBottom: false, showJump: !isAtBottom(m) };
+  return { scrollToBottom: false, showJump: distanceFromBottom(m) >= JUMP_FROM_PX };
 }

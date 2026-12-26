@@ -232,6 +232,7 @@ describe("following the bottom", () => {
     const up = { scrollTop: 0, scrollHeight: 1000, clientHeight: 400 };
     expect(afterContentChange(true, up)).toEqual({ scrollToBottom: true, showJump: false });
     expect(afterContentChange(false, up)).toEqual({ scrollToBottom: false, showJump: true });
+    for (const [up, showJump] of [[60, false], [99, false], [100, true]] as const) expect(afterContentChange(false, { scrollTop: 600 - up, scrollHeight: 1000, clientHeight: 400 }).showJump).toBe(showJump);
     expect(afterContentChange(false, { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 })).toEqual({ scrollToBottom: false, showJump: false });
   });
 });
