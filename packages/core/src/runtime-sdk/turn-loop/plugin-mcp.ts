@@ -559,7 +559,7 @@ interface Listed {
   /** What its files of now last answered, its plugin not running: asked once it runs, and before a call to one of its tools. */
   kept?: true;
   /** It said that it asks the person itself, app by app (`asksPerApp`). */
-  asks?: { modules: boolean };
+  asks?: { modules: boolean; locked?: true };
 }
 
 /** A server that runs on the computers that tick it (local): a `stdio` one always, a `host` one marked `perComputer`
@@ -1984,9 +1984,14 @@ export class PluginMcp {
     return this.#wordOf(key) ?? (l.kept === true ? l.asks : undefined);
   }
 
-  #wordOf(key: string): { modules: boolean } | undefined {
+  #wordOf(key: string): { modules: boolean; locked?: true } | undefined {
     const said = this.#clients.get(key)?.client.confirmed;
-    return said === undefined ? undefined : { modules: said.modules !== false };
+    return said === undefined ? undefined : { modules: said.modules !== false, ...(said.locked === true ? { locked: true } : {}) };
+  }
+
+  /** Whether a server that asks app by app says which of its acts work while the screen is locked (`locked` in a question). */
+  worksWhileLocked(): boolean {
+    return [...this.#listed].some(([key, l]) => l.bundled && l.stopped === undefined && (this.#wordOf(key) ?? (l.kept === true ? l.asks : undefined))?.locked === true);
   }
 
   /** Whether an attached session's call of that tool runs on the environment it is attached to (`BotMcpTool.followsAttach`). */

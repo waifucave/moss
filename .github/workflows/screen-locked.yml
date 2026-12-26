@@ -2,12 +2,8 @@ name: screen-locked
 
 # What macOS lets MOSS do with an app while the screen is locked, by the ordinary ways a bot uses an app (native/screen/macos, LockedRun.swift), on a
 # runner's own lock screen. It measures: a row says what happened, and none fails for what macOS refuses.
+# By hand, when macOS changes.
 on:
-  push:
-    branches: ['lane/ctl-apps-while-locked']
-    paths:
-      - native/screen/macos/**
-      - .github/workflows/screen-locked.yml
   workflow_dispatch:
 
 permissions:

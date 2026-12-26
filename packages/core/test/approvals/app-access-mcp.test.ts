@@ -26,7 +26,7 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
 
 /** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
-function skyLike(o: { confirms: boolean; modules?: boolean }) {
+function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) {
   const hellos: unknown[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
@@ -41,7 +41,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
         const p = m.params as Record<string, any> | undefined;
         if (m.method === "initialize") {
           hellos.push(p!.capabilities);
-          reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
+          reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true, ...(o.locked === undefined ? {} : { locked: o.locked }) } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
         } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
         else if (m.method === "tools/call") {
           const id = next++;
@@ -60,7 +60,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
 
-async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
+async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
   const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
@@ -157,7 +157,7 @@ describe("the question over MCP", () => {
 });
 
 describe("resting, listed by what it last said", () => {
-  const keptHome = async (first: { confirms: boolean; modules?: boolean }): Promise<string> => {
+  const keptHome = async (first: { confirms: boolean; modules?: boolean; locked?: boolean }): Promise<string> => {
     const home = mkdtempSync(join(tmpdir(), "moss-sky-kept-"));
     temps.push(home);
     const w = await world({ ...first, home });
@@ -175,6 +175,15 @@ describe("resting, listed by what it last said", () => {
       expect([w.mcp.asksPerApp(w.server, "js"), w.sky.hellos.length]).toEqual([{ modules }, 1]);
       w.mcp.close();
     }
+  });
+
+  test("that some of it works while the screen is locked is known from what it says, resting too; one that doesn't say so has none", async () => {
+    const w = await world({ confirms: true, locked: true, home: await keptHome({ confirms: true, locked: true }) });
+    expect([w.mcp.worksWhileLocked(), w.sky.hellos]).toEqual([true, []]);
+    await w.js("s_alpha");
+    expect(w.mcp.worksWhileLocked()).toBe(true);
+    w.mcp.close();
+    expect([(await world({ confirms: true })).mcp.worksWhileLocked(), (await world({ confirms: true, locked: true, source: "user" })).mcp.worksWhileLocked()]).toEqual([false, false]);
   });
 
   test("one that never said so has its calls asked about, resting or not; one that says otherwise once it runs does nothing", async () => {

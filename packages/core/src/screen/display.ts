@@ -3,8 +3,8 @@
 //
 // * One process of the screen helper while anyone needs the display, none otherwise. It is asked at every act, so a display that went off meanwhile is
 //   woken before the act and never after it failed.
-// * Only once the display is on is the helper's word about the lock taken. A locked screen isn't held on: only the person can unlock it, and whoever waits
-//   for that hears it once they did.
+// * Only once the display is on is the helper's word about the lock taken. A locked screen is held on only for an act that works behind the lock (a picture
+//   of an app needs the display): only the person can unlock it, and whoever waits for that hears it once they did.
 // * A computer with no display to wake, or without the helper, is left as it is: what needs a display says so itself, as before.
 
 /** What the helper says of the screen: it can be worked on, only the person can unlock it, or there is nothing to wake. */
@@ -45,14 +45,15 @@ export class DisplayKeeper {
 
   constructor(o: DisplayOptions) { this.#o = o; }
 
-  /** The conversation is about to use an app or the screen: the display is on when this resolves, where there is one, and stays on through its call. */
-  async need(session: string): Promise<DisplayState> {
+  /** The conversation is about to use an app or the screen: the display is on when this resolves, where there is one, and stays on through its call.
+   *  `behind`: a locked screen too, for an act that works there. */
+  async need(session: string, behind = false): Promise<DisplayState> {
     clearTimeout(this.#using.get(session));
     this.#using.set(session, undefined);
     if (this.#now() - this.#noneAt < NONE_MS) return "none";
     const state = await (this.#looking ??= this.#look().finally(() => { this.#looking = undefined; }));
     if (state === "none") this.#noneAt = this.#now();
-    if (state !== "on") this.#letGo(session);
+    if (state !== "on" && !(behind && state === "locked")) this.#letGo(session);
     return state;
   }
 

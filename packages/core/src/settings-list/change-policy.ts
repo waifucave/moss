@@ -7,7 +7,7 @@ export const changePolicy = {
   "computer.level": (e: Pick<SettingsEntry, "value">, v: SettingValue) => levelAbove(Level.parse(v), Level.parse(e.value)),
   /** What a tool may do is changed by an agent only with the person's yes, Ask and Always block too (the owner, 2026-12-25). */
   "tools:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => e.value !== v,
-  /** An app allowed for good, and the person's browser connected (`opensky:connect`): each is the person's own yes. */
+  /** An app allowed for good, the person's browser connected (`opensky:connect`), and apps seen behind the lock (`opensky:locked`): each is the person's own yes. */
   "opensky:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => (v === "always" || v === true) && e.value !== v,
   secret: (_e: Pick<SettingsEntry, "value">, v: SettingValue) => v === null,
   "tool.setPermission": "ask",
