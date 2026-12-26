@@ -268,6 +268,11 @@
     "moss.canvas.minutes": "{n}分",
     "moss.canvas.hours": "{n}時間",
     "moss.canvas.days": "{n}日",
-    "moss.canvas.entry.page.bar.title": "セッション"
+    "moss.canvas.entry.page.bar.title": "セッション",
+    "moss.canvas.dynamic.notRunning": "MOSSが起動していません",
+    "moss.canvas.dynamic.noSend": "このページからは送信できません",
+    "moss.canvas.dynamic.openFailed": "開けませんでした",
+    "moss.canvas.dynamic.lead": "メインエージェント",
+    "moss.canvas.dynamic.notStarted": "セッションを開始できませんでした。"
   }
 }

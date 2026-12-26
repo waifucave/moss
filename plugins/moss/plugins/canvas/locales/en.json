@@ -274,6 +274,11 @@
     "moss.canvas.minutes": "{n}m",
     "moss.canvas.hours": "{n}h",
     "moss.canvas.days": "{n}d",
-    "moss.canvas.entry.page.bar.title": "Sessions"
+    "moss.canvas.entry.page.bar.title": "Sessions",
+    "moss.canvas.dynamic.notRunning": "MOSS isn't running",
+    "moss.canvas.dynamic.noSend": "This page can't send",
+    "moss.canvas.dynamic.openFailed": "MOSS didn't open it",
+    "moss.canvas.dynamic.lead": "Project lead",
+    "moss.canvas.dynamic.notStarted": "The session didn't start."
   }
 }
