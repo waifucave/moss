@@ -79,6 +79,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var going by remember(r.id) { mutableStateOf(false) }
     val edits = r.editable && !model.asks
     Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -113,11 +114,14 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
                     if (r.state == "active" || r.state == "waiting-for-ok") choice("Pause") { model.pause(r, true) }
                     if (r.state == "paused") choice("Resume") { model.pause(r, false) }
                     if (r.editable) choice("Edit") { onEdit() } else choice("Ask ${model.bot.name} about it") { onChat() }
-                    if (r.state != "duplicate") choice("Ask ${model.bot.name} to remove it") { if (model.ask(r, "remove")) onChat() }
+                    if (r.state != "duplicate") choice("Remove") { going = true }
                 }
             }
         }
     }
+    if (going) AlertDialog(onDismissRequest = { going = false }, containerColor = c.card, title = { Text("Remove “${r.name}”?") }, text = { Text("It doesn’t run any more. What its runs did stays.") },
+        confirmButton = { TextButton(onClick = { going = false; scope.launch { model.remove(r) } }, modifier = Modifier.testTag("routine-remove-yes")) { Text("Remove", color = c.text) } },
+        dismissButton = { TextButton(onClick = { going = false }) { Text("Cancel", color = c.text) } })
 }
 
 private fun effortLabel(level: String) = if (level == "xhigh") "Extra high" else level.replaceFirstChar { it.uppercase() }

@@ -205,6 +205,7 @@ object HostCalls {
         o.getJSONObject("routine").routine(visible)
     }
     fun runRoutine(id: String) = HostRequest("routine.runNow", of("id" to id)) { _, _ -> }
+    fun removeRoutine(id: String, bot: String) = HostRequest("routine.remove", of("bot" to bot, "id" to id)) { _, _ -> }
 
     val muted get() = HostRequest("notify.mutes") { o, _ -> o.getJSONArray("muted").words() }
     fun setMuted(plugin: String, muted: Boolean) = change("notify.setMuted", of("pluginId" to plugin, "muted" to muted))

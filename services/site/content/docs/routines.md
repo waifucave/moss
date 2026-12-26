@@ -35,7 +35,7 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone, ask the bot to remove it). What its runs did stays.
+- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
 
 ## A routine is a file
 
