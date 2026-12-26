@@ -165,10 +165,13 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
 /** A web view that knows when the person touched it or pressed a key in it. One press pays for one message. */
 internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
     private var pressedAt = 0L
+    /** A finger is on it. */
+    var touched = false; private set
     /** Touched, it has the keyboard as well: what one types next is for the page. Asked of Compose, which keeps the focus of the views in it. */
     var takesKeys: () -> Unit = {}
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) pressedAt = SystemClock.uptimeMillis()
+        when (e.actionMasked) { MotionEvent.ACTION_DOWN -> touched = true; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touched = false }
         if (e.actionMasked == MotionEvent.ACTION_UP) post { if (!isFocused || rootView.findFocus() !== this) takesKeys() }
         return super.dispatchTouchEvent(e)
     }
@@ -186,6 +189,8 @@ internal class ConnectorPages(private val model: ConversationModel) {
     private val heights = HashMap<String, Int>()
     /** Counts each time a page became another height: a conversation read at its end stays there. */
     var grown by mutableIntStateOf(0); private set
+    /** The one that has the keyboard is being touched. */
+    val typedInto get() = open.values.any { it.web?.let { w -> w.touched && w.isFocused } == true }
     fun page(call: String): OpenPage {
         open.remove(call)?.let { open[call] = it; return it }
         val page = OpenPage(heights[call] ?: 96, { grown++ }, scope, { model.openPage(call) }, { message, pressed -> model.pageMessage(call, message, pressed) })

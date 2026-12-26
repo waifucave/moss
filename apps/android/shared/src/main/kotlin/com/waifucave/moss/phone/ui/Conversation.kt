@@ -542,7 +542,9 @@ fun ConversationScreen(
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         if (!hostView.hasPrivateFocus()) {
-                            closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                            closeRequest++; pickerOpen = false
+                            // (A touch in the page that has the keyboard leaves it there.)
+                            if (!connectorPages.typedInto) { focusManager.clearFocus(); keyboard?.hide() }
                         }
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),

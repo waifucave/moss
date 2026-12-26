@@ -118,6 +118,9 @@ class ConnectorPageTest {
         keysGoToPage()
         if (dark) { key(KeyEvent.KEYCODE_TAB); SystemClock.sleep(300); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
         says("Told")
+        // It kept the keyboard all along, touched once more as well.
+        val lost = compose.runOnIdle { moves.filter { " > null" in it } }
+        check(lost.isEmpty()) { "the keyboard went from the page: $lost" }
         shot("$name-used")
     }
 }
