@@ -257,9 +257,14 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
 private fun AttachedSquares(model: ConversationModel) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(15.dp)
-    val square: @Composable (String, () -> Unit, @Composable () -> Unit) -> Unit = { name, remove, content ->
+    val zoom = LocalFileZoom.current
+    val square: @Composable (String, String, android.graphics.Bitmap?, () -> Unit, @Composable () -> Unit) -> Unit = { name, path, small, remove, content ->
+        // A picture or a film grows out of its square.
+        val kind = zoomKind(name, picture = small != null)
+        val opens = if (zoom == null || kind == null || model.copy(path) == null) Modifier else Modifier.zoomPlace(path, 15.dp).clip(shape)
+            .clickable(role = Role.Button) { zoom.shown = ZoomedFile(path, name, kind, small) { model.copy(path) } }.semantics { contentDescription = "Show $name" }
         Box(Modifier.size(56.dp)) {
-            Box(Modifier.fillMaxSize().clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
+            Box(Modifier.fillMaxSize().then(opens).clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
             Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
@@ -268,11 +273,13 @@ private fun AttachedSquares(model: ConversationModel) {
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (image in model.staged) square("picture", { model.unstage(image) }) {
-            val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size)?.asImageBitmap() }
-            if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        for (image in model.staged) {
+            val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
+            square("picture", image.path, picture, { model.unstage(image) }) {
+                if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         }
-        for (file in model.stagedFiles) square(file.name, { model.unstageFile(file) }) {
+        for (file in model.stagedFiles) square(file.name, file.path, null, { model.unstageFile(file) }) {
             // Beside the cross, not under it.
             Box(Modifier.fillMaxSize().background(c.fileGround).padding(end = 11.dp, top = 9.dp), contentAlignment = Alignment.Center) {
                 Icon(FileKind.sign(file.name).vector, null, tint = c.fileInk, modifier = Modifier.size(26.dp))
@@ -284,12 +291,13 @@ private fun AttachedSquares(model: ConversationModel) {
 @Composable
 private fun StagedStrip(model: ConversationModel) {
     val c = MossTheme.colors
+    val zoom = LocalFileZoom.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
+                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { zoom.shown = ZoomedFile(image.path, "picture", ZoomKind.Picture, bmp) { model.copy(image.path) } }.semantics { contentDescription = "Show picture" }).clip(RoundedCornerShape(12.dp)))
                 else Box(Modifier.size(56.dp).background(c.softButton, RoundedCornerShape(12.dp)))
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }

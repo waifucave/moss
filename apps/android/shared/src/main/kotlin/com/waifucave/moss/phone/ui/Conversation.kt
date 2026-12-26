@@ -507,6 +507,15 @@ fun ConversationScreen(
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
+    val zoom = LocalFileZoom.current
+    // A picture or a film grows out of its place in the message; any other file opens in an app that shows it.
+    fun openFile(message: ChatMessage, f: ChatReplyFile) {
+        val kind = zoomKind(f.name, f.picture)
+        if (zoom == null || kind == null) { scope.launch { openAttachment(appCtx, model, message, f) }; return }
+        zoom.shown = ZoomedFile(ZoomedFile.place(f.n, message.rowId), f.name, kind, pictureOf(f, f.file?.let { model.keptFiles.small[it] }), model.keptFiles, com.waifucave.moss.phone.vm.KeptFiles.key(f, message)) {
+            model.fetchReplyFile(f, message, java.io.File(appCtx.cacheDir, "reply-files"))
+        }
+    }
     var linked by remember(model) { mutableStateOf<ConversationModel?>(null) }
     val openLinked: suspend (String) -> Boolean = { id ->
         val destination = model.linkedConversation(id)
@@ -580,12 +589,12 @@ fun ConversationScreen(
                                 MessageActions(item.m, { holding?.reply(it) }, holds = true, pull = { holding?.reply(item.m, it?.words ?: item.m.text, it?.on) }) {
                                     ConversationMessage(item.m, speaker, botAccent, read.given, Modifier.seatOf(item.m.id, flight), Modifier.graphicsLayer { alpha = if (item.m.id in flight.inThread) 0f else 1f }) {
                                         MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], accent = botAccent,
-                                            onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
+                                            onOpenReplyFile = { f -> openFile(item.m, f) })
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
-                                    scope.launch { openAttachment(appCtx, model, item.m, f) }
+                                    openFile(item.m, f)
                                 })
                             }
                                 versions[item.m.id]?.let { place -> VersionsLine(place) { model.opens = BoxPanel.Version(it, place.at, null) } }
@@ -1257,6 +1266,7 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
         val cards = ArrayList<ChatReplyFile>()
         message.files.forEachIndexed { n, f ->
             val small = f.file?.let { library.small[it] }
+            val film = zoomKind(f.name) == ZoomKind.Film
             val bitmap = remember(f.picture, f.preview, small) { pictureOf(f, small) }
             // The place of a sent picture has its own shape before the picture is here, so nothing below it moves.
             val place = f.shown?.takeIf { bitmap != null || library.pictured(f) }
@@ -1269,14 +1279,17 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
             if (pictured) {
                 val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
                 val coming = library.coming[key]
-                val said = (if (coming == null) "Picture: " else "Stop getting ") + f.name
-                val press = Modifier.clip(BUBBLE_SHAPE).bubbleRim().clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
+                val said = (if (coming != null) "Stop getting " else if (film) "Film: " else "Picture: ") + f.name
+                val press = Modifier.zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE).bubbleRim().clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 if (place != null) {
                     val (width, height) = pictureFits(place)
                     Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).then(press).background(c.softButton).semantics { contentDescription = said }) {
                         if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     }
-                } else if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = said, modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press))
+                } else if (bitmap != null) Box(contentAlignment = Alignment.Center) {
+                    Image(bitmap.asImageBitmap(), contentDescription = said, modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press))
+                    if (film && coming == null) PlaySign()
+                }
                 (library.word(f) ?: library.line(f, message).takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.quiet) }
             }
         }
@@ -1291,7 +1304,7 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
             val coming = library.coming[key]
             val shut = library.shut(f)
             val line = library.line(f, message)
-            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), inReply = f.name, outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().clip(BUBBLE_SHAPE)
+            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), inReply = f.name, outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE)
                 .clickable(enabled = onOpen != null && (!shut || coming != null)) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 .semantics(mergeDescendants = true) { contentDescription = (if (coming == null) "File: " else "Stop getting ") + listOfNotNull(f.name, line).joinToString(" · ") },
                 shut = shut, coming = coming, away = !shut && f.file !in library.here) }
@@ -1299,9 +1312,9 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
     }
 }
 
-/** A picture's small preview ([small]: the one brought from the library), no larger in memory than it is drawn; null: it is no picture, or has none. */
-private fun pictureOf(f: ChatReplyFile, small: ByteArray?): android.graphics.Bitmap? {
-    if (!f.picture || small == null && f.preview == null) return null
+/** A picture's small preview, or a still of a film ([small]: the one brought from the library), no larger in memory than it is drawn; null: it is neither, or has none. */
+internal fun pictureOf(f: ChatReplyFile, small: ByteArray?): android.graphics.Bitmap? {
+    if (!f.picture && zoomKind(f.name) != ZoomKind.Film || small == null && f.preview == null) return null
     return try {
         val bytes = small ?: Base64.decode(f.preview, Base64.DEFAULT)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1399,6 +1412,6 @@ internal fun view(context: android.content.Context, file: java.io.File, picture:
 internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBack: () -> Unit) {
     if (session != null) androidx.compose.ui.window.Dialog(onDismissRequest = onBack,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        ConversationScreen(session, cards, onBack = onBack)
+        ZoomsFiles { ConversationScreen(session, cards, onBack = onBack) }
     }
 }

@@ -77,7 +77,18 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
     // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
     var words by remember { mutableStateOf("") }
     if (inFront()) LaunchedEffect(model, ask) { if (model.loaded && ask.words != words) delay(250); words = ask.words; model.follow() }
-    fun press(item: LibraryItem) { if (model.kept.coming[model.key(item)] != null) model.kept.stop(model.key(item)) else if (!model.away(item)) scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
+    val zoom = LocalFileZoom.current
+    fun press(item: LibraryItem) {
+        val key = model.key(item)
+        if (model.kept.coming[key] != null) return model.kept.stop(key)
+        if (model.away(item)) return
+        // A picture or a film grows out of its place; any other file opens in an app that shows it.
+        val kind = if (item.kind == "video") ZoomKind.Film else zoomKind(item.name, item.kind == "picture")
+        if (zoom != null && kind != null) {
+            val small = model.previews[item.id]?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+            zoom.shown = ZoomedFile(item.id, item.name, kind, small, model.kept, key) { model.open(item) }
+        } else scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } }
+    }
     var lost by remember { mutableStateOf(false) }
     fun leads(item: LibraryItem): Pair<String, () -> Unit>? {
         val session = item.session; val bot = item.bot; val toBot = ways.bot
@@ -203,13 +214,14 @@ private fun pictureOf(model: LibraryModel, item: LibraryItem): ImageBitmap? {
 }
 
 @Composable
-private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: androidx.compose.ui.unit.Dp, modifier: Modifier, /** On a film's picture the sign that it plays. */ plays: Boolean = false) {
     val c = MossTheme.colors
     val away = model.away(item)
     val picture = pictureOf(model, item)
     Box(modifier.background(if (away) c.softButton else c.fileGround), contentAlignment = Alignment.Center) {
         if (picture != null) Image(picture, null, Modifier.fillMaxSize().testTag("library-small"), contentScale = ContentScale.Crop)
         else Icon(FileKind.sign(item.name).vector, null, Modifier.size(sign), tint = if (away) c.quiet else c.fileInk)
+        if (plays && picture != null && item.kind == "video" && model.key(item) !in model.kept.coming) PlaySign(side = 36.dp)
         model.kept.coming[model.key(item)]?.let { FetchRing(it) }
     }
 }
@@ -219,7 +231,7 @@ private fun LibraryTile(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
     LibraryHold(model, item, leads, modifier, press) {
-        LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).bubbleRim(shape))
+        LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).zoomPlace(item.id, 20.dp).clip(shape).bubbleRim(shape), plays = true)
         Spacer(Modifier.height(7.dp))
         FadingText(FileKind.short(item.name), MossType.footnote, c.text)
         FadingText(item.whose().orEmpty(), MossType.caption, c.quiet)
@@ -232,7 +244,7 @@ private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     LibraryHold(model, item, leads, modifier.clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim(), press) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             val shape = RoundedCornerShape(13.dp)
-            LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).clip(shape))
+            LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).zoomPlace(item.id, 13.dp).clip(shape))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text)

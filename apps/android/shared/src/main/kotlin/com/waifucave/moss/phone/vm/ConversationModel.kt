@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.vm
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
@@ -11,6 +12,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -704,7 +706,7 @@ class ConversationModel(
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if (draft.startsWith(sent)) draft = draft.removePrefix(sent)
             if (quote == sentQuote) replyTo(null)
-            staged = emptyList(); stagedFiles = emptyList()
+            staged = emptyList(); stagedFiles = emptyList(); dropCopies()
             errorText = null
             failedSend = null
             nextHint()
@@ -1034,8 +1036,16 @@ class ConversationModel(
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
     }
+    /** What is attached and can be shown whole, on this phone until it is sent or taken out. */
+    private val copies = mutableStateMapOf<String, java.io.File>()
+    fun copy(staged: String): java.io.File? = copies[staged]
+    private suspend fun keepCopy(staged: String, name: String, data: ByteArray) {
+        withContext(Dispatchers.IO) { runCatching { java.io.File.createTempFile("attached-", "." + name.substringAfterLast('.', "jpg")).apply { writeBytes(data) } }.getOrNull() }?.let { copies[staged] = it }
+        dropCopies()
+    }
+    private fun dropCopies() { (copies.keys - staged.map { it.path }.toSet() - stagedFiles.map { it.path }.toSet()).forEach { copies.remove(it)?.delete() } }
     suspend fun stage(data: ByteArray, thumbnail: ByteArray) {
-        try { staged = staged + StagedImage(client.stageImage(sessionID, data), thumbnail) }
+        try { val image = StagedImage(client.stageImage(sessionID, data), thumbnail); staged = staged + image; keepCopy(image.path, "picture", data) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
@@ -1045,7 +1055,11 @@ class ConversationModel(
         val limit = offers?.fileLimit
         if (limit != null && size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
         val d = data() ?: run { errorText = "That file couldn't be read."; return }
-        try { stagedFiles = stagedFiles + client.stageFile(sessionID, name, d); errorText = null }
+        try {
+            val file = client.stageFile(sessionID, name, d)
+            stagedFiles = stagedFiles + file; errorText = null
+            if (com.waifucave.moss.phone.ui.zoomKind(name) != null) keepCopy(file.path, name, d)
+        }
         catch (e: FileTooLarge) { errorText = "That file is too big. The limit is ${byteCount(e.limit)}." }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That file couldn't be added." }
     }
@@ -1097,6 +1111,7 @@ class ConversationModel(
         if (put.words.isNotEmpty()) draft = if (draft == put.words) "" else draft.removeSuffix("\n" + put.words)
         staged = staged.filter { it !in put.pictures }
         stagedFiles = stagedFiles.filter { it !in put.files }
+        dropCopies()
         errorText = null
     }
 
@@ -1105,8 +1120,8 @@ class ConversationModel(
         return (put.words.isNotEmpty() && put.words in text) || pictures.any { it in put.pictures } || files.any { it in put.files }
     }
 
-    fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file } }
-    fun unstage(image: StagedImage) { staged = staged.filter { it != image } }
+    fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file }; dropCopies() }
+    fun unstage(image: StagedImage) { staged = staged.filter { it != image }; dropCopies() }
     /**
      * Answers the question call the composer drew (`callId`): refused when the open question is another one now (a refresh
      * between the press and the call), so one question's answers never go to another.
