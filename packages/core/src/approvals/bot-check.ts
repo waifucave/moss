@@ -44,6 +44,7 @@ import { browserActionWords, type ReadElement } from "./browser-words";
 import { looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
+import { ASK_IN_WORDS, judgedAt } from "./unasked";
 
 const hostOsOf = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -664,6 +665,8 @@ export function botApprovalCheck(
     /** Each computer's level now, for the writes the fence lets through inside the home: read-only stays absolute
      *  (#353's blocker), so they run with no card only at a level above it. Without it, those writes go to the broker. */
     levelOf?: (computer: string) => Level | undefined;
+    /** Whether the session's running turn is one the bot began by itself (`bots/unasked.ts`). */
+    unasked?: (session: string) => boolean;
     /** A bot's commands always ask on a card (no level, rule or reviewer answers them) while its Bash sandbox isn't
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
@@ -773,7 +776,10 @@ export function botApprovalCheck(
   const halves = broker as Pick<ApprovalBroker, "request"> & Partial<Pick<MossApprovalBroker, "decideOnly" | "raiseHeld">>;
   const decideOnly = typeof halves.decideOnly === "function" ? halves.decideOnly.bind(broker) : undefined;
   const canHold = decideOnly !== undefined && typeof halves.raiseHeld === "function";
-  return (ctx, origin) => async (tool, input, call) => {
+  return (session, origin) => async (tool, input, call) => {
+    // A turn the bot began by itself is judged as at ask if risky at most (`bots/unasked.ts`).
+    const own = session.level ?? opts.levelOf?.(session.computer), at = judgedAt(own, () => opts.unasked?.(session.sessionId) === true);
+    const ctx: BotSessionContext = at === own || at === undefined ? session : Object.create(session, { level: { value: at, enumerable: true } }) as BotSessionContext;
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
     // The turn's origin, read once: it is fixed when the turn starts (the driver sets it from the input that starts
@@ -836,7 +842,7 @@ export function botApprovalCheck(
           const spent = start.take?.();
           return spent === undefined ? { behavior: "allow", updatedInput: input } : refuse(spent);
         }
-        return refuse(`Agent was refused: ${decision.by === "level" ? "this environment's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
+        return refuse(`Agent was refused: ${decision.by === "level" ? "this environment's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : decision.by === "unasked" ? ASK_IN_WORDS : "the person declined it"}.`);
       }
     }
     const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, input, {
@@ -1145,7 +1151,8 @@ export function botApprovalCheck(
       }
       if (perApp && page === undefined) return { behavior: "allow", updatedInput: input };
       if (set?.setting === "ask") {
-        req.asksPerson = true;
+        // (Where nobody asked and the level would let it run, reading through a connector stays possible: only what does something is asked in words.)
+        if (at === own || !set.readOnly) req.asksPerson = true;
         // Its server's mark: it reads, so read only doesn't refuse it, it asks.
         if (set.readOnly) req.effect = "read";
       }
@@ -1209,6 +1216,7 @@ export function botApprovalCheck(
       : decision.by === "expired" ? "no one answered its card in time"
       : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped"
       : decision.by === "fence" ? "a file written there runs or applies later outside any sandbox (shell start files, login items, coding agents' settings), so no bot writes there"
+      : decision.by === "unasked" ? ASK_IN_WORDS
       : decision.by === "held" ? "that folder is one your shells run programs from by name (on the PATH) or a tool's own home, so a change there asks the person each time, and this turn wasn't started by the person, so nobody can answer"
       : "the person declined it";
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };

@@ -1029,7 +1029,7 @@ export function shownLocallyAs(path: string): "an image" | "a PDF" | undefined {
   return IMAGE_EXTS.has(ext) ? "an image" : ext === ".pdf" ? "a PDF" : undefined;
 }
 
-function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
+export function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
   if (signal.aborted) {
     fn();
     return () => {};

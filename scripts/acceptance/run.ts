@@ -163,6 +163,7 @@ import { streamsClause } from "./streams-step";
 import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_REAL, AGENTS_ONLY_SHORT, BOT_COMMAND, BOT_PARTS_BOT, BOT_PARTS_CHECKBOX, BOT_PARTS_LINES, BOT_SIDEBAR_REFUSAL, botPartsWrong, CLAUDE_SKILL, oldSidebarTaken, OWN_BOT_ITEMS, OWN_BOT_MARK, ownBotWrong, writeOldSidebarTheme, writeRefusals, HELPER_REFUSAL, MANIFEST_FIELDS_STEP, NODE_REFUSAL, offerWrong, writeBotOnSidebar, writeBotParts, writeClaudePlugin, writeElsewhere, writeFields, writeReach, writeRefused } from "./manifest-fields-step";
 import { pluginOnce } from "./plugin-once";
 import { APP_ACCESS_STEP, appAccessStep } from "./app-access-step";
+import { STOP_CLICK_STEP, stopClickStep } from "./stop-click-step";
 import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, floatingPictureStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
@@ -687,6 +688,8 @@ function baseEnv(): Record<string, string> {
     MOSS_LOOP_WITNESS: "1",
     // A CI runner: the daemon says when its own loop ran late (daemon.ts), beside the stall watch on each app (stall-watch.ts).
     ...(diagnosing() ? { MOSS_ACCEPT_DIAGNOSE: "1" } : {}),
+    // A built MOSS Screen for an engine from source (screen-joined.yml's `stop` job alone names one).
+    ...(process.env.MOSS_ACCEPTANCE_SCREEN_APP ? { MOSS_ACCEPTANCE_SCREEN_APP: process.env.MOSS_ACCEPTANCE_SCREEN_APP } : {}),
     // Windows: the system's own variables the children cannot start without, and the user's folders inside the run's user home
     // (the env is a whitelist, so each is named): the engine finds the user's home by USERPROFILE, not HOME.
     ...(process.platform === "win32" ? windowsEnv() : {}),
@@ -7217,6 +7220,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OPENsky_BROWSER_STEP, () => (browserFixture !== undefined ? openskyBrowserStep(ctx, bot, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // OpenSky's question app by app, answered each way.
     [APP_ACCESS_STEP, () => appAccessStep(ctx, session, bot)],
+    // Stop, and the pause, while a script clicks in a loop.
+    [STOP_CLICK_STEP, () => stopClickStep(ctx, session, bot)],
     // The Browser panel's device menu in a code session's window, the page read from itself and from the fixture's server.
     [DEVICE_STEP, () => (browserFixture !== undefined ? browserDeviceStep(ctx, browserFixture) : Promise.reject(new Error("the run's browser fixture site isn't up")))],
     // A plugin copied into the plugins folder by hand, a bare skill folder and a bare agent file (checklist 3.1, 1.32).

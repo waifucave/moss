@@ -58,6 +58,8 @@ export interface BridgeCallContext {
   origin: TurnOrigin;
   /** Withdrawn with the agent's turn. */
   signal?: AbortSignal;
+  /** The pause, for a bot's agent: a running computer use call ends with it, and is answered once `lifted` lets the agent go on (`turn-loop/held-acts.ts`). */
+  pause?: { gate: import("../../runtime-sdk/turn-loop/held-acts").ActGate; lifted(): Promise<boolean> };
   /** The person sits at a window of MOSS Code in this turn, which can show a tool's page (`mcp-apps/window-words.ts`); absent: nobody known does. */
   inWindow?: true;
   /** The session as the manager knows it (its kind, backend and folder). */

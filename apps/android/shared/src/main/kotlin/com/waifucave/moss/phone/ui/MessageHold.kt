@@ -80,7 +80,11 @@ internal val LocalInThread = staticCompositionLocalOf { false }
 @Composable
 internal fun Held(message: ChatMessage, name: String, words: String, modifier: Modifier = Modifier, outgoing: Boolean = false, theirs: String? = null, can: Boolean = true, content: @Composable () -> Unit) {
     val holding = LocalHolding.current
-    if (LocalInThread.current) { Box(modifier.pointerInput(Unit) { detectTapGestures { } }) { content() }; return }
+    if (LocalInThread.current) {
+        // The reactions it has stand there too, as they do in the chat; nothing in the thread is pressed.
+        Marked(message.reactions[name], theirs, outgoing, modifier) { Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth()).pointerInput(Unit) { detectTapGestures { } }) { content() } }
+        return
+    }
     if (holding == null || !can || words.isBlank()) { if (modifier === Modifier) content() else Box(modifier) { content() }; return }
     val own = message.reactions[name]
     val haptic = LocalHapticFeedback.current
@@ -93,7 +97,7 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
     /** The room its place gives it: a bubble takes a part of that. */
     val room = remember { arrayOf(Constraints()) }
     val current by rememberUpdatedState(message)
-    Box(modifier.padding(bottom = if (own == null && theirs == null) 0.dp else 16.dp)) {
+    Marked(own, theirs, outgoing, modifier, away = held != null, press = { holding.react(message, name, null, words) }) {
         // Lifted, it is drawn over the page; its place stays.
         Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth())
             .layout { m, given -> room[0] = given; val p = m.measure(given); layout(p.width, p.height) { p.place(0, 0) } }
@@ -110,18 +114,26 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
                     do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
                 }
             }) { CompositionLocalProvider(LocalLinkPlaces provides links) { content() } }
-        if (own != null || theirs != null) Box(Modifier.matchParentSize()) {
-            Row(Modifier.align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd).offset(x = if (outgoing) (-8).dp else 8.dp, y = 14.dp), horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                theirs?.let { ReactionMark(it, "Its reaction: $it") }
-                own?.let { ReactionMark(it, "Your reaction: $it") { holding.react(message, name, null, words) } }
-            }
-        }
     }
     held?.let { (at, size) ->
         HeldOver(at, size, room[0], outgoing, link == null && holding.model.keepsReplies(message.id), own, link,
             react = { e -> holding.react(current, name, e.takeIf { it != own }, words) },
             reply = { by -> holding.flight.lifted = message.id to by; holding.reply(current, words) },
             copy = { copyMessage(context, words, outgoing) }, gone = { held = null }, piece = content)
+    }
+}
+
+/** A piece with the reactions it has under its outer corner, and the room they take. [away]: it is lifted, and they went with it. */
+@Composable
+private fun Marked(own: String?, theirs: String?, outgoing: Boolean, modifier: Modifier, away: Boolean = false, press: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Box(modifier.padding(bottom = if (own == null && theirs == null) 0.dp else 16.dp)) {
+        content()
+        if (!away && (own != null || theirs != null)) Box(Modifier.matchParentSize()) {
+            Row(Modifier.align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd).offset(x = if (outgoing) (-8).dp else 8.dp, y = 14.dp), horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                theirs?.let { ReactionMark(it, "Its reaction: $it") }
+                own?.let { ReactionMark(it, "Your reaction: $it", press) }
+            }
+        }
     }
 }
 

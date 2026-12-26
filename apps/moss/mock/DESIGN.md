@@ -188,6 +188,7 @@ What the person attaches is always a square: a picture, or for any other file it
 | What | How |
 |---|---|
 | In the message box (Mac, iPad, iPhone) | over the words, inside the box: one row, 6 apart, 8 from the box's top and side, that scrolls when there are more than fit; the box grows by 64 and shrinks again when the last is taken out or sent |
+| While a card has the box (Mac) | one line over it on glass, 34 high, 8 over the box: "Quarterly report.pdf goes with your next message", or "3 files go with your next message". A file let go of on the card, or pasted, counts too. The card doesn't move, and once it is answered the squares lie in the box |
 | A square there | 56, corner 14 continuous (iPad and iPhone 15), the cards' rim; the cross (14) in a dark circle of 20, 4 from its upper right corner; a file's sign (26) stands a little down and to the left, beside the cross |
 | Pressed there | Mac: it opens as a tab in the top bar, and a message written there doesn't attach it twice. iPad and iPhone: the system's own preview, from the copy that was picked |
 | Sent (Mac) | over the words, at the right: squares of 120 in one row that wraps, 4 apart, with a message's corner; a file's sign is 40. No bubble when there are no words. Pressed, it opens as a tab |

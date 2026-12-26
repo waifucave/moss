@@ -80,6 +80,7 @@ import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
@@ -319,6 +320,8 @@ export interface SmallSession {
   tools: readonly string[];
   toolWords: Readonly<Record<string, ToolWords>>;
   coreTools: ReadonlySet<string>;
+  /** One of those as it is told of it. */
+  coreWords(tool: CoreToolDef): CoreToolDef;
   /** What stands in its message for a picture the person attached: the `n`th of it, the file at `path`. */
   picture(n: number, path: string): string;
   /** How full its context may get before the next turn starts it anew, in tokens. */
@@ -1130,7 +1133,8 @@ export class BotSessionDriver implements SessionDriver {
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
-      ...(ctx.level === undefined ? {} : { level: ctx.level }),
+      // Read at each call: a turn the bot began by itself is judged lower than its level (`bots/unasked.ts`).
+      get level() { return deps.mcp?.level?.(ctx) ?? ctx.level; },
       gate: (signal) => this.#gate(signal),
       here: (command, signal) => this.#hereFor(ctx, () => this.#origin, command, signal),
       origin: () => this.#origin,
@@ -1327,6 +1331,13 @@ export class BotSessionDriver implements SessionDriver {
       }
     }
     return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
+  }
+
+  /** The pause, for a computer use call that runs (`held-acts.ts`): it ends there, and is answered once the session may act again. */
+  #pauseEnds(): Pick<Parameters<typeof routedMcpServer>[0], "pause"> {
+    const gate = this.#ctx.pause;
+    if (gate === undefined) return {};
+    return { pause: { gate, lifted: async (signal) => (await this.#gate(signal ?? new AbortController().signal)) === undefined } };
   }
 
   /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
@@ -1702,11 +1713,15 @@ export class BotSessionDriver implements SessionDriver {
       run: async (c) => {
         const epoch = this.#d.epoch?.();
         const sessionLevel = mcp.level?.(ctx);
-        const { result } = await mcp.runner.run(c.server, c.tool, c.input, {
+        const call = (signal: AbortSignal | undefined) => mcp.runner.run(c.server, c.tool, c.input, {
           session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at, inlineImages: true,
-          ...(epoch === undefined ? {} : { epoch }), ...(c.signal === undefined ? {} : { signal: c.signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
-        return result;
+        const { pause } = this.#pauseEnds();
+        const plugin = this.#otherTools().find((t) => t.server === c.server && t.tool === c.tool)?.plugin;
+        if (pause === undefined || plugin === undefined || !actsOnScreen({ plugin })) return (await call(c.signal)).result;
+        const ended = await endedByPause(pause.gate, c.signal, call, () => pause.lifted(c.signal));
+        return "paused" in ended ? { content: [{ type: "text", text: ended.paused }], isError: true } : ended.result.result;
       },
     });
   }
@@ -1769,6 +1784,7 @@ export class BotSessionDriver implements SessionDriver {
       pluginServer: (server) => routedMcpServer({
         server, runner: this.#d.mcp!.runner, session: this.#ctx.sessionId, as: this.#ctx.caller,
         place: (tool) => this.#placeFor(server, tool),
+        ...this.#pauseEnds(),
       }),
       glossary: async (input) => {
         const g = glossaryTool({
@@ -2449,7 +2465,7 @@ export class BotSessionDriver implements SessionDriver {
     const mcpServers: Record<string, McpServerConfig> = {};
     const ownThread = this.#ownThread = this.#takesMessages();
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).map((t) => small?.coreWords(t) ?? t).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
     const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
@@ -2504,6 +2520,7 @@ export class BotSessionDriver implements SessionDriver {
         ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
       });
@@ -3559,6 +3576,8 @@ export class BotSessionDriver implements SessionDriver {
     const line = this.#deviceLine(input);
     const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
+    // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
+    if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
     const { images, ...rest } = input;
@@ -3569,6 +3588,7 @@ export class BotSessionDriver implements SessionDriver {
   #beside(input: TurnInput, text: string): string {
     if (this.#ownThread) {
       if (input.from === "reaction") return text;
+      if (input.from === "routine" && input.own !== undefined) return `${text}\n[${ONLY_SENT}]`;
       if (input.from !== "user") return `${INTO_YOUR_THREAD}\n${text}`;
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;

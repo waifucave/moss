@@ -103,6 +103,8 @@ type DeliveredBody =
    *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
    *  and every result written before the flag). `at`: when the run ended, on a notification. */
   | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
+      /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
+      own?: "begin" | "look";
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }

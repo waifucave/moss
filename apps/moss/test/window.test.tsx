@@ -919,6 +919,31 @@ describe("the composer and dropped things", () => {
     r.unmount();
   });
 
+  test("while a card stands in the box, a file dropped or pasted is said over it and goes with the next message", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const cards = [{ id: "card_a1", bot: "juniper", kind: "tool", place: "conversation" as const }] as MossView["cards"];
+    const r = await draw(view({ cards }), { bot: "juniper", hasMore: false, messages: [] });
+    const bridge = (window as unknown as { moss: MossBridge }).moss, came: string[][] = [], sent: unknown[][] = [];
+    bridge.dropAttachments = async (files) => { came.push(files.map((f) => f.name)); return files.map((f) => ({ id: f.name, name: f.name, kind: f.name.endsWith(".png") ? "image" as const : "file" as const })); };
+    bridge.send = async (...a: unknown[]) => { sent.push(a); return { ok: true }; };
+    const card = () => r.container.querySelector(".composer__box [data-card=card_a1]"), kept = () => r.container.querySelector(".composer__kept");
+    expect(card()).not.toBeNull();
+    expect([r.container.querySelector(".composer textarea"), kept()]).toEqual([null, null]);
+    await act(async () => { fireEvent.drop(r.container.querySelector("[data-composer]")!, { dataTransfer: { types: ["Files"], files: [new File(["x"], "report.pdf")] } }); });
+    expect([...kept()!.children].map((c) => c.textContent)).toEqual(["report.pdf", "goes with your next message"]);
+    expect(kept()!.getAttribute("role")).toBe("status");
+    await act(async () => { fireEvent.paste(document.body, { clipboardData: { files: [new File(["x"], "tide.png")], getData: () => "" } }); });
+    expect([...kept()!.children].map((c) => c.textContent)).toEqual(["2 files", "go with your next message"]);
+    // The card stands as it did; once it is answered, the files lie in the box as always.
+    expect(card()).not.toBeNull();
+    await act(async () => { for (const fn of viewTo) fn(view()); });
+    expect([card(), kept()]).toEqual([null, null]);
+    expect([...r.container.querySelectorAll(".composer .staged__item")].map((s) => s.getAttribute("title"))).toEqual(["tide.png", "report.pdf"]);
+    await act(async () => { fireEvent.click(r.container.querySelector("button.send")!); });
+    expect([came, sent]).toEqual([[["report.pdf"], ["tide.png"]], [["juniper", "", ["tide.png"], ["report.pdf"]]]]);
+    r.unmount();
+  });
+
   test("what main brings for a bot opens that bot and lies in its message box, unsent; what couldn't be brought is said", async () => {
     const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }, { id: "kite", name: "Kite", mood: "idle", unread: false }] }), { bot: "juniper", hasMore: false, messages: [] });
     sent = [];
@@ -1556,6 +1581,22 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
   test("a list before a component stays whole with its text; components side by side and words around nothing make no empty bubble", async () => {
     expect(await pieces(`Two ideas:\n\n- Soup\n- Rice\n\n${PICKS}`)).toEqual(["Two ideas: Soup Rice", "[choices]"]);
     expect(await pieces(`${PICKS}\n\n${LINKS}`)).toEqual(["[choices]", "[links]"]);
+  });
+
+  test("a blank line begins a bubble; a single line break stays one inside it, one Markdown makes itself isn't doubled, and code keeps its own", async () => {
+    const lines = async (text: string): Promise<string[]> => {
+      const r = await draw(IDLE(), reply(text));
+      const got = [...[...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!.querySelectorAll<HTMLElement>("[data-bubble=bot]")].map((b) => {
+        b.querySelectorAll("br").forEach((br) => br.replaceWith("|"));
+        return b.textContent!.trim();
+      });
+      r.unmount();
+      return got;
+    };
+    expect(await lines("Name: **Luna**\nPlace: Porto  \nDay: Friday\n\nShall I book it?")).toEqual(["Name: Luna|Place: Porto|Day: Friday", "Shall I book it?"]);
+    expect((await lines("- Soup\n  with **bread**\n  and salt\n- Rice"))[0]!.replace(/\n/g, " ")).toMatch(/^Soup\|with bread\|and salt\s+Rice$/);
+    expect((await lines("```\none\ntwo\n```"))[0]).toContain("one\ntwo");
+    expect(await lines("One line.")).toEqual(["One line."]);
   });
 
   // The table every surface keeps (the engine lets the same bubbles go one by one).

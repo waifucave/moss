@@ -1,5 +1,8 @@
 package com.waifucave.moss.phone.ui
 
+import kotlin.math.floor
+import kotlin.math.ceil
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.Icon
@@ -84,7 +87,7 @@ internal val LocalLinkPlaces = staticCompositionLocalOf<LinkPlaces?> { null }
 
 /** Words with links ([markdownText]): the known sites' signs drawn among them, and their links' places told to whoever holds the message. */
 @Composable
-internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
+internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, /** In a bubble: no wider than its longest line. */ hugs: Boolean = false) {
     val places = LocalLinkPlaces.current
     val linked = places != null && words.hasLinkAnnotations(0, words.length)
     val mine = remember(words) { LinkPlaces.Words(words) }
@@ -96,6 +99,18 @@ internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Mod
         mapOf("site-github" to InlineTextContent(room) { Icon(GITHUB, null, Modifier.fillMaxSize(), tint = c.link) },
             "site-youtube" to InlineTextContent(room) { Icon(YOUTUBE, null, Modifier.fillMaxSize(), tint = SITE_RED) })
     }
-    Text(words, if (linked) modifier.onGloballyPositioned { mine.place = it } else modifier, style = style, inlineContent = signs, onTextLayout = { mine.layout = it })
+    val own = if (hugs) modifier.hugsLines { mine.layout } else modifier
+    Text(words, if (linked) own.onGloballyPositioned { mine.place = it } else own, style = style, inlineContent = signs, onTextLayout = { mine.layout = it })
+}
+/** Words over several lines are laid out as wide as they may be: here they take the room of their longest line, so a bubble ends where its words do. */
+internal fun Modifier.hugsLines(laid: () -> TextLayoutResult?): Modifier = layout { words, room ->
+    val placed = words.measure(room)
+    val lines = laid()
+    if (lines == null || lines.lineCount < 2) layout(placed.width, placed.height) { placed.place(0, 0) }
+    else {
+        val left = floor((0 until lines.lineCount).minOf(lines::getLineLeft)).toInt().coerceAtLeast(0)
+        val right = ceil((0 until lines.lineCount).maxOf(lines::getLineRight)).toInt()
+        layout((right - left).coerceIn(room.minWidth, maxOf(room.minWidth, placed.width)), placed.height) { placed.place(-left, 0) }
+    }
 }
 private val SITE_RED = Color(0xFFFF0033)

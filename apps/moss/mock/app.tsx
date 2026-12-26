@@ -66,6 +66,8 @@ function connect(): Promise<void> {
               }
             : (...args: unknown[]) => call(name, args);
         }
+        // A dropped file stays here (the app's preload says where it lies): the server hears its name.
+        bridge.dropAttachments = (files: readonly File[]) => call("dropAttachments", [files.map((f) => ({ name: f.name }))]);
         bridge.onShow = (fn: (what: ShowWhat) => void) => { shows.add(fn); return () => shows.delete(fn); };
         window.moss = bridge as unknown as MossBridge;
         ready();

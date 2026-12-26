@@ -1,0 +1,194 @@
+name: the Rust libraries in main's cache
+
+# GitHub keeps a cache per branch: a branch reads its own and main's, never another's (lane-int/moss's neither). Nothing wrote a Rust entry on main, so
+# every lane compiled the finished libraries of native/ anew in every job: 84 % of the looks missed on 24 to 26 December 2026, which cost about 34 hours of
+# Macs in two days. This builds them once per system on main, for every branch to read. In no gate, and a release never reads it (release.yml has no cache).
+#
+# What is kept is what cargo made of other people's crates. Our own crates are never in it (the action takes them out) and are compiled in every job.
+#
+# A job finds an entry only with the same name (`shared-key`), the same folders in the same order (`workspaces`), and the same toolchains, CARGO_* and RUST_*
+# variables: they are all part of the key. The flags and the profile are NOT, so what is compiled differently has a name of its own here:
+#   on-main-link      moss-link as the tests build it.
+#   on-main-shipped   what the packages, the installers and the packaged computers unit build: with the flags of `linkBuildEnv` (scripts/build-packages.ts).
+#                     Changed flags need a new name, here and where it is read: with the old one a job would find the entry and compile everything again.
+#   on-main-phone-*   the phone core: its tests (debug), Android's three ABIs, the iPhone's slices with the Mac's (one entry per Mac image, whose SDKs differ).
+# The key also counts the Rust the machine's image brings along, though nothing is built with it: a new image finds nothing until this ran on it. Hence the
+# schedule, which also brings back what was pushed out (the repository's 10 GB are shared). An entry that is there costs a look, not a build.
+on:
+  push:
+    branches: ["main"]
+    paths: ["native/**/Cargo.toml", "native/**/Cargo.lock", "native/**/.cargo/**", "native/**/rust-toolchain*", ".github/workflows/rust-on-main.yml"]
+  schedule:
+    - cron: "37 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-on-main
+  cancel-in-progress: false
+
+# As in ci.yml, phone-core.yml, ios-engine.yml and android-engine.yml: both are part of the key.
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  libraries:
+    name: Rust libraries · ${{ matrix.keeps }} · ${{ matrix.runner }}
+    # Written by main alone: on any other branch this would only fill that branch's own room.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { keeps: link, runner: ubuntu-24.04, folders: "native/link -> target" }
+          - { keeps: link, runner: ubuntu-24.04-arm, folders: "native/link -> target" }
+          - { keeps: link, runner: macos-latest, folders: "native/link -> target" }
+          - { keeps: link, runner: windows-latest, folders: "native/link -> target" }
+          - keeps: shipped
+            runner: ubuntu-24.04
+            crates: link mount screen/linux
+            folders: |
+              native/link -> target
+              native/mount -> target
+              native/screen/linux -> target
+          # (The screen helper ships on x64 only; its folder is named all the same, as in ci.yml's `packages`.)
+          - keeps: shipped
+            runner: ubuntu-24.04-arm
+            crates: link mount
+            folders: |
+              native/link -> target
+              native/mount -> target
+              native/screen/linux -> target
+          - { keeps: shipped, runner: macos-latest, crates: link, folders: "native/link -> target" }
+          - keeps: shipped
+            runner: windows-latest
+            crates: link conpty win-launch screen/windows mount
+            folders: |
+              native/link -> target
+              native/conpty -> target
+              native/win-launch -> target
+              native/screen/windows -> target
+              native/mount -> target
+          - { keeps: phone-tests, runner: ubuntu-24.04, folders: "native/phone-core -> target" }
+          - { keeps: phone-android, runner: ubuntu-24.04, folders: "native/phone-core -> target", targets: "x86_64-linux-android,aarch64-linux-android,armv7-linux-androideabi" }
+          - { keeps: phone-ios-macos-15, runner: macos-15, folders: "native/phone-core -> target", targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+          - { keeps: phone-ios-xcode-27, runner: xcode-27, folders: "native/phone-core -> target", targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.targets }}
+
+      # As ios-engine.yml's slices choose it: the SDK's path is in what is built for the iPhone.
+      - name: The image's default Xcode
+        if: matrix.runner == 'xcode-27'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+
+      # Only looked for, never unpacked: an entry is always made from nothing, so nothing old is carried on into a new one.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: kept
+        with:
+          shared-key: on-main-${{ matrix.keeps }}
+          workspaces: ${{ matrix.folders }}
+          lookup-only: true
+
+      - name: moss-link, as the tests build it
+        if: matrix.keeps == 'link' && steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.keeps == 'shipped' && steps.kept.outputs.cache-hit != 'true'
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      # The flags as `linkBuildEnv` makes them, written out: its file needs the installed packages, and those a right this workflow doesn't have.
+      # Bun starts cargo, as in the jobs that read the entry (a Windows bash would rewrite the paths in the flags).
+      - name: What is shipped, with its flags
+        if: matrix.keeps == 'shipped' && steps.kept.outputs.cache-hit != 'true'
+        env:
+          CRATES: ${{ matrix.crates }}
+        run: |
+          bun -e '
+            const { HOME, USERPROFILE, CARGO_HOME, CRATES } = process.env;
+            const flags = [
+              `--remap-path-prefix=${HOME ?? USERPROFILE}=/home`, `--remap-path-prefix=${CARGO_HOME}=/cargo`, `--remap-path-prefix=${process.cwd()}=/moss`,
+              ...(process.platform === "win32" ? ["-Ctarget-feature=+crt-static"] : []),
+            ];
+            console.log(flags.join("\n"));
+            for (const crate of CRATES.split(" ")) {
+              const bin = crate.startsWith("screen/") ? ["--bin", "moss-screen"] : [];
+              const { exitCode } = Bun.spawnSync(["cargo", "build", "--release", "--locked", "--manifest-path", `native/${crate}/Cargo.toml`, ...bin],
+                { env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") }, stdio: ["ignore", "inherit", "inherit"] });
+              if (exitCode !== 0) process.exit(exitCode ?? 1);
+            }'
+
+      - name: The phone core's tests, compiled and not run
+        if: matrix.keeps == 'phone-tests' && steps.kept.outputs.cache-hit != 'true'
+        run: cargo test --no-run --locked --features test-hooks --manifest-path native/phone-core/Cargo.toml
+
+      - name: The phone core for Android, and its binding's generator
+        if: matrix.keeps == 'phone-android' && steps.kept.outputs.cache-hit != 'true'
+        working-directory: native/phone-core
+        run: |
+          cargo install cargo-ndk --version 3.5.4 --locked
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked --lib
+          cargo build --release --locked --lib
+          cargo build --release --locked --features bindgen --bin uniffi-bindgen
+
+      - name: The phone core for the iPhone, its simulator and the Mac, and its binding's generator
+        if: startsWith(matrix.keeps, 'phone-ios') && steps.kept.outputs.cache-hit != 'true'
+        working-directory: native/phone-core
+        run: |
+          for t in aarch64-apple-ios aarch64-apple-ios-sim; do cargo build --release --locked --lib --target $t; done
+          cargo build --release --locked --lib
+          cargo build --release --locked --features bindgen --bin uniffi-bindgen
+
+  # How large the entries are, how old, and when they were last read: one that is written again and again was pushed out in between. One that is gone
+  # already is a warning, not a red run: nothing is broken, the jobs that look for it only compile more.
+  entries:
+    name: what main's cache holds
+    needs: libraries
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Size, age and last use of each entry, and the room that is left
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: >-
+            link-Linux-x64 link-Linux-arm64 link-Darwin-arm64 link-Windows_NT-x64
+            shipped-Linux-x64 shipped-Linux-arm64 shipped-Darwin-arm64 shipped-Windows_NT-x64
+            phone-tests-Linux-x64 phone-android-Linux-x64 phone-ios-macos-15-Darwin-arm64 phone-ios-xcode-27-Darwin-arm64
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          began="$(gh api "$api/runs/$GITHUB_RUN_ID" --jq .run_started_at)"
+          gh api --paginate "$api/caches?ref=refs/heads/main&key=v0-rust-on-main-&per_page=100" --jq '.actions_caches[]' | jq -s '.' > entries.json
+          used="$(gh api "$api/cache/usage" --jq .active_caches_size_in_bytes)"
+          {
+            echo "| Entry | MB | Written | Hours ago | Last read, hours ago | |"
+            echo "|---|---|---|---|---|---|"
+            jq -r --arg began "$began" '
+              def t: sub("\\.[0-9]+Z?$"; "Z") | fromdate; def ago: ((now - t) / 360 | round / 10);
+              sort_by(.key)[] | "| \(.key | ltrimstr("v0-rust-on-main-")) | \(.size_in_bytes / 1e6 | round) | \(.created_at[0:16]) | \(.created_at | ago) | \(.last_accessed_at | ago) | \(if (.created_at | t) >= ($began | t) then "written by this run" else "" end) |"' entries.json
+            for e in $EXPECTED; do
+              jq -e --arg p "v0-rust-on-main-$e-" 'any(.[]; .key | startswith($p))' entries.json > /dev/null || { echo "| $e | gone | | | | pushed out already |"; echo "$e" >> gone.txt; }
+            done
+            echo
+            echo "Together $(jq '[.[].size_in_bytes] | add // 0 | . / 1e8 | round / 10' entries.json) GB, in a repository that holds $(jq -n "$used / 1e8 | round / 10") GB of its 10."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -s gone.txt ]; then echo "::warning::pushed out of main's cache already: $(paste -sd ' ' gone.txt)"; fi

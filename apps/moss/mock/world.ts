@@ -298,7 +298,11 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       const id = crypto.randomUUID(), preview = await small(picture);
       attached.set(id, { path: `/sample/${name}`, preview });
       return { id, name, kind, preview: `data:image/jpeg;base64,${preview}` };
-    })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
+    })), dropAttachments: async (dropped) => dropped.map((f) => {
+      const id = crypto.randomUUID();
+      attached.set(id, { path: `/sample/${f.name}` });
+      return { id, name: f.name, kind: "file" as const };
+    }), releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.rows.length > 0 ? own : { away: [], rows: (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => ({ id: `${bot}-${i}`, name, schedule, scheduleSpec, paused: false, state: "active" as const })) }; }, routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),

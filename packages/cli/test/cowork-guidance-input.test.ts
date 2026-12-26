@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Readable } from "node:stream";
 import { COWORK_INSTRUCTION_MAX_BYTES, type CoworkMethod, type CoworkParams, type CoworkResult } from "@waifucave/moss-protocol";
 import { parseCoworkArgs, resolveCoworkArgs, runCoworkRoute, type CoworkCliRoute } from "../src/cowork-cli";
+import { runToEnd, startHook, type Said } from "./helpers/engine";
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
 const metadata = ["instructions", "update", "workspace", "--instruction-revision", "2", "--digest", "a".repeat(64), "--request-id", "stable-request"];
@@ -194,7 +195,7 @@ test("bounded stdin captures reused chunk buffers instead of retaining producer-
   expect(await resolveCoworkArgs("workspace", [...metadata, "--stdin"], { stdin: input })).toEqual(expected("firstZZZZZ"));
 });
 
-test("production resolver consumes actual subprocess stdin before any client or test host exists", () => {
+describe("the production resolver in a process of its own", () => {
   const content = Buffer.from("private pipe guidance\n猫\n");
   const source = `import { resolveCoworkArgs } from ${JSON.stringify(join(import.meta.dir, "../src/cowork-cli.ts"))};
     try {
@@ -203,11 +204,15 @@ test("production resolver consumes actual subprocess stdin before any client or 
         digest: result.params.expectedDigest, requestId: result.params.requestId,
         bytes: Buffer.byteLength(result.params.content, 'utf8') }));
     } catch (error) { console.error(error.message); process.exitCode = 1; }`;
-  const run = (stdin: Uint8Array) => Bun.spawnSync({ cmd: [process.execPath, "--no-env-file", "--eval", source], stdin,
-    stdout: "pipe", stderr: "pipe", env: { ...process.env, MOSS_LOGIN_SHELL_PATH: "off" } });
-  const valid = run(content); expect(valid.exitCode).toBe(0); expect(valid.stderr.byteLength).toBe(0);
-  expect(JSON.parse(valid.stdout.toString())).toEqual({ method: "workspace.instructions.update", revision: 2, digest: "a".repeat(64), requestId: "stable-request", bytes: content.length });
-  expect(valid.stdout.toString()).not.toContain("private pipe guidance");
-  const invalid = run(Buffer.from([255])); expect(invalid.exitCode).toBe(1); expect(invalid.stdout.byteLength).toBe(0);
-  expect(invalid.stderr.toString().trim()).toBe("Shared guidance input is not valid UTF-8");
+  const run = (stdin: Uint8Array) => runToEnd([process.execPath, "--no-env-file", "--eval", source], { stdin, env: { ...process.env, MOSS_LOGIN_SHELL_PATH: "off" } });
+  let valid: Said, invalid: Said;
+  beforeAll(async () => { [valid, invalid] = await Promise.all([run(content), run(Buffer.from([255]))]); }, startHook());
+
+  test("consumes actual subprocess stdin before any client or test host exists", () => {
+    expect(valid.code).toBe(0); expect(valid.stderr).toBe("");
+    expect(JSON.parse(valid.stdout)).toEqual({ method: "workspace.instructions.update", revision: 2, digest: "a".repeat(64), requestId: "stable-request", bytes: content.length });
+    expect(valid.stdout).not.toContain("private pipe guidance");
+    expect(invalid.code).toBe(1); expect(invalid.stdout).toBe("");
+    expect(invalid.stderr.trim()).toBe("Shared guidance input is not valid UTF-8");
+  });
 });

@@ -39,7 +39,7 @@ function world(o: { home?: string; standing?: string[]; about?: (id: string) => 
   const access = new AppAccess({
     store: fileAccessStore(dir), icons: fileIconStore(dir), broker: () => broker, computer: () => "Studio", now: () => now++, agentWaitMs: o.wait ?? 30,
     standing: () => o.standing ?? ["foreground", "browser-extension"], ...(o.about !== undefined ? { about: o.about } : {}), tell: (s, t) => told.push([s, t]), changed: () => { changed++; },
-    acted: (q, who) => work.push(`${who.session} ${q.action} ${q.name}`), ended: (s) => { work.push(`${s} ended`); },
+    acted: (q, who) => work.push(`${who.session} ${q.action} ${q.name}`), ended: (s) => { work.push(`${s} ended`); }, screenBack: () => { work.push("screen taken back"); },
   });
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
@@ -61,6 +61,21 @@ describe("who is at work", () => {
     expect(await w.access.ask(question(), bot())).toBe("decline");
     w.access.sessionEnded("s_alpha");
     expect(w.work).toEqual(["s_alpha click TextEdit", "s_alpha ended", "s_alpha ended"]);
+  });
+});
+
+describe("the person's screen, mouse and keyboard", () => {
+  test("set to Ask or refused after they were allowed: said to be taken back; an app's own answer says nothing of them", async () => {
+    const w = world();
+    expect(await w.access.ask(mouse(), bot())).toBe("cancel");
+    await w.answer(w.cards[0]!, "always");
+    w.work.length = 0;
+    w.access.set("foreground", "ask");
+    w.access.set("foreground", "refuse");
+    expect(w.work).toEqual(["screen taken back", "screen taken back"]);
+    expect(await w.access.ask(question(), bot())).toBe("cancel");
+    await w.answer(w.cards[1]!, "refuse");
+    expect(w.work).toHaveLength(2);
   });
 });
 

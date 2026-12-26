@@ -97,6 +97,22 @@ describe("one call changes what it gives and leaves the rest", () => {
     await w.b.shutdown();
   });
 
+  test("a bot stops starting things by itself when the person tells it to, and says how to put it back", async () => {
+    const w = await world();
+    await w.asked("juniper");
+    const r = await w.run("juniper", { bot: "juniper", ownWork: false });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Starts things by itself");
+    expect(w.asks()).toBe(0);
+    expect(w.record("juniper").ownWork).toBe(false);
+    expect(await w.run("juniper", w.undoOf(r))).toMatchObject({ isError: false });
+    expect(w.record("juniper").ownWork).toBe(true);
+    // Of itself alone, and nothing beside it.
+    for (const call of [{ bot: "luna", ownWork: false }, { bot: "juniper", ownWork: false, name: "Fern" }]) expect(await w.run("juniper", call)).toMatchObject({ isError: true, text: expect.stringContaining("Nothing was changed") });
+    expect(w.record("luna").ownWork).toBeUndefined();
+    await w.b.shutdown();
+  });
+
   test("a model that isn't set up, a setting that isn't there and a value it doesn't take change nothing of the call", async () => {
     const w = await world();
     await w.asked("alpha");

@@ -38,6 +38,19 @@ enum BasicReplySamples {
                 "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
                 "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
                 "Want me to turn it into a shopping list?"])
+        // A report of four short paragraphs, one with line breaks and one with a list; another message right after it; a reply to the report, a
+        // reaction on its second bubble. The desktop's and Android's own pictures show the same.
+        case "basic-words-report":
+            let report = "Your site runs at the new place now. Two things didn't come along.\n\nThey are still at the old host:\nthe guestbook\nthe mailing list\n\nTo bring them over I need:\n\n- your password there\n- a yes to 12 euros a month\n\nCan you sign in there today?"
+            var all = [ChatMessage(id: "report-1", role: .user, text: "How is the move of the club's website going?", at: SampleData.ago(400)),
+                       ChatMessage(id: "report-2", role: .bot, text: report, at: SampleData.ago(320)),
+                       ChatMessage(id: "report-3", role: .bot, text: "The old site stays up until Friday, so nobody notices anything.", at: SampleData.ago(300)),
+                       ChatMessage(id: "report-4", role: .user, text: "Yes, tonight after eight.", at: SampleData.ago(200)),
+                       ChatMessage(id: "report-5", role: .bot, text: "Good. I'll remind you at eight.", at: SampleData.ago(100))]
+            all[1].reactions = ["1": "👍"]
+            all[3].answers(ReplyLink(id: "report-2", thread: "report-2", said: .init(mine: false, text: report)))
+            all[4].answers(ReplyLink(id: "report-4", thread: "report-2", said: .init(mine: true, text: all[3].text)))
+            return all
         case "basic-words-list":
             return said("What do I need for it?", [
                 "Not much, and you may have most of it at home.",
