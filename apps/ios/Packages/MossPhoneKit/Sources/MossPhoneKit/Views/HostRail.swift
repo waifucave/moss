@@ -234,7 +234,7 @@ struct HostRail: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(row.bot.name)
-        .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : "") + (model.isPinned(row.id) ? ", pinned" : ""))
+        .accessibilityValue((waiting ? phoneText("Needs you") : row.statusLine ?? phoneText(state.rawValue)) + (row.unread ? phoneText(", unread") : "") + (model.isPinned(row.id) ? phoneText(", pinned") : ""))
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         // The row itself says its choices to VoiceOver (below).
@@ -248,8 +248,8 @@ struct HostRail: View {
 
     private func choices(_ row: BotRow) -> [MenuDoor.Item] {
         let pinned = model.isPinned(row.id)
-        return [.init(id: "rail-settings-" + row.id, title: "Bot settings", icon: .gear) { onBotSettings(row.bot) },
-                .init(id: "rail-pin-" + row.id, title: pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) { model.togglePin(row.id) }]
+        return [.init(id: "rail-settings-" + row.id, title: phoneText("Bot settings"), icon: .gear) { onBotSettings(row.bot) },
+                .init(id: "rail-pin-" + row.id, title: pinned ? phoneText("Unpin") : phoneText("Pin"), icon: pinned ? .unpin : .pin) { model.togglePin(row.id) }]
     }
 
     // MARK: A bot in the hand
@@ -405,10 +405,10 @@ struct HostRail: View {
                                 VStack(spacing: 4) {
                                     Button(action: onSearch) { MossGlyph(.search, size: 22) }
                                         .buttonStyle(.plain)
-                                        .railButton("Search bots and messages", id: "bot-search")
+                                        .railButton(phoneText("Search bots and messages"), id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
                                         .buttonStyle(.plain)
-                                        .railButton("Settings", id: "rail-settings")
+                                        .railButton(phoneText("Settings"), id: "rail-settings")
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 36)
@@ -428,7 +428,7 @@ struct HostRail: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .principal) {
-                                Button("New bot", moss: .plus, action: onNew)
+                                Button(phoneText("New bot"), moss: .plus, action: onNew)
                                     .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("new")
                                     // Level with the round buttons of the page beside it, which start a little lower than the
@@ -466,8 +466,8 @@ struct HostStrip: View {
                 ForEach(hosts) { host in
                     Button { onSwitch(host) } label: { HostMark(host: host, size: 36) }
                         .buttonStyle(.plain)
-                        .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
-                        .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
+                        .railButton(host.isActive ? phoneText("{0}, in use", host.name) : phoneText("Switch to {0}", host.name), id: "rail-host-\(host.id)", selected: host.isActive)
+                        .accessibilityValue(host.reachable == false ? phoneText("Can't be reached") : "")
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 4)
@@ -502,7 +502,7 @@ struct FirstScreenBar: ViewModifier {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: onBell) { MossGlyph(.bell, size: 22) }
                             .badge(waiting)
-                            .accessibilityLabel(waiting == 1 ? "1 thing needs you" : "\(waiting) things need you")
+                            .accessibilityLabel(waiting == 1 ? "1 thing needs you" : phoneText("{0} things need you", waiting))
                             .accessibilityIdentifier("bell")
                     }
                 }

@@ -58,8 +58,8 @@ struct ThinkingRow: View {
             .buttonStyle(.plain)
             .disabled(!canOpen)
             .accessibilityLabel(label)
-            .accessibilityValue(canOpen ? (open ? "Open" : "Closed") : "")
-            .accessibilityHint(canOpen ? (open ? "Hides the reasoning" : "Shows the reasoning") : "")
+            .accessibilityValue(canOpen ? (open ? phoneText("Open") : phoneText("Closed")) : "")
+            .accessibilityHint(canOpen ? (open ? phoneText("Hides the reasoning") : phoneText("Shows the reasoning")) : "")
             .accessibilityAddTraits(running ? .updatesFrequently : [])
             .accessibilityIdentifier("thinking-\(block.blockId)")
 

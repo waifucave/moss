@@ -21,7 +21,7 @@ public struct ScreenDisplaysScreen: View {
         CardList {
             switch model.state {
             case .loading:
-                DaybreakConnecting(loading: "Opening displays", compact: true, retry: { await model.load() })
+                DaybreakConnecting(loading: phoneText("Opening displays"), compact: true, retry: { await model.load() })
             case .loaded(let displays):
                 Section {
                     ForEach(displays) { d in
@@ -31,7 +31,7 @@ public struct ScreenDisplaysScreen: View {
                         .accessibilityIdentifier("screen-display-\(d.id)")
                     }
                 } footer: {
-                    Text("You see the screen live and can control it with touches and the keyboard. Anyone at \(computerName) sees what you do.")
+                    Text(phoneText("You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do.", computerName))
                         .foregroundStyle(Theme.subtle).cardNote()
                 }
             case .empty(let words), .failed(let words):
@@ -148,7 +148,7 @@ public struct ScreenWatchScreen: View {
     /// The buttons on its side, one under the other; while he types only what the little height needs.
     private var column: some View {
         VStack(spacing: 8) {
-            control(.close, "Done", "screen-done") { dismiss() }
+            control(.close, phoneText("Done"), "screen-done") { dismiss() }
             if model.canControl {
                 keyboardButton
                 if !typing { buttons }
@@ -196,8 +196,8 @@ public struct ScreenWatchScreen: View {
     }
 
     private var help: String {
-        model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom."
-            : "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag."
+        model.directTouch ? phoneText("Touch where you want to click. Drag with two fingers to scroll, pinch to zoom.")
+            : phoneText("Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag.")
     }
 
     // MARK: The picture
@@ -251,7 +251,7 @@ public struct ScreenWatchScreen: View {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white).padding(24)
             }
         case .starting where model.framesShown == 0:
-            DaybreakConnecting(loading: "Opening the screen", compact: true, retry: { model.retry() }).environment(\.colorScheme, .dark)
+            DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { model.retry() }).environment(\.colorScheme, .dark)
         default:
             picture
         }
@@ -262,7 +262,7 @@ public struct ScreenWatchScreen: View {
             TabVideoRepresentable(view: model.video)
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel("Live view of \(computerName)'s screen")
+                .accessibilityLabel(phoneText("Live view of {0}'s screen", computerName))
         } else {
             Color.clear
         }
@@ -297,7 +297,7 @@ public struct ScreenWatchScreen: View {
     // MARK: The controls
 
     private var keyboardButton: some View {
-        control(typing ? .hideKeyboard : .keyboard, typing ? "Hide keyboard" : "Keyboard", "screen-keyboard") { typing.toggle() }
+        control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { typing.toggle() }
     }
 
     @ViewBuilder private var buttons: some View {
@@ -306,10 +306,10 @@ public struct ScreenWatchScreen: View {
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Clipboard").accessibilityIdentifier("screen-clipboard")
         }
         if model.canHear {
-            control(model.hears ? .volume : .mute, "Sound", "screen-sound") { model.setSound(!model.hears) }
-                .accessibilityValue(model.hears ? "On" : "Off")
+            control(model.hears ? .volume : .mute, phoneText("Sound"), "screen-sound") { model.setSound(!model.hears) }
+                .accessibilityValue(model.hears ? phoneText("On") : phoneText("Off"))
         }
-        control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
+        control(.rotateDevice, phoneText("Turn the picture"), "screen-turn") { PhoneOrientation.turn() }
         ScreenMoreMenu(model: model, displays: displays, show: show) { face(.more) }
             .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("More").accessibilityIdentifier("screen-more")
     }

@@ -157,11 +157,11 @@ struct AccessCard: View {
                 if open { cardOpened() }
                 moved = true
             } label: {
-                HStack(spacing: 4) { Text(rest.isEmpty ? "Details" : "More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
+                HStack(spacing: 4) { Text(rest.isEmpty ? phoneText("Details") : phoneText("More options")); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
                     .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(more ? "Shown" : "Hidden")
+            .accessibilityValue(more ? phoneText("Shown") : phoneText("Hidden"))
         }
     }
 
@@ -183,7 +183,7 @@ struct AccessCard: View {
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(note.text, moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
-                    Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
+                    Button { onSettle() } label: { Text(note == .failed ? phoneText("Try again") : phoneText("Dismiss")).frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
                 }
             } else {
                 CardAway(card: card)
@@ -230,15 +230,15 @@ struct AccessCard: View {
 
     @ViewBuilder private func entry(_ unlock: UnlockEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Password for \(Sealed.visible(unlock.computer))").font(.footnote).foregroundStyle(Theme.subtle)
-            PrivateEntryField(input: input, label: "Password for \(unlock.computer)")
+            Text(phoneText("Password for {0}", Sealed.visible(unlock.computer))).font(.footnote).foregroundStyle(Theme.subtle)
+            PrivateEntryField(input: input, label: phoneText("Password for {0}", unlock.computer))
                 .privacySensitive()
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Toggle(isOn: $keep) { Text("Keep it on \(Sealed.visible(unlock.computer)) for next time").font(.subheadline) }
+            Toggle(isOn: $keep) { Text(phoneText("Keep it on {0} for next time", Sealed.visible(unlock.computer))).font(.subheadline) }
                 .tint(Theme.switchTint)
                 .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
-            if let why = empty ? "Enter \(unlock.computer)'s password first." : unlock.said {
+            if let why = empty ? phoneText("Enter {0}'s password first.", unlock.computer) : unlock.said {
                 Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
             }
         }
@@ -258,12 +258,12 @@ struct AccessCard: View {
     private func answer(_ option: CardOption, wide: Bool = false) -> some View {
         let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
         return Button { press(option) } label: {
-            Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
+            Text(Sealed.visible(option.phoneLabel)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
                 .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
         }
         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
         .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
         .disabled(rests)
-        .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
+        .accessibilityHint(quiet ? phoneText("Refuses this request") : phoneText("Approves this request"))
     }
 }

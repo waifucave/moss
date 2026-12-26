@@ -44,17 +44,17 @@ struct DictationButton: View {
             .frame(width: slot, height: slot).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(state == .off ? "Dictate" : "Stop dictation")
-        .accessibilityValue(state == .listening ? "Listening" : state == .getting ? Self.getting : "")
+        .accessibilityLabel(state == .off ? phoneText("Dictate") : phoneText("Stop dictation"))
+        .accessibilityValue(state == .listening ? phoneText("Listening") : state == .getting ? Self.getting : "")
         .accessibilityIdentifier("composer-microphone")
     }
 
-    static let getting = "Getting your language ready"
+    static var getting: String { phoneText("Getting your language ready") }
     /// The box's own hint while it is empty and the microphone is on.
     static func hint(_ dictation: Dictation?, else hint: String) -> String {
         switch dictation?.state {
         case .getting: return getting
-        case .listening: return "Listening"
+        case .listening: return phoneText("Listening")
         default: return hint
         }
     }

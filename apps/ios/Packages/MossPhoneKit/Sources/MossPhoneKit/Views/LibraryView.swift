@@ -61,7 +61,7 @@ struct LibraryView: View {
                     card(rows)
                 }
                 if !model.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots send you shows up here.").padding(.top, 40) }
+                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? phoneText("Your environment can’t be reached right now.") : narrowed ? phoneText("Nothing found.") : phoneText("What your bots send you shows up here.")).padding(.top, 40) }
                 // What it is narrowed to may lie further back: the list is read on until something is there, and as its end comes into view.
                 if model.hasMore { ProgressView().frame(maxWidth: .infinity).padding(.top, 20).id(model.items.count).onScrollVisibilityChange(threshold: 0.01) { if $0 { Task { await model.more() } } } }
                 if let foot = model.foot, !model.items.isEmpty, !narrowed, !model.hasMore {
@@ -82,10 +82,10 @@ struct LibraryView: View {
         .quickLookPreview($shown)
         .modifier(AsksBeforeLarge(kept: model.kept))
         .alert("Couldn’t open it", isPresented: $lost) { Button("OK") {} } message: { Text("It may have been moved, or your environment can’t be reached.") }
-        .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
+        .alert(model.deleting.map { phoneText("Delete {0}?", $0.name) } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
             Button("Keep it", role: .cancel) {}
-        } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
+        } message: { item in Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?? item.on)) }
         .task { names = ((try? await client.bots()) ?? []).map(\.name) }
         .task(id: words) {
             if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
@@ -114,7 +114,7 @@ struct LibraryView: View {
                 Menu {
                     Picker("Kind", selection: $kind) {
                         Text("All kinds").tag(Kind?.none)
-                        ForEach(kinds) { Text($0.rawValue).tag(Kind?.some($0)) }
+                        ForEach(kinds) { Text(phoneText($0.rawValue)).tag(Kind?.some($0)) }
                     }.pickerStyle(.inline)
                     Picker("Bot", selection: $from) {
                         Text("All bots").tag(String?.none)
@@ -132,7 +132,7 @@ struct LibraryView: View {
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
         HStack(spacing: 8) {
-            if let kind { chip(kind.rawValue) { self.kind = nil } }
+            if let kind { chip(phoneText(kind.rawValue)) { self.kind = nil } }
             if let from { chip(from) { self.from = nil } }
         }
     }
@@ -141,7 +141,7 @@ struct LibraryView: View {
             HStack(spacing: 6) { Text(name).font(.subheadline); MossGlyph(.close, size: 14).foregroundStyle(Theme.subtle) }
                 .padding(.leading, 14).padding(.trailing, 10).frame(height: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
         }
-        .buttonStyle(.plain).accessibilityLabel("\(name), remove")
+        .buttonStyle(.plain).accessibilityLabel(phoneText("{0}, remove", name))
     }
 
     // MARK: The files
@@ -173,13 +173,13 @@ struct LibraryView: View {
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
                 Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
-                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                Text(verbatim: away ? phoneText("{0} is off", item.on) : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
         }
         .buttonStyle(.plain).hoverEffect(.lift).contextMenu { more(item) }
-        .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
+        .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
     }
 
     private func card(_ rows: [LibraryItem]) -> some View {
@@ -202,13 +202,13 @@ struct LibraryView: View {
                     .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 60).contentShape(.rect).hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain).contextMenu { more(item) }
-                .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
+                .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
                 if item.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 66) }
             }
         }
         .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
     }
-    private func whose(_ item: LibraryItem) -> String { item.attached ? "Sent by you" : item.own ? "Yours" : item.of ?? item.on }
+    private func whose(_ item: LibraryItem) -> String { item.attached ? phoneText("Sent by you") : item.own ? phoneText("Yours") : item.of ?? item.on }
     /// "Juniper · PDF · 310 KB · 22 Nov"; what stands in its way in its place: how far it has come, where it lies, why it isn't here.
     private func line(_ item: LibraryItem) -> String {
         let key = LibraryModel.key(item)

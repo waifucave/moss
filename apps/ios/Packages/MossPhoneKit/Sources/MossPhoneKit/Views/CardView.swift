@@ -9,7 +9,7 @@ struct CardAway: View {
     let card: Card
     var body: some View {
         if let away = card.away {
-            Label("\(away) can’t be reached now. You can answer once it is back.", moss: .timeout)
+            Label(phoneText("{0} can’t be reached now. You can answer once it is back.", away), moss: .timeout)
                 .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-away")
         }
     }
@@ -19,7 +19,7 @@ struct CardAway: View {
 struct AnswerThere: View {
     let environment: String
     var body: some View {
-        Label("Answer this on \(environment).", moss: .hand)
+        Label(phoneText("Answer this on {0}.", environment), moss: .hand)
             .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 6).accessibilityIdentifier("answer-there")
     }
@@ -43,7 +43,7 @@ struct CardSession: View {
             Task { failed = !(await open(session)); opening = false }
         } label: {
             HStack(spacing: 6) {
-                Text(failed ? "Couldn’t open it." : "Open its session").font(.subheadline)
+                Text(failed ? phoneText("Couldn’t open it.") : phoneText("Open its session")).font(.subheadline)
                 MossGlyph(.open, size: 14)
             }
             .foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle().inset(by: -7))
@@ -178,16 +178,16 @@ public struct CardView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(note.text, moss: note == .failed ? .alert : .timeout)
                         .font(.footnote).foregroundStyle(Theme.subtle)
-                    Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }
+                    Button { onSettle() } label: { Text(note == .failed ? phoneText("Try again") : phoneText("Dismiss")).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).tint(.primary)
                 }
             } else {
                 CardAway(card: card)
                 if let broken = card.broken {
                     // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
-                    Label("This card can’t be approved. \(broken)", moss: .alert)
+                    Label(phoneText("This card can’t be approved. {0}", broken), moss: .alert)
                         .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-                } else if let why = (sayWhy ? waitReason : nil) ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
+                } else if let why = (sayWhy ? waitReason : nil) ?? (unopened > 0 ? (unopened == 1 ? phoneText("Open the part cut short above first.") : phoneText("Open the {0} parts cut short above first.", unopened)) : nil) {
                     // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
                     Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
@@ -211,7 +211,7 @@ public struct CardView: View {
                     .contentShape(Rectangle().inset(by: -7))
             }
             .buttonStyle(.plain).hoverEffect(.highlight)
-            .accessibilityValue(detailsShown ? "Open" : "Closed").accessibilityIdentifier("details")
+            .accessibilityValue(detailsShown ? phoneText("Open") : phoneText("Closed")).accessibilityIdentifier("details")
             if detailsShown {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(rest, id: \.self) { name in
@@ -252,15 +252,15 @@ public struct CardView: View {
                     let rests = busy || card.away != nil || !ready(option) || (!quiet && unopened > 0)
                     VStack(alignment: .leading, spacing: 4) {
                         Button { onAnswer(option) } label: {
-                            Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
+                            Text(Sealed.visible(option.phoneLabel)).frame(maxWidth: .infinity)
                                 .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
                         }
                         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
                         .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
                         .controlSize(.regular)
                         .disabled(rests)
-                        .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
-                        .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
+                        .accessibilityLabel(option.rememberAlways ? phoneText("{0}, and remember", option.phoneLabel) : option.phoneLabel)
+                        .accessibilityHint(option.kind == .approve ? phoneText("Approves this request") : quiet ? phoneText("Refuses this request") : phoneText("Answers this request"))
                     }
                 }
             }
@@ -285,7 +285,7 @@ public struct CardView: View {
                         whole(open ? Sealed.visible(i) : Sealed.cut(i, limit: Card.Cut.line).shown).font(.callout)
                     }
                     if !open && Card.isCut(value) {
-                        showAll(name, items.count > Card.Cut.items ? "Cut short: \(items.count - Card.Cut.items) more. Show all \(items.count)" : "Cut short. Show all")
+                        showAll(name, items.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", items.count - Card.Cut.items, items.count) : "Cut short. Show all")
                     }
                     endMarker(name)
                 }
@@ -293,7 +293,7 @@ public struct CardView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in row(r, open: open) }
                     if !open && Card.isCut(value) {
-                        showAll(name, rows.count > Card.Cut.items ? "Cut short: \(rows.count - Card.Cut.items) more. Show all \(rows.count)" : "Cut short. Show all")
+                        showAll(name, rows.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", rows.count - Card.Cut.items, rows.count) : "Cut short. Show all")
                     }
                     endMarker(name)
                 }
@@ -301,10 +301,10 @@ public struct CardView: View {
                 if let image = UIImage(data: data) {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 320, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .accessibilityLabel(Text(card.label(name)))
+                        .accessibilityLabel(Text(phoneText(card.label(name))))
                 } else {
                     // Said, never left out: the bytes aren't a picture this phone can open.
-                    Text("A picture that doesn’t open (\(mime), \(data.count) bytes)").font(.callout)
+                    Text(phoneText("A picture that doesn’t open ({0}, {1} bytes)", mime, data.count)).font(.callout)
                 }
             }
         }
@@ -374,7 +374,7 @@ public struct CardView: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("child-\(kid.id)")
                 }
-                if !open { showAll(name, "Cut short: \(kids.count - Card.Cut.items) more. Show all \(kids.count)") }
+                if !open { showAll(name, phoneText("Cut short: {0} more. Show all {1}", kids.count - Card.Cut.items, kids.count)) }
                 endMarker(name)
             }
         }
@@ -395,7 +395,7 @@ public struct CardView: View {
 
     private func labelled<C: View>(_ name: String?, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let name { Text(Sealed.visible(card.label(name))).font(.caption).foregroundStyle(Theme.subtle) }
+            if let name { Text(Sealed.visible(phoneText(card.label(name)))).font(.caption).foregroundStyle(Theme.subtle) }
             content()
         }
     }
@@ -406,7 +406,7 @@ public struct CardView: View {
         let cut = Sealed.cut(s, limit: limit)
         VStack(alignment: .leading, spacing: 4) {
             whole(open ? Sealed.visible(s) : cut.shown)
-            if cut.hiddenCount > 0 && !open { showAll(name, "Cut short: \(cut.hiddenCount) more characters. Show all") }
+            if cut.hiddenCount > 0 && !open { showAll(name, phoneText("Cut short: {0} more characters. Show all", cut.hiddenCount)) }
             endMarker(name)
         }
     }
@@ -429,10 +429,10 @@ public struct CardView: View {
         let more = !behind.isEmpty
         if more || card.footerComputer != nil || expiryLine != nil {
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
-                if let c = card.footerComputer { Label("on \(Sealed.visible(c))", moss: .monitor) }
+                if let c = card.footerComputer { Label(phoneText("on {0}", Sealed.visible(c)), moss: .monitor) }
                 if more {
                     Button { everything.toggle() } label: {
-                        Text(everything ? "Show less" : "Show everything").underline().frame(minHeight: 44).contentShape(.rect)
+                        Text(everything ? phoneText("Show less") : phoneText("Show everything")).underline().frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("showEverything")
                 }
@@ -450,7 +450,7 @@ public struct CardView: View {
         if let note, note != .failed { return nil }
         if card.expiresAt == Int64.max { return nil }   // never expires: says nothing
         let s = (card.expiresAt - now) / 1000
-        return s > 0 ? "Expires in \(max(1, s / 60)) min" : nil
+        return s > 0 ? phoneText("Expires in {0} min", max(1, s / 60)) : nil
     }
 }
 
@@ -500,9 +500,9 @@ public struct CardsScreen: View {
         .cardViewport(model)
         .background(Color.cardsPage)
         .overlay {
-            if !model.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await model.load() }) }
+            if !model.loaded { DaybreakConnecting(loading: phoneText("Checking requests"), retry: { await model.load() }) }
             else if model.cards.isEmpty && !model.loadFailed {
-                ContentUnavailableView { Label("Nothing needs you", moss: .checkCircle, size: 48) } description: { Text("When a bot or an agent needs your answer, it shows here.") }
+                ContentUnavailableView { Label(phoneText("Nothing needs you"), moss: .checkCircle, size: 48) } description: { Text("When a bot or an agent needs your answer, it shows here.") }
             }
         }
         .navigationTitle("Needs you")

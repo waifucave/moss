@@ -439,7 +439,7 @@ public struct SettingsScreen: View {
                     } footer: {
                         Group {
                         if id == "opensky" {
-                            Text(phoneText("Always allow and Refuse count for all bots and agents{0}. Ask shows you a card.", model.environments.count > 1 ? model.selectedList.map { " on " + $0.computer } ?? "" : "")).foregroundStyle(Theme.subtle)
+                            Text(phoneText("Always allow and Refuse count for all bots and agents{0}. Ask shows you a card.", model.environments.count > 1 ? model.selectedList.map { phoneText(" on {0}", $0.computer) } ?? "" : "")).foregroundStyle(Theme.subtle)
                         } else if model.environments.count > 1, let env = model.selectedList?.computer, !section.entries.contains(where: { $0.change == .here && $0.hereLine?.contains(env) == true }) {
                             // Said once: a setting that is changed there says it itself.
                             Text(phoneText("On {0}", env)).foregroundStyle(Theme.subtle)

@@ -21,7 +21,7 @@ struct SideChatsSheet: View {
                     Button { chat = nil } label: { MossGlyph(.chevronLeft, size: 22).frame(width: 44, height: 44).contentShape(.rect) }
                         .buttonStyle(.plain).accessibilityLabel("All side chats").accessibilityIdentifier("side-chats-back")
                 }
-                Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? "Side chat" : SideAsk.menu)).font(.headline).fadesWhenLong(wrapLines: 1)
+                Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? phoneText("Side chat") : SideAsk.menu)).font(.headline).fadesWhenLong(wrapLines: 1)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("side-chats-title")
                 Spacer(minLength: 8)
                 Button("Done") { dismiss() }.frame(minHeight: 44)
@@ -52,7 +52,7 @@ struct SideChatsSheet: View {
                 .padding(.horizontal, 40).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("side-chat-hint")
         } else if chats.isEmpty {
             // The last one was deleted on a computer while this was open.
-            ContentUnavailableView { Label("No side chats", moss: .chat, size: 48) }
+            ContentUnavailableView { Label(phoneText("No side chats"), moss: .chat, size: 48) }
         } else {
             List { Section { ForEach(chats) { row in
                 Button { chat = row.id } label: {

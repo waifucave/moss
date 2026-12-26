@@ -54,25 +54,25 @@ struct EnvironmentList: View {
                 }
                 if let one = selected ?? (names.count == 1 ? names.first : nil) { EnvironmentScreenRow(name: one).padding(.horizontal, 24) }
                 if !projects.isEmpty {
-                    CodeListHeading(title: "Projects").padding(.bottom, CodeListRhythm.opened)
+                    CodeListHeading(title: phoneText("Projects")).padding(.bottom, CodeListRhythm.opened)
                     ForEach(projects) { group in
                         FolderHeading(icon: .people, name: group.project.name, first: group.id == projects.first?.id)
                         ForEach(group.rows) { row($0, grouped: true) }
                     }
                 }
                 if let newest = chats.first {
-                    CodeListHeading(title: "Chats", label: "New chat") { compose(newest) }
+                    CodeListHeading(title: phoneText("Chats"), label: phoneText("New chat")) { compose(newest) }
                         .padding(.top, projects.isEmpty ? 0 : CodeListRhythm.folder)
                     ForEach(chats) { row($0, grouped: false) }
                 }
                 if !folders.isEmpty {
-                    CodeListHeading(title: "Folders").padding(.bottom, CodeListRhythm.opened)
+                    CodeListHeading(title: phoneText("Folders")).padding(.bottom, CodeListRhythm.opened)
                         .padding(.top, projects.isEmpty && chats.isEmpty ? 0 : CodeListRhythm.folder)
                     ForEach(folders) { group in
                         if let first = group.sessions.first {
-                            FolderHeading(name: first.project.isEmpty ? "No folder" : first.project,
+                            FolderHeading(name: first.project.isEmpty ? phoneText("No folder") : first.project,
                                           detail: alike[first.project] == nil ? nil : [first.computer, first.root].compactMap { $0 }.joined(separator: " • "), first: group.id == folders.first?.id,
-                                          label: "New session in " + first.project + " on " + first.computer,
+                                          label: phoneText("New session in ") + first.project + " on " + first.computer,
                                           action: first.root == nil ? nil : { compose(first) })
                             ForEach(group.sessions) { row($0, grouped: true) }
                         }
@@ -82,7 +82,7 @@ struct EnvironmentList: View {
         }
         .overlay {
             if sessions.loaded && visible.isEmpty && !away {
-                ContentUnavailableView { Label("No sessions", moss: .folder, size: 48) }
+                ContentUnavailableView { Label(phoneText("No sessions"), moss: .folder, size: 48) }
                     .allowsHitTesting(false)
             }
         }
@@ -127,15 +127,15 @@ struct EnvironmentChip: View {
                     if state == "online" { Circle().fill(.green).frame(width: 6, height: 6) }
                     MossGlyph(.laptop, size: 20)
                 }
-                Text(name ?? "All").font(.body.weight(.medium))
+                Text(name ?? phoneText("All")).font(.body.weight(.medium))
             }
             .foregroundStyle(selected ? Color.primary : Theme.subtle)
             .padding(.horizontal, 16).frame(minHeight: 44)
             .background(selected ? Theme.quietButtonFill : Color.clear, in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(name ?? "All")
-        .accessibilityValue(name == nil ? "" : state?.capitalized ?? "Status unknown")
+        .accessibilityLabel(name ?? phoneText("All"))
+        .accessibilityValue(name == nil ? "" : state?.capitalized ?? phoneText("Status unknown"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

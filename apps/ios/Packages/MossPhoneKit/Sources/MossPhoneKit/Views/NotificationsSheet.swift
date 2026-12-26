@@ -45,9 +45,9 @@ struct NotificationsSheet: View {
             .cardViewport(cards)
             .background(Theme.drawer)
             .overlay {
-                if !cards.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await cards.load() }) }
+                if !cards.loaded { DaybreakConnecting(loading: phoneText("Checking requests"), retry: { await cards.load() }) }
                 else if cards.cards.isEmpty, notices.notices.isEmpty, !cards.loadFailed {
-                    EmptyLine("When a bot needs your answer, it shows up here.")
+                    EmptyLine(phoneText("When a bot needs your answer, it shows up here."))
                 }
             }
             .navigationTitle("Notifications")
@@ -97,7 +97,7 @@ private struct NotificationRow<Sign: View, More: View>: View {
                 .frame(minHeight: 56).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? "Open" : "Closed")
+            .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? phoneText("Open") : phoneText("Closed"))
             if isOpen { more().padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity) }
         }
         .modifier(NotificationGround())

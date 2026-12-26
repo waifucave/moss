@@ -42,7 +42,7 @@ struct CodeSessionOrderMenu: View {
             }.pickerStyle(.inline)
         }
         Section {
-            Toggle(isOn: $newestFirst) { Label("Newest first", moss: .sort, size: CodeMark.menuSide) }
+            Toggle(isOn: $newestFirst) { Label(phoneText("Newest first"), moss: .sort, size: CodeMark.menuSide) }
         }
     }
 }

@@ -28,10 +28,10 @@ struct BotMemoryPage: View {
                             }
                             .buttonStyle(.plain).accessibilityIdentifier("memory-file")
                         }
-                    } footer: { Text("\(name) keeps this itself. Tell it in the chat what to forget or change.").foregroundStyle(Theme.subtle).cardNote() }
+                    } footer: { Text(phoneText("{0} keeps this itself. Tell it in the chat what to forget or change.", name)).foregroundStyle(Theme.subtle).cardNote() }
                 }
                 .contentMargins(.top, 12, for: .scrollContent)
-            } else if files != nil { EmptyLine(failed ? "Your environment can’t be reached right now." : "What \(name) remembers about you and your work shows up here.").frame(maxHeight: .infinity) }
+            } else if files != nil { EmptyLine(failed ? phoneText("Your environment can’t be reached right now.") : phoneText("What {0} remembers about you and your work shows up here.", name)).frame(maxHeight: .infinity) }
             else { Color.clear }
         }
         .task(id: bot) {
@@ -42,7 +42,7 @@ struct BotMemoryPage: View {
     private func press(_ file: BotMemoryFile) {
         if open.contains(file.id) { withAnimation(.smooth(duration: 0.25)) { _ = open.remove(file.id) }; return }
         Task {
-            let words = (try? await client.memoryText(bot: bot, path: file.path)) ?? "It can’t be read right now."
+            let words = (try? await client.memoryText(bot: bot, path: file.path)) ?? phoneText("It can’t be read right now.")
             texts[file.id] = words
             withAnimation(.smooth(duration: 0.25)) { _ = open.insert(file.id) }
         }
@@ -72,13 +72,13 @@ struct BotScreenPage: View {
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize()
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
-                        Text(verbatim: "Browser · \(now.address)").font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
+                        Text(verbatim: phoneText("Browser · {0}", now.address)).font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
                 }
             } else if read {
-                let line = "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here."
+                let line = phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name)
                 if strip { SideNone(more: line) } else { EmptyLine(line).frame(maxHeight: .infinity) }
             } else { Color.clear }
         }

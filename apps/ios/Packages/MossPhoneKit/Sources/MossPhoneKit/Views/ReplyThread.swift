@@ -38,7 +38,7 @@ struct ReplyLine: View {
             .contentShape(.rect.inset(by: -ChatRhythm.sameSpeaker))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Reply to: \(words)").accessibilityHint("Shows the whole thread")
+        .accessibilityLabel(phoneText("Reply to: {0}", words)).accessibilityHint("Shows the whole thread")
     }
 }
 /// Down, then to the right.
@@ -60,7 +60,7 @@ struct EditedMark: View {
 struct TakenBack: View {
     let who: String
     var body: some View {
-        Text("\(who) took this message back").font(.subheadline).foregroundStyle(Theme.subtle)
+        Text(phoneText("{0} took this message back", who)).font(.subheadline).foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
             .overlay { RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).strokeBorder(BubbleRim.colour, lineWidth: 1) }
     }
@@ -142,7 +142,7 @@ struct ThreadOver: View {
                     ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                         VStack(alignment: m.role == .user ? .trailing : .leading, spacing: 3) {
                             Group {
-                                if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker) }
+                                if m.takenBack { TakenBack(who: m.role == .user ? phoneText("You") : speaker) }
                                 else if let q = m.question { AnsweredQuestionView(question: q, asker: speaker, answers: given[q.callId] ?? []) }
                                 else { MessageRow(message: m, botName: speaker, mark: nil).equatable() }
                             }
