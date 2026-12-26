@@ -15,6 +15,10 @@ on:
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
+      measure:
+        description: "On the simulator investigation branch only, add two UI parts to a quick run"
+        type: string
+        default: ""
       quick:
         description: "Lane quick check: release-door rows, package tests, both apps' builds, release-build check, and only the UI test classes in only_tests (no card gate, no audits)"
         type: boolean
@@ -82,8 +86,16 @@ jobs:
           export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
           echo "Xcode.app (the image's default) is $(readlink -f /Applications/Xcode.app)"
           xcodebuild -version
+          if [[ "${{ inputs.measure == 'older' }}" == true ]]; then export MEASURE_RUNTIME=27.0; fi
           SIM="$(Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - name: Simulator settings on this runner
+        if: inputs.measure == 'baseline'
+        run: |
+          xcrun simctl help
+          xcrun simctl help boot
+          xcrun simctl help ui
+          xcrun simctl help io
       # The shared package depends on OpenUI (thesysdev/openui, pinned exact), whose macros build on swift-syntax's
       # prebuilt (Apple's, for the pinned 604.0.0): resolved first, on its own, and every Package.resolved found is
       # printed, so what SwiftPM picked is on record. Every xcodebuild here shares ONE SourcePackages folder ($RUNNER_TEMP/spm):
@@ -184,6 +196,10 @@ jobs:
         run: xcodebuild build-for-testing -scheme MossPhoneKit -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO
       - name: Start the package simulator
         run: python3 -I Scripts/simulator.py boot
+      - &settle
+        name: Measure first-boot work
+        if: inputs.measure == 'settle'
+        run: python3 -I Scripts/settle.py
       - name: Runner load after boot
         run: Scripts/runner-load.sh
       - name: Package tests (simulator, no app host)
@@ -261,7 +277,7 @@ jobs:
     defaults:
       run:
         working-directory: apps/ios
-    steps:
+    steps: &ui_steps
       - uses: actions/checkout@v4
       - *xcode
       - &fetch
@@ -293,6 +309,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/tests.json" | tail -3
           python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6 > "$RUNNER_TEMP/part.txt"
           cat "$RUNNER_TEMP/part.txt"
+      - *settle
       - name: Runner load
         run: Scripts/runner-load.sh
       - name: UI tests and accessibility audits
@@ -354,6 +371,23 @@ jobs:
           path: ${{ runner.temp }}/ui.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+  comparison:
+    name: Measure · ${{ matrix.app }} · ${{ matrix.part }} of 6
+    needs: build
+    if: github.ref == 'refs/heads/lane/ctl-simulator-hangs' && inputs.quick && inputs.measure != '' && inputs.only_tests == ''
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: MOSS, part: 4}
+          - {app: MOSSCode, part: 6}
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps: *ui_steps
 
   # By hand only: quick=true with only_tests, the named UI test classes and nothing else of the UI tests.
   quick-ui:

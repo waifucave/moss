@@ -5,10 +5,12 @@
 set -euo pipefail
 NAME="${1:-iPhone 17}"
 python3 - "$NAME" <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 name = sys.argv[1]
 def sj(*a): return json.loads(subprocess.check_output(["xcrun", "simctl", *a, "-j"]))
 rts = [r for r in sj("list", "runtimes")["runtimes"] if r.get("isAvailable") and r.get("name", "").startswith("iOS")]
+if os.getenv("MEASURE_RUNTIME"):
+    rts = [r for r in rts if r["version"] == os.environ["MEASURE_RUNTIME"]]
 if not rts:
     sys.exit("no available iOS runtime")
 rts.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
