@@ -210,6 +210,23 @@ describe("the side panel", () => {
 });
 
 describe("the Plugins page", () => {
+  test("the bundled Whiteboard and data page tools are offered to bots on demand", async () => {
+    const { default: manifest } = await import("../../../plugins/whiteboard/moss.json");
+    const { TOOLS } = await import("../../../plugins/whiteboard/host/tools");
+    const server = manifest.contributes.mcpServers.whiteboard;
+    expect(server.tools["*"]).toBe("on-demand");
+    await setup({ connector: { plugins: [{ pluginId: manifest.id, name: manifest.name, server: "whiteboard-whiteboard",
+      tools: TOOLS.map(t => ({ name: t.name, readOnly: server.readOnly.includes(t.name), declared: "on-demand", permission: "ask", cardRules: [] })),
+    }] } });
+    const r = render(h(PluginsPage, {}));
+    await until(() => !!r.container.querySelector("[data-plugin=whiteboard]"));
+    const plugin = r.container.querySelector("[data-plugin=whiteboard]")!;
+    expect(plugin.querySelector("h2")?.textContent).toBe("Whiteboard and data page");
+    for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
+      expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
+    }
+  });
+
   test("a connector's tools stand in two groups, a whole group is set with one press, and one that isn't connected says when they show", async () => {
     const { e } = await setup({ connector: connectorAnswer({ set: true }) });
     const r = render(h(PluginsPage, {}));

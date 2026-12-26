@@ -6,6 +6,7 @@ import { createContext, useEffect, useRef, useState, type ReactNode } from "reac
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { Library, usePreview } from "./Library";
+import { endOf } from "./fileName";
 import { bridge } from "./bridge";
 import { Face } from "./faces/Face";
 import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
@@ -87,7 +88,7 @@ export function SideStrip(now: {
 
 /** The one line of a page that holds nothing: what will be there, or what to do. */
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
-const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
 const MOVED = "It couldn’t be opened. It may have been moved.";
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
