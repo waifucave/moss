@@ -258,6 +258,7 @@ public struct ConversationScreen: View {
                 .inReadingColumn()
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
+                .environment(\.connectorPages, model.pages)
                 .environment(\.threadHead, head - (topBot == nil || model.reconnecting ? 0 : BotTopBar.foot))
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
@@ -947,6 +948,11 @@ struct MessageRow: View, Equatable {
         }
     }
 
+    /// The page a bot sent with the message, under its words.
+    @ViewBuilder private func withPage(_ reply: some View) -> some View {
+        if let page = message.page { VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) { reply; ConnectorPageView(page: page) } } else { reply }
+    }
+
     /// One message surface for prose and controls. Attachments stay outside it.
     /// VoiceOver still reaches each control separately in reading order.
     private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
@@ -1045,11 +1051,11 @@ struct MessageRow: View, Equatable {
             }
         case .bot, .agent:
             if let visual, let pieces = pieces ?? standsAlone {
-                piecedReply(pieces, visual)
+                withPage(piecedReply(pieces, visual))
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
-                drawnReply(segments, visual).environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
+                withPage(drawnReply(segments, visual)).environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
             } else {
-                botReply.environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
+                withPage(botReply).environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
             }
         case .note:
             if let approval = message.approval, let said = approval.sentence(who: botName) {

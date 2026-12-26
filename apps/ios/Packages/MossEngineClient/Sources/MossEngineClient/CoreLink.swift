@@ -191,6 +191,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
     func thread(session: String, message: String) async throws -> LinkPage
+    func openPage(session: String, call: String) async throws -> ConnectorPage
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.

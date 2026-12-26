@@ -528,7 +528,7 @@ pub enum ItemKind {
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
     /// `page`: a connector's page a bot sent with it (`open_page`); `text` says what matters where it can't be shown.
-    Assistant { text: String, files: Vec<ReplyFile>, page: Option<crate::pages::MessagePage> },
+    Assistant { text: String, files: Vec<ReplyFile>, page: Option<crate::pages::SentPage> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
     ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
@@ -1230,7 +1230,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::message_page(v) },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::sent_page(v) },
         "reply_files" => {
             let files = reply_files(v);
             if files.is_empty() {

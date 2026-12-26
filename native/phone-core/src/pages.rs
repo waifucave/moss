@@ -11,7 +11,7 @@ const HEIGHT_MAX: u64 = 1_200;
 
 /// The page a bot sent with its message: the call it was drawn for, and the connector it is from.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct MessagePage {
+pub struct SentPage {
     pub call: String,
     pub from: String,
 }
@@ -36,10 +36,10 @@ fn short(v: &Value, key: &str, max: usize) -> Option<String> {
     v.get(key)?.as_str().filter(|s| !s.is_empty() && s.encode_utf16().count() <= max).map(str::to_string)
 }
 
-pub(crate) fn message_page(event: &Value) -> Option<MessagePage> {
+pub(crate) fn sent_page(event: &Value) -> Option<SentPage> {
     let page = event.get("page")?;
     let from = crate::visible::sealed_escape(&short(page, "from", 255)?, true);
-    Some(MessagePage { call: short(page, "callId", 128)?, from })
+    Some(SentPage { call: short(page, "callId", 128)?, from })
 }
 
 /// A tool's result says which page the engine holds for it.
@@ -84,9 +84,9 @@ mod tests {
     #[test]
     fn a_message_says_whose_page_it_carries() {
         let v = json!({ "type": "assistant_message", "text": "The chart", "page": { "callId": "call-1", "from": "acme-charts" } });
-        assert_eq!(message_page(&v), Some(MessagePage { call: "call-1".into(), from: "acme-charts".into() }));
+        assert_eq!(sent_page(&v), Some(SentPage { call: "call-1".into(), from: "acme-charts".into() }));
         for page in [json!(null), json!({}), json!({ "callId": "", "from": "a" }), json!({ "callId": 3, "from": "a" })] {
-            assert_eq!(message_page(&json!({ "page": page })), None);
+            assert_eq!(sent_page(&json!({ "page": page })), None);
         }
     }
 
