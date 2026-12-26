@@ -115,7 +115,7 @@ import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
 import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
 import { keepTree } from "./keep-tree";
-import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
+import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, enginePartsReady, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
@@ -7993,9 +7993,15 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       // CI's Linux acceptance sets MOSS_TEST_VISIBLE_ON_XVFB (the workflow's own variable): the host's surfaces are then real, visible windows on the
       // virtual display when the host itself finds Xvfb there (xvfb-visible.ts); nothing here sets it, so a run on a person's machine is unchanged.
       const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", ...(process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", ...(process.env.CI !== undefined ? { CI: process.env.CI } : {}), ...(process.env.DISPLAY !== undefined ? { DISPLAY: process.env.DISPLAY } : {}) } : {}) });
-      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+      // The host and the agents start independently. Both must be ready before our one agent.start.
+      await until("the host and the engine's agents, ready", 120_000, () => {
+        const p = hostLockPid(home);
+        if (p !== undefined) startedHosts.add(p);
+        if (!alive(d.proc)) fail(`the engine exited during browser setup: ${lastLines(d.log)}`);
+        return enginePartsReady(readLog(d.log), true) ? true : undefined;
+      }, 500, () => readyCount(readLog(d.log)) > 0 ? "the host is ready but the engine hasn't reported its agents up" : hostWhy(d.log));
       hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
-    } else await startDaemonProc();
+    } else await nodeUp("the browser row", await startDaemonProc());
     c = (await appDriver()).client;
     const plugin = "moss/model-anthropic";
     const auth = await c.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin });
@@ -10164,7 +10170,7 @@ async function startPeer(p: { user: string; home: string; daemon: string; cwd: s
 async function nodeUp(who: string, e: { proc: ChildProcess; log: string }): Promise<void> {
   await until(`${who}'s engine reporting its environment node up`, 120_000, () => {
     if (!alive(e.proc)) fail(`${who}'s engine exited before its environment node came up: ${lastLines(e.log)}`);
-    return readLog(e.log).includes("[parts] the environment node, the browser and the agents are up") ? true : undefined;
+    return enginePartsReady(readLog(e.log)) ? true : undefined;
   }, 500);
 }
 /** An app-role connection to an engine on another home (the source daemon lets this run say hello as the app). */

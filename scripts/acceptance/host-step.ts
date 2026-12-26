@@ -102,6 +102,11 @@ export function readyCount(log: string): number {
   return (log.match(/\[host\] ready: /g) ?? []).length;
 }
 
+/** The host can draw its surfaces before the engine can start the browser row's coding session. */
+export function enginePartsReady(log: string, withHost = false): boolean {
+  return (!withHost || readyCount(log) > 0) && log.includes("[parts] the environment node, the browser and the agents are up");
+}
+
 /** Linux's stand-in for the service manager that starts the real host (`systemctl --user start moss-host`): the engine is a child
  *  subreaper there (claimDaemonChildren), so anything it spawns, however double-forked, stays its descendant and is refused as "from
  *  inside a sandbox, or a bot's process" when it says hello as the app. The harness is outside the engine's tree, so it plays the

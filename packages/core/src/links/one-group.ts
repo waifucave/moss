@@ -387,6 +387,22 @@ export class OneGroup {
       const r = this.#read(s);
       const mine = new Set(s.mine.map(statementId));
       const about = read.filter((o) => o.device === this.#o.key.id && !mine.has(statementId(o)));
+      // A refusal can be the first hello. Without a successful hello we haven't signed for the
+      // other computer yet, so #take discarded its word. Check its own signed removal against
+      // the direct pairing as we would on a link, without sharing or keeping a new membership.
+      const paired = s.opened[peer];
+      if (paired && !s.aware.includes(peer)) {
+        const device = this.#o.registry.get(peer)!;
+        const direct = about.filter((o) => o.stay === paired.gen && o.key === device.publicKey);
+        const check = this.#state();
+        if (direct.length > 0 && this.#signFor(check, device)) {
+          this.#take(check, { outs: direct });
+          if (this.#read(check).selfOut) {
+            await this.#alone("removed", direct);
+            return true;
+          }
+        }
+      }
       // Out by the statements this device can follow itself; or signed by one it doesn't know yet, and handed to it by a
       // member it does know, about itself.
       const stranger = about.some((o) => !s.ins.some((i) => i.device.id === deviceIdOf(o.key)) && r.members.has(peer));
@@ -532,6 +548,15 @@ export class OneGroup {
     this.tellAll(this.#told.has(from) ? from : undefined);
   }
 
+  /** Sign once for a confirmed direct pairing, in the stay it opened. */
+  #signFor(s: BelongState, d: DeviceRecord): boolean {
+    if (d.id === this.#o.key.id || d.kind === "browser" || d.addedBy === "group" || d.addedBy === "account" || d.addedBy === "self" || this.#o.registry.unsure(d.id)) return false;
+    const { gen, after } = s.opened[d.id] ?? { gen: 0, after: [] };
+    if (s.ins.some((i) => i.key === this.#o.key.publicKeyBase64 && i.device.id === d.id && i.gen === gen && after.every((x) => i.after.includes(x)))) return false;
+    s.ins.push(signIn(this.#o.key, s.stay, belongRecordOf(d), gen, 0, after));
+    return true;
+  }
+
   /** Signs for the devices paired with here that nothing was signed for yet, and brings the registry to what the
    *  statements say. */
   async #settle(): Promise<void> {
@@ -541,12 +566,8 @@ export class OneGroup {
     const me = this.#o.key.id;
     let changed = this.#noteWhere(s);
     for (const d of reg.list()) {
-      if (d.id === me || d.kind === "browser" || d.addedBy === "group" || d.addedBy === "account" || d.addedBy === "self" || reg.unsure(d.id)) continue;
       if (d.runsCore && !s.aware.includes(d.id)) continue;
-      const { gen, after } = s.opened[d.id] ?? { gen: 0, after: [] };
-      if (s.ins.some((i) => i.key === this.#o.key.publicKeyBase64 && i.device.id === d.id && i.gen === gen && after.every((x) => i.after.includes(x)))) continue;
-      s.ins.push(signIn(this.#o.key, s.stay, belongRecordOf(d), gen, 0, after));
-      changed = true;
+      if (this.#signFor(s, d)) changed = true;
     }
     // What a member said before this computer had signed for it is read now.
     if (!s.parted && this.#again(s)) changed = true;
