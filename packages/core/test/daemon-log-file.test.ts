@@ -71,7 +71,9 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     const path = daemonLogPathFor(h);
     const handle = installDaemonLogFile(h, { later: true, maxBytes: 200 });
     try {
-      const kept = (line: string): boolean => [path, `${path}.1`].some((p) => existsSync(p) && readFileSync(p, "utf8").includes(line));
+      // The file may be renamed between being seen and being read (seen on Windows): then it isn't there now, and the next look finds it.
+      const read = (p: string): string => { try { return readFileSync(p, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return ""; throw e; } };
+      const kept = (line: string): boolean => [path, `${path}.1`].some((p) => read(p).includes(line));
       for (let i = 0; i < 10; i++) {
         process.stderr.write(`line ${i} ${"x".repeat(40)}\n`);
         // Each line once the disk has the one before: two of them are all that may wait at this size, and more would be dropped (the test below).

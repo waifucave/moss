@@ -31,7 +31,7 @@ On disk, under the home: `bots/<bot>/` (`bot.json`, `instructions/instructions.m
 - **Memory is a folder**, `home/memory/` to the bot. It reads and writes it with its ordinary file tools; there is no memory tool. `MEMORY.md` is the index that goes into the prompt. No other bot's session reaches it.
 - **Bots run on the main environment.** The others keep copies of their records, memories and conversations, and take over when the main is off ([devices-and-environments.md](devices-and-environments.md)). A bot moves between turns, never in the middle of one.
 - **A question doesn't block a bot.** The card stays open, also across a restart, and the answer reaches the bot as a message. A coding agent does wait for its answer.
-- **The pause switch** holds everything the bots do: new turns, routines, the next tool call, their agents. The person's own coding sessions go on.
+- **The pause switch** holds everything the bots do: new turns, routines, the next tool call, their agents. A running call goes on to its end, except a computer use call, which ends at once wherever it runs; the bot reads that it was paused once it is let go again (`turn-loop/held-acts.ts`). The person's own coding sessions go on.
 
 ## Routines
 
@@ -47,6 +47,7 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 
 - **A change to a bot's stored files or prompt touches every existing bot.** Read what is there in the old form too; the one-time moves are in `bots/move.ts` and `bots/default-bot-refresh.ts`.
 - **Who may write what is a rule, not a habit.** The core reads files a bot can write (its `MEMORY.md`, its instructions) as plain files of its own folder only, never through a link, and with a size limit.
+- **How long a chat stays cached is its model's own time** (`sessions/cache-life.ts`, from the SDK catalog's `promptCache`): an hour on Claude, which a bot's chat asks for; thirty minutes on GPT; what the maker states elsewhere. A chat over 100,000 tokens is shortened just before that time is up, and on no clock where the maker states none. Coding sessions and subagents keep the maker's default. A copy of a chat asks for the chat's own time (`botChatCacheLife`).
 - Prompt text costs every turn, and changing it empties the model's cache. Keep it short.
 - A bot's settings page, the settings list and `EditBot` show the same fields under the same ids (`settings-list/`). Add a field once, there.
 - Timers use the injected clock (`contracts/clock.ts`), so tests don't wait.

@@ -55,6 +55,7 @@ import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { isConnectorServer } from "../../approvals/connector-tools";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
+import { actsOnScreen } from "./held-acts";
 import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
@@ -70,6 +71,8 @@ const LIST_TIMEOUT_MS = 30_000;
 export const LIST_RETRY_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How long a tool call may take at most (the plugin host's own longest call). */
 const CALL_TIMEOUT_MS = 10 * 60_000;
+/** OpenSky's name for "this session is done with the screen". */
+export const SCREEN_ENDED = "notifications/opensky/screen-ended";
 /** How often a waiting request looks whether its channel closed (the channel says nothing when it does). */
 const CLOSED_POLL_MS = 1_000;
 /** How long a question about work that runs already may take. */
@@ -168,7 +171,7 @@ interface ChannelAsks {
   version: number;
   /** What else this side takes, said beside the version. */
   takes?: Readonly<Record<string, boolean>>;
-  answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
+  answer(question: unknown): Promise<"accept" | "decline" | "cancel" | { accept: Record<string, unknown> }>;
   /** A notification that carries something under that name. */
   notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
   /** The channel is gone, and what was waited for with it. */
@@ -177,10 +180,27 @@ interface ChannelAsks {
 
 /** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
  *  (the interface's answer carries no words, so the sentence goes into the call's result: `withRefusals`). */
-export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string };
+export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string } | { /** Yes, with what the server asked to know. */ accept: Record<string, unknown> };
 
-/** The server's own words for a refusal, which name the person and their settings. */
-const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+/** The server's own words for a refusal, which name the person and their settings, or behind a locked screen nobody. */
+const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\.|The host did not allow this action while the Mac is locked\. Nothing was done\./g;
+
+/** The server's words for an act that would have gone to one of MOSS's own windows, by its name. */
+const OWN_WINDOW = /"moss[^"\n]*" is off limits: only the person works there\. Nothing was done\./gi;
+/** What it can do instead, so that it doesn't press there again and again. */
+export const OWN_WINDOW_LINE = "Trying it again won't help: that window shows the person this conversation. Click in another app's window, which also brings that app to the front for typing, or use the app with cua.getApp. If this window covers the place you need, ask the person in one line to move it, and go on elsewhere.";
+
+/** A call's result with that said after the server's words, once. */
+export function withOwnWindow(result: McpResult): McpResult {
+  let said = false;
+  const content = result.content.map((c) => {
+    const text = (c as { type?: unknown; text?: unknown }).type === "text" ? (c as { text?: unknown }).text : undefined;
+    if (said || typeof text !== "string") return c;
+    const now = text.replace(OWN_WINDOW, (words) => (said ? words : (said = true, `${words} ${OWN_WINDOW_LINE}`)));
+    return said ? { ...c, text: now } : c;
+  }) as McpResult["content"];
+  return said ? { ...result, content } : result;
+}
 
 /** A call's result with the engine's own refusals said as they are: in place of the server's words, which would blame the person;
  *  at the end when those words aren't in the result (a script may have caught them). */
@@ -351,7 +371,7 @@ class ChannelClient {
     if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question, (method, params) => this.#send(channel, method, params, undefined, undefined, LIST_TIMEOUT_MS)); return true; }
     if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
     void asks.answer(question).catch(() => "cancel" as const).then((action) => {
-      try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
+      try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: typeof action === "string" ? { action } : { action: "accept", content: action.accept } }); } catch { /* the server went */ }
     });
     return true;
   }
@@ -388,6 +408,8 @@ class ChannelClient {
       (watch as { unref?: () => void }).unref?.();
       timers.push(setTimeout(() => {
         done();
+        // Given up here, it goes no further there either.
+        if (method === "tools/call" && !channel.closed) channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } });
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer ${method} in ${Math.round(timeoutMs / 1000)} s`));
       }, timeoutMs));
       this.#pending.set(id, { resolve: (v) => { done(); resolve(v); }, reject: (e) => { done(); reject(e); } });
@@ -422,6 +444,15 @@ class ChannelClient {
     this.#plain = undefined;
   }
 
+  /** Tells the server something it doesn't answer; nothing where it doesn't run. */
+  tell(method: string, params: Record<string, unknown>): void {
+    const channel = this.#channel;
+    this.#plain?.tell(method, params);
+    if (channel === undefined || channel.closed) return;
+    // It may be closing: nothing depends on this.
+    try { channel.send({ jsonrpc: "2.0", method, params }); } catch { /* gone */ }
+  }
+
   close(): void {
     this.#closed = true;
     this.restPlain();
@@ -445,6 +476,8 @@ export interface PluginMcpOptions {
   log?(line: string): void;
   /** How long one server's listing may take, its `open()` included (default 30 s). */
   listTimeoutMs?: number;
+  /** How long a server may take to answer a tool's call (default 10 min); a test's seam. */
+  callTimeoutMs?: number;
   /** The waits after each failed listing before it is tried again by itself (default `LIST_RETRY_MS`); empty turns it off. */
   listRetryMs?: readonly number[];
   /** The computers that run a `perComputer` server (lane J's node: each computer ticks its own, `mcpComputers`), none
@@ -511,6 +544,8 @@ export interface PluginMcpOptions {
     notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
     gone?(sessions: readonly string[]): void;
+    /** Who makes a call that may work with the screen, for the sign that names them (`approvals/screen-use.ts`): more of the call's `_meta`. */
+    who?(call: { as: Caller; session: string }): Promise<Record<string, unknown>>;
     /** A call is about to go to such a server; what it answers is the call's whole result, and nothing is sent. */
     before?(call: { as: Caller; session: string; input: unknown }): Promise<string | undefined>;
     /** The last call of a session that ran on such a server is over, however it ended. */
@@ -759,7 +794,7 @@ export class PluginMcp {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
           } });
-          if (typeof said === "string") return said;
+          if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";
         },
@@ -2021,6 +2056,25 @@ export class PluginMcp {
     };
   }
 
+  /** The sessions that used the screen here since they were last done with it, and through which servers. */
+  readonly #onScreen = new Map<string, Set<string>>();
+
+  screenSessions(): readonly string[] { return [...this.#onScreen.keys()]; }
+
+  /** A session is done with the screen (its turn ended, the person's stop, the pause, its end, the permission taken back): OpenSky lets go of what it kept
+   *  for it, such as the area its pictures were held to. An older OpenSky doesn't know the word. Said once. */
+  screenEnded(session: string): void {
+    const servers = this.#onScreen.get(session);
+    if (servers === undefined) return;
+    this.#onScreen.delete(session);
+    for (const server of servers) this.#clients.get(server)?.client.tell(SCREEN_ENDED, { _meta: { [SESSION_META]: session } });
+  }
+
+  /** Tells every server that works with the screen something it doesn't answer. */
+  tellScreens(method: string, params: Record<string, unknown>): void {
+    for (const server of new Set([...this.#onScreen.values()].flatMap((s) => [...s]))) this.#clients.get(server)?.client.tell(method, params);
+  }
+
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
   readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, pages }) => {
     const server = this.#resolve(named, tool);
@@ -2049,7 +2103,9 @@ export class PluginMcp {
       if (asks !== undefined && l.stopped === undefined && this.#wordOf(server)?.modules !== asks.modules) throw new ContractError("refused", `${tool} no longer asks about each app in the way it did. Nothing was done. Call it again: the call itself is asked about now.`);
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
-    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
+    const who = session && actsOnScreen(l) ? await this.#o.appAccess?.who?.({ as, session }).catch(() => ({})) : undefined;
+    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}), ...who };
+    if (session && actsOnScreen(l)) this.#onScreen.set(session, (this.#onScreen.get(session) ?? new Set<string>()).add(server));
     const running = session ? this.#calls(server, session, as) : undefined;
     // Only a session of this environment's own can be told later: for any other caller the server isn't offered that.
     const tasks = session !== undefined && as.kind === "session" && l.entry.type !== "host" && !l.bundled ? this.#o.tasks?.() : undefined;
@@ -2062,7 +2118,7 @@ export class PluginMcp {
     try {
       const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
       if (stopped !== undefined) return { content: [{ type: "text", text: stopped }], isError: true };
-      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
     } catch (err) {
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
@@ -2077,7 +2133,7 @@ export class PluginMcp {
       return later?.hold({ session: session!, plugin: l.plugin, server: l.name, params, result: r }) ?? { content: [{ type: "text", text: "The connector answered later than this call can wait." }], isError: true };
     }
     const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
-    const capped = capResult(running === undefined ? answered : withRefusals(answered, running.refusals));
+    const capped = capResult(running === undefined ? answered : withOwnWindow(withRefusals(answered, running.refusals)));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;

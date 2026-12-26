@@ -135,12 +135,6 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
@@ -179,7 +173,8 @@ jobs:
         env:
           MOSS_RENDER_SCENES: ${{ inputs.scenes }}
           MOSS_RENDER_PART: ${{ matrix.part }}
-        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+        # The small window at twice the pixels, as a person's own screen draws it: it is laid beside a whole screen.
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss" ${{ startsWith(inputs.scenes, 'small-window') && '--2x' || '' }}
 
       - name: Render the README's pictures (light, 1280x820)
         id: readme
@@ -404,12 +399,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

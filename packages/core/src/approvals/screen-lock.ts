@@ -90,8 +90,9 @@ export class ScreenLock {
   constructor(o: ScreenLockOptions) { this.#o = o; }
 
   /** The display is on for this act and the screen open when it resolves; else the line it is refused with. `works`: OpenSky says that it works behind the
-   *  lock, so it only needs the display, which is woken for each such act and not held on. `about`: the app's id. The person's own browser through its extension needs no display. */
-  async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS, works = false): Promise<string | undefined> {
+   *  lock, so it only needs the display, which is woken for each such act and not held on. `held`:
+   *  the call it belongs to took the lock as it was when it began, so once the person has unlocked it meanwhile it has to look anew. `about`: the app's id. The person's own browser through its extension needs no display. */
+  async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS, works = false, held = false): Promise<string | undefined> {
     const until = performance.now() + waitMs;
     if (about === APP_ACCESS_OWN_BROWSER) return undefined;
     await this.#opening;
@@ -110,10 +111,17 @@ export class ScreenLock {
     // (An environment whose MOSS restarted has its card back.)
     else if (w.question !== undefined && who.there !== undefined) await who.there.unlock?.(w.question).catch(() => {});
     // Answered, or unlocked, while the card was being shown.
-    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on, behind) : this.ready(about, who, until - performance.now(), works);
+    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
     if (!who.waits) { w.tell = true; return askedLine(on, behind); }
     const word = await this.#answer(w, Math.max(0, until - performance.now()));
-    return word === undefined ? askedLine(on, behind) : word === "declined" ? declinedLine(on, behind) : this.ready(about, who, until - performance.now(), works);
+    return word === undefined ? askedLine(on, behind) : word === "declined" ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
+  }
+
+  /** Whether the display is on and the screen open, for a call that was let through already: nobody is asked, and nothing waits. */
+  async open(session: string): Promise<boolean> {
+    await this.#opening;
+    await this.#locking;
+    return await this.#o.display.need(session) !== "locked";
   }
 
   /** The screen is open: whoever opened it, no card asks any more. `really` false: nobody looks any more. */

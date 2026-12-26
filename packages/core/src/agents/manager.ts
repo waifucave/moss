@@ -97,6 +97,7 @@ import type { Told } from "../notify/core-updates";
 import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
+import { lateWords } from "./late-words";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
@@ -1955,6 +1956,7 @@ export class AgentManager {
       });
     }
     let started = false;
+    const tasksHere = () => (this.#o.host as Partial<Pick<DurableSessionHost, "tasks">>).tasks?.list(id) ?? [];
     entry.driver = new AgentDriver({
       ...(backend.compacts === true ? { compacts: true } : {}),
       runsOn: () => this.#modelOf(entry),
@@ -2084,7 +2086,7 @@ export class AgentManager {
           return;
         }
         // (In the person's own session they read this line; no agent there is asked to report to anyone.)
-        const words = entry.bot === undefined ? LATE_RESULT_NOTE : { text: LATE_RESULT_TEXT };
+        const words = entry.bot === undefined ? { label: LATE_RESULT_NOTE.label, text: lateWords(tasksHere(), (entry.session === undefined ? undefined : lateResultsOf(entry.session)?.lateTasks?.()) ?? []) } : { text: LATE_RESULT_TEXT };
         void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", ...words }).catch((err: unknown) => {
           this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
         });
@@ -2959,7 +2961,8 @@ export class AgentManager {
     });
     if (!decision.allowed) {
       const why = decision.by === "card" ? "the person said no" : decision.by === "level" ? (this.#levelOf(e) === "read-only" ? "this session only reads" : "this session's level doesn't allow it") : decision.by === "expired" ? "nobody answered in time"
-        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it" : undefined;
+        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it"
+        : decision.by === "unasked" ? "it needs the person's yes, and nobody asked for this work: say in your report what is still open" : undefined;
       if (why !== undefined) this.#tellAgent(e, refusalWords(ask.title, why));
     }
     return acpOutcomeFor(decision, ask.options);
@@ -3868,6 +3871,7 @@ export class AgentManager {
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
           ...(e.inWindow === true ? { inWindow: true } : {}),
+          ...(e.bot === undefined || this.#gateFor(e)?.watch === undefined ? {} : { pause: { gate: { mayAct: () => this.#gateFor(e)!.mayAct(), watch: (fn: () => void) => this.#gateFor(e)!.watch!(fn) }, lifted: async () => { await this.#holdForBridge(id); return true; } } }),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);

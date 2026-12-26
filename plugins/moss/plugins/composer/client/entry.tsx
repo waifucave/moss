@@ -83,6 +83,8 @@ export interface ComposerEntryProps {
   /** Takes what another part of the window hands over for this session's message: `take` is called with each, and says whether it is in the
    *  box now. Returns the way to stop. Nothing is ever sent by it. */
   onHanded?: (take: (part: HandedPart) => boolean) => () => void;
+  /** Hands the window this box's own Stop for as long as a turn can be stopped, whatever is written in the box: the small window shows it at its top. */
+  onStop?: (stop: (() => void) | undefined) => void;
   sideChatOff?: string;
   /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
   lead?: boolean;
@@ -187,7 +189,8 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
   });
 }
 
-/** A message carries at most this many pictures (`user.send`'s own bound, the desktop app's check). */
+/** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
+export const SESSION_PICTURES = 8;
 export const MAX_PICTURES = 4;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
@@ -316,9 +319,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useEffect(() => {
     let on = true;
     void Promise.resolve(api.sessions?.list?.()).then((all) => { if (!on || !Array.isArray(all)) return; for (const v of all) views.current.listed.set(v.id, v); seen(); }, () => undefined);
-    const stop = api.sessions?.watch?.((v: SessionView) => { views.current.live.set(v.id, v); if (v.id === shown.current) seen(); });
-    return () => { on = false; stop?.(); };
-  }, [api]);
+    const heard = (v: SessionView) => { views.current.live.set(v.id, v); if (v.id === shown.current) seen(); };
+    const stop = api.sessions?.watch?.(heard);
+    // A private chat is in no list and no watch: the app tells the window's own parts of it alone.
+    const own = core?.on("session_changed", (e) => { const v = (e as { session?: SessionView }).session; if (v?.private === true) heard(v); });
+    return () => { on = false; stop?.(); own?.(); };
+  }, [api, core]);
   const session = views.current.live.get(id) ?? loadedSession ?? views.current.listed.get(id);
   const kind = session?.kind ?? props.sessionKind;
   // Read again as one of them comes, goes or changes.
@@ -402,11 +408,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // reads the dropped files' paths in main and tells the page). The same picture arriving by both doors within a
   // moment is one picture.
   const handedOver = useRef(new Map<string, number>());
+  const most = takesFiles ? SESSION_PICTURES : MAX_PICTURES;
   const take = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array>; lies?: Promise<string | undefined> }[]): void => {
     const said: string[] = [];
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
-    let room = MAX_PICTURES - pictures;
+    let room = most - pictures;
     let fileRoom = MAX_FILES - (held.current.length - pictures) - held.current.filter((f) => f.words !== undefined).length;
     const keep: HeldFile[] = [];
     for (const item of items) {
@@ -428,7 +435,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         continue;
       }
       if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
-      if (room <= 0) { say(S.attachTooManyPictures); continue; }
+      if (room <= 0) { say(S.attachTooManyPictures(most)); continue; }
       room--;
       keep.push({ id: nextFileId(), name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
     }
@@ -449,7 +456,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
     const files = held.current.length - pictures + held.current.filter((f) => f.words !== undefined).length;
     if (!takesFiles) return false;
-    if (pictures >= MAX_PICTURES || files >= MAX_FILES) { setNotice(pictures >= MAX_PICTURES ? S.attachTooManyPictures : S.attachTooManyFiles); return true; }
+    if (pictures >= most || files >= MAX_FILES) { setNotice(pictures >= most ? S.attachTooManyPictures(most) : S.attachTooManyFiles); return true; }
     let previewUrl: string | undefined;
     try { previewUrl = URL.createObjectURL(part.picture); } catch { previewUrl = undefined; }
     held.current = [...held.current, {
@@ -544,6 +551,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(where !== undefined ? { environment: where } : {}), ...(props.onOpenSession !== undefined ? { onOpenSession: props.onOpenSession } : {}),
   });
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
+  // The person's Stop, in the box and at the top of the small window: when it wasn't taken, the box says so at once.
+  const stop = useCallback(() => { setNotice(undefined); void host?.interrupt().catch(() => setNotice(S.stopFailed)); }, [host, setNotice]);
+  const { onStop } = props;
+  const canStop = running && host !== undefined;
+  useEffect(() => {
+    if (onStop === undefined || !canStop) return;
+    onStop(stop);
+    return () => onStop(undefined);
+  }, [onStop, canStop, stop]);
   const cardPending = cards.some((c) => c.session === props.session);
   // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's session without its project; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
@@ -1002,12 +1018,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       waiting={waiting}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
       {...(props.task === true ? { task: true as const } : {})}
-      onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
+      onStop={host ? stop : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
-      {...(model ? { model } : {})}
-      {...(many === undefined ? {} : { many })}
-      {...(options.length > 0 && host !== undefined
+      {...(model && props.task !== true ? { model } : {})}
+      {...(many === undefined || props.task === true ? {} : { many })}
+      {...(options.length > 0 && host !== undefined && props.task !== true
         ? {
             options: options.map((o) => ({
               // As another session on this agent has them: their room alone, until this one's are read.
@@ -1040,7 +1056,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(place && !beside && !lead && props.task !== true ? { place } : {})}
       // Whatever the meter shows as it is pressed: a card opened before the number is there shows its parts with it.
       onContextOpen={() => setFilling((n) => n + 1)}
-      {...(full !== undefined && used !== undefined ? { context: {
+      {...(props.task === true ? {} : full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
         ...(sizes !== undefined ? { compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } : {}),
@@ -1054,15 +1070,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
       {...(offers?.changesFolder === true && !beside ? { onChangeFolder: changeFolder } : {})}
       {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
+      {...(kind === "coding" && !lead && props.task !== true && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
       attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}), ...(p.place !== undefined ? { place: p.place } : {}) }))}
-      maxAttachments={takesFiles ? MAX_PICTURES + MAX_FILES : MAX_PICTURES}
+      maxAttachments={takesFiles ? SESSION_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
       sending={sending}
-      onAttach={attach}
+      onAttach={props.task === true ? undefined : attach}
       onAddFiles={addFiles}
       onRemoveAttachment={removeAttached}
       {...(talk.wave !== undefined && waveEntry !== undefined

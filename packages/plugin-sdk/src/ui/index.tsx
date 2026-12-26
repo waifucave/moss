@@ -6,7 +6,8 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
-import { follow, leave } from "./hand-over";
+import { follow, isLeaving, leave } from "./hand-over";
+import { watchTyping } from "./typing";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -192,6 +193,7 @@ function trackFocus(): void {
     queueMicrotask(restoreFocus);
   });
   typing = follow((el) => { lastFocused = el; });
+  watchTyping((on) => { if (!isLeaving()) rt().bridge.typing?.(on); });
 }
 let typing: ReturnType<typeof follow> | undefined;
 /** What had the keyboard is taken away (a sealed card answered with a press in it): this document has it again, at the element it last had. Nobody left, yet
@@ -1841,21 +1843,24 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
+ *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
  *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   const [floating, setFloating] = useState<FloatingNow>({});
+  const [small, setSmall] = useState(false);
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
+    if (m.type === "small") setSmall(m.on);
     if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page

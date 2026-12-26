@@ -82,6 +82,11 @@ export type SessionView = {
     cards: number;
     questions: number;
   };
+  inputQuestion?: {
+    seq: number;
+    start: number;
+    end: number;
+  };
   rebasedAt?: number;
   archived?: boolean;
   archivedWhy?: string;

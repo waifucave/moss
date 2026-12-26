@@ -66,6 +66,10 @@ moss plugin disable moss/web
 
 That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the site directly to fetch pages, pictures and videos. If a site requires a sign-in, MOSS can retry with that site’s cookies from your browser. A question about a page sends the question and page content to a reader model.
 
+## Watched web pages
+
+When a bot [watches a web page](/docs/routines/#when-a-web-page-changes), your environment asks that site for the page every 15 minutes or as often as the routine says, directly and without your cookies. The site sees your IP address. What the page said last is kept in your MOSS home. To stop all of it, turn off the *Page trigger* plugin.
+
 ## Updates come from GitHub
 
 Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.

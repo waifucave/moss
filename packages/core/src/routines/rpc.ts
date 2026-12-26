@@ -29,6 +29,7 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
     }),
     [M.routineRunNow.name]: handler(M.routineRunNow, async ({ id }, ctx) => {
       requirePairedPhone(requireUser(ctx, "run a routine now"), phoneMay, "run a routine now");
+      await routines.seen(id);
       return { session: await routines.runNow(id) };
     }),
     [M.routineWebhookKey.name]: handler(M.routineWebhookKey, async ({ id, rotate }, ctx) => {
@@ -40,11 +41,22 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
     // session, a peer, or the core.
     [M.routineEdit.name]: handler(M.routineEdit, async ({ bot, id, patch }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "edit a routine");
-      return { routine: await routines.edit(id, bot, patch) };
+      const before = routines.get(id);
+      // Resumed though its bot's "Starts things by itself" is off: the person wants it, so it is theirs from now on.
+      const theirs = patch.paused === false && before?.own !== undefined && before.state === "paused" && routines.file(id)?.paused !== true;
+      return { routine: await routines.edit(id, bot, { ...patch, unasked: null, ...(theirs ? { own: null } : {}) }) };
+    }),
+    [M.routineRemove.name]: handler(M.routineRemove, async ({ bot, id }, ctx) => {
+      theWindowOrPhone(ctx, phoneMay, "remove a routine");
+      routines.read(id, bot);
+      await routines.remove(id);
+      return {};
     }),
     [M.routineGet.name]: handler(M.routineGet, async ({ bot, id }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "read a routine's instructions");
-      return routines.read(id, bot);
+      const read = routines.read(id, bot);
+      await routines.seen(id);
+      return read;
     }),
   };
 }

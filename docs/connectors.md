@@ -164,5 +164,5 @@ A bot offers these in the person's own signed-in browser instead, and looks for 
 
 ## Pictures
 
-A service is shown with its maker's own small logo where the maker's page allows it for this use, else with its first letter: the files, their sources and what each page says are in
+A service is shown with its maker's own small logo where the maker offers it and its rules don't stand against this use, else with its first letter: the files, their sources and what each page says are in
 `packages/core/src/registry/connector-pictures/THIRD-PARTY.md`.

@@ -98,7 +98,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -540,7 +540,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
         onReply={(by) => { const { message } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
-      <Composer {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
     </main>
   );
@@ -1036,7 +1036,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { /** A permission card that waits: the box becomes it, and is the message box again once it is answered. */ card?: CardRow; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => void) | undefined }; /** A permission card that waits: the box becomes it, and is the message box again once it is answered. */ card?: CardRow; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -1104,9 +1104,18 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
   // is no turn to stop.
   const turnLive = turnLiveOf(props.bot, props.waitsOnCard);
   const stop = async (): Promise<void> => {
-    const r = await bridge().stop(props.bot.id);
+    // Small, the window shows whoever has the screen for this bot, which can be an agent of its: that one's turn ends.
+    const there = props.smallStop === undefined ? undefined : bridge().stopScreenWork;
+    const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: "The turn could not be stopped. Press Stop again." }));
     setWhy(r.ok ? undefined : r.why);
   };
+  // The small window's Stop, at its top, is this one: a refusal shows here all the same.
+  const { smallStop } = props;
+  useEffect(() => {
+    if (smallStop === undefined) return;
+    smallStop.current = () => { void stop(); };
+    return () => { smallStop.current = undefined; };
+  });
   const send = async (): Promise<void> => {
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
@@ -1158,6 +1167,18 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
     if (brought.why !== undefined) setWhy(brought.why);
     field.current?.focus({ preventScroll: true });
   }, [brought]);
+  // While a card stands in the box there is no field to paste into: files pasted then are for the next message too.
+  useEffect(() => {
+    if (props.card === undefined) return;
+    const onPaste = (e: ClipboardEvent): void => {
+      const pasted = [...(e.clipboardData?.files ?? [])];
+      if (pasted.length === 0 || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]") !== null)) return;
+      e.preventDefault();
+      void bridge().dropAttachments(pasted).then(take);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [props.card === undefined, props.bot.id]);
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
@@ -1219,6 +1240,13 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
             </span>
           ))}
         </div>
+      ) : null}
+      {/* The card has the box, and what is attached can't be seen in it until it is answered. */}
+      {props.card !== undefined && images.length + files.length > 0 ? (
+        <p className="composer__kept" role="status">
+          <span className="composer__kept-what">{images.length + files.length === 1 ? (images[0] ?? files[0])!.name : `${images.length + files.length} files`}</span>
+          <span>{images.length + files.length === 1 ? "goes with your next message" : "go with your next message"}</span>
+        </p>
       ) : null}
       <UltraThinMaterial surface="composer" className="composer__box" {...(props.card !== undefined ? { "data-asking": "" } : {})}>
         {props.card !== undefined ? <CardFrame key={props.card.id} card={props.card} boxed height={Math.max(14, boxHigh.current - 32)} room={Math.round((Number(document.documentElement.dataset.room) || window.innerHeight) * 0.62)} /> : <>

@@ -1950,6 +1950,32 @@
                   ],
                   "additionalProperties": false
                 },
+                "inputQuestion": {
+                  "type": "object",
+                  "properties": {
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "end": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "seq",
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                },
                 "rebasedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -2986,6 +3012,32 @@
                 "required": [
                   "cards",
                   "questions"
+                ],
+                "additionalProperties": false
+              },
+              "inputQuestion": {
+                "type": "object",
+                "properties": {
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "end": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "seq",
+                  "start",
+                  "end"
                 ],
                 "additionalProperties": false
               },
@@ -7736,7 +7788,7 @@
       }
     },
     "session.read": {
-      "doc": "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is.",
+      "doc": "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is. `dismissQuestion` puts away the plain text reminder for that message number only. It never answers a card.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7755,6 +7807,11 @@
             "pattern": "^[A-Za-z0-9._:-]+$"
           },
           "upTo": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dismissQuestion": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -11545,6 +11602,38 @@
                     "bot-removed"
                   ]
                 },
+                "once": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "chat": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "own": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "lately": {
+                  "type": "object",
+                  "properties": {
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "brought": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "runs",
+                    "brought"
+                  ],
+                  "additionalProperties": false
+                },
                 "pausedWhy": {
                   "type": "string",
                   "maxLength": 300
@@ -11687,6 +11776,10 @@
                 "summary": {
                   "type": "string",
                   "maxLength": 4000
+                },
+                "nothing": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "passedOver": {
                   "type": "integer",
@@ -11855,6 +11948,38 @@
                   "bot-removed"
                 ]
               },
+              "once": {
+                "type": "boolean",
+                "const": true
+              },
+              "chat": {
+                "type": "boolean",
+                "const": true
+              },
+              "own": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "lately": {
+                "type": "object",
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "brought": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "runs",
+                  "brought"
+                ],
+                "additionalProperties": false
+              },
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
@@ -11910,6 +12035,43 @@
           "routine",
           "instructions"
         ],
+        "additionalProperties": false
+      }
+    },
+    "routine.remove": {
+      "doc": "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window and their paired phone only, each after asking them once more.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "bot",
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
         "additionalProperties": false
       }
     },
@@ -12075,6 +12237,38 @@
                   "duplicate",
                   "bot-removed"
                 ]
+              },
+              "once": {
+                "type": "boolean",
+                "const": true
+              },
+              "chat": {
+                "type": "boolean",
+                "const": true
+              },
+              "own": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "lately": {
+                "type": "object",
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "brought": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "runs",
+                  "brought"
+                ],
+                "additionalProperties": false
               },
               "pausedWhy": {
                 "type": "string",
@@ -13278,6 +13472,31 @@
                 "required": [
                   "cards",
                   "questions"
+                ]
+              },
+              "inputQuestion": {
+                "type": "object",
+                "properties": {
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "end": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "seq",
+                  "start",
+                  "end"
                 ]
               },
               "rebasedAt": {

@@ -15,6 +15,7 @@ import { readCalls } from "./fake-core/fake-daemon";
 import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
 import { FIXTURES, mossViews, folderView } from "./fake-core/registry";
 import { FAKE_CODE_SESSION } from "./fake-core/fake-daemon";
+import { typedSwap } from "./typed-swap";
 
 /** `src/layer/place.ts`. */
 const PREPARING = "This part is being prepared…";
@@ -278,6 +279,8 @@ afterAll(() => {
 }, 30_000);
 
 describe.if(enabled)("the app in Electron (UI test: CI, or locally with a background-only Electron)", () => {
+  typedSwap(electron);
+
   test("a third-party page with the files capability picks a file, plays it from the media URL, runs WebAssembly from its folder and saves through the save picker", () => {
     const h = mkdtempSync(join(tmpdir(), "ce1-pick-"));
     homes.push(h);

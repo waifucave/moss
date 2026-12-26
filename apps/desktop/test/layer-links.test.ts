@@ -64,6 +64,17 @@ describe("a layer's connection to the core", () => {
     expect(readCalls(home).some((c) => c.method === "terminal.write")).toBe(true);
   });
 
+  test("an event of the app's own connection goes to the named plugins that listen to its area, and to no other", async () => {
+    const { links, events } = await setup();
+    await links.call("vn", "events.subscribe", { areas: ["sessions"] });
+    await links.call("moss/panel-terminal", "events.subscribe", { areas: ["sessions"] });
+    events.length = 0;
+    const event = { type: "session_changed", session: { id: "c_private", private: true, status: "idle" } };
+    links.tell("sessions", event, ["moss/panel-terminal", "moss/gone"]);
+    links.tell("cards", event, ["vn"]);
+    expect(events).toEqual([{ pluginId: "moss/panel-terminal", method: "core.event", params: event }]);
+  });
+
   test("a connection opened again says its plugin's subscriptions again", async () => {
     const { home, links } = await setup();
     await links.call("vn", "events.subscribe", { areas: ["plugins"] });

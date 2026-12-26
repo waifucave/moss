@@ -141,6 +141,18 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-2.5-flash",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -245,6 +257,18 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-2.5-flash-lite",
       "modelFamily": "gemini",
       "strength": "weak"
@@ -395,6 +419,18 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-2.5-pro",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -545,6 +581,18 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3-flash-preview",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -715,6 +763,18 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.1-flash-lite",
       "modelFamily": "gemini",
       "strength": "weak"
@@ -870,6 +930,19 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.1-pro-preview",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -1013,6 +1086,18 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.5-flash",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -1162,6 +1247,18 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.5-flash-lite",
       "modelFamily": "gemini",
       "strength": "weak"
@@ -1312,6 +1409,19 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.6-flash",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -1446,6 +1556,18 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.7-flash",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -1594,6 +1716,19 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#implicit-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-3.8-flash",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -1749,6 +1884,32 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096,
+          "changes": [
+            {
+              "from": "2027-01-12T00:00:00Z",
+              "how": "automatic",
+              "life": {
+                "seconds": 300,
+                "basis": "minimum",
+                "renewedByRead": true,
+                "writeInputMultiplier": 1.25
+              },
+              "minPrefixTokens": 4096
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-4-argon",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -1897,6 +2058,32 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096,
+          "changes": [
+            {
+              "from": "2027-01-12T00:00:00Z",
+              "how": "automatic",
+              "life": {
+                "seconds": 300,
+                "basis": "minimum",
+                "renewedByRead": true,
+                "writeInputMultiplier": 1.25
+              },
+              "minPrefixTokens": 4096
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-4-carbon",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -2047,6 +2234,32 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096,
+          "changes": [
+            {
+              "from": "2027-01-12T00:00:00Z",
+              "how": "automatic",
+              "life": {
+                "seconds": 300,
+                "basis": "minimum",
+                "renewedByRead": true,
+                "writeInputMultiplier": 1.25
+              },
+              "minPrefixTokens": 4096
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-4-hydrogen",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -2197,6 +2410,32 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096,
+          "changes": [
+            {
+              "from": "2027-01-12T00:00:00Z",
+              "how": "automatic",
+              "life": {
+                "seconds": 300,
+                "basis": "minimum",
+                "renewedByRead": true,
+                "writeInputMultiplier": 1.25
+              },
+              "minPrefixTokens": 4096
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-4-neon",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -2349,6 +2588,32 @@
         "candidate_count"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          },
+          "minPrefixTokens": 4096,
+          "changes": [
+            {
+              "from": "2027-01-12T00:00:00Z",
+              "how": "automatic",
+              "life": {
+                "seconds": 300,
+                "basis": "minimum",
+                "renewedByRead": true,
+                "writeInputMultiplier": 1.25
+              },
+              "minPrefixTokens": 4096
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemini-helium",
       "modelFamily": "gemini",
       "strength": "strong"

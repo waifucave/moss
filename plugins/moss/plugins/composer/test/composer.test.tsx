@@ -285,7 +285,7 @@ describe("model, voice and actions", () => {
     expect(onChange).toHaveBeenCalledWith({ model: "m/17", effort: undefined });
   });
 
-  test("the menu itself lists the newest of each model; under More models only a dated copy of one says its id, not the plain one beside it", () => {
+  test("the menu itself lists the newest of each model; under More models each model stands once, by its short name; a dated copy of one is left out unless it is in use, and only two that would read the same say their ids", () => {
     const models = [["a/fable-5", "Claude Fable 5"], ["a/fable-5-2", "Claude Fable 5.2"], ["a/haiku-4-5-20251001", "Claude Haiku 4.5"], ["a/haiku-4-5", "Claude Haiku 4.5"], ["o/6-sol", "GPT-6 Sol"], ["o/6-2-sol", "GPT-6.2 Sol"], ["o/6-2", "GPT-6.2"], ["x/grok", "Grok"]]
       .map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
     expect([...newestOfEach(models)]).toEqual(["a/fable-5-2", "a/haiku-4-5", "o/6-2-sol", "o/6-2", "x/grok"]);
@@ -293,20 +293,31 @@ describe("model, voice and actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent);
-    expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5haiku-4-5-20251001", "GPT-6 Sol"]);
+    expect(more).toEqual(["Fable 5", "GPT-6 Sol"]);
     // The plain one is an older model itself by now: still one line.
     cleanup();
     setup({ model: { model: "x/grok", models: [...models, { id: "a/haiku-5-5", label: "Claude Haiku 5.5", signedIn: true }], onChange: () => undefined } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
-    expect(within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent)).toEqual(["Claude Fable 5", "Claude Haiku 4.5haiku-4-5-20251001", "Claude Haiku 4.5", "GPT-6 Sol"]);
+    expect(within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent)).toEqual(["Fable 5", "Haiku 4.5", "GPT-6 Sol"]);
+    // The copy itself in use: it is shown, with its id, beside the model.
+    cleanup();
+    setup({ model: { model: "a/haiku-4-5-20251001", models, onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent).filter((t) => t!.startsWith("Haiku"))).toEqual(["Haiku 4.5haiku-4-5-20251001", "Haiku 4.5"]);
+    // Two of one name that are no copies of each other.
+    cleanup();
+    setup({ model: { model: "x/grok", models: [...models, { id: "o/6-sol-preview", label: "GPT-6 Sol", signedIn: true }], onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
+    expect(within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent)).toEqual(["Fable 5", "GPT-6 Sol", "GPT-6 Sol6-sol-preview"]);
   });
 
   test("the one in use stands first, so 1 is the model taken most; then the strongest of each maker first", () => {
     const models = [["a/haiku-5-5", "Claude Haiku 5.5"], ["a/opus-5-5", "Claude Opus 5.5"], ["a/sonnet-5-5", "Claude Sonnet 5.5"], ["a/fable-5-2", "Claude Fable 5.2"]].map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
     setup({ model: { model: "a/sonnet-5-5", models, onChange: () => undefined } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Claude Sonnet 5.5", "Claude Fable 5.2", "Claude Opus 5.5", "Claude Haiku 5.5"]);
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Sonnet 5.5", "Fable 5.2", "Opus 5.5", "Haiku 5.5"]);
   });
 
   test("where it works stands at the row's start, the model and the level at its end", () => {
@@ -329,7 +340,7 @@ describe("model, voice and actions", () => {
     setup({ model: { model: "anthropic/claude-opus-5-5", effort: "high", models, efforts: ["low", "high"], onChange } });
     fireEvent.click(screen.getByRole("button", { name: "Model: Claude Opus 5.5, high" }));
     const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-menu__label")?.textContent ?? i.textContent);
-    expect(items.filter((t) => t?.includes("Claude Opus 5.5"))).toEqual(["Claude Opus 5.5"]);
+    expect(items.filter((t) => t?.includes("Opus 5.5"))).toEqual(["Opus 5.5"]);
     expect(items).toContain("Grok Code Fast 1");
     fireEvent.click(screen.getByRole("menuitem", { name: /^Speed/ }));
     expect(screen.getByRole("menuitemradio", { name: "Standard" }).getAttribute("aria-checked")).toBe("true");
@@ -416,6 +427,15 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("status")).toBeNull();
     rerender(<Composer {...props} cardPending />);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("while a card waits the box takes a dropped and a pasted file, and shows what it holds, as at any time", () => {
+    const came: string[][] = [];
+    const { container } = render(<Composer botName="Alpha" value="" onChange={() => undefined} onSend={() => undefined} cardPending attachments={ATTACHMENTS} onRemoveAttachment={() => undefined} onAddFiles={(f) => { came.push(f.map((x) => x.name)); }} />);
+    expect(container.querySelectorAll(".cl-composer__box .cl-composer__attachment")).toHaveLength(ATTACHMENTS.length);
+    fireEvent.drop(container.querySelector(".cl-composer")!, { dataTransfer: { types: ["Files"], files: [new File(["x"], "report.pdf")] } });
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [new File(["x"], "tide.png")], getData: () => "" } });
+    expect(came).toEqual([["report.pdf"], ["tide.png"]]);
   });
 
   test("a press on Send leaves the cursor in the box, so the next words go there; a finger's press doesn't bring the keyboard up", () => {

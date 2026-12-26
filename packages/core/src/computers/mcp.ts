@@ -39,7 +39,7 @@ import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
-import { isTreePath } from "../tree/tools";
+import { isTreePath, onAbort } from "../tree/tools";
 import { askContextOf, judgePeer, withAnswer, type AnswerAsker, type Answers, type AskContext } from "../tree/judge";
 import { askedParam, type AskedOf, offlineAs } from "../tree/remote";
 import type { LocalHolder } from "../tree/holder";
@@ -552,8 +552,12 @@ export class McpRouter {
     // The folder rides under the tool's own field name (`saveTo`, or `mossSaveTo` when the tool has a `saveTo` of
     // its own), so the holder never takes a tool's own argument for it.
     const carried = { ...input, ...(saveTo && fields.saveTo ? { [fields.saveTo]: saveTo } : {}) };
+    let off = () => {};
     try {
       const link = await this.#o.transport.connect(device);
+      if (ctx.signal?.aborted) throw new ContractError("cancelled", "the call was cancelled");
+      // Ended here (the person's stop, the pause), it ends there too, as a command does.
+      if (ctx.signal !== undefined) off = onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); });
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
@@ -565,6 +569,8 @@ export class McpRouter {
       return { result: boundedImages(withoutFileLinks(r.output)), computer: c.name };
     } catch (e) {
       throw offlineAs(c.name, e);
+    } finally {
+      off();
     }
   }
 

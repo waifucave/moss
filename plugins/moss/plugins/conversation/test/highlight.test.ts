@@ -16,6 +16,19 @@ describe("colours in a code block", () => {
     expect(kinds("git log --for-each # x", "sh")).toEqual([["call", "git"], ["string", "log"], ["string", "--for-each"], ["comment", "# x"]]);
   });
 
+  test("a text with signs (Markdown): a heading, a list's sign, code within a line and an address; its words stay plain, and so does a sum's star", () => {
+    expect(kinds("## How a price is made\n\n- Ask `notes/prices.md` and **them**\n  2. see [it](https://shop.example/a)", "md")).toEqual([["call", "## How a price is made"], ["keyword", "-"], ["string", "`notes/prices.md`"], ["keyword", "2."], ["string", "https://shop.example/a"]]);
+    expect(kinds("two * three - one, #4\n***", "md")).toEqual([]);
+    expect(kinds("```ts\nconst a = 1;\n```\n# After", "md")).toEqual([["string", "```ts\nconst a = 1;\n```"], ["call", "# After"]]);
+    for (const text of ["", "```", "` a", "``` a\nb", "  - ", "# \n#", "[a](", "`".repeat(3_000), "- ".repeat(3_000), "\n".repeat(3_000)]) expect(pieces(text, "md")!.map((p) => p.text).join("")).toBe(text);
+  });
+
+  test("a Markdown's headings and strong words are strong, over a line's end too; a star of a sum and a name with lines in it are not", () => {
+    const strong = (t: string) => pieces(t, "md")!.flatMap((p) => (p.strong ? [p.text] : []));
+    expect(strong("# The hall\n- **Shut** the __door__, 2 ** 3 and a_b__c\n**not\nclosed**")).toEqual(["# The hall", "**Shut**", "__door__"]);
+    expect(byLine(pieces("**a** b\n## c", "md")!)).toEqual([[{ text: "**a**", strong: true }, { text: " b" }], [{ text: "## c", is: "call", strong: true }]]);
+  });
+
   test("a shell command: each command's own word, what it is given, variables and the shell's words, inside each other and over lines", () => {
     expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"'], ["type", "$dir"], ["string", '"/*'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["string", "-c"], ["number", "3"], ["keyword", "done"]]);
     expect(kinds("T=$(git rev-parse a/b) FOO=1 bun run x > out.txt 2>&1", "sh")).toEqual([["call", "git"], ["string", "rev-parse"], ["string", "a/b"], ["string", "1"], ["call", "bun"], ["string", "run"], ["string", "x"], ["string", "out.txt"]]);

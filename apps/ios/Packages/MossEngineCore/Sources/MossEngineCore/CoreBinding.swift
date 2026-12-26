@@ -159,7 +159,8 @@ enum Records {
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
                                        failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
-                                       branchOf: r.branchOf, startedBy: r.startedBy)
+                                       branchOf: r.branchOf, startedBy: r.startedBy,
+                                       inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -519,6 +520,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
         return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
+    }
+
+    func looks(session: String) async throws -> OwnWorkListing {
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "bot.looks", paramsJson: params) }
+        return try JSONDecoder().decode(OwnWorkListing.self, from: Data(json.utf8))
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }

@@ -510,6 +510,31 @@
         "thinking"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/context-caching (an entry keeps the life of its first write)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
       "strength": "strong"
@@ -640,6 +665,31 @@
         "thinking"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/context-caching (an entry keeps the life of its first write)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"

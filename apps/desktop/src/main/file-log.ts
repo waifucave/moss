@@ -62,7 +62,7 @@ export const KEEP: RegExp[] = [
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
   // A session's own window (session-windows.ts): its opening, the bound, a tab's drop, a move back, the kept windows at a start.
-  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
+  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|small while an agent works with the screen|at its own size again|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
   kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
@@ -106,7 +106,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
-  kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
+  kp(String.raw`layers: ${REF} (?:holds unsaved work or an open dialog|is being typed in): ${REF} is placed once it lets go`),
   kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
   kp(String.raw`notify: a click goes to MOSS(?: Code)?(?:, what it was about is gone)?`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),

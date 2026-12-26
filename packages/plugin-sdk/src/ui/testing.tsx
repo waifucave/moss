@@ -585,7 +585,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const decl = runtime.spot(spot);
       if (decl === undefined) return [];
       const { entries } = resolveSpot(spot, decl, runtime.entries, ctxOf(mount, { ...(bot !== undefined ? { bot } : {}), ...(session !== undefined ? { session } : {}) }), key, runtime.uiSettings?.());
-      return entries.map((e) => ({ ref: entryRef(e), id: e.id, pluginId: e.pluginId, pluginName: e.pluginName ?? e.pluginId, bundled: (e.source ?? "bundled") === "bundled", ...(e.key !== undefined ? { key: e.key } : {}), fields: e.fields ?? {} }));
+      return entries.map((e) => ({ ref: entryRef(e), id: e.id, pluginId: e.pluginId, pluginName: e.pluginName ?? e.pluginId, bundled: (e.source ?? "bundled") === "bundled", ...(e.key !== undefined ? { key: e.key } : {}), ...(e.order !== undefined ? { order: e.order } : {}), fields: e.fields ?? {} }));
     },
     setProps: (child, props) => note("setProps", child, [props]),
     callback: (id, args) => note("callback", rootMount, [id, args]),

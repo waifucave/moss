@@ -17,7 +17,7 @@ const built = await Bun.build({ entrypoints: [join(import.meta.dir, "float-live-
 if (!built.success) throw new Error(built.logs.map(String).join("\n"));
 const electron = createRequire(join(root, "package.json"))("electron") as string;
 const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain", ...(process.platform === "linux" ? ["--no-sandbox"] : []), join(dir, "main.mjs")], {
-  stdio: "inherit", timeout: 120_000,
+  stdio: "inherit", timeout: 180_000,
   env: { ...process.env, FLOAT_BUILT: join(root, "out"), FLOAT_TOOLS: import.meta.dir, PICTURES_OUT: process.env.PICTURES_OUT ?? join(root, ".pictures-out") },
 });
 rmSync(dir, { recursive: true, force: true });

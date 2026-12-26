@@ -46,6 +46,11 @@ export function sizeOf(label: string): number {
   return SIZES[0]!.length;
 }
 
+/** What a dated copy's id ends with. */
+const DATED = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+/** A model's name without its maker's word before it, which its size and number don't need ("Opus 5.5"). */
+export const shortName = (label: string): string => label.replace(/^Claude (?=[A-Z])/, "");
+
 /** The most matches the field of "More models" lists at once. */
 const FOUND_MODELS = 60;
 
@@ -91,8 +96,13 @@ export interface ModelMenuInput {
 /** The menu's sections. A model's faster modes are their own models (`variantOf`): each base model is listed once, and "Speed" offers the
  *  modes of the one in use, its standard speed first. */
 export function modelSections({ model, effort, models, efforts = [], defaultEffort, onChange, find, onFind, all, onAll }: ModelMenuInput): MenuSection[] {
-  const baseModels = models.filter((m) => m.variantOf === undefined);
   const currentBase = models.find((m) => m.id === model)?.variantOf?.model ?? model;
+  const bare = (id: string) => id.slice(id.indexOf("/") + 1);
+  // A dated copy beside the model itself is the same one twice: only the model is listed, unless the copy is in use.
+  const plain = (id: string) => bare(id).replace(/[.]/g, "-");
+  const everyBase = models.filter((m) => m.variantOf === undefined);
+  const copies = new Set(everyBase.filter((m) => m.id !== currentBase && everyBase.some((o) => o.label === m.label && o.detail === m.detail && DATED.test(plain(m.id)) && plain(m.id).replace(DATED, "") === plain(o.id))));
+  const baseModels = everyBase.filter((m) => !copies.has(m));
   const modes = models.filter((m) => m.variantOf?.model === currentBase);
   const known = baseModels.some((m) => m.signedIn === true);
   const ready = known ? baseModels.filter((m) => m.signedIn === true || m.id === currentBase) : baseModels;
@@ -100,7 +110,6 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   // longer id (a dated copy beside its plain one) says it there, without the maker's word before it where the rest tells them apart.
   const newest = newestOfEach(ready);
   const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
-  const bare = (id: string) => id.slice(id.indexOf("/") + 1);
   const apart = (m: MenuModel): string | undefined => {
     const twins = baseModels.filter((o) => o !== m && o.label === m.label && o.detail === m.detail);
     if (twins.every((o) => m.id.length < o.id.length)) return undefined;
@@ -112,7 +121,7 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   const detailOf = (m: MenuModel) => [newest.has(m.id) ? undefined : apart(m), m.endsOn === undefined ? undefined : modelEnds(m.endsOn)].filter((x) => x !== undefined).join(" · ");
   const item = (m: MenuModel) => ({
     id: m.id,
-    label: m.label,
+    label: shortName(m.label),
     ...(detailOf(m) !== "" ? { detail: detailOf(m) } : {}),
     // Whose model it is, where the list has more than one maker's.
     ...(m.detail !== undefined && makers.size > 1 ? { tag: m.detail } : {}),

@@ -66,6 +66,7 @@ export interface SyncedBotFields {
   model?: string;
   effort?: string;
   visualAnswers?: boolean;
+  ownWork?: boolean;
   greeting?: string;
   face?: BotFace;
   madeBy: BotRecord["madeBy"];
@@ -430,13 +431,13 @@ export class BotRecordStore implements BotRecords {
     if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "invalid bot face traits");
   }
 
-  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
+  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; ownWork?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     this.#checkFields(input);
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#o.clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
-      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}),
+      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}), ...(input.ownWork !== undefined ? { ownWork: input.ownWork } : {}),
       ...(input.face !== undefined ? { face: BotFace.parse(input.face) } : {}),
     };
     // Its whole look, worked out from its name now and kept as its own (face.ts).
@@ -481,7 +482,7 @@ export class BotRecordStore implements BotRecords {
     this.#checkFields(p);
     const next: BotRecord = { ...held.record };
     if (p.name !== undefined) next.name = p.name;
-    for (const k of ["model", "effort", "visualAnswers", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "visualAnswers", "ownWork", "greeting", "face"] as const) {
       const v = p[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;

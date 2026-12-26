@@ -195,7 +195,8 @@ object HostCalls {
         val triggers = rows("triggers")
         fun name(key: String) = text(key) ?: throw NotSaved()
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
-            text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible), text("model"), text("effort"))
+            text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible), text("model"), text("effort"),
+            text("own")?.let(visible), optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"))
     }
     fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->
         RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"))
@@ -204,6 +205,7 @@ object HostCalls {
         o.getJSONObject("routine").routine(visible)
     }
     fun runRoutine(id: String) = HostRequest("routine.runNow", of("id" to id)) { _, _ -> }
+    fun removeRoutine(id: String, bot: String) = HostRequest("routine.remove", of("bot" to bot, "id" to id)) { _, _ -> }
 
     val muted get() = HostRequest("notify.mutes") { o, _ -> o.getJSONArray("muted").words() }
     fun setMuted(plugin: String, muted: Boolean) = change("notify.setMuted", of("pluginId" to plugin, "muted" to muted))

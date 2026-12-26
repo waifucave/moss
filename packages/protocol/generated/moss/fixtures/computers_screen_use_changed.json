@@ -1,0 +1,14 @@
+{
+  "type": "computers_screen_use_changed",
+  "ts": 1781270000000,
+  "list": [
+    {
+      "session": "s_alpha",
+      "kind": "bots",
+      "bot": "alpha",
+      "name": "Alpha",
+      "since": 1781269990000
+    }
+  ],
+  "small": true
+}

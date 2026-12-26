@@ -89,6 +89,8 @@ export interface MossView {
   engine?: string;
   /** Who uses an app or the screen of this computer now (the engine's `computers.atWork`), for the menu bar. Absent while nobody does. */
   atWork?: AtWork[];
+  /** The window is small in a corner now, while the bot it shows works with the screen (packages/app-release small-window.ts). */
+  small?: true;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
   notice?: string;
   /** What the home's setup needs (the engine's `setup.state`): the setup guide opens by itself while it isn't ready and
@@ -359,6 +361,12 @@ export interface RoutineRow {
   state: "active" | "paused" | "waiting-for-ok" | "duplicate" | "bot-removed";
   /** Why MOSS paused it, while it stays paused. */
   pausedWhy?: string;
+  /** It runs once, then goes from the list. */
+  once?: true;
+  /** Its bot made it by itself: why, in the bot's words. */
+  own?: string;
+  /** Its runs of the last 30 days, and how many brought something. */
+  lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
@@ -481,9 +489,14 @@ export interface BotRecordRow {
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
+  /** Whether it starts things by itself: absent reads as on. */
+  ownWork?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
+
+/** One of a bot's looks for something to do by itself (the protocol's `BotLook`). */
+export interface BotLookRow { at: number; endedAt?: number; outcome: "running" | "nothing" | "did" | "stopped" | "failed"; found?: string; said?: string }
 
 /** A change to a bot's record or instructions; `null` clears a field back to the default. */
 export interface BotEdit {
@@ -493,6 +506,7 @@ export interface BotEdit {
   effort?: string | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
+  ownWork?: boolean | null;
   face?: BotFace | null;
 }
 
@@ -618,9 +632,13 @@ export interface MossBridge {
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
+  /** Takes a routine away for good (`routine.remove`), after the person's own press. */
+  removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   botHome(bot: string, path: string): Promise<BotHomeView>;
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
+  /** What a bot did by itself, the newest first, and when it looks next (`bot.looks`). */
+  botLooks?(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }>;
   memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }>;
   pictures(bot: string): Promise<PictureRow[] | { waiting: true }>;
   openPicture(id: string): Promise<boolean>;
@@ -721,6 +739,10 @@ export interface MossBridge {
   /** Stops the bot's turn now (`session.interrupt`, background tasks keep running), after the person's own press; a question
    *  waiting in it is withdrawn. */
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The window is small and the person wants it large again. */
+  enlarge?(): void;
+  /** Stops the one that works with the screen for this bot, after the person's own press. */
+  stopScreenWork?(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
   openCodingSession?(id: string): Promise<boolean>;
@@ -805,9 +827,10 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   routines: "none",
   routineInstructions: "none",
   runRoutine: "call",
-  editRoutine: "call",
+  editRoutine: "call", removeRoutine: "call",
   botHome: "none",
   memory: "none",
+  botLooks: "none",
   memoryFile: "none",
   pictures: "none",
   openPicture: "none",
@@ -862,6 +885,8 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   answer: "none",
   skipQuestion: "none",
   stop: "none",
+  enlarge: "none",
+  stopScreenWork: "none",
   openLink: "none",
   openCodingSession: "none",
   codingSessions: "none",

@@ -18,7 +18,10 @@ extension SampleData {
         }
         switch bot {
         case "luna": return [r("receipts", "Sort the week's receipts", "0 18 * * 5"), r("bank", "Check the bank statement", "0 8 * * 1"), r("scans", "Name new scans", "0 20 * * *", "paused")]
-        case "juniper": return [r("prices", "Watch train prices", "0 7 * * *"), r("weather", "Weather for the weekend", "0 17 * * 4")]
+        case "juniper": return [r("prices", "Watch train prices", "0 7 * * *"), r("weather", "Weather for the weekend", "0 17 * * 4"),
+                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")],
+                                             own: "You want to go across on the 14th, and the timetable for March isn’t out yet.", lately: .init(runs: 9, brought: 2)),
+                                r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))")]
         case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6")]
         case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1")]
         case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5")]

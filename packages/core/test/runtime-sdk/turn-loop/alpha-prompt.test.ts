@@ -21,7 +21,7 @@ test("she hands a big job to a coding agent herself, and waits for its report", 
 });
 
 test("a reminder is a routine", () => {
-  expect(bot).toContain("make a routine for it (the Routine tool)");
+  expect(bot).toContain("make a routine that runs once, at the time they want (Routine, with `in 20m` or `at` a day and time)");
 });
 
 test("her instructions sit inside the harness's own block, after its safety rules; no stage is named any more", () => {

@@ -45,6 +45,8 @@ afterEach(async () => {
   stops = [];
 });
 
+/** The plugin host's part for routines' triggers, with none to offer. */
+const triggers = { offered: () => [], onSaid: () => () => {} };
 const temp = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
 
 async function waitFor(what: string, cond: () => boolean, ms = 15_000): Promise<void> {
@@ -367,7 +369,7 @@ describe("the daemon's MOSS parts at the edges", () => {
         const openMcp = host.openMcp.bind(host);
         host.openMcp = (pluginId, server) => { opened += 1; return openMcp(pluginId, server); };
         return {
-          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
           addApiHandlers: (h: Record<string, unknown>) => { added.push(Object.keys(h).sort()); return () => { removed += 1; }; },
           close: async () => { order.push("host"); },
         } as unknown as DaemonPluginHost;
@@ -423,7 +425,7 @@ describe("the daemon's MOSS parts at the edges", () => {
         const openMcp = host.openMcp.bind(host);
         host.openMcp = (pluginId, server) => { opened.push(`${pluginId}/${server}`); return openMcp(pluginId, server); };
         return {
-          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
           addApiHandlers: () => () => {},
           close: async () => {},
         } as unknown as DaemonPluginHost;
@@ -469,7 +471,7 @@ describe("the daemon's MOSS parts at the edges", () => {
         const openMcp = host.openMcp.bind(host);
         host.openMcp = (pluginId, server) => { opened.push(`${pluginId}/${server}`); return openMcp(pluginId, server); };
         return {
-          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
           addApiHandlers: () => () => {},
           close: async () => {},
         } as unknown as DaemonPluginHost;
@@ -511,7 +513,7 @@ describe("the daemon's MOSS parts at the edges", () => {
           const openMcp = host.openMcp.bind(host);
           host.openMcp = (pluginId, server) => { opened.push(`${pluginId}/${server}`); return openMcp(pluginId, server); };
           return {
-            host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+            host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
             addApiHandlers: () => () => {},
             close: async () => {},
           } as unknown as DaemonPluginHost;
@@ -538,7 +540,7 @@ describe("the daemon's MOSS parts at the edges", () => {
         links: { wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer, watch: () => () => {} },
         parts: { userHome: temp("moss-int-user-") },
         pluginHost: async () => ({
-          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+          host, registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
           addApiHandlers: () => () => {}, close: async () => {},
         }) as unknown as DaemonPluginHost,
       });
@@ -554,7 +556,7 @@ describe("the daemon's MOSS parts at the edges", () => {
   test("the model plugins' start guard and a stop while they are still starting", async () => {
     const net = new MemoryNetwork();
     const fakeHost = (calls: { added: number; removed: number }) => async (registry: unknown) => ({
-      host: new FakePluginHost({ clock }), registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never,
+      host: new FakePluginHost({ clock }), registry, pluginSecrets: { forPlugin: () => ({ get: async () => null }) }, settings: { watch: () => () => {} } as never, triggers,
       addApiHandlers: () => { calls.added += 1; return () => { calls.removed += 1; }; },
       close: async () => {},
     }) as unknown as DaemonPluginHost;

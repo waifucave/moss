@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord, SessionRecordBody } from "../../contracts/session-host";
 import { asks, FRESH_MS, messagesOf, NEXT_MESSAGES_INSTRUCTION, NextMessages, SENT_CHARS, WRITTEN_CHARS } from "../next-messages";
+import { ASK_INSTRUCTION, type InputHint, SETTLE_INSTRUCTION } from "../input-question";
 
 const NOW = 10_000_000;
 const user = (text: string): SessionRecordBody => ({ type: "input", input: { from: "user", text, device: "d", sentAt: 1, clientMessageId: text } as never, disposition: "started" as never });
@@ -10,11 +11,13 @@ const said = (text: string): SessionRecordBody => ({ type: "driver", event: { ty
 const ended = (reason = "end_turn"): SessionRecordBody => ({ type: "turn_ended", end: { reason: reason as never } });
 const TURN = [user("Fix the cart"), said("Fixed. Shall I add a test, or push it?"), ended()];
 
-function world(bodies: SessionRecordBody[], o: { view?: Partial<SessionView>; light?: boolean; age?: number; fails?: boolean; writes?: string } = {}) {
+function world(bodies: SessionRecordBody[], o: { view?: Partial<SessionView>; light?: boolean; age?: number; fails?: boolean; writes?: string; enabled?: boolean } = {}) {
   const records = bodies.map((b, seq) => ({ ...b, seq, sessionId: "s", ts: NOW - (o.age ?? 1_000) })) as SessionRecord[];
   const asked: { model: string | undefined; instructions: string; content: string; max: number }[] = [];
   const view = { id: "s", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-opus-5-5", ...o.view } as SessionView;
   const next = new NextMessages({
+    enabled: () => o.enabled !== false,
+    remember: (_id, hint: InputHint) => { if ("closed" in hint) delete view.inputQuestion; else view.inputQuestion = hint; },
     view: () => view, length: () => records.length, history: (_id, { afterSeq, limit }) => records.slice(afterSeq + 1, afterSeq + 1 + limit), now: () => NOW,
     modelOf: (v) => v.model,
     light: (model) => (o.light === false ? undefined : { write: async (instructions, content, max) => { asked.push({ model, instructions, content, max }); if (o.fails) throw new Error("no"); return o.writes ?? "CHOICE\n- Add a test\n2. Push it\nadd a test\n"; } }),
@@ -27,7 +30,7 @@ describe("the messages suggested after an answer", () => {
     const w = world(TURN);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
-    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?\n\n(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)", max: WRITTEN_CHARS }]);
+    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION + ASK_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?\n\n(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)", max: WRITTEN_CHARS + 240 }]);
     for (const b of [user("Push it"), said("Pushed."), ended()]) w.push(b);
     await w.next.of("s");
     expect(w.asked).toHaveLength(2);
@@ -99,6 +102,98 @@ describe("the messages suggested after an answer", () => {
     const asked = w.next.of("s");
     w.push(user("Something else"));
     expect(await asked).toEqual([]);
+  });
+});
+
+describe("a question in a reply", () => {
+  const question = "Shall I add a test, or push it?";
+  const hint = { seq: 1, start: 7, end: 7 + question.length };
+  const choice = `CHOICE\nAdd a test\nINPUT: ${question}`;
+
+  test("a question at the end and suggestions share one call across windows", async () => {
+    const w = world(TURN, { writes: choice });
+    expect(await Promise.all([w.next.of("s"), w.next.of("s")])).toEqual([["Add a test"], ["Add a test"]]);
+    expect(w.asked).toHaveLength(1);
+    expect(w.view.inputQuestion).toEqual(hint);
+    expect(w.view.needsYou).toBeUndefined();
+  });
+
+  test("code or a quotation with a question mark doesn't ask the model", async () => {
+    for (const text of ["`active ? 1 : 0`", "```js\nactive ? 1 : 0\n```", "~~~\nReady?\n~~~", "    ready?", "> Shall I do it?", "“Which file?”", "'Is it ready?'"]) {
+      const w = world([user("Show me"), said(text), ended()], { writes: choice });
+      await w.next.of("s");
+      expect([text, w.asked, w.view.inputQuestion]).toEqual([text, [], undefined]);
+    }
+    for (const text of ["I changed `active ? 1 : 0`.", "The heading reads “Which file?”", "Let me know if anything is wrong."]) {
+      const w = world([user("Show me"), said(text), ended()]);
+      await w.next.of("s");
+      expect(w.asked[0]!.instructions).toBe(NEXT_MESSAGES_INSTRUCTION);
+    }
+  });
+
+  test("an invented sentence, a quote and a question the agent answers itself show nothing", async () => {
+    for (const writes of ["NEEDS\nINPUT: Which file?", "CHOICE\nINPUT: Old or new?", "DONE", "INPUT: Why?"]) {
+      const w = world([user("Check"), said("“Old or new?” is gone. Why? Both are current."), ended()], { writes });
+      expect(await w.next.of("s")).toEqual([]);
+      expect(w.view.inputQuestion).toBeUndefined();
+    }
+  });
+
+  test("a request without punctuation and a question in another language can be copied exactly", async () => {
+    for (const text of ["Please choose a folder.", "要继续吗？", "هل أتابع؟", "Should I keep `a.ts`?"]) {
+      const w = world([user("Check"), said(`  ${text}\nA. One\nB. Two`), ended()], { writes: `NEEDS\nINPUT: ${text}` });
+      expect(await w.next.of("s")).toEqual([]);
+      expect(w.view.inputQuestion).toEqual({ seq: 1, start: 2, end: 2 + text.length });
+    }
+  });
+
+  test("a question in the middle of a long reply is sent inside the same limit", async () => {
+    const intro = "Notes. ".repeat(600);
+    const w = world([user("Sort"), said(intro + question + " Next.".repeat(700)), ended()], { writes: choice });
+    await w.next.of("s");
+    expect(w.asked[0]!.content).toContain(question);
+    expect(w.asked[0]!.content.length).toBeLessThanOrEqual(SENT_CHARS);
+    expect(w.view.inputQuestion?.start).toBe(intro.length);
+  });
+
+  test("a background turn leaves it open until explicitly settled or replaced", async () => {
+    for (const writes of ["DONE", "DONE\nSETTLED", "NEEDS\nINPUT: Which branch?", "NEEDS\nINPUT: Invented?"]) {
+      const options = { writes: choice };
+      const w = world(TURN, options);
+      await w.next.of("s");
+      options.writes = writes;
+      w.push(said(writes.includes("INPUT") ? "Which branch?" : writes.includes("SETTLED") ? "No need to choose now." : "The build finished."));
+      w.push(ended());
+      await w.next.of("s");
+      expect(w.asked[1]!.content).toContain(`PENDING\n${question}`);
+      expect(w.asked[1]!.instructions).toContain(SETTLE_INSTRUCTION);
+      expect(w.view.inputQuestion).toEqual(writes.includes("SETTLED") ? undefined : writes.includes("branch") ? { seq: 3, start: 0, end: 13 } : hint);
+    }
+  });
+
+  test("background progress while the writer is busy keeps the question but drops old suggestions", async () => {
+    const w = world(TURN, { writes: choice });
+    const pending = w.next.of("s");
+    w.push(said("The checks finished."));
+    w.push(ended());
+    expect(await pending).toEqual([]);
+    expect(w.view.inputQuestion).toEqual(hint);
+  });
+
+  test("no reminder without the job or when the person has answered while it ran", async () => {
+    for (const o of [{ enabled: false }, { light: false }]) {
+      const w = world(TURN, { ...o, writes: choice });
+      await w.next.of("s");
+      expect([w.view.inputQuestion, w.asked]).toEqual([undefined, []]);
+    }
+    const w = world(TURN, { writes: choice });
+    const calls = [w.next.of("s"), w.next.of("s")];
+    w.push(user("Add a test"));
+    expect(await Promise.all(calls)).toEqual([[], []]);
+    expect(w.view.inputQuestion).toBeUndefined();
+    w.push(ended());
+    await w.next.of("s");
+    expect(w.view.inputQuestion).toBeUndefined();
   });
 });
 

@@ -2178,6 +2178,17 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3.6-flash",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -2424,6 +2435,17 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3.7-flash",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -2542,6 +2564,17 @@
         "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max (read 2026-09-27): \"Max Output Length 131072\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "qwen3.7-max",
       "modelFamily": "qwen",
@@ -2671,6 +2704,17 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3.7-plus",
       "modelFamily": "qwen",
       "strength": "medium"
@@ -2773,6 +2817,17 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3.8-2.4t-a95b",
       "modelFamily": "qwen",
       "strength": "strong"
@@ -2900,6 +2955,17 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3.8-flash",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -3026,6 +3092,17 @@
         "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max (read 2026-09-27): \"Max Output Length 131072\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/context-cache#implicit-cache (the life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "qwen3.8-max",
       "modelFamily": "qwen",
@@ -3242,6 +3319,35 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "longer": [
+            {
+              "id": "5m",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 300,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 1.25
+            },
+            {
+              "id": "1h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/explicit-cache-qwen4#ttl (asking for nothing leaves the implicit cache, whose life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen4-35b-a3b",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -3377,6 +3483,35 @@
         "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max (read 2026-11-24) — max input \"991,808\" (thinking mode \"983,616\")",
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {},
+          "longer": [
+            {
+              "id": "5m",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 300,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 1.25
+            },
+            {
+              "id": "1h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/run-and-scale/explicit-cache-qwen4#ttl (asking for nothing leaves the implicit cache, whose life is indeterminate)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "qwen4-max",
       "modelFamily": "qwen",

@@ -323,8 +323,10 @@ export interface AppAccessOptions {
   /** `waitMs`: how long it may still wait for the person, of an agent's call. */
   ready?: (q: AccessQuestion, who: AccessAsker, waitMs: number) => Promise<string | undefined>;
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts): true while something for it still waits for its next turn. */
-  acted?: (q: AccessQuestion, who: AccessAsker) => void;
+  acted?: (q: AccessQuestion, who: AccessAsker) => void | Promise<void>;
   ended?: (session: string) => boolean | void;
+  /** The person took the answer for their screen, mouse and keyboard back. */
+  screenBack?: () => void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -398,7 +400,8 @@ export class AppAccess {
     // Both waits together stay under what the asking server gives one question.
     const refused = await this.#o.ready?.(q, who, Math.max(0, (this.#o.agentWaitMs ?? AGENT_WAIT_MS) - (performance.now() - began)));
     if (refused !== undefined) return { refused };
-    this.#o.acted?.(q, who);
+    // Only an act that is let through makes room for itself (the small window), and that takes its moment with the display on.
+    await this.#o.acted?.(q, who);
     return answer;
   }
 
@@ -546,6 +549,7 @@ export class AppAccess {
   }
 
   #dropGrants(id: string): void {
+    if (id === APP_ACCESS_FOREGROUND) this.#o.screenBack?.();
     for (const ids of this.#session.values()) ids.delete(id);
     for (const ids of this.#once.values()) ids.delete(id);
   }

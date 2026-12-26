@@ -7,6 +7,7 @@ import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
+import { giveKeyboard } from "./keyboard";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
@@ -214,20 +215,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
       change();
       return frame.contentWindow?.postMessage("moss:here", "*");
     }
-    frame.inert = false;
-    frame.style.pointerEvents = "none";
-    const taken = (e?: MessageEvent) => {
-      if (e !== undefined && (e.source !== frame.contentWindow || e.data !== "moss:taken")) return;
-      window.removeEventListener("message", taken);
-      clearTimeout(limit);
-      // Loaded again meanwhile: the one after it has its own change.
-      if (!frame.isConnected) return;
-      if (document.activeElement !== frame) frame.focus();
-      change();
-    };
-    const limit = setTimeout(() => taken(), 1_000);
-    window.addEventListener("message", taken);
-    frame.contentWindow?.postMessage("moss:keyboard", "*");
+    giveKeyboard(frame, change);
   };
   const change = () => {
     frame.style.opacity = "";

@@ -530,13 +530,20 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (r.state !== "active") throw new RpcError(-32600, `the routine ${r.id} is ${r.state}`);
         return { session: `s_side_${r.id}` };
       }
+      case "routine.remove": {
+        piece("routines", method);
+        const list = routinesFor(String(params.bot)), i = list.findIndex((x) => x.id === params.id);
+        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
+        list.splice(i, 1);
+        return {};
+      }
       case "routine.edit": {
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
-        if (patch.schedule !== undefined && !/^(every \d+[smhd]|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
+        if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
@@ -557,6 +564,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const text = files[String(params.path).slice("memory/".length)];
         if (text === undefined) throw new RpcError(-32004, "No file.");
         return { text };
+      }
+      case "bot.looks": {
+        // The last one didn't finish; two that did something, with quiet ones between and after.
+        const look = (hours: number, outcome: string, more: object = {}) => ({ at: now - hours * 3_600_000, endedAt: now - hours * 3_600_000 + 120_000, outcome, ...more });
+        return { next: now + 4 * 3_600_000, looks: params.id !== "bot:juniper" ? [] : [
+          look(1, "failed"),
+          look(5, "did", { found: "Three routes to Lisbon for March, because you said you want to go and the cheap trains go first", said: "I looked at March: three ways to Lisbon. The night train on the 14th is the cheapest." }),
+          look(10, "nothing"), look(27, "did", { found: "Sort the notes from Tuesday's call into the project folder" }), look(33, "stopped"), look(51, "nothing"), look(58, "failed"),
+          ...Array.from({ length: 6 }, (_, i) => look(75 + i * 24, "nothing")),
+        ] };
       }
       case "memory.list": {
         const files = MEMORY[String(params.bot)];

@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.click
@@ -111,6 +113,21 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         compose.onNodeWithContentDescription("Your reaction: \u2705").performClick()
         settle()
         assertEquals(null, fake.reacted.last()[2])
+    }
+
+    /** A reaction is its bubble's: it is lifted with it, and it stands in the thread too, where nothing is pressed. */
+    @Test fun aReactionGoesWithItsBubbleAndStandsInTheThread() {
+        val thumb = hasContentDescription("Your reaction: \uD83D\uDC4D")
+        fake.setConversation("s_ember", basicMessages("report"))
+        open()
+        compose.onNode(thumb).assertIsDisplayed()
+        compose.onAllNodes(hasText("the guestbook", substring = true), useUnmergedTree = true)[0].performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithTag("message-menu").assertIsDisplayed()
+        compose.onNode(thumb).assertDoesNotExist()
+        compose.onNodeWithText("Reply").performClick()
+        settle()
+        compose.onNode(thumb and hasAnyAncestor(hasTestTag("reply-thread"))).assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test fun replyInTheMenuOpensTheThreadWithThatMessage() {

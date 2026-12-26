@@ -120,7 +120,7 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
       return wrap("routine-result", {
         name: input.name, id: input.routine, "side-thread": input.sideThread,
         ...(input.at === undefined || !Number.isFinite(input.at) ? {} : { at: timeWords(input.at) }),
-      }, input.notify === true ? `${ROUTINE_REPORT_FRAME}${input.note === undefined ? "" : `\n${input.note}`}\n${input.text}` : input.text);
+      }, input.notify === true ? `${ROUTINE_REPORT_FRAME}${input.note === undefined ? "" : `\n${input.note}`}\n${input.text}${input.lately === undefined ? "" : `\n\n[${input.lately}]`}` : input.text);
     case "plugin":
       return wrap("message", { "from-plugin": input.pluginId, ...(input.app === undefined ? {} : { app: "true" }) }, input.app === undefined ? input.text : `${PAGE_MESSAGE_FRAME}\n${input.text}`);
     case "note":

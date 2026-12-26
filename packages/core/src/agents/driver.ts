@@ -39,6 +39,8 @@ export const LATE_RESULT_NOTE = { label: "", text: "Background work finished" };
 interface LateResults {
   onLate(fn: () => void): () => void;
   hasLate(): boolean;
+  /** The background tasks it is about, by id. */
+  lateTasks?(): readonly string[];
 }
 
 export function lateResultsOf(s: AgentSession): LateResults | undefined {

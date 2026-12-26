@@ -141,6 +141,16 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.20-0309-non-reasoning",
       "modelFamily": "grok",
       "strength": "medium"
@@ -257,6 +267,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.20-0309-reasoning",
       "modelFamily": "grok",
       "strength": "strong"
@@ -371,6 +391,16 @@
         "tools"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.20-multi-agent-0309",
       "modelFamily": "grok",
       "strength": "strong"
@@ -480,6 +510,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.3",
       "modelFamily": "grok",
       "strength": "strong"
@@ -592,6 +632,16 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.5",
       "modelFamily": "grok",
       "strength": "strong"
@@ -702,6 +752,16 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.6",
       "modelFamily": "grok",
       "strength": "strong"
@@ -833,6 +893,16 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-4.7",
       "modelFamily": "grok",
       "strength": "strong"
@@ -936,6 +1006,16 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices (an entry can go at any time)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "grok-build-0.1",
       "modelFamily": "grok",
       "strength": "medium"

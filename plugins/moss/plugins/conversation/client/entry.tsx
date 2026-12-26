@@ -253,6 +253,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // view says it; an archived one's can't be told, so its spots need both reads.
   /** The level the session goes on with once its plan is started; undefined: it doesn't plan. */
   const [planThen, setPlanThen] = useState<string | undefined>(undefined);
+  const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou">>();
   const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
@@ -261,6 +262,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setPlanThen(v.planning?.then);
+      setInput(v);
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}), ...(v.private === true ? { private: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
       setRan({ session: props.session, lines: ranOf(v) });
@@ -380,7 +382,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const [place, setPlace] = useKept<{ seq: number; top: number } | undefined>(`place:${props.session}`, undefined);
   const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
   if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
-  const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
+  // Use the same read-back and unfold path as a search result. A new search takes over again.
+  const [jump, setJump] = useState<{ session: string; from: number | undefined; ask: number; seq: number; question: NonNullable<SessionView["inputQuestion"]> }>();
+  const question = input?.id === props.session ? input.inputQuestion : undefined;
+  const goTo = jump?.session === props.session && jump.from === props.at?.ask ? jump : props.at ?? returning.current.at;
+  const ready = loadedFor === props.session;
   // A card that waits is known before the conversation is read: it comes with it, never alone at the top of an empty page (unless the reading takes long).
   const [waited, setWaited] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -496,6 +502,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
+      setInput(me);
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}), ...(me.private === true ? { private: true } : {}) });
       setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setPlanThen(me.planning?.then);
@@ -537,6 +544,15 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // An open plan or question can predate the first page. Only a press reads further back for it.
+  const [seeking, setSeeking] = useState<string>();
+  const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");
+  useEffect(() => {
+    if (!seeking) return;
+    if (seeking === props.session && missingCard && hasEarlier && !earlierFailed) { void loadEarlier(); return; }
+    if (seeking === props.session && !missingCard) frame.current?.querySelector<HTMLElement>('[data-kind="question"][data-state="pending"]')?.scrollIntoView({ block: "center" });
+    setSeeking(undefined);
+  }, [seeking, props.session, missingCard, hasEarlier, earlierFailed, events, loadEarlier]);
   const leftNote = useLeftNote(props.session, archived || send === undefined || loadedFor !== props.session ? undefined : (items as ConversationItem[]));
   // The sessions it leads or began: a project's own, when this conversation leads one, and those its agent started or proposed.
   const leads = props.leads === true;
@@ -660,6 +676,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onPlace={setPlace}
         // (Once its own events are there: another version of a chat has a message of the same number, and going to that one would be the end of it.)
         {...(goTo !== undefined && ready ? { goTo } : {})}
+        {...(ready && shownKind === "coding" && input?.id === props.session && core ? { input: {
+          question, cards: input.needsYou?.cards ?? 0, missingCard: missingCard && hasEarlier,
+          onGo: () => {
+            if (missingCard && hasEarlier) { setEarlierFailed(false); setSeeking(props.session); }
+            else if (question) setJump((was) => ({ session: props.session, from: props.at?.ask, seq: question.seq, question, ask: (was?.ask ?? -1) - 1 }));
+          },
+          onDismiss: () => { if (question) void core.call("session.read", { id: props.session, dismissQuestion: question.seq }).catch((err: unknown) => setPressNotice(pressRefusal(err))); },
+        } } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}

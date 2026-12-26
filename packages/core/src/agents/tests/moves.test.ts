@@ -655,6 +655,23 @@ describe("a session moved", () => {
       expect([w.there.host.get(id)!.level, w.there.host.get(id)!.planning]).toEqual(["read-only", { then: "ask" }]);
     });
 
+    test("a reminder goes with the session and can be put away from its other window", async () => {
+      const w = world();
+      const id = await session(w);
+      const answer = projectRecords(w.host.history(id), { kind: "coding" }).find((e) => e.type === "assistant_message")!;
+      const question = { seq: answer.seq, start: 0, end: String(answer["text"]).length };
+      w.host.rememberInput(id, question);
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      expect(w.there.host.get(id)?.inputQuestion).toEqual(question);
+      expect(await w.press("session.read", { id, dismissQuestion: answer.seq })).toEqual({ ok: true });
+      await waitFor(() => w.there.host.get(id)?.inputQuestion === undefined, "dismissed there too");
+      w.there.host.rememberInput(id, question);
+      expect(w.there.host.get(id)?.inputQuestion).toBeUndefined();
+    });
+
     test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {
       const w = world();
       const id = await session(w);

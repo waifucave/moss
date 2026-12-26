@@ -36,7 +36,11 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
     /** The model its runs go on and its effort; null: its bot's own. */
-    val model: String? = null, val effort: String? = null) {
+    val model: String? = null, val effort: String? = null,
+    /** Its bot made it by itself: why, in the bot's words. */
+    val own: String? = null,
+    /** Its runs of the last 30 days, and how many brought something. */
+    val runs: Int? = null, val brought: Int? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
@@ -276,12 +280,13 @@ data class ChatMessage(
     fun corrected(words: String): ChatMessage = if (text.isEmpty() && files.isNotEmpty()) copy(replyCaption = words, edited = true) else copy(text = words, edited = true)
 
     companion object {
+        /** What another bot or a session wrote to it: only the bot is told. */
         fun report(id: String, title: String, text: String, at: Long) =
-            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true, forBot = true)
 
         fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
             val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
-            return report(id, title, text.ifBlank { "No result was returned." }, at)
+            return report(id, title, text.ifBlank { "No result was returned." }, at).copy(forBot = false)
         }
 
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -373,6 +378,9 @@ enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped
 /** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
 data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
 
+/** Half-open UTF-16 range in the assistant message numbered [seq]. */
+data class InputQuestion(val seq: Long, val start: Long, val end: Long)
+
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
 }
@@ -427,6 +435,7 @@ data class SessionRow(
     val branchOf: String? = null,
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
+    val inputQuestion: InputQuestion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"

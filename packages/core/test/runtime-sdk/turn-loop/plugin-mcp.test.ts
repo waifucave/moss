@@ -311,6 +311,69 @@ test("with no tick list from the host (no node yet), a per-computer server fails
   }
 });
 
+test("a session that used the screen is said to be done with it, once; one that didn't, and another plugin's server, hear nothing", async () => {
+  const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio" });
+  try {
+    await mcp.refresh();
+    const heard: unknown[] = [];
+    for (const { plugin, channel } of fake.opened) { const send = channel.send.bind(channel); channel.send = (m, as) => { if (String(m.method).startsWith("notifications/opensky/")) heard.push([plugin, m.method, m.params, m.id]); return send(m, as); }; }
+    const use = (server: string, session: string) => mcp.call({ server, tool: "WebSearch", input: {}, as: BOT, session });
+    await use("opensky", "b_alpha");
+    await use("web", "b_other");
+    expect(mcp.screenSessions()).toEqual(["b_alpha"]);
+    mcp.screenEnded("b_other");
+    expect(heard).toEqual([]);
+    mcp.screenEnded("b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toEqual([["moss/opensky", "notifications/opensky/screen-ended", { _meta: { "moss/session": "b_alpha" } }, undefined]]);
+    // The next use counts again.
+    await use("opensky", "b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toHaveLength(2);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a call that may work with the screen says who makes it, another plugin's doesn't; the island's place reaches the ones that used the screen", async () => {
+  const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", appAccess: { meta: "x", version: 1, answer: async () => "cancel", who: async ({ session }) => ({ "opensky/who": { name: session } }) } });
+  try {
+    await mcp.refresh();
+    const heard: { plugin: string; method: unknown; params: Record<string, unknown> }[] = [];
+    for (const { plugin, channel } of fake.opened) { const send = channel.send.bind(channel); channel.send = (m, as) => { heard.push({ plugin, method: m.method, params: m.params as Record<string, unknown> }); return send(m, as); }; }
+    const use = (server: string) => mcp.call({ server, tool: "WebSearch", input: {}, as: BOT, session: "b_alpha" });
+    await use("web");
+    await use("opensky");
+    expect(heard.filter((h) => h.method === "tools/call").map((h) => (h.params["_meta"] as Record<string, unknown>)["opensky/who"])).toEqual([undefined, { name: "b_alpha" }]);
+    mcp.tellScreens("notifications/opensky/screen-card", { card: null });
+    expect(heard.filter((h) => h.method === "notifications/opensky/screen-card").map((h) => h.plugin)).toEqual(["moss/opensky"]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a call that takes longer than its limit fails timeout, and the server is told to end it", async () => {
+  const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", callTimeoutMs: 30 });
+  try {
+    await mcp.refresh();
+    const sent: Record<string, unknown>[] = [];
+    const channel = fake.opened[0]!.channel, send = channel.send.bind(channel);
+    channel.send = (m, as) => { sent.push(m as Record<string, unknown>); return send(m, as); };
+    fake.hang(true);
+    await expect(mcp.call({ server: "web", tool: "WebSearch", input: { query: "slow" }, as: BOT, session: "b_alpha" })).rejects.toMatchObject({ code: "timeout" });
+    expect(sent.map((m) => m.method)).toEqual(["tools/call", "notifications/cancelled"]);
+    expect(sent[1]!.params).toMatchObject({ requestId: sent[0]!.id });
+  } finally {
+    mcp.close();
+  }
+});
+
 test("calls go as the session's caller over one shared channel; a closed channel opens again; a cancel reaches the server", async () => {
   const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
   const fake = fakeHost();

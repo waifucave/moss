@@ -1026,6 +1026,16 @@
         "function_call"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "minimax-m3",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -1157,6 +1167,16 @@
         "function_call"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "minimax-m3.1-flash",
       "modelFamily": "minimax",
       "strength": "weak"
@@ -1288,6 +1308,16 @@
         "function_call"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "minimax-m4",
       "modelFamily": "minimax",
       "strength": "strong"
@@ -1419,6 +1449,16 @@
         "function_call"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "minimax-m4-highspeed",
       "modelFamily": "minimax",
       "strength": "strong"

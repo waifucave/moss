@@ -34,6 +34,8 @@
   --moss-color-diff-added: var(--moss-plugin-moss-added);
   --moss-color-diff-removed: var(--moss-plugin-moss-removed);
   --moss-color-danger: var(--moss-plugin-moss-failed);
+  /* What waits for the person, and a level that asks less: in dark a deeper amber than the theme's. */
+  --moss-color-attention-text: var(--moss-plugin-moss-waits);
 }
 
 .cl-window[data-panel="open"] {
@@ -701,7 +703,8 @@ button.cl-tab--start[data-selected] {
 
 .cl-window .cl-tab {
   flex: 0 1 auto;
-  max-width: 225px;
+  /* As wide as its name while the row has room; the tabs grow narrower together when it hasn't. */
+  max-width: 360px;
   color: var(--moss-color-text);
 }
 
@@ -2539,6 +2542,11 @@ button.cl-tab--start[data-selected] {
   display: none;
 }
 
+/* So the last line needs no room for a fade: it stands 24 over the box. */
+.cl-window [data-moss-transcript] {
+  --cl-scroll-space: 24px;
+}
+
 .cl-window .cl-conversation-edge::after {
   top: calc(var(--cl-scroll-fade) + 20px);
   background: var(--moss-color-surface);
@@ -2708,4 +2716,89 @@ button.cl-tab--start[data-selected] {
   flex: none;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
+}
+
+/* Small in a corner while an agent works with the screen: one line at the top (the session's name, Stop, the way back to its size), the conversation and
+   its box. What lay beside the conversation keeps all it holds and isn't drawn, so the window comes back as it was. */
+.cl-window[data-small] > .cl-window__panel,
+.cl-window[data-small] .cl-window__side {
+  display: none;
+}
+
+.cl-window[data-small] {
+  /* The box, and the text that keeps to its edges, take the width there is. */
+  --cl-composer-edge: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Stop stands at the top, whatever is in the box: once is enough. */
+.cl-window[data-small] .cl-composer__stop {
+  display: none;
+}
+
+/* So narrow, the conversation runs right under the name: nothing of it comes through. */
+.cl-window[data-small] .cl-window__bar {
+  background: var(--moss-color-surface);
+  backdrop-filter: none;
+}
+
+/* The name takes what the two buttons leave. */
+.cl-window[data-small] .cl-window__title {
+  flex: 1 1 auto;
+}
+
+/* Its letters stand on the row's middle line, as a tab's do (.cl-tab__title). */
+.cl-window[data-small] .cl-window__title-text {
+  padding-block: 0.6em;
+  margin-block: -0.6em;
+  text-box: trim-both cap alphabetic;
+}
+
+.cl-small__word {
+  text-box: trim-both cap alphabetic;
+}
+
+.cl-window[data-small] .cl-window__note:empty {
+  display: none;
+}
+
+.cl-small__stop,
+.cl-small__large {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: none;
+  border-radius: var(--cl-button-radius);
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-small__stop {
+  gap: 7px;
+  padding: 0 10px;
+  background: var(--moss-color-hover);
+}
+
+.cl-small__stop:hover {
+  background: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
+}
+
+.cl-small__large {
+  width: 28px;
+  padding: 0;
+  background: transparent;
+}
+
+.cl-small__large:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-small__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: currentColor;
 }

@@ -91,6 +91,8 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
       { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
+      { ...base, id: `${bot}-passport`, name: "Pick up the passport", file: file("passport"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 16, 0)).toISOString()}` }], state: "active", once: true, chat: true, nextRunAt: nextAt(now, 16, 0) },
+      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, own: "You want to go across on the 14th, and the timetable for March isn't out yet.", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "Weekdays at 12:30" }], state: "active" }];
@@ -166,12 +168,13 @@ export function connectCardsAt(now: number): Card[] {
     card("kite", partCard("moss/mac-message-history", "Studio", by("kite", "Kite", "To see what Lin wrote about Friday."))),
     card("cobalt", connectCard({ row: "connector:linear", name: "Linear", does: "connect Linear, so all your bots and sessions can use it", before: "You sign in at Linear next.", more: "Finds, writes and updates your Linear issues, projects and comments." }, by("cobalt", "Cobalt", "To read the issue you named."), undefined, "Studio")),
     card("maple", setUpCardOf(setUpServices(false).find((p) => p.id === "google")!, "Studio", by("maple", "Maple", "To read your calendar for tomorrow."))),
+    card("fern", setUpCardOf(setUpServices(false).find((p) => p.id === "canva")!, "Studio", by("fern", "Fern", "To put the invitation into your designs."))),
     card("onyx", setUpCardOf(setUpServices(false).find((p) => p.id === "github")!, "Studio", by("onyx", "Onyx", "To look at the issue you named."))),
   ];
 }
 
 /** The services a person sets up by hand, as `plugin.connector.list` gives them; `google`: Google is on. */
-export const setUpServices = (google: boolean) => setUpList(["google", "slack", "github"].map((id) => ({ id: `moss/${id}`, state: google && id === "google" ? "running" as const : "off" as const, enabled: google && id === "google" })));
+export const setUpServices = (google: boolean) => setUpList(["google", "slack", "github", "canva"].map((id) => ({ id: `moss/${id}`, state: google && id === "google" ? "running" as const : "off" as const, enabled: google && id === "google" })));
 
 const madeByEngine = () => JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
 /** A start with a model the bot chose and a saved key it uses, as the engine made it, asked by Juniper. */

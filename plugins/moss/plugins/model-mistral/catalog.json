@@ -118,6 +118,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "codestral-2508",
       "modelFamily": "mistral",
       "strength": "medium"
@@ -204,6 +214,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "codestral-latest",
       "modelFamily": "mistral",
       "strength": "medium"
@@ -340,6 +360,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "ministral-14b-2512",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -429,6 +459,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "ministral-3b-2512",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -518,6 +558,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "ministral-8b-2512",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -657,6 +707,16 @@
         "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — max output tokens 256K.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "mistral-5-flash",
       "modelFamily": "mistral",
@@ -798,6 +858,16 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-5-nano",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -887,6 +957,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-large-2512",
       "modelFamily": "mistral",
       "strength": "medium"
@@ -1021,6 +1101,16 @@
       "unsupportedParameters": [],
       "status": "candidate",
       "canonicalModelId": "mistral-large-4",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "mistral",
       "strength": "strong"
     },
@@ -1154,6 +1244,16 @@
       "unsupportedParameters": [],
       "status": "candidate",
       "canonicalModelId": "mistral-large-4",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "mistral",
       "strength": "strong"
     },
@@ -1286,6 +1386,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-medium-3.5",
       "modelFamily": "mistral",
       "strength": "medium"
@@ -1417,6 +1527,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-medium-latest",
       "modelFamily": "mistral",
       "strength": "medium"
@@ -1548,6 +1668,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-small-2603",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -1679,6 +1809,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "mistral-small-latest",
       "modelFamily": "mistral",
       "strength": "weak"
@@ -1818,6 +1958,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "glm",
       "strength": "strong"
     },
@@ -1957,6 +2107,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3-flash",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "glm",
       "strength": "medium"
     },
@@ -2096,6 +2256,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.4",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/inference/conversations/advanced/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "glm",
       "strength": "strong"
     }

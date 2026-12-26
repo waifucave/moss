@@ -2,6 +2,7 @@
 // session, side threads included, counted once even across a restart, and read back through `usage.rows` and
 // `usage.summary`.
 import { afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ERR, USAGE_METHODS, UsageRow } from "@waifucave/moss-protocol";
@@ -214,6 +215,20 @@ describe("MOSS's usage", () => {
     ledger.close();
   });
 
+  test("what was written to a model's cache counts as input in the totals, by day and by model; what was read again from it doesn't", () => {
+    const ledger = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio", timeZone: "UTC" });
+    const at = Date.UTC(2026, 11, 26, 12);
+    ledger.add([
+      { dedupe: "gpt", source: "moss", at, model: "openai/gpt-6.2-sol", inputTokens: 1_000, outputTokens: 10, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 },
+      { dedupe: "none", source: "moss", at, model: "xai/grok-4.7", inputTokens: 500, outputTokens: 5 },
+    ]);
+    const summary = (groupBy: "model" | "day") => ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.inputTokens]);
+    expect(summary("model")).toEqual([["openai/gpt-6.2-sol", 8_000], ["xai/grok-4.7", 500]]);
+    expect(summary("day")).toEqual([["2026-12-26", 8_500]]);
+    expect(ledger.rows({ since: 0 }).rows[0]).toMatchObject({ inputTokens: 1_000, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 });
+    ledger.close();
+  });
+
   test("days are the user's own: the same rows fall on other dates in another time zone", () => {
     const path = mossUsageDbPath(tempDir());
     const utc = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
@@ -292,4 +307,19 @@ describe("MOSS's usage", () => {
     ledger.close();
     await b.host.close();
   });
+});
+
+test("a ledger from before the bots' own work is counted on: its rows stay, new ones may say that a bot did it by itself", () => {
+  const path = mossUsageDbPath(tempDir());
+  const row = (n: number, kind?: "own") => ({ dedupe: `r${n}`, source: "moss" as const, at: n, bot: "nova", inputTokens: 10, outputTokens: 1, ...(kind === undefined ? {} : { kind }) });
+  const before = new UsageLedger({ path, computer: "Studio" });
+  before.add([row(1)]);
+  before.close();
+  const old = new Database(path);
+  old.exec("ALTER TABLE rows DROP COLUMN kind");
+  old.close();
+  const now = new UsageLedger({ path, computer: "Studio" });
+  now.add([row(2, "own")]);
+  expect(now.rows({ since: 0 }).rows.map((r) => r.kind)).toEqual([undefined, "own"]);
+  now.close();
 });

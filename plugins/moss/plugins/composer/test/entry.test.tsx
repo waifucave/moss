@@ -16,7 +16,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () => void) => void; onHanded?: ComposerEntryProps["onHanded"]; lead?: true; stands?: Parameters<typeof runtimeWith>[0]["kept"]; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { onStop?: ComposerEntryProps["onStop"]; refuseStop?: true; onComputers?: (l: () => void) => void; onHanded?: ComposerEntryProps["onHanded"]; lead?: true; stands?: Parameters<typeof runtimeWith>[0]["kept"]; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -26,7 +26,7 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
     setLevel: async (level: unknown, planning?: true) => { host.push(["setLevel", `${String(level)}${planning === true ? "+plan" : ""}`]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
-    interrupt: async () => { host.push(["interrupt"]); },
+    interrupt: async () => { host.push(["interrupt"]); if (opts.refuseStop) throw new Error("refused"); },
     stop: async () => { host.push(["stop"]); },
     ...(opts.commands
       ? {
@@ -66,7 +66,7 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   });
   const drawn = (id: string) => (
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: id, ...(opts.onStop ? { onStop: opts.onStop } : {}), ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
     </TestLayer>
   );
   const { rerender } = render(drawn(s.id));
@@ -237,6 +237,38 @@ describe("the composer entry", () => {
     expect(core.calls.some((c) => c.method === "session.interrupt")).toBe(false);
   });
 
+  test("a Stop that wasn't taken is said at once, in the box", async () => {
+    await mount(session({ status: "prompting" }), { refuseStop: true });
+    expect(screen.queryByText("It couldn't be stopped. Press Stop again.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.getByText("It couldn't be stopped. Press Stop again.")).toBeTruthy());
+  });
+
+  test("the window gets the box's own Stop, also before a turn begins and while it ends, whatever is written; none when nothing runs, or once the box is gone", async () => {
+    for (const status of ["starting", "prompting", "cancelling"] as const) {
+      const given: (string | undefined)[] = [];
+      let last: (() => void) | undefined;
+      const { host } = await mount(session({ status }), { onStop: (stop) => { last = stop; given.push(stop === undefined ? undefined : "stop"); } });
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "and then" } });
+      expect([status, given.at(-1)]).toEqual([status, "stop"]);
+      act(() => last!());
+      expect(host).toEqual([["interrupt"]]);
+      cleanup();
+      expect(given.at(-1)).toBeUndefined();
+    }
+    const none: unknown[] = [];
+    await mount(session({}), { onStop: (stop) => none.push(stop) });
+    expect(none).toEqual([]);
+  });
+
+  test("a private chat, which no watch tells of, stops showing Stop when its answer is over", async () => {
+    const own = session({ status: "prompting", chat: {}, private: true });
+    const { core } = await mount(own);
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeNull();
+    act(() => core.emit("session_changed", { session: { ...own, status: "idle" } }));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   test("over a background agent's transcript in the tasks the box stands alone: it asks for a message to this agent, and says nothing of where it runs", async () => {
     const agent = session({ id: "agent-1", kind: "agent", parent: "s_alpha", backend: "Codex", root: "home/Studio/projects/moss" });
     await mount(agent, { task: true });
@@ -246,6 +278,10 @@ describe("the composer entry", () => {
     cleanup();
     await mount({ ...agent, status: "prompting" }, { task: true });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(); // its head has it
+    cleanup();
+    // A session of its own that this one started, while it works: the same box, without a model, a + or the key's hint.
+    await mount(session({ status: "prompting" }), { task: true });
+    expect([...said(), document.querySelector("[data-model]") !== null, screen.queryByRole("button", { name: /^Model/ }), screen.queryByRole("button", { name: /^Add/ })]).toEqual(["Message this agent", false, false, null, null]);
     cleanup();
     await mount(agent);
     expect(said()[1]).toBe(true);
@@ -1402,17 +1438,17 @@ describe("the composer entry", () => {
       expect(stopped).toBeGreaterThan(0);
     });
 
-    test("a part taken out again doesn't go; a fifth picture is refused in a line", async () => {
+    test("a part taken out again doesn't go; a ninth picture is refused in a line", async () => {
       let hand: ((part: HandedPart) => boolean) | undefined;
       const { sends } = await mount(session({ id: "code-1", kind: "coding", bot: undefined }), { onHanded: (take) => { hand = take; return () => undefined; } });
       const part = (n: number): HandedPart => ({ name: `Part ${n}`, place: "example.com", picture: new Blob([new Uint8Array([n])]), words: { name: "What the page says.txt", text: "> a" } });
-      await act(async () => { for (let n = 1; n <= 5; n++) hand!(part(n)); await settle(); });
-      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 4 pictures.");
-      for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
+      await act(async () => { for (let n = 1; n <= 9; n++) hand!(part(n)); await settle(); });
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 8 pictures.");
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
       fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "look" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
-      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[4]]);
+      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[8]]);
       expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
     });
 

@@ -72,7 +72,7 @@ describe("the root and the shell", () => {
   test("a spot the part doesn't declare waits (its fillers aren't mounted)", () => {
     const s = setup();
     const { shellFrame, info } = mountShell(s);
-    expect(s.rt.resolve(shellFrame, info.mount, "composer")).toMatchObject({ items: [], undeclared: true });
+    expect(s.rt.resolve(shellFrame, info.mount, "conversation.message.action")).toMatchObject({ items: [], undeclared: true });
   });
 
   test("resolving the same spot again keeps its mounts (no remount, no reload)", () => {
@@ -1006,6 +1006,19 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
   });
 
+  test("a window isn't loaded again while somebody types in it, in its own page or in a plugin's; what waited comes once they don't", () => {
+    for (const where of ["window", "plugin"] as const) {
+      const { s, shell, child } = withFixtureFrame(), at = where === "window" ? shell.shellFrame : child;
+      const loads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+      s.rt.typing(at, true);
+      s.rt.engineBack();
+      expect([where, loads(), s.rt.heldTitles()]).toEqual([where, 0, []]);
+      s.rt.typing(at, true);
+      s.rt.typing(at, false);
+      expect([where, loads()]).toEqual([where, 1]);
+    }
+  });
+
   test("the app is told each time the held count changes: a frame held, let go, reloaded or removed while held (the unsaved report reads it); a repeat is no change", () => {
     let told = 0;
     const { s, shell, item, child } = withFixtureFrame({ onHoldChange: () => { told++; } });
@@ -1387,6 +1400,20 @@ describe("the E-M1 review's fixes", () => {
     s.rt.holdAwake(shell.shellFrame, false);
     expect([reloads(), respots()]).toEqual([[], 1]);
     expect([composer(), reloads()]).toEqual([["fixture-composer"], [shell.info.mount]]);
+  });
+
+  test("nor while somebody types in it: what is new comes when they don't any more", () => {
+    const lines: string[] = [], s = setup(undefined, { log: (l) => lines.push(l) });
+    const shell = mountShell(s);
+    s.rt.typing(shell.shellFrame, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
+    s.sent.length = 0;
+    const composer = () => s.rt.resolve(shell.shellFrame, s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!.mount, "composer").items.map((i) => i.pluginId);
+    const sent = (type: string) => s.sent.filter((x) => x.m.type === type).length;
+    expect([composer(), sent("child-reload"), sent("respot")]).toEqual([["moss/composer"], 0, 0]);
+    expect(lines.filter((l) => l.includes("lets go"))).toEqual([`layers: ${shell.info.mount} is being typed in: fixture-composer is placed once it lets go`]);
+    s.rt.typing(shell.shellFrame, false);
+    expect([sent("respot"), composer(), sent("child-reload")]).toEqual([1, ["fixture-composer"], 1]);
   });
 });
 

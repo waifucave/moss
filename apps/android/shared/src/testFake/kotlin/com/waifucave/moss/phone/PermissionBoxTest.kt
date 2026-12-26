@@ -128,6 +128,14 @@ class ChatContrastTest {
         compose.waitForIdle()
         assertEquals(2, seen.size)
         for (c in seen) {
+            // Every ink words are written in, on every ground they stand on.
+            for ((ink, colour) in listOf("text" to c.text, "secondary" to c.secondary, "quiet" to c.quiet, "red" to c.destructive, "needs you" to c.waitingText))
+                for ((on, ground) in listOf("page" to c.background, "bubble" to c.botBubble, "soft" to c.softButton, "card" to c.card, "file" to c.cardGround, "code" to c.code, "grouped" to c.grouped))
+                    assertTrue("$ink on $on ${if (c.dark) "dark" else "light"} ${ratio(colour, ground)}", ratio(colour, ground) >= 4.5f)
+            assertTrue(ratio(c.secondary, c.barPill) >= 4.5f)
+            assertTrue(ratio(Color.White, com.waifucave.moss.phone.ui.WaitingFill) >= 4.5f)
+            // A line that came or went in a file's changes.
+            for (tint in listOf(c.success, c.destructive)) assertTrue(ratio(c.text, tint.copy(alpha = 0.13f).compositeOver(c.background)) >= 4.5f)
             for ((name, ground) in listOf("page" to c.background, "bubble" to c.botBubble, "box" to c.messageBox, "file" to c.cardGround)) assertTrue("$name ${c.dark} ${ratio(c.quiet, ground)}", ratio(c.quiet, ground) >= 4.5f)
             // Deny, and the Details pill.
             val deny = c.text.copy(alpha = if (c.dark) 0.12f else 0.07f).compositeOver(c.messageBox)

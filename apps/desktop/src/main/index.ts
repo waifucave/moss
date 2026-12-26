@@ -23,7 +23,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -31,7 +31,7 @@ import { refusedLaunchSwitches, TEST_BUILD_MARKER } from "./debug-guard";
 import { testBuildAppRefusal } from "./test-build";
 import { housingFor, loadScreens } from "./housing";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
-import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
+import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
@@ -53,6 +53,7 @@ import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } 
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
+import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
@@ -111,7 +112,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -707,6 +708,10 @@ async function ready(): Promise<void> {
       tellSessionWindows(id);
       tellNotices(id);
       tellFloating(id);
+      // The window that shows a session at work with the screen is small meanwhile, whichever it shows now.
+      const smallNow = smallWindows.get(id);
+      if (smallNow !== undefined) runtime.rootPartMessage(id, { type: "small", on: smallNow.small });
+      followScreenUse();
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
@@ -1144,7 +1149,7 @@ async function ready(): Promise<void> {
       };
       const target = sendTarget(to);
       if (target === undefined) return refuse("not a place the user's words go");
-      const images = sendImages(message.images);
+      const images = sendImages(message.images, "session" in target ? SESSION_PICTURES_MAX : undefined);
       if ("error" in images) return refuse(`images: ${images.error}`, images.error);
       // Files go to a coding session, as with its first message; a bot's are the ones the person picked in the app's own dialog.
       const files = sentFiles(message.files);
@@ -1164,7 +1169,8 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
-      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      // More pictures than its one call carries go as files do, each on its own.
+      if ((files.length > 0 || images.length > 4) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
@@ -1549,6 +1555,8 @@ function tellBell(): void {
 /** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
 const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
 const PRIVATE_CHAT_HELD = "Your private chat";
+/** MOSS's own parts that draw an open private chat. No other hears of one: the sidebar would list it. */
+const PRIVATE_CHAT_PARTS = ["moss/shell", "moss/conversation", "moss/composer"] as const;
 /** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
  *  the page a new one is begun on. The host has no icon. */
 const iconSessions = new IconSessions();
@@ -2295,6 +2303,11 @@ function makePair(): Pair {
     scaleOf: (bounds) => screen.getDisplayMatching(bounds).scaleFactor,
     fromBitmap: (bitmap, size) => nativeImage.createFromBitmap(bitmap, size),
   };
+  p.handle("app.window.aside", (params) => {
+    const { points } = APP_METHODS.appWindowAside.params.parse(params);
+    const windows = appWindows().flatMap((win) => { const small = smallWindows.get(win.id); return small === undefined ? [] : [{ small, sourceId: () => win.getMediaSourceId() }]; });
+    return answerAside({ points, platform: process.platform, windows, scaled: (at) => screen.screenToDipPoint(at) });
+  });
   p.handle("app.window.capture", async (params) => {
     const parsed = APP_METHODS.appWindowCapture.params.safeParse(params);
     if (!parsed.success) throw new Error("app.window.capture needs a window: main, a surface's name, or all");
@@ -2419,8 +2432,11 @@ function makePair(): Pair {
     if (type === "session_changed") {
       const row = (params as { session?: SessionView }).session;
       // (A private chat is no session of the bell's or the menus'.)
-      if (row?.private === true) privateChats.hear(row.id);
-      else if (row) {
+      if (row?.private === true) {
+        privateChats.hear(row.id);
+        // The engine tells no plugin's connection of one, the window's own parts' neither: those that draw the chat hear of it here.
+        layerLinks.tell("sessions", params, PRIVATE_CHAT_PARTS);
+      } else if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
         iconSessions.hear(row);
@@ -2448,6 +2464,10 @@ function makePair(): Pair {
     if (type === "computers_at_work_changed") {
       const change = AtWorkChangedEvent.safeParse(params);
       if (change.success) { atWorkHeard = true; workNow(change.data.list); }
+    }
+    if (type === "computers_screen_use_changed" && program === "code") {
+      const change = ScreenUseChangedEvent.safeParse(params);
+      if (change.success) { screenUseHeard = true; screenUseNow(change.data); }
     }
     // lane HS: the host's tabs, for the panel that shows them while the window runs no pages.
     if (type === "tab_changed" && program === "code") { const t = TabChangedEvent.safeParse(params); if (t.success) remoteViews().tabChanged(t.data.tab); }
@@ -2672,6 +2692,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
     await client.request("events.subscribe", { areas: ["host", "browser"] }, 5_000).catch((e: unknown) => { log(`browser: the tab events refused (${why(e)}); the host's state only`); return client.request("events.subscribe", { areas: ["host"] }, 5_000); }).catch(() => undefined);
     await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
     await client.request("events.subscribe", { areas: ["devices"] }, 5_000).catch(() => undefined);
+    void readScreenUse(client);
     refreshSettingsPart();
     // The state now (S2): a change between the hello and the subscription is not missed. An older engine has no read.
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));
@@ -2736,6 +2757,61 @@ ipcMain.on("moss:float-consumed", (e, session: unknown, bytes: unknown) => { if 
 function tellFloating(only?: number, problem?: string): void {
   const now: Floating | undefined = floatNow?.now;
   for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "floating", ...(floats.can ? {} : { cannot: floats.why }), ...(now === undefined ? {} : { now }), ...(problem === undefined ? {} : { problem }) });
+}
+/** The windows that go small while an agent works with this screen (small-window.ts), by their id, and who has the screen now. */
+const smallWindows = new Map<number, SmallWindow>();
+let screenUses: ScreenUse[] = [];
+let screenUseHeard = false;
+let screenUsed = false;
+/** Where the island draws was last said so, while an agent works with the screen. */
+let cardSaid = "null";
+/** The sign that names the agent (OpenSky's) stands at the top of the screen, where the island opens a card: it goes below what the island draws. */
+function sayScreenCard(): void {
+  const island = screenUsed ? [...surfaces.values()].find((s) => s.cards && !s.win.isDestroyed() && s.win.isVisible() && s.regions.length > 0) : undefined;
+  const at = island === undefined ? null : drawnAt(island.win.getContentBounds(), island.regions);
+  const card = at === null || process.platform !== "win32" ? at : screen.dipToScreenRect(island!.win, at);
+  const said = JSON.stringify(card);
+  if (said === cardSaid) return;
+  cardSaid = said;
+  void pair?.client?.request("computers.screenCard", { card }, 5_000).catch(() => { cardSaid = "unsaid"; });
+}
+function screenUseNow(now: { list: ScreenUse[]; small: boolean }): void {
+  screenUsed = now.list.length > 0;
+  // (A new user of the screen may be a new OpenSky, which hasn't heard where the island is.)
+  if (screenUsed && cardSaid !== "null") cardSaid = "unsaid";
+  sayScreenCard();
+  screenUses = now.small ? now.list : [];
+  followScreenUse();
+}
+/** Who has it when the window connects; an event that came first is newer. An older engine doesn't say. */
+async function readScreenUse(client: DaemonClient): Promise<void> {
+  screenUseHeard = false;
+  const r = COMPUTERS_METHODS.computersScreenUse.result.safeParse(await client.request("computers.screenUse", {}, 5_000).catch(() => undefined));
+  if (!screenUseHeard && pair.client === client) screenUseNow(r.success ? r.data : { list: [], small: true });
+}
+function smallWindowOf(win: BrowserWindow): SmallWindow {
+  const had = smallWindows.get(win.id);
+  if (had !== undefined) return had;
+  const id = win.id;
+  const made = new SmallWindow(win, {
+    platform: process.platform, area: (b) => screen.getDisplayMatching(b).workArea,
+    tell: (on) => { log(`window: ${on ? "small while an agent works with the screen" : "at its own size again"}`); runtime.rootPartMessage(id, { type: "small", on }); },
+    leftFullScreen: (then) => { win.once("leave-full-screen", then); }, shown: () => headless || win.isVisible(),
+  });
+  smallWindows.set(id, made);
+  win.once("closed", () => { made.closed(); smallWindows.delete(id); });
+  // One that comes out of the Dock, or is shown again, while the agent still works.
+  for (const ev of ["restore", "show"] as const) win.on(ev as "show", followScreenUse);
+  return made;
+}
+/** Each window against what it shows now. (Wayland places no window and keeps none above the others; no agent has the screen there either.) */
+function followScreenUse(): void {
+  if (!floats.can) return;
+  for (const win of appWindows()) {
+    if (screenUses.length === 0 && !smallWindows.has(win.id)) continue;
+    const shows = shellStates.get(win.id);
+    smallWindowOf(win).follow(useShown(screenUses, { session: shows?.tab.kind === "agent" && shows.dialog === undefined ? shows.tab.id : undefined }));
+  }
 }
 /** With no window of MOSS Code's left, nothing is there to lead back to. */
 function floatWithoutWindow(): void {
@@ -3056,7 +3132,7 @@ function stateChanged(s: PairState): void {
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
   engineAway.said(s.kind);
-  if (s.kind !== "connected") workNow([]);
+  if (s.kind !== "connected") { workNow([]); screenUseNow({ list: [], small: true }); }
   if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
@@ -3520,7 +3596,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 });
   // Its place is kept as it changes (a restart opens it there again).
-  for (const ev of ["moved", "resized", "move", "resize"] as const) win.on(ev as "moved", () => { if (!win.isDestroyed()) { sessionWindows.moved(session, win.getNormalBounds()); keepSessionWindows(); } });
+  for (const ev of ["moved", "resized", "move", "resize"] as const) win.on(ev as "moved", () => { if (!win.isDestroyed()) { sessionWindows.moved(session, smallWindows.get(id)?.placeOf() ?? win.getNormalBounds()); keepSessionWindows(); } });
   win.on("closed", () => {
     runtime.closeWindow(id);
     shellStates.delete(id);
@@ -3596,6 +3672,7 @@ function sessionWindowAsk(windowId: number, raw: unknown): void {
   // The panel's sign (float/): only while this system keeps a window above the others; again on what floats, it ends.
   if (ask.op === "float") { if (floats.can && (own === undefined || own === ask.session)) floating().open({ session: ask.session, of: ask.of }); return; }
   if (ask.op === "unfloat") { floatNow?.close(); return; }
+  if (ask.op === "enlarge") { smallWindows.get(windowId)?.enlarge(); return; }
   if (ask.op === "title") {
     if (own !== undefined) from.setTitle(sessionWindowTitle(ask.title, identity.productName));
     return;
@@ -4373,6 +4450,7 @@ function clickThrough(s: Surface): void {
     return at.x >= 0 && at.y >= 0 && at.x < b.width && at.y < b.height ? at : undefined;
   };
   s.clicks.set(s.regions, s.win.isVisible(), cursor());
+  if (s.cards) sayScreenCard();
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
   if ((process.platform === "linux" || macCard) && s.clicks.active) {
     s.poll = setInterval(() => {

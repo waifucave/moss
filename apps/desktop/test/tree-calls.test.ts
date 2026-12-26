@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
+import { MOSS_METHODS } from "@waifucave/moss-protocol";
 import { LAYER_METHODS } from "../src/main/layer-links";
 import { NEVER, SEND_ONLY, SETTINGS_LIST_CALLS, SETTINGS_PART, TREE_CALLS, needsOf, treeVerdict, type TreeCaller } from "../src/main/ui/tree-calls";
 
@@ -1131,6 +1132,35 @@ describe("the door, table by table: what each entry needs, with what press", () 
     const src = readFileSync(join(import.meta.dir, "../src/main/ui/tree-calls.ts"), "utf8");
     // The one bundled id the door names: the settings part, for the settings list and entering a pairing code (SETTINGS_PART).
     expect(src.match(/"moss\/[a-z-]+"/g)).toEqual(['"moss/settings"']);
+  });
+
+  // The parts' own tests have a stand-in engine that answers whatever it is asked, so a button whose call this door refuses looks right there and does
+  // nothing in the app (the small window's Stop, 12-26). Read from the sources, so that the next one is red here.
+  test("every engine call a bundled part's code names is one the door lets that part make", () => {
+    const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
+    const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const f = join(dir, n); return statSync(f).isDirectory() ? files(f) : /\.tsx?$/.test(n) ? [f] : []; });
+    // Calls the door takes by what they are for: one of these ways is enough here.
+    const ways: Record<string, unknown[]> = {
+      "ui.pick": [{ kind: "folder", use: "agent.start" }, { kind: "folder", use: "plugin.install" }],
+      "agent.folders": [{ computer: "Studio" }, { computer: "Studio", for: "session.addFolder" }],
+    };
+    // A plugin's own sign-ins, which any part may read of its own; and what the Settings page has in MOSS alone, which asks through MOSS's own door.
+    const otherwise = new Set(["plugin.auth.list", ...["sandbox.state", "sandbox.setup", "secret.saved", "secret.save", "secret.remove"].map((m) => `settings ${m}`)]);
+    const refused: string[] = [];
+    let seen = 0;
+    for (const name of readdirSync(BUNDLED)) {
+      let client: string[] = [];
+      try { client = files(join(BUNDLED, name, "client")); } catch { continue; }
+      // (Settings' `places.ts` names calls to say where each one's setting stands; `bot.edit` in its types is a button's own name.)
+      for (const f of client.filter((x) => !/settings\/client\/(places|types)\.ts$/.test(x.replaceAll("\\", "/")))) for (const [, m] of readFileSync(f, "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/["'`]([a-z]+(?:\.[a-zA-Z]+)+)["'`]/g)) {
+        if (!MOSS_METHODS.has(m!) && !Object.hasOwn(TREE_CALLS, m!)) continue;
+        seen++;
+        if (otherwise.has(m!) || otherwise.has(`${name} ${m}`) || LAYER_METHODS.has(m!) || (`moss/${name}` === SETTINGS_PART && SETTINGS_LIST_CALLS.has(m!))) continue;
+        if (!(ways[m!] ?? [paramsFor(m!, `moss/${name}`, new PickTokens(), "")]).some((p) => verdict(`moss/${name}`, m!, p).ok)) refused.push(`${name}: ${m}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
+    expect([...new Set(refused)].sort()).toEqual([]);
   });
 
   test("every bundled part that opens a place in the main window (useOpen) holds shell.control, as any plugin must (mayOpen)", () => {

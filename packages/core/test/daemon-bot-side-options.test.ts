@@ -74,7 +74,7 @@ async function lunaBots(opts: Partial<DaemonBotsInput> = {}) {
 }
 
 /** A daemon on `home` with its links on an in-memory network, as the daemon integration's own boot test runs it. */
-async function boot(home: string, bots: DaemonBotsInput, net: MemoryNetwork, hs: { url: string }, contractSecrets?: MossSecretStore): Promise<RunningDaemon> {
+async function boot(home: string, bots: DaemonBotsInput, net: MemoryNetwork, hs: { url: string }, contractSecrets?: MossSecretStore, ownWork?: Record<string, never>): Promise<RunningDaemon> {
   const d = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
     ...(contractSecrets === undefined ? {} : { contractSecrets }),
@@ -82,7 +82,7 @@ async function boot(home: string, bots: DaemonBotsInput, net: MemoryNetwork, hs:
       wire: (k) => net.endpoint(k.publicKey), handshake: new HandshakeClient({ baseUrl: hs.url, clock }), publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "macos" },
     },
-    parts: { userHome: temp("moss-d-side-user-"), bots },
+    parts: { userHome: temp("moss-d-side-user-"), bots, ...(ownWork === undefined ? {} : { ownWork }) },
   });
   await d.mossParts.ready;
   // The user makes this computer the main one (the lease), so it runs the bots' conversations.
@@ -107,6 +107,22 @@ const luna = mainSessionIdFor("luna");
 const user = (text: string) => ({ text, device: "studio-device", sentAt: Date.now(), clientMessageId: `m-${text}` });
 
 describe("the bot side's options on a booted daemon", () => {
+  test("a bot the person makes begins by itself where the engine is asked for it, and nothing does where it isn't (as here by default)", async () => {
+    for (const ownWork of [undefined, {}] as const) {
+      const { net, hs } = network();
+      const { bots, latest } = await lunaBots({ hasKeyFor: () => true, modelOffer: () => "offered" });
+      daemon = await boot(temp("moss-d-side-home-"), bots, net, hs, undefined, ownWork);
+      const side = daemon.mossParts.bots()!;
+      if (side.bots.records === undefined) throw new Error("the bots here aren't records");
+      await side.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
+      const nova = () => latest((m) => m.ctx.sessionId === mainSessionIdFor("nova"));
+      if (ownWork === undefined) { await Bun.sleep(300); expect(nova()?.turns ?? []).toEqual([]); }
+      else { await waitFor("its beginning", () => (nova()?.turns.length ?? 0) > 0); expect(nova()!.turns[0]!.input).toMatchObject({ from: "routine", own: "begin" }); nova()!.end({ text: "" }); }
+      await daemon.stop();
+      daemon = undefined;
+    }
+  }, 60_000);
+
   test("a routine fires on its schedule: its side thread runs, and its result is posted into its bot's conversation", async () => {
     const { net, hs } = network();
     const home = temp("moss-d-side-home-");
@@ -125,7 +141,7 @@ describe("the bot side's options on a booted daemon", () => {
     await waitFor("the routine's side thread", () => latest((m) => m.ctx.kind === "side-thread")?.running === true);
     const thread = latest((m) => m.ctx.kind === "side-thread")!;
     expect(thread.turns[0]?.input).toMatchObject({ from: "routine", routine: "r_ticktick", name: "Tick" });
-    thread.end({ text: "It's tea time." });
+    thread.end({ text: "REPORT: It's tea time." });
     await waitFor("its result in Luna's conversation", () => side.host.history(luna).some((r) => r.type === "input" && r.input.from === "routine"));
     const posted = side.host.history(luna).find((r) => r.type === "input" && r.input.from === "routine");
     expect(posted).toMatchObject({ input: { from: "routine", routine: "r_ticktick", text: "It's tea time." } });

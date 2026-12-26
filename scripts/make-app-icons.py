@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MOSS = ROOT / "assets/brand/moss"
 CODE = ROOT / "assets/brand/moss-code/app-icon"
 SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
+MARK_SHARE = 0.72  # Width within the visible tile, before any platform padding.
 
 
 def body(svg: pathlib.Path) -> str:
@@ -71,7 +72,7 @@ def rounded100(body100: str, tile: str) -> str:
 
 
 def small_gem(body1024: str) -> str:
-    out = body1024.replace("scale(0.81)", "scale(0.89)").replace('stroke-width="6"', 'stroke-width="10"')
+    out = body1024.replace('stroke-width="6"', 'stroke-width="10"')
     assert out != body1024
     return out
 
@@ -169,7 +170,10 @@ def moss_svg(design, dark=False, small=False):
     tile = "#211E1D" if dark else "#FFFAF2"
     eye = "#251B11" if dark else "#FFFAF2"
     cx, cy, r, stop, c0, c1, c2 = design["grad"]
+    # Eyes were drawn in tile coordinates, outside the ball's own transform.
+    # Fit the whole drawing together to preserve each expression and the small cut.
     scale = design["scale"] + 0.05 if small else design["scale"]
+    fit = MARK_SHARE / scale
     cuts = "".join(
         f'<path d="{d}" fill="none" stroke="{tile}" stroke-width="{10 if small else w}"/>'
         for d, w in design["cuts"]
@@ -184,8 +188,9 @@ def moss_svg(design, dark=False, small=False):
         '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">\n'
         f'<defs><radialGradient id="ball" cx="{cx}" cy="{cy}" r="{r}"><stop stop-color="{c0}"/><stop offset="{stop}%" stop-color="{c1}"/><stop offset="100%" stop-color="{c2}"/></radialGradient></defs>\n'
         f'<rect width="100" height="100" fill="{tile}"/>\n'
+        f'<g transform="translate(50 50) scale({fit:.9g}) translate(-50 -50)">'
         f'<g transform="translate(50 50) scale({scale}) translate(-50 -50)"><circle cx="50" cy="50" r="50" fill="url(#ball)"/>{design["shade"]}{cuts}</g>'
-        f'<g transform="translate({ex} {ey}) rotate({design["rot"]})" fill="{eye}">{rects}</g></svg>\n'
+        f'<g transform="translate({ex} {ey}) rotate({design["rot"]})" fill="{eye}">{rects}</g></g></svg>\n'
     )
 
 
@@ -295,6 +300,10 @@ def _eye(x, y, w, h, pivot_rot=-6):
 
 
 def write_android(tmp: pathlib.Path):
+    # The 108 dp foreground loses 18 dp on each side under the launcher mask.
+    # Both original drawings span 60 dp. Scale paths, strokes and eyes together.
+    fit = min(1, (108 - 2 * 18) * MARK_SHARE / 60)
+    group = f'<group android:pivotX="54" android:pivotY="54" android:scaleX="{fit:g}" android:scaleY="{fit:g}">'
     # MOSS: gold ball, paper cut, white eyes on the paper background.
     def rounded_rect_path(cx, cy, w, h):
         r = min(w, h) / 2
@@ -311,6 +320,7 @@ def write_android(tmp: pathlib.Path):
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+  {group}
     <path android:fillColor="#F6A217"
         android:pathData="M54,24 a30,30 0 1,0 0.1,0 Z" />
     <path android:strokeColor="#FFFAF2" android:strokeWidth="4.2" android:fillColor="#00000000"
@@ -321,6 +331,7 @@ def write_android(tmp: pathlib.Path):
     <group android:rotation="-6" android:pivotX="{e2[0]:g}" android:pivotY="{e2[1]:g}">
         <path android:fillColor="#FFFAF2" android:pathData="{rounded_rect_path(e2[0], e2[1], e2[2], e2[3])}" />
     </group>
+  </group>
 </vector>
 '''
     moss_bg = '''<?xml version="1.0" encoding="utf-8"?>
@@ -345,12 +356,14 @@ def write_android(tmp: pathlib.Path):
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+  {group}
     <path android:fillColor="#F2A81C" android:pathData="M{gem_pts} Z" />
     <path android:fillColor="#FFF7CC" android:fillAlpha="0.72" android:pathData="M{f1} Z" />
     <path android:fillColor="#FFF5C3" android:fillAlpha="0.36" android:pathData="M{f2} Z" />
     <path android:fillColor="#CE5700" android:fillAlpha="0.36" android:pathData="M{f3} Z" />
     <path android:strokeColor="#221D1C" android:strokeWidth="3.6" android:fillColor="#00000000"
         android:pathData="{seams}" />
+  </group>
 </vector>
 '''
     code_bg = '''<?xml version="1.0" encoding="utf-8"?>

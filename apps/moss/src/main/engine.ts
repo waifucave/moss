@@ -18,7 +18,7 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion, type AtWork } from "@waifucave/moss-protocol";
+import { sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
@@ -29,7 +29,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -471,7 +471,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   const spec = x.triggers.find((t) => t.type === "schedule")?.summary;
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
-    ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
+    ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
+    ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
     ...(x.model !== undefined ? { model: x.model } : {}),
     ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(x.offline !== undefined ? { offline: x.offline } : {}),
@@ -657,7 +658,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -811,6 +812,7 @@ export class MossEngine {
       this.client = undefined;
       this.secretPrompts = [];
       this.atWork = [];
+      this.screenUses = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
@@ -883,6 +885,7 @@ export class MossEngine {
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     void this.refreshPrompts();
     void this.loadAtWork(client);
+    void this.loadScreenUse(client);
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
@@ -1192,6 +1195,7 @@ export class MossEngine {
       case "computers_at_work_changed":
         if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
+      case "computers_screen_use_changed": this.screenUse(e); this.heardScreenUse = true; break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
         this.pairingStep(e);
@@ -1545,6 +1549,11 @@ export class MossEngine {
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
+  async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act("routine.remove", { bot, id }, "Removing a routine", 15_000);
+    return r.ok ? { ok: true } : r;
+  }
+
   async botHome(bot: string, path: string): Promise<BotHomeView> {
     const r = await this.act<Exclude<BotHomeView, { why: string }>>("bot.home", { bot, path }, "Reading the bot's files");
     return r.ok ? r.value : { why: r.why };
@@ -1554,6 +1563,12 @@ export class MossEngine {
     const r = await this.read<{ entries: MemoryFileRow[] }>("memory", "memory.list", { bot });
     if (r === undefined) return { waiting: true };
     return r.entries.map((e) => ({ path: e.path, size: e.size, modifiedAt: e.modifiedAt }));
+  }
+
+  async botLooks(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }> {
+    const id = this.records.get(bot)?.mainSession;
+    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, "Reading what a bot did by itself");
+    return r?.ok === true ? r.value : { waiting: true };
   }
 
   async memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }> {
@@ -1944,7 +1959,7 @@ export class MossEngine {
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
     const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.ownWork !== undefined ? { ownWork: b.ownWork } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {
@@ -2145,6 +2160,35 @@ export class MossEngine {
     const r = await client.request<{ list: AtWork[] }>("computers.atWork", {}, 10_000).catch(() => undefined);
     if (client !== this.client || this.heardAtWork || !Array.isArray(r?.list)) return;
     this.atWork = r.list;
+    this.changed();
+  }
+
+  /** Who works with this computer's whole screen now, none with the person's switch off: the window that shows one of them goes small meanwhile (index.ts). An
+   *  older engine doesn't say. */
+  screenUses: ScreenUse[] = [];
+  private heardScreenUse = false;
+  private screenUse(now: unknown): void {
+    const { list, small } = (now ?? {}) as { list?: unknown; small?: unknown };
+    this.screenUses = small === true && Array.isArray(list) ? list as ScreenUse[] : [];
+  }
+  private async loadScreenUse(client: EngineClient): Promise<void> {
+    this.heardScreenUse = false;
+    const r = await client.request("computers.screenUse", {}, 10_000).catch(() => undefined);
+    if (client !== this.client || this.heardScreenUse) return;
+    this.screenUse(r);
+    this.changed();
+  }
+  /** The person's Stop in the small window: the one that has the screen for this bot, which can be an agent of its; none left, the bot's own turn. */
+  async stopScreenWork(bot: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const use = this.screenUses.find((u) => u.bot === bot);
+    if (use === undefined || this.client === undefined) return this.stop(bot);
+    try { await this.client.request("session.interrupt", { id: use.session }, 15_000); return { ok: true }; } catch { return { ok: false, why: "The turn could not be stopped." }; }
+  }
+  private smallNow = false;
+  /** The window went small, or back to its own size. */
+  setSmall(on: boolean): void {
+    if (this.smallNow === on) return;
+    this.smallNow = on;
     this.changed();
   }
 

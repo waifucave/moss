@@ -58,6 +58,7 @@ import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
 import { writeJsonAtomic } from "../../sessions/atomic-file";
+import { botChatCacheLife } from "../../sessions/cache-life";
 import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
@@ -80,8 +81,12 @@ import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
+import { copyWords, inARun, NO_CHAT_HERE, NOT_IN_A_RUN, type CopiedChat } from "./copied-chat";
+import { forkSaved } from "../../agents/saved-fork";
+import { mossSessions } from "../sessions";
 import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
@@ -319,6 +324,8 @@ export interface SmallSession {
   tools: readonly string[];
   toolWords: Readonly<Record<string, ToolWords>>;
   coreTools: ReadonlySet<string>;
+  /** One of those as it is told of it. */
+  coreWords(tool: CoreToolDef): CoreToolDef;
   /** What stands in its message for a picture the person attached: the `n`th of it, the file at `path`. */
   picture(n: number, path: string): string;
   /** How full its context may get before the next turn starts it anew, in tokens. */
@@ -331,6 +338,8 @@ export interface BotDriverDeps {
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
+  /** Whether the bot starts things by itself (its own switch): its instructions say so, and it is opened anew when that changes. */
+  startsThings?(bot: string): boolean;
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
@@ -376,6 +385,8 @@ export interface BotDriverDeps {
   /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
    *  was said in it yet. */
   kept?(ctx: BotSessionContext): string | undefined;
+  /** The bots' own conversations open here, by session: what a run that begins as a copy of one asks (`BotSessionContext.copyOf`). `botDriverFactory` keeps it. */
+  chats?: Map<string, { copyBase(): Promise<CopiedChat | undefined>; copyOver(): void }>;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
@@ -1017,6 +1028,12 @@ export class BotSessionDriver implements SessionDriver {
    *  credential allowlist from the model (#350's ruling), only when it opens, so a switch reopens it (`#ensureOpen`). */
   #builtModel: string | undefined;
   #builtExec = false;
+  /** The runs that copy this conversation now, and whether it was opened for them alone: no turn came since (`copyOver`). */
+  #chatCopies = 0;
+  #onlyForCopies = false;
+  /** The conversation this run is a copy of. */
+  #copiedFrom: string | undefined;
+  #builtAhead = false;
   /** The bot's provider and what the model plugins gave the open runtime for it (`modelCatalogKey`): a change for that
    *  provider since (the model plugins coming up after this runtime opened, its plugin installed, updated, turned on
    *  or off) reopens it at the next turn, so a provider the plugins bring is never missing from a runtime that opened
@@ -1083,9 +1100,17 @@ export class BotSessionDriver implements SessionDriver {
   /** The local model's driver: its context is nearly full. */
   #smallFull = false;
 
+  /** A run that is a copy of its bot's conversation: the conversation it began with, once its runtime opened; null: there was none to copy here. */
+  #copied: CopiedChat | null | undefined;
+  /** What this conversation's runtime was opened with, for a copy of it. */
+  #builtPrompt: Omit<CopiedChat, "from"> | undefined;
+  /** An open for a copy and a turn's own open never go at once. */
+  #opening: Promise<unknown> = Promise.resolve();
+
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
     this.#d = deps;
+    if (ctx.kind === "bot" && deps.small === undefined) deps.chats?.set(ctx.sessionId, this);
     this.#fileFence = deps.fileFence?.(ctx);
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
@@ -1130,7 +1155,8 @@ export class BotSessionDriver implements SessionDriver {
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
-      ...(ctx.level === undefined ? {} : { level: ctx.level }),
+      // Read at each call: a turn the bot began by itself is judged lower than its level (`bots/unasked.ts`).
+      get level() { return deps.mcp?.level?.(ctx) ?? ctx.level; },
       gate: (signal) => this.#gate(signal),
       here: (command, signal) => this.#hereFor(ctx, () => this.#origin, command, signal),
       origin: () => this.#origin,
@@ -1327,6 +1353,13 @@ export class BotSessionDriver implements SessionDriver {
       }
     }
     return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
+  }
+
+  /** The pause, for a computer use call that runs (`held-acts.ts`): it ends there, and is answered once the session may act again. */
+  #pauseEnds(): Pick<Parameters<typeof routedMcpServer>[0], "pause"> {
+    const gate = this.#ctx.pause;
+    if (gate === undefined) return {};
+    return { pause: { gate, lifted: async (signal) => (await this.#gate(signal ?? new AbortController().signal)) === undefined } };
   }
 
   /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
@@ -1702,11 +1735,15 @@ export class BotSessionDriver implements SessionDriver {
       run: async (c) => {
         const epoch = this.#d.epoch?.();
         const sessionLevel = mcp.level?.(ctx);
-        const { result } = await mcp.runner.run(c.server, c.tool, c.input, {
+        const call = (signal: AbortSignal | undefined) => mcp.runner.run(c.server, c.tool, c.input, {
           session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at, inlineImages: true,
-          ...(epoch === undefined ? {} : { epoch }), ...(c.signal === undefined ? {} : { signal: c.signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
-        return result;
+        const { pause } = this.#pauseEnds();
+        const plugin = this.#otherTools().find((t) => t.server === c.server && t.tool === c.tool)?.plugin;
+        if (pause === undefined || plugin === undefined || !actsOnScreen({ plugin })) return (await call(c.signal)).result;
+        const ended = await endedByPause(pause.gate, c.signal, call, () => pause.lifted(c.signal));
+        return "paused" in ended ? { content: [{ type: "text", text: ended.paused }], isError: true } : ended.result.result;
       },
     });
   }
@@ -1769,6 +1806,7 @@ export class BotSessionDriver implements SessionDriver {
       pluginServer: (server) => routedMcpServer({
         server, runner: this.#d.mcp!.runner, session: this.#ctx.sessionId, as: this.#ctx.caller,
         place: (tool) => this.#placeFor(server, tool),
+        ...this.#pauseEnds(),
       }),
       glossary: async (input) => {
         const g = glossaryTool({
@@ -2427,6 +2465,8 @@ export class BotSessionDriver implements SessionDriver {
     const bot = ctx.current();
     const small = this.#d.small;
     if (small !== undefined) { this.#state = { ...this.#readState(), backendSessionId: backendIdFor() }; this.#smallFull = false; }
+    if (ctx.copyOf !== undefined && this.#copied === undefined) this.#copied = await this.#copyChat(ctx.copyOf);
+    const copied = this.#copied ?? undefined;
     // The tasks the state says run were the last runtime's: they went with it (an engine that stopped or crashed, a reopen).
     this.#tasksCutOff();
     const state = this.#readState();
@@ -2434,8 +2474,8 @@ export class BotSessionDriver implements SessionDriver {
     if (small === undefined && !resume) {
       // Its own record is gone, or it never had one here (the conversation came from another computer, or was the local model's so far).
       let text: string | undefined;
-      try { text = this.#d.kept?.(ctx); } catch { /* the host says nothing of it */ }
-      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore };
+      try { text = this.#d.kept?.(ctx.copyOf === undefined ? ctx : Object.create(ctx, { sessionId: { value: ctx.copyOf, enumerable: true } }) as BotSessionContext); } catch { /* the host says nothing of it */ }
+      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore && ctx.copyOf === undefined };
       if (text !== undefined) this.#log(`bot driver ${ctx.sessionId}: its runtime has no record of this conversation; it goes on from the one MOSS keeps`);
     }
     const all = this.#mcpServers();
@@ -2447,29 +2487,32 @@ export class BotSessionDriver implements SessionDriver {
     const servers = all.filter((s) => !refused.has(`${s.plugin}\u0000${s.server}`));
     const origin = () => this.#origin;
     const mcpServers: Record<string, McpServerConfig> = {};
-    const ownThread = this.#ownThread = this.#takesMessages();
+    // A copy has its conversation's tools and words, and none of its ways: its text is a report.
+    this.#ownThread = this.#takesMessages();
+    const ownThread = copied?.ownThread ?? this.#ownThread, asBot = ctx.kind === "bot" || copied !== undefined;
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).map((t) => small?.coreWords(t) ?? t).concat(ownThread ? this.#messageTools() : []).map((t) => (copied === undefined ? t : inARun(t))).map((t) => this.#endTurnAware(t));
     const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
-    const systemPrompt = small !== undefined ? small.prompt(ctx) : harnessPrompt({
+    this.#builtAhead = this.#startsThings();
+    const systemPrompt = small !== undefined ? small.prompt(ctx) : copied !== undefined && copied.open === this.#openNow() ? copied.prompt : harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
-      ...(ownThread ? { ownThread: true as const } : {}),
-      kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
+      ...(ownThread ? { ownThread: true as const } : {}), ...(ownThread && this.#builtAhead ? { ahead: true as const } : {}),
+      kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
-      ...(others().some((t) => t.name === SUGGEST_NAME) && ctx.kind === "bot" ? { proposes: true as const } : {}),
+      ...(others().some((t) => t.name === SUGGEST_NAME) && asBot ? { proposes: true as const } : {}),
       folders: this.#stoppedWrites === undefined ? "tool" : "moss",
       ...(this.#openNow() ? { open: true } : {}),
     });
-    this.#builtMcp = mcpFingerprint(promptServers);
+    this.#builtMcp = copied === undefined ? mcpFingerprint(promptServers) : new Map(copied.mcp);
     const glossary = glossaryTool({
       searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
@@ -2478,7 +2521,7 @@ export class BotSessionDriver implements SessionDriver {
       // A plugin's skills and agent definitions reach the session its `scope` serves (`servesScope`: an `agents` plugin's
       // no bot's, an `own-bot` one's only its own bot's) and, for an agent's or a coding session, only from plugins whose
       // `onlyBackends` name MOSS's own backend, which runs it (only-backends.ts).
-      ...(this.#d.registry === undefined ? {} : { serves: (pluginId: string, entryScope?: unknown) => partsServe(this.#d.registry!, pluginId, { kind: ctx.kind, bot: bot.id }, entryScope) }),
+      ...(this.#d.registry === undefined ? {} : { serves: (pluginId: string, entryScope?: unknown) => partsServe(this.#d.registry!, pluginId, { kind: asBot ? "bot" : ctx.kind, bot: bot.id }, entryScope) }),
       // What each plugin offers (its servers' tools and instructions), and its builder's own stopped plugins.
       servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
       told: (change) => this.#textsTold(change),
@@ -2504,6 +2547,7 @@ export class BotSessionDriver implements SessionDriver {
         ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
       });
@@ -2601,7 +2645,8 @@ export class BotSessionDriver implements SessionDriver {
     // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
     // A session that is open at its level (`fence/open-level.ts`) has no sandbox at all, whatever kind it is.
     const drawnSandbox = this.#runtimeSandbox(sandbox);
-    const runtimeSandbox = this.#ctx.kind === "bot" && !this.#builtOpen ? { ...drawnSandbox, ...BOT_CONVERSATION_SANDBOX } : drawnSandbox;
+    // (A copy's Bash is worded as its conversation's; a call of its that asks to leave the sandbox is refused by its check.)
+    const runtimeSandbox = asBot && !this.#builtOpen ? { ...drawnSandbox, ...BOT_CONVERSATION_SANDBOX } : drawnSandbox;
     // Linux: THIS session's one private network namespace (keyed by its own session id: a bot's conversation, each side thread and each
     // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
     // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
@@ -2636,7 +2681,7 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
+      hooks: mergedHooks({ ...base.hooks, PreToolUse: [...(copied === undefined ? [] : [goneToolsHook(NOT_IN_A_RUN, (name) => name !== "AskUserQuestion")]), goneToolsHook(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
@@ -2668,6 +2713,11 @@ export class BotSessionDriver implements SessionDriver {
         return proc;
       };
     }
+    // A bot's own chat pauses: on Claude its cache is asked to live for an hour (`sessions/cache-life.ts`). What runs as that chat asks for the same.
+    const cacheLife = asBot ? botChatCacheLife(options.model) : undefined;
+    if (cacheLife !== undefined) options.promptCacheLife = cacheLife;
+    // A copy reads its conversation's cache: on GPT, a cache is looked up by the session's id.
+    if (copied !== undefined) options.promptCacheSharedWith = copied.from;
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await during("bot runtime: provider fill", () => fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options));
     // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
@@ -2689,6 +2739,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
+    this.#builtPrompt = { prompt: systemPrompt, mcp: this.#builtMcp, ownThread, exec: this.#builtExec, open: this.#openNow() };
     const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
@@ -2756,6 +2807,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Whether this driver's runtime gets the messaging tools: a bot's own conversation, on a model that can call them. */
+  #startsThings(): boolean { return this.#d.startsThings?.(this.#ctx.botId) === true; }
   #takesMessages(): boolean {
     if (this.#d.messages === undefined || this.#d.small !== undefined || this.#ctx.kind !== "bot") return false;
     const row = rowForTag(this.#ctx.current().model);
@@ -2764,8 +2816,62 @@ export class BotSessionDriver implements SessionDriver {
 
   readonly #talking = new Set<string>();
 
+  /** This conversation as a copy of it begins (`copied-chat.ts`): its runtime open and as its next turn would have it. None where it has no saved one here. */
+  async copyBase(): Promise<CopiedChat | undefined> {
+    if (this.#stopped || this.#d.small !== undefined || !(await this.#hasTranscript(this.#readState().backendSessionId))) return undefined;
+    this.#chatCopies++;
+    try {
+      // A turn that runs has it open; between turns it is brought up to what the next one would do first. (That asks the model nothing.)
+      if (this.#turn === undefined || this.#turn.ended) { if (this.#inc === undefined) this.#onlyForCopies = true; await this.#openAlone(); }
+      if (this.#builtPrompt !== undefined && !this.#stopped) return { ...this.#builtPrompt, from: this.#readState().backendSessionId };
+    } catch (err) { this.copyOver(); throw err; }
+    this.copyOver();
+    return undefined;
+  }
+
+  /** A run that began as a copy is over. Where the conversation was asleep before and had no turn since, it goes back to sleep: a quiet routine leaves no runtime open. */
+  copyOver(): void {
+    this.#chatCopies = Math.max(0, this.#chatCopies - 1);
+    const rest = async (): Promise<void> => {
+      const inc = this.#inc;
+      if (!this.#onlyForCopies || this.#chatCopies > 0 || inc === undefined || inc.tasks.size > 0) return;
+      this.#onlyForCopies = false;
+      await this.#closeIncarnation(inc, "end");
+    };
+    this.#opening = this.#opening.then(rest).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its runtime, opened for a copy, didn't close: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  #openAlone(): Promise<Incarnation> {
+    const open = this.#opening.then(() => this.#ensureOpen());
+    this.#opening = open.catch(() => {});
+    return open;
+  }
+
+  /** The copy this run begins with, saved under this session; null where there is none (its words then stand on what MOSS keeps). */
+  async #copyChat(chat: string): Promise<CopiedChat | null> {
+    if (this.#ctx.copyInWords === true) return null;
+    try {
+      const base = await this.#d.chats?.get(chat)?.copyBase();
+      if (base === undefined) return null;
+      this.#copiedFrom = chat;
+      this.#writeState({ ...this.#readState(), backendSessionId: await forkSaved(this.#d.home, base.from) });
+      return base;
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: ${chat} couldn't be copied for it: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  }
+
+  /** The runtime's copy goes with the run: what the run did is in MOSS's own record of it, and a conversation copied at each run would fill the disk. */
+  async #dropChatCopy(): Promise<void> {
+    if (this.#copiedFrom !== undefined) this.#d.chats?.get(this.#copiedFrom)?.copyOver();
+    this.#copiedFrom = undefined;
+    if (this.#copied === undefined || this.#copied === null) return;
+    await mossSessions(this.#d.home).deleteSession(this.#readState().backendSessionId).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its copy of the conversation stayed: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
   #messageTools(): CoreToolDef[] {
-    const messages = this.#d.messages!, session = this.#ctx.sessionId;
+    const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
       messages, session,
       answers: (given) => this.#answers(given),
@@ -3132,7 +3238,7 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages());
+    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
     if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged && !toolsChanged && !smallFull) return this.#inc!;
@@ -3323,7 +3429,8 @@ export class BotSessionDriver implements SessionDriver {
     const silent = await this.#d.mcp?.settled?.(ctl.signal, this.#ctx).catch(() => undefined) ?? [];
     const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
-      inc = await this.#ensureOpen();
+      this.#onlyForCopies = false;
+      inc = await this.#openAlone();
     } catch (err) {
       if (this.#stopped) return { reason: "stopped" };
       return { reason: "failed", failure: "error", text: `the runtime could not start: ${err instanceof Error ? err.message : String(err)}` };
@@ -3559,6 +3666,9 @@ export class BotSessionDriver implements SessionDriver {
     const line = this.#deviceLine(input);
     const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
+    if (this.#ctx.copyOf !== undefined && input.from === "routine" && input.notify !== true) return `${this.#copied != null ? copyWords(input.name) : this.#keptOwed === undefined ? NO_CHAT_HERE : copyWords(input.name)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
+    // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
+    if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
     const { images, ...rest } = input;
@@ -3569,6 +3679,7 @@ export class BotSessionDriver implements SessionDriver {
   #beside(input: TurnInput, text: string): string {
     if (this.#ownThread) {
       if (input.from === "reaction") return text;
+      if (input.from === "routine" && input.own !== undefined) return `${text}\n[${ONLY_SENT}]`;
       if (input.from !== "user") return `${INTO_YOUR_THREAD}\n${text}`;
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;
@@ -3674,10 +3785,12 @@ export class BotSessionDriver implements SessionDriver {
   async stop(): Promise<void> {
     if (this.#stopped) return;
     this.#stopped = true;
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
     await this.interrupt();
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
+    await this.#dropChatCopy();
     const session = this.#ctx.sessionId;
     for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#endCommandSandbox("the session ended"), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
       try {
@@ -3691,6 +3804,7 @@ export class BotSessionDriver implements SessionDriver {
   /** Lets the runtime go without ending the session (a shutdown): it resumes with the next daemon. */
   async release(): Promise<void> {
     this.#children.stopAll();
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
@@ -3706,7 +3820,8 @@ export class BotSessionDriver implements SessionDriver {
 
 /** Lane D's `DriverFactory` for bots and side threads. */
 export function botDriverFactory(deps: BotDriverDeps): (ctx: BotSessionContext) => BotSessionDriver {
-  return (ctx) => new BotSessionDriver(ctx, deps);
+  const kept: BotDriverDeps = { ...deps, chats: deps.chats ?? new Map() };
+  return (ctx) => new BotSessionDriver(ctx, kept);
 }
 
 /** Whether the driver's state for a session exists (a test's check). */

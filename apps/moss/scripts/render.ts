@@ -126,7 +126,7 @@ const cardSetWatch = setInterval(() => {
     }
   }
   const replies = existsSync(join(resolve(out), REPLIES_FILE));
-  if (replies && cobaltBefore === undefined) { cobaltBefore = engine.talkOf("cobalt"); showReplies(); }
+  if (replies && cobaltBefore === undefined) { cobaltBefore = engine.talkOf("cobalt"); if (readFileSync(join(resolve(out), REPLIES_FILE), "utf8") === "report") showReport(); else showReplies(); }
   else if (!replies && cobaltBefore !== undefined) { engine.setTalk("cobalt", cobaltBefore); cobaltBefore = undefined; }
   // Who runs the bots moved: the window hears it from the engine, as it does for a person.
   let leaseNow = "";
@@ -202,6 +202,18 @@ if (readme) {
   // Two cards open at once in one conversation (Juniper).
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+/** A report of four short paragraphs, another message after it, a reply to it and a reaction on its second bubble: Cobalt's conversation the same way. */
+function showReport(): void {
+  const report = "Your site runs at the new place now. Two things didn't come along.\n\nThey are still at the old host:\nthe guestbook\nthe mailing list\n\nTo bring them over I need:\n\n- your password there\n- a yes to 12 euros a month\n\nCan you sign in there today?", yes = "Yes, tonight after eight.";
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "idle", name: "Cobalt", since: Date.now() });
+  engine.setTalk("cobalt", []);
+  const id = (n: number) => `m${n}-aaaaa`, say = (e: Record<string, unknown>, n: number) => engine.say("cobalt", { ...e, message: id(n) });
+  say({ type: "user_message", text: "How is the move of the club's website going?", clientName: "MOSS" }, 1);
+  say({ type: "assistant_message", text: report, reactions: { pieces: { "1": "\u{1F44D}" } } }, 2);
+  say({ type: "assistant_message", text: "The old site stays up until Friday, so nobody notices anything." }, 3);
+  say({ type: "user_message", text: yes, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: { by: "bot", text: report } } }, 4);
+  say({ type: "assistant_message", text: "Good. I'll remind you at eight.", replyTo: { message: id(4), thread: id(2), said: { by: "person", text: yes } } }, 5);
 }
 /** Replies, reactions, a corrected message and one the bot took back: Cobalt's conversation while a scene shows them. */
 function showReplies(): void {

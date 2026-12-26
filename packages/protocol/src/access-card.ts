@@ -205,8 +205,8 @@ export const UNLOCK_ENTRY_CSS = `
 .unlock-entry .unlock-keep { display: flex; align-items: center; gap: 8px; color: var(--moss-card-text, var(--seal-text)) }
 .unlock-keep input { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: color-mix(in srgb, var(--seal-text) 22%, transparent); cursor: pointer }
 .unlock-keep input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: transform 120ms }
-.unlock-keep input:checked { background: #34c759 }
-.unlock-keep input:checked::after { transform: translateX(14px) }
+.unlock-keep input:checked { background: var(--seal-text) }
+.unlock-keep input:checked::after { background: var(--seal-surface); transform: translateX(14px) }
 .unlock-keep input:focus-visible { outline: 2px solid color-mix(in srgb, var(--seal-text) 60%, transparent); outline-offset: 2px }
 @media (prefers-reduced-motion: reduce) { .unlock-keep input::after { transition: none } }
 `;

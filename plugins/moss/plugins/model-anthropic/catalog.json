@@ -219,6 +219,32 @@
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-fable-5",
       "modelFamily": "claude",
       "strength": "strong"
@@ -440,6 +466,32 @@
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-fable-5.1",
       "modelFamily": "claude",
       "strength": "strong"
@@ -660,6 +712,32 @@
         "confidence": "declared",
         "observedAt": "2026-11-18T12:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/fable-5-2/migration-guide — \"Prefilling the assistant message returns a 400 error, unchanged from Claude Fable 5.1\" (read 2026-11-18)."
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-fable-5.2",
       "modelFamily": "claude",
@@ -897,6 +975,32 @@
       },
       "canonicalModelId": "claude-fable-5.2",
       "modelFamily": "claude",
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -1000,6 +1104,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T18:30:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — the Model compatibility table lists Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, 4.7, 4.6, Sonnet 4.6, Opus 4.5, Sonnet 4.5 and Haiku 4.5 (not Sonnet 5); \"Custom tool search implementation\": a client tool returns a tool_result whose content carries {type:\"tool_reference\", tool_name} blocks, every referenced tool declared in tools with defer_loading: true, and the API expands them; \"The prefix is untouched, so prompt caching is preserved\" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching)."
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-haiku-4.5-20251001",
       "modelFamily": "claude",
@@ -1106,6 +1236,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T18:30:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — the Model compatibility table lists Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, 4.7, 4.6, Sonnet 4.6, Opus 4.5, Sonnet 4.5 and Haiku 4.5 (not Sonnet 5); \"Custom tool search implementation\": a client tool returns a tool_result whose content carries {type:\"tool_reference\", tool_name} blocks, every referenced tool declared in tools with defer_loading: true, and the API expands them; \"The prefix is untouched, so prompt caching is preserved\" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching)."
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-haiku-4.5",
       "modelFamily": "claude",
@@ -1290,6 +1446,32 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-haiku-5.5",
       "modelFamily": "claude",
       "strength": "weak"
@@ -1436,6 +1618,32 @@
         "observedAt": "2026-09-25T18:30:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — the Model compatibility table lists Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, 4.7, 4.6, Sonnet 4.6, Opus 4.5, Sonnet 4.5 and Haiku 4.5 (not Sonnet 5); \"Custom tool search implementation\": a client tool returns a tool_result whose content carries {type:\"tool_reference\", tool_name} blocks, every referenced tool declared in tools with defer_loading: true, and the API expands them; \"The prefix is untouched, so prompt caching is preserved\" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching)."
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-opus-4.5",
       "modelFamily": "claude",
       "strength": "strong"
@@ -1572,6 +1780,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 4096
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-4.6",
       "modelFamily": "claude",
@@ -1735,6 +1969,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 2048
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-4.7",
       "modelFamily": "claude",
@@ -1923,6 +2183,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-4.8",
       "modelFamily": "claude",
@@ -2143,6 +2429,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-5/migration-guide — \"Don't end messages with a prefilled assistant turn: it is rejected\"; \"Prefilling assistant messages returns a 400 error on Claude Opus 4.6 and later Opus models, including Claude Opus 5.5\"; Sonnet 5 and Opus 5: \"Manual extended thinking, non-default sampling parameters, and assistant prefill return a 400 error on both models\"; the Fable 5.1 guide: prefill \"returns a 400 error, unchanged from Claude Fable 5\". Live gate 2026-09-26 on claude-opus-5-5: \"This model does not support assistant message prefill. The conversation must end with a user message.\""
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-5",
       "modelFamily": "claude",
@@ -2378,6 +2690,32 @@
         "sourceRef": "scripts/probe-fork-undeclared-tool.ts (WS-24), run live 2026-09-26: A -- a call to a tool absent from `tools` and its result in the history -> 200; B -- a ToolSearch result carrying the definition as text -> the model called the undeclared tool; C -- that call and its result fed back -> 200",
         "confidence": "verified",
         "observedAt": "2026-09-26T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-opus-5.5",
       "modelFamily": "claude",
@@ -2629,6 +2967,32 @@
       },
       "canonicalModelId": "claude-opus-5.5",
       "modelFamily": "claude",
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2860,6 +3224,32 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-opus-5.6",
       "modelFamily": "claude",
       "strength": "strong"
@@ -2990,6 +3380,31 @@
         "observedAt": "2026-09-25T18:30:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — the Model compatibility table lists Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, 4.7, 4.6, Sonnet 4.6, Opus 4.5, Sonnet 4.5 and Haiku 4.5 (not Sonnet 5); \"Custom tool search implementation\": a client tool returns a tool_result whose content carries {type:\"tool_reference\", tool_name} blocks, every referenced tool declared in tools with defer_loading: true, and the API expands them; \"The prefix is untouched, so prompt caching is preserved\" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching)."
       },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching (the page no longer lists this model in its table of shortest prefixes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "claude-sonnet-4.5",
       "modelFamily": "claude",
       "strength": "medium"
@@ -3119,6 +3534,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T18:30:00Z",
         "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — the Model compatibility table lists Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, 4.7, 4.6, Sonnet 4.6, Opus 4.5, Sonnet 4.5 and Haiku 4.5 (not Sonnet 5); \"Custom tool search implementation\": a client tool returns a tool_result whose content carries {type:\"tool_reference\", tool_name} blocks, every referenced tool declared in tools with defer_loading: true, and the API expands them; \"The prefix is untouched, so prompt caching is preserved\" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching)."
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-4.6",
       "modelFamily": "claude",
@@ -3303,6 +3744,32 @@
         "sourceRef": "scripts/probe-fork-undeclared-tool.ts (WS-24), run live 2026-09-26: A -- a call to a tool absent from `tools` and its result in the history -> 200; B -- a ToolSearch result carrying the definition as text -> the model called the undeclared tool; C -- that call and its result fed back -> 200",
         "confidence": "verified",
         "observedAt": "2026-09-26T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-5",
       "modelFamily": "claude",
@@ -3534,6 +4001,32 @@
         "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide — \"Prefill returns an error. Claude Sonnet 5.5 rejects a prefilled last assistant turn with a 400 error, as Claude Sonnet 4.6 and Claude Sonnet 5 do\": \"This model does not support assistant message prefill. The conversation must end with a user message.\"",
         "confidence": "declared",
         "observedAt": "2026-09-29T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-5.5",
       "modelFamily": "claude",
@@ -3767,6 +4260,32 @@
         "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide — \"A request that ends with a prefilled assistant turn returns a 400 error\" (read 2026-12-23).",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "marks",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "1h",
+              "ask": "cache_control.ttl",
+              "seconds": 3600,
+              "basis": "minimum",
+              "renewedByRead": true,
+              "writeInputMultiplier": 2
+            }
+          ],
+          "minPrefixTokens": 512
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching ; OpenRouter passes both lives on: https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-5.6",
       "modelFamily": "claude",

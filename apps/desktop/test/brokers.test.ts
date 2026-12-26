@@ -2,7 +2,7 @@
 // window sits and takes clicks.
 import { describe, expect, test } from "bun:test";
 import { HANG_COMPOSITOR_MS, HANG_RESTART_MS, HangWatch, hangVerdict } from "../src/main/hang";
-import { ClickThrough, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
+import { ClickThrough, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
 
 describe("the menu broker", () => {
   test("a menu is data: items with ids and plain labels, separators, checkboxes and submenus", () => {
@@ -235,6 +235,10 @@ describe("sends counted as the user's (§5.5)", () => {
     expect(sendImages([{ mediaType: "image/png", data: new Uint8Array([1, 2]) }])).toEqual([{ mediaType: "image/png", data: "AQI=" }]);
     expect(sendImages([{ mediaType: "image/gif", data: new Uint8Array([1]) }])).toHaveProperty("error");
     expect(sendImages(Array.from({ length: 5 }, () => ({ mediaType: "image/png", data: new Uint8Array([1]) })))).toHaveProperty("error");
+    // A coding session's message takes eight.
+    const many = (n: number) => sendImages(Array.from({ length: n }, () => ({ mediaType: "image/png", data: new Uint8Array([1]) })), SESSION_PICTURES_MAX);
+    expect(many(8)).toHaveLength(8);
+    expect(many(9)).toEqual({ error: "at most eight pictures" });
     expect(sendImages(undefined)).toEqual([]);
   });
 });

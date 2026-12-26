@@ -7,7 +7,7 @@
 //   (`DurableSessionHostOptions.mayStart`); what arrives while the answer is no is recorded and waits.
 // * **`mayAct`:** may a running turn make its next tool call or memory write now? Lane A's runtime and lane K's agents
 //   ask before each one, and while the answer is no they hold there (`whenMayAct`) until it turns yes: nothing is
-//   cut off mid-call.
+//   cut off mid-call, but a computer use call, which ends with the pause (runtime-sdk/turn-loop/held-acts.ts).
 //
 // | Session                         | `mayStart` is no while                                  | `mayAct` is no while              |
 // | :------------------------------ | :------------------------------------------------------ | :-------------------------------- |

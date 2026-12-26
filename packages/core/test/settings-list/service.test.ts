@@ -392,6 +392,8 @@ describe("settings.set on this environment", () => {
     const line = async () => { await w.list.refresh(); const e = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles"); return e && { now: e.choices!.find((c) => c.value === e.value)?.title, can: e.choices!.filter((c) => c.value !== e.value).map((c) => c.title) }; };
     expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Remove"] });
     await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "coming" });
+    // Download pressed in a second window a moment after the first: it is on its way, and nothing more is done.
+    expect((await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "on" })).entry.value).toBe("coming");
     await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "paused" });
     expect(did).toEqual(["paused"]);
     for (const [now, says, can] of [

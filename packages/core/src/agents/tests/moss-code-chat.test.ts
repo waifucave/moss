@@ -422,12 +422,14 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect((await new StepReader(w.host as never).of(id, sent.id)).steps.map((s) => [s.title.split(" ")[0], s.state])).toEqual([["Write", "done"]]);
     const drawn = projectRecords(w.host.history(id), { kind: "coding" } as never) as { type: string; callId?: string; parentCallId?: string }[];
     expect(drawn.filter((e) => e.type === "tool_call").map((e) => e.parentCallId)).toEqual([undefined, sent.id]);
+    // The line over that turn says which one ended, and how long it took.
+    expect(drawn.filter((e) => e.type === "note").map((e) => (e as { text?: string }).text?.replace(/\([^)]*s\)/, "(1s)"))).toEqual(["Background work finished: Write the plan (1s)"]);
   }, 60_000);
 
   /** What the model has been told of ended work, in the conversation as it last got it, and what the person sees of it. */
   const told = (api: ReturnType<typeof anthropic>, w: World, id: string) => [
     JSON.stringify(api.asked.at(-1)!.messages).split("<task-notification>").length - 1,
-    projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note" && (e as { text?: string }).text === "Background work finished").length,
+    projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note" && (e as { text?: string }).text?.startsWith("Background work finished") === true).length,
   ];
   const quiet = () => new Promise((r) => setTimeout(r, 1_500));
 

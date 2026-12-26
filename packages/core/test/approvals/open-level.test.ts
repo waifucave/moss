@@ -15,14 +15,15 @@ import { judgesAt, opensAt } from "../../src/fence/open-level";
 const HOME = "/home-of-the-person", MOSS = join(HOME, ".moss");
 const ctx = { sessionId: "b_luna", botId: "luna", kind: "bot", computer: "Studio", caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" }, paths: { scratch: join(MOSS, "scratch", "luna"), root: join(MOSS, "bots", "luna") } } as unknown as BotSessionContext;
 
-function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavailable" = "safe") {
+function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavailable" = "safe", unasked = false) {
   const reviewed: ApprovalRequest[] = [];
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", heldFolder: (paths: readonly string[]) => (paths.some((x) => x.includes("/bin/")) ? { folder: "/x", kind: "path" } : undefined) as never, reviewer: async (r) => { reviewed.push(r); return says; }, fence: () => ({ touches: (p: readonly string[]) => (p.some((x) => x.includes(".ssh")) ? "credentials" : null) }) as never });
+  if (unasked) broker.setUnasked(() => true);
   let cards = 0;
   const shown: Card[] = [];
   broker.watch((e) => { if (e.type === "requested") { cards++; shown.push(e.card); broker.cancelSession("b_luna"); } });
   const check = botApprovalCheck(broker, {
-    home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
+    home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, unasked: () => unasked, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
     harmless: (_c, command, cwd, shell) => command === (shell === "powershell" ? "Get-ChildItem" : "npm test") && cwd === "/project",
     toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : tool.startsWith("mcp__crm__") ? { setting: "ask", readOnly: tool.endsWith("list") } : undefined),
   });
@@ -60,6 +61,39 @@ describe.if(unix)("fully automatic", () => {
     const w = world("automatic", "mcp__mail__send");
     expect(await w.call("user", "mcp__mail__send", {})).toEqual({ behavior: "deny", message: "blocked by the person" });
     expect((await w.call("user", "mcp__mail__list", {})).behavior).toBe("allow");
+  });
+});
+
+describe.if(unix)("a turn the bot began by itself", () => {
+  test("at fully automatic: what is harmless runs, the reviewer reads the rest, and what it doesn't pass is refused with no card and the word to ask in a message", async () => {
+    const ok = world("automatic", undefined, "safe", true);
+    expect((await ok.call("routine", "Bash", { command: "npm test" }, undefined, "/project")).behavior).toBe("allow");
+    expect(ok.reviewed).toHaveLength(0);
+    expect((await ok.call("routine", "Bash", { command: "gh release list" }, undefined, "/project")).behavior).toBe("allow");
+    expect(ok.reviewed).toHaveLength(1);
+    for (const level of ["automatic", "ask-risky"] as const) for (const says of ["risky", "unavailable"] as const) {
+      const w = world(level, undefined, says, true);
+      const r = await w.call("routine", "Bash", { command: "gh issue create --title x" }, undefined, "/project");
+      expect([level, says, r.behavior, w.cards()]).toEqual([level, says, "deny", 0]);
+      expect(r.message).toContain("ask them in your message");
+    }
+  });
+
+  test("a connector's tool that does something is refused, one that reads runs; in the person's own turn both run", async () => {
+    const w = world("automatic", undefined, "safe", true);
+    expect(await w.call("routine", "mcp__crm__send", {})).toMatchObject({ behavior: "deny" });
+    expect((await w.call("routine", "mcp__crm__list", {})).behavior).toBe("allow");
+    expect(w.cards()).toBe(0);
+    const asked = world("automatic");
+    for (const tool of ["mcp__crm__send", "mcp__crm__list"]) expect((await asked.call("user", tool, {})).behavior).toBe("allow");
+  });
+
+  test("a change of the person's settings, or an app's own question, shows no card either", async () => {
+    const w = world("automatic", undefined, "safe", true);
+    const change = { kind: "change", session: "b_luna", origin: "routine", computers: ["Studio"], effect: "other", fields: { title: { type: "text", text: "Change" } } } as unknown as ApprovalRequest;
+    expect(await w.broker.request(change)).toEqual({ allowed: false, by: "unasked" });
+    expect(w.broker.raiseHeld({ ...change, kind: "tool", access: { kind: "app", row: "x", name: "Notes" } } as never, () => {})).toBeUndefined();
+    expect(w.cards()).toBe(0);
   });
 });
 

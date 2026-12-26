@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { holdStill } from "./still.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("readme.mjs: renders in CI only (GITHUB_ACTIONS=true), since it runs Chromium");
 const [site, out] = process.argv.slice(2);
@@ -23,7 +24,8 @@ for (const theme of ["light", "dark"]) {
   await page.waitForTimeout(1_500);
   await page.locator(`[data-story="${STORY}"] .cl-conv__viewport`).first().evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await page.waitForTimeout(500);
-  await page.locator(`[data-story="${STORY}"] .g-frame`).screenshot({ path: join(out, `code-${theme}.png`), caret: "hide", animations: "disabled" });
+  await holdStill(page);
+  await page.locator(`[data-story="${STORY}"] .g-frame`).screenshot({ path: join(out, `code-${theme}.png`), caret: "hide" });
   await page.close();
 }
 if (process.env.MOSS_README_PAGE) {

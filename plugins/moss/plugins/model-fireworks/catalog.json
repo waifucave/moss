@@ -119,6 +119,16 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "deepseek-v4-flash",
       "modelFamily": "deepseek",
       "strength": "medium"
@@ -207,6 +217,16 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "deepseek-v4-pro",
       "modelFamily": "deepseek",
       "strength": "strong"
@@ -266,6 +286,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "deepseek",
       "strength": "medium"
     },
@@ -324,6 +354,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "deepseek",
       "strength": "medium"
     },
@@ -390,6 +430,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "fireworks/ember-1",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "other",
       "strength": "weak"
     },
@@ -477,6 +527,16 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-5p1",
       "modelFamily": "glm",
       "strength": "strong"
@@ -541,6 +601,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"GLM 5.3 | $1.40 / $0.26 / $4.40 | $1.75 / $0.325 / $5.50\" — USD 1.4 input / 4.4 output / 0.26 cached input per 1M tokens; tiers: Priority tier: $1.75/$0.325/$5.50; a separate glm-5p3-flash id is priced at $0.15/$0.03/$0.50 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "glm-5p3",
       "modelFamily": "glm",
@@ -609,6 +679,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3-flash",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "glm",
       "strength": "medium"
     },
@@ -714,6 +794,16 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
       "strength": "medium"
@@ -802,6 +892,16 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-oss-20b",
       "modelFamily": "gpt-oss",
       "strength": "weak"
@@ -867,6 +967,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.07, output $0.281, cached input $0.003 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "hy4-flash",
       "modelFamily": "hunyuan",
@@ -935,6 +1045,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "other",
       "strength": "medium"
     },
@@ -987,6 +1107,16 @@
         "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k2p5 (read 2026-09-27): \"Context Length 262k tokens\" — stated as \"262k tokens\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "kimi-k2p5",
       "modelFamily": "kimi",
@@ -1054,6 +1184,16 @@
         "confidence": "declared",
         "observedAt": "2026-09-19T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "kimi-k2p6",
       "modelFamily": "kimi",
       "strength": "medium"
@@ -1119,6 +1259,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"Kimi K3 | $3.00 / $0.30 / $15.00 | $3.75 / $0.375 / $18.75\" — USD 3.0 input / 15.0 output / 0.3 cached input per 1M tokens; tiers: Priority tier: $3.75/$0.375/$18.75; a separate \"Kimi K3 Fast\" variant is priced at $4.50/$0.45/$22.50 standard, no priority tier (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
@@ -1187,6 +1337,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3.1-pro",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "kimi",
       "strength": "strong"
     },
@@ -1239,6 +1399,16 @@
         "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m2p5 (read 2026-09-27): \"Context Length 196k tokens\" — stated as \"196k tokens\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "minimax-m2p5",
       "modelFamily": "minimax",
@@ -1305,6 +1475,16 @@
         "confidence": "declared",
         "observedAt": "2026-09-19T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "minimax-m2p7",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -1369,6 +1549,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"MiniMax M3 | $0.30 / $0.06 / $1.20 | $0.45 / $0.09 / $1.80\" — USD 0.3 input / 1.2 output / 0.06 cached input per 1M tokens; tiers: Priority tier: $0.45/$0.09/$1.80 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "minimax-m3",
       "modelFamily": "minimax",
@@ -1437,6 +1627,16 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "minimax-m3.1-flash",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "minimax",
       "strength": "weak"
     },
@@ -1501,6 +1701,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.8, output $3.1, cached input $0.05 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "minimax-m4",
       "modelFamily": "minimax",
@@ -1568,6 +1778,16 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-open",
       "modelFamily": "muse",
       "strength": "weak"
@@ -1615,6 +1835,16 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen3p6-plus",
       "modelFamily": "qwen",
       "strength": "medium"
@@ -1673,6 +1903,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"Qwen 3.8 Max | $2.00 / $0.25 / $6.00 | $3.00 / $0.375 / $9.00\" — USD 2.0 input / 6.0 output / 0.25 cached input per 1M tokens; tiers: Priority tier: $3.00/$0.375/$9.00 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "qwen3p8-max",
       "modelFamily": "qwen",
@@ -1739,6 +1979,16 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $1.5, output $4.5, cached input $0.075 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching (several minutes to several hours, by model and load)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "qwen4-max",
       "modelFamily": "qwen",

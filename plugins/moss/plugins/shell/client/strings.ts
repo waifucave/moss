@@ -51,6 +51,10 @@ export const S = {
   openInWindow: "Open in its own window",
   showWindow: "Show its window",
   moveBack: "Move back to the main window",
+  /** The small window while an agent works with the screen. */
+  smallTools: "Small window",
+  stopNow: "Stop",
+  makeLarge: "Make the window large again",
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",
@@ -171,6 +175,7 @@ export const S = {
   allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
+  panelMore: "More",
   tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelNews: "Show the panel, your agent put something in it",

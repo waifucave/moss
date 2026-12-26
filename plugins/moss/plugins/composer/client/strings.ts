@@ -7,6 +7,7 @@ export const S = {
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",
   stop: "Stop",
+  stopFailed: "It couldn't be stopped. Press Stop again.",
   attach: "Attach files",
   add: "Add",
   addPictures: "Add pictures",
@@ -136,7 +137,7 @@ export const S = {
   asleep: (bot: string, reason: string) => `${bot} is asleep: ${reason}. Your message waits here until it's back.`,
   tooManyAttachments: (max: number) => `A message can carry at most ${max} attachments.`,
   attachPicturesOnly: "Only PNG, JPEG and WebP pictures can be attached here.",
-  attachTooManyPictures: "A message can carry at most 4 pictures.",
+  attachTooManyPictures: (most: number) => `A message can carry at most ${most} pictures.`,
   attachPictureTooBig: "A picture over 7.5 MB wasn't attached.",
   attachTooManyFiles: "A message can carry at most 8 files.",
   /** A file's name when `before` of the same name go along already. */

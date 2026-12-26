@@ -78,6 +78,20 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "atMostSeconds": 3600
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference-docs.cerebras.ai/capabilities/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gemma-4-31b",
       "modelFamily": "gemma",
       "strength": "weak"
@@ -171,6 +185,20 @@
         ],
         "defaultEffort": "medium",
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "atMostSeconds": 3600
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference-docs.cerebras.ai/capabilities/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
@@ -294,6 +322,20 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "atMostSeconds": 3600
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference-docs.cerebras.ai/capabilities/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "modelFamily": "other",
       "strength": "medium"
     },
@@ -406,6 +448,20 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "atMostSeconds": 3600
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference-docs.cerebras.ai/capabilities/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "qwen-3.8-27b",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -453,6 +509,20 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "minimum",
+            "atMostSeconds": 3600
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference-docs.cerebras.ai/capabilities/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "glm-4.7",
       "modelFamily": "glm",
       "strength": "medium"

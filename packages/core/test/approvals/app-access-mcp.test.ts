@@ -16,7 +16,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../src/contracts/plugin-registry";
 import { KeptListings } from "../../src/runtime-sdk/turn-loop/kept-listings";
-import { PluginMcp, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { OWN_WINDOW_LINE, PluginMcp, withOwnWindow, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { attachedPhoneName, AttachmentBook } from "../../src/tree/computer-tools";
 
 const temps: string[] = [];
@@ -274,4 +274,12 @@ describe("js without a card of its own", () => {
     expect(await run(w, "automatic", { setting: "deny" })).toMatchObject({ behavior: "deny", cards: 0 });
     expect(await run(w, "ask", { setting: "allow" })).toEqual({ behavior: "allow", cards: 0, judged: ["ask"] });
   });
+});
+
+test("an act that would have gone to MOSS's own window says once what to do instead; the system's own prompts keep their words", () => {
+  const off = (name: string) => `"${name}" is off limits: only the person works there. Nothing was done.`;
+  const said = (text: string) => (withOwnWindow({ content: [{ type: "text", text }], isError: true }).content[0] as { text: string }).text;
+  expect(said(`Error: ${off("MOSS Code")}\n  at line 2`)).toBe(`Error: ${off("MOSS Code")} ${OWN_WINDOW_LINE}\n  at line 2`);
+  expect(said(`${off("moss-code")} ${off("MOSS")}`)).toBe(`${off("moss-code")} ${OWN_WINDOW_LINE} ${off("MOSS")}`);
+  expect(said(off("SecurityAgent"))).toBe(off("SecurityAgent"));
 });

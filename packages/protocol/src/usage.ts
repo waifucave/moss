@@ -26,6 +26,8 @@ export const UsageRow = z.object({
   model: utf16(200).optional(),
   bot: BotId.optional(),
   session: SessionId.optional(),
+  /** `own`: a bot's turn nobody asked for (its first words, a look for something to do and what came of it). */
+  kind: z.enum(["own"]).optional(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative().optional(),
@@ -75,8 +77,8 @@ export const USAGE_METHODS = {
       from: Timestamp, to: Timestamp,
       /** Another environment's own; without it, this one's. */
       computer: ComputerName.optional(),
-      /** `day` is the date in `timeZone`; a row with no bot or session groups under `-`; by source, private chats are `private-chats`. */
-      groupBy: z.enum(["source", "model", "bot", "computer", "day", "session"]),
+      /** `day` is the date in `timeZone`; a row with no bot, session or kind groups under `-`; by source, private chats are `private-chats`. */
+      groupBy: z.enum(["source", "model", "bot", "computer", "day", "session", "kind"]),
       bot: BotId.optional(), session: SessionId.optional(),
       /** With `day`: the zone of the one who looks (an IANA name, `Europe/Berlin`), whose midnights part the days. Without it, the environment's own. */
       timeZone: utf16(64, 1).optional(),

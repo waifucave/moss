@@ -11,11 +11,12 @@
  *  (tasks · spinner · composer|card · agents · footer; the in-flight turn streams inside the transcript now, T3). Scroll keys / wheel move
  *  the window; "stick" auto-follows the tail until the user scrolls away. */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanup, render } from "ink-testing-library";
+import { runToEnd, startHook, type Said } from "../helpers/engine";
 import { settle, until, wait as settledWait } from "../helpers/settle";
 import { METHODS } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "@waifucave/moss-core";
@@ -1489,18 +1490,17 @@ describe("App — child transcript view (child-transcript-view T3)", () => {
 });
 
 describe("App — headless sanity (Phase 3d T4)", () => {
-  test("(T4-d) `echo \"\" | bun src/main.ts --help` prints usage and exits 0 (never hangs on stdin, never crashes)", () => {
+  let help: Said;
+  beforeAll(async () => {
     const cliRoot = join(import.meta.dir, "..", ".."); // test/tui -> packages/cli
-    const proc = Bun.spawnSync(["bun", "src/main.ts", "--help"], {
-      cwd: cliRoot,
-      stdin: new TextEncoder().encode("\n"),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(proc.exitCode).toBe(0);
+    help = await runToEnd(["bun", "src/main.ts", "--help"], { cwd: cliRoot, stdin: new TextEncoder().encode("\n") });
+  }, startHook());
+
+  test("(T4-d) `echo \"\" | bun src/main.ts --help` prints usage and exits 0 (never hangs on stdin, never crashes)", () => {
+    expect(help.code).toBe(0);
     // Handoff Task 2: the header is now version-bearing (the Phase 1b-ii-d fossil is gone) —
     // main.test.ts pins the exact form; this test's job stays exit-0 + usage-not-hang.
-    expect(proc.stdout.toString()).toContain(`moss ${CORE_VERSION} — commands:`);
+    expect(help.stdout).toContain(`moss ${CORE_VERSION} — commands:`);
   });
 });
 

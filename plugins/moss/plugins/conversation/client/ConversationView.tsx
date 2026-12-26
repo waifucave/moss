@@ -14,7 +14,7 @@ import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
 import { useCardHold } from "./card-hold";
-import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
+import { afterContentChange, distanceFromBottom, isAtBottom, JUMP_FROM_PX } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { formatTokens } from "./format";
 import type { ManyAtWork } from "./tool-phrases";
@@ -46,6 +46,7 @@ import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
 import { goSmoothly, NewLine, useFresh, type Fresh } from "./fresh";
 import { JumpButton } from "./JumpButton";
+import { InputPill, questionTop, type InputQuestion } from "./InputPill";
 
 /** How long a view stands still before it counts as resting where it is. */
 const REST_MS = 400;
@@ -165,7 +166,8 @@ export interface ConversationViewProps extends ConversationActions {
   /** It is only listed here: its conversation is with that environment, which couldn't be reached. */
   notHere?: boolean;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
-  goTo?: { seq: number; ask: number; /** How far under the view's upper edge; left out: at it. */ top?: number; /** The person's first message there or later. */ later?: true };
+  goTo?: { seq: number; ask: number; /** How far under the view's upper edge; left out: at it. */ top?: number; /** The person's first message there or later. */ later?: true; question?: InputQuestion };
+  input?: { question: InputQuestion | undefined; cards: number; missingCard?: boolean; onGo: () => void; onDismiss: () => void };
   /** Where the reader stands once they stopped scrolling: the message at the view's upper edge; undefined: at the end. */
   onPlace?: (at: { seq: number; top: number } | undefined) => void;
   /** In a chat: its messages with versions. */
@@ -332,6 +334,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       className="cl-conv__unit"
       data-unit={unit.type === "message" ? unit.item.kind : unit.type}
       data-key={unit.key}
+      data-reply={unit.type === "message" && unit.item.kind === "bot" ? unit.item.seq : undefined}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
       data-keeps={keeps === true ? "" : undefined}
       data-final={unit.type === "message" && unit.final === true ? "" : undefined}
@@ -518,14 +521,18 @@ export function ConversationView(props: ConversationViewProps) {
   const pinnedTop = useRef(-1);
   // The message gone to is held at its place while the rows take their real heights (a view just opened is for a moment no higher than its window, and
   // would be left at its top): until the reader moves, or nothing has grown for a moment.
-  const goneTo = useRef<{ key: string; top?: number; stood: { top: number; height: number } } | undefined>(undefined);
+  const goneTo = useRef<{ key: string; top?: number; sentence?: string; stood: { top: number; height: number } } | undefined>(undefined);
   const settled = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(settled.current), []);
   const rowOf = (el: HTMLElement, key: string) => [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === key);
-  const standAt = (el: HTMLElement, to: { key: string; top?: number }) => {
+  const standAt = (el: HTMLElement, to: { key: string; top?: number; sentence?: string }) => {
     const row = rowOf(el, to.key);
     if (row === undefined) return;
     row.scrollIntoView({ block: "start" });
+    if (to.sentence) {
+      const top = questionTop(row, to.sentence);
+      if (top !== undefined) el.scrollTop += top - el.getBoundingClientRect().top - (parseFloat(getComputedStyle(el).scrollPaddingTop) || 0) - 48;
+    }
     if (to.top !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - to.top;
     goneTo.current = { ...to, stood: { top: el.scrollTop, height: el.scrollHeight } };
     clearTimeout(settled.current);
@@ -630,6 +637,13 @@ export function ConversationView(props: ConversationViewProps) {
   }, [props.sent, props.session, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // A transcript read from its start: the next part comes as the reader nears the end, and at once while what is
   // here doesn't fill the view (nothing to scroll yet).
+  /** The way back to the end is offered from a little way up: over the last lines it would only stand on them. */
+  const offerEnd = (el: HTMLElement) => {
+    if (following.current) { if (!hold.holds()) setShowJump(false); }
+    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(distanceFromBottom(el) >= JUMP_FROM_PX);
+  };
+  const offerNow = useRef(offerEnd);
+  offerNow.current = offerEnd;
   const nearEnd = (el: HTMLElement) => distanceFromBottom(el) <= el.clientHeight;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -668,7 +682,9 @@ export function ConversationView(props: ConversationViewProps) {
     shown.current = goTo.ask;
     following.current = false;
     pinnedTop.current = -1;
-    standAt(el, { key: unit.key, ...(goTo.top === undefined ? {} : { top: goTo.top }) });
+    const q = goTo.question;
+    const sentence = q && unit.type === "message" && unit.item.kind === "bot" ? unit.item.text.slice(q.start, q.end) : undefined;
+    standAt(el, { key: unit.key, ...(goTo.top === undefined ? {} : { top: goTo.top }), ...(sentence ? { sentence } : {}) });
   }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
@@ -690,6 +706,8 @@ export function ConversationView(props: ConversationViewProps) {
         if (!following.current && quiet && grew > 0 && !more.current && !hold.holds() && Math.abs(distanceFromBottom(el) - grew) <= 1) following.current = true;
         if (!held(el) && following.current) toBottom(el);
         else rests();
+        // What came under a reader who stands a little way up puts the end further off.
+        if (!following.current) offerNow.current(el);
       }
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
@@ -798,8 +816,7 @@ export function ConversationView(props: ConversationViewProps) {
     const stands = pinnedTop.current >= 0 && (hold.holds() ? Math.abs(el.scrollTop - pinnedTop.current) <= 1 : el.scrollTop >= pinnedTop.current - 1);
     following.current = goneTo.current === undefined && (isAtBottom(el) || (following.current && stands));
     hold.scrolled();
-    if (following.current) { if (!hold.holds()) setShowJump(false); }
-    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
+    offerEnd(el);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
     freshLook.current?.();
     if (away && following.current) props.onBackAtEnd?.();
@@ -829,9 +846,12 @@ export function ConversationView(props: ConversationViewProps) {
     ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
     : <span className="cl-conv-working__beside">{beside}</span>;
   const sendOn = useCallback((text: string) => latest.current.onSendOn?.(text) ?? Promise.resolve(), []);
-  // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
-  const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
-  const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
+  // A question waits: the line under it says so, in place of the running line.
+  const questionCard = units.find((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending")?.key;
+  const asks = turn?.phase === "waiting" && questionCard !== undefined;
+  // The step that asked says nothing of its own beside its card, which waits or tells what was answered.
+  const cards = useMemo(() => new Set(units.flatMap((u) => (u.type === "message" && u.item.kind === "question" ? [u.item.callId] : []))), [units]);
+  const onlyAsks = (u: Unit) => u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && c.status !== "failed" && cards.has(c.callId));
   // A card waits under the step it is about, which goes on over it with its own dots: a second line would say the same again.
   const stepWaits = turn?.phase === "waiting" && units.some((u) => u.type !== "day" && isWaitingCard(u)) && units.some((u) => u.type === "tools" && u.calls.some((c) => c.status === "running" || c.status === "waiting"));
   // The way back to the end: never while a card or a question waits (its place and its buttons come first), but for what came while that
@@ -929,7 +949,7 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : unit.key === fresh.line ? (
+            )) : isWaitingCard(unit) ? null : onlyAsks(unit) ? (unit.key === fresh.line ? <NewLine key={unit.key} /> : null) : unit.key === fresh.line ? (
               <Fragment key={unit.key}><NewLine />{renderRow(unit)}</Fragment>
             ) : (
               renderRow(unit)
@@ -995,6 +1015,9 @@ export function ConversationView(props: ConversationViewProps) {
         </span>
         <span className="cl-conv__announce" aria-live="polite">{jump && fresh.count > 0 ? S.newReplies(fresh.count) : ""}</span>
         <JumpButton shown={jump} count={fresh.count} running={running} onPress={goOn} />
+        {props.input && !pendingKey && props.input.cards === 0 && (questionCard || props.input.missingCard || props.input.question) && (
+          <InputPill viewport={viewport} card={props.input.missingCard ? "earlier" : questionCard} question={props.input.question} onGo={props.input.onGo} onDismiss={props.input.onDismiss} />
+        )}
       </div>
     </div>
     </CodeColours.Provider>

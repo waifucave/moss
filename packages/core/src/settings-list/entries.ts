@@ -29,6 +29,8 @@ export interface SetHow {
 export interface OwnSetting {
   entry: SettingsRecordEntry;
   set?: (value: SettingValue, how: SetHow) => Promise<void>;
+  /** What is asked for is so already, though it is none of the choices any more: another window was a moment sooner. Nothing is done then, and it is no error. */
+  already?: (value: SettingValue) => boolean;
 }
 
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
@@ -100,6 +102,9 @@ export interface SettingsSources {
   /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
   talks?(): boolean;
   setTalks?(on: boolean): Promise<void>;
+  /** Whether MOSS's window goes small while an agent works with this environment's screen (undefined: no agent can here), and the switch. */
+  smallWindow?(): boolean | undefined;
+  setSmallWindow?(on: boolean): Promise<void>;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -253,14 +258,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -311,7 +316,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   return {
     ui, pluginUi, model, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript() })),
   };
@@ -327,8 +332,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const { self, main, relay, screen, sandbox } = state;
   const { ui, pluginUi, model, bots } = parts;
   const out: OwnSetting[] = [];
-  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
-    out.push({ entry, ...(set ? { set } : {}) });
+  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
+    out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
 
   function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
@@ -395,7 +400,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
         await s.setLocalFiles!(value);
-      });
+      }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {
     // This computer can't run it: said, never tried.
@@ -562,6 +567,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  if (state.smallWindow !== undefined && s.setSmallWindow !== undefined) {
+    put({
+      id: "computer.smallWindow", section: APP_ACCESS_SECTION, title: "Small window while an agent uses your screen", help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+      apps: BOTH, kind: "toggle", value: state.smallWindow, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setSmallWindow!(value as boolean); });
+  }
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
@@ -647,8 +658,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });
     putToolType(bot.toolType, bot.id);
-    put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Choices, links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
+    put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
+    });
+    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: starts things by itself`, help: "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
+      await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
