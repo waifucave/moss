@@ -84,7 +84,9 @@ internal fun PermissionBox(card: Card?, hold: BoxHold, cards: CardsModel, accent
     val drawn = card ?: last
     SideEffect { if (card != null) last = card }
     var full by remember { mutableStateOf<Dp?>(null) }
-    val most = maxOf(REST, LocalConfiguration.current.screenHeightDp.dp * PART_OF_PAGE)
+    // Leave room for the private input as well as the Mac's reply on a short screen.
+    val extra = if (drawn != null && cards.unlocks[drawn]?.about?.field == true) REST else 0.dp
+    val most = maxOf(REST, LocalConfiguration.current.screenHeightDp.dp * PART_OF_PAGE + extra)
     val height by animateDpAsState(if (card == null) REST else (full ?: REST).coerceIn(REST, most), if (still) snap() else tween(350), label = "permission-box")
     LaunchedEffect(card == null) {
         if (card != null) return@LaunchedEffect

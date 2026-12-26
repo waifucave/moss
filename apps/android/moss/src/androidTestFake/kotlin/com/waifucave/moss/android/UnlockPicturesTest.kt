@@ -45,6 +45,13 @@ class UnlockPicturesTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Unlock") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Unlock Delta?").assertIsDisplayed()
         compose.onNodeWithText("Don’t unlock").assertIsDisplayed()
+        val box = compose.onNodeWithTag("permission-box").getUnclippedBoundsInRoot()
+        for (answer in listOf("Unlock", "Don’t unlock")) {
+            val bounds = compose.onNodeWithContentDescription(answer).getUnclippedBoundsInRoot()
+            check(bounds.top >= box.top && bounds.bottom <= box.bottom && bounds.left >= box.left && bounds.right <= box.right) {
+                "$answer must fit in the message box"
+            }
+        }
         if (scenario == Scenario.unlockKept) compose.onNodeWithTag("private-field").assertDoesNotExist()
         else {
             compose.onNodeWithTag("private-field").assertIsDisplayed()

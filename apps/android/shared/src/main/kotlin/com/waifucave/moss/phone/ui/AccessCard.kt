@@ -146,7 +146,8 @@ internal fun AccessCard(
         }
         val label = if (unlock && quiet && option.id == "no") "Don’t unlock" else Sealed.visible(option.label)
         val said = Modifier.semantics { contentDescription = if (unlock) label else option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
-        FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet)) { Text(label, style = MossType.chat) }
+        val padding = if (unlock) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
+        FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet), contentPadding = padding) { Text(label, style = MossType.chat) }
     }
 
     Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -180,7 +181,7 @@ internal fun AccessCard(
                     Text(save, Modifier.weight(1f), style = MossType.line, color = c.text)
                     SettingsSwitch(keep, !busy, Modifier.testTag("unlock-keep").semantics { contentDescription = save }) { keep = it }
                 }
-                entry?.said?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
+                entry.said?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
             }
         } else if (entry != null && entry.about == null && model != null) {
             TextButton(onClick = { scope.launch { model.readUnlock(card) } }) { Text("Couldn’t load the request. Try again.") }

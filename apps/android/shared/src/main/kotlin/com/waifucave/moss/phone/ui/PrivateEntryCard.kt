@@ -111,7 +111,9 @@ internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modif
     val c = MossTheme.colors
     val active = secureEntryWindow(true) && inFront()
     DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
-    Row(modifier.heightIn(min = 44.dp).background(c.softButton, RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
+    // The light message box itself wears softButton. Give its field the same contrast on either ground.
+    val fill = if (showPassword) c.text.copy(alpha = 0.07f) else c.softButton
+    Row(modifier.heightIn(min = 44.dp).background(fill, RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
         if (active) AndroidView(factory = { context ->
             PrivateField(context, hint).also { it.background = null; it.textSize = 16f; it.typeface = android.graphics.Typeface.DEFAULT; it.contentDescription = label; slot.field = it }
         }, modifier = Modifier.weight(1f).padding(horizontal = 6.dp).testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
