@@ -631,6 +631,30 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.calls.last?.0, "session.clearTasks")
     }
 
+    func testRepositoryPickerAndOverviewUseTheirNamedMethods() async throws {
+        let conn = FakeConnection()
+        conn.answers["agent.folders"] = #"{"root":"home/Studio/code","parent":"home/Studio","name":"code","folders":[],"more":false,"git":{"repository":"code","branch":"main","branches":[{"name":"release"}]}}"#
+        conn.answers["agent.repositories"] = #"{"signedIn":true,"repositories":[{"repo":"sample/shop","private":false}],"more":false}"#
+        conn.answers["agent.clone"] = #"{"clone":"job"}"#
+        conn.answers["agent.cloneStatus"] = #"{"state":"running","step":"downloading","percent":40}"#
+        conn.answers["plugin.settings.get"] = #"{"settings":[{"key":"sections","value":"tasks,changes"}]}"#
+        conn.answers["plugin.settings.set"] = #"{"applied":true}"#
+        let (c, _) = client(conn)
+        _ = try await c.startDirectory(on: "Studio", root: "home/Studio/code")
+        _ = try await c.repositories(on: "Studio", refresh: true)
+        let job = try await c.clone(on: "Studio", repo: "sample/shop")
+        _ = try await c.cloneStatus(on: "Studio", id: job)
+        try await c.stopClone(on: "Studio", id: job)
+        let order = try await c.overviewOrder()
+        XCTAssertEqual(order, "tasks,changes")
+        try await c.saveOverviewOrder("changes,tasks")
+        XCTAssertEqual(conn.calls.map(\.0), ["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "plugin.settings.get", "plugin.settings.set"])
+        let saved = try JSONSerialization.jsonObject(with: Data(conn.calls[6].1.utf8)) as? [String: Any]
+        XCTAssertEqual(saved?["noSecret"] as? Bool, true)
+        XCTAssertEqual(saved?["key"] as? String, "sections")
+        XCTAssertEqual(saved?["id"] as? String, "moss/panel")
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()

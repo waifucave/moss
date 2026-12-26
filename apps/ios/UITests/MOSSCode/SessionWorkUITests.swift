@@ -4,6 +4,26 @@ import XCTest
 
 @MainActor
 final class SessionWorkUITests: XCTestCase {
+    func testChooseWorktree() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "home", "-scenario", "work", "-stillMotion"]
+        app.launch()
+        let place = app.buttons["start-in"]
+        XCTAssertTrue(place.waitForExistence(timeout: 40))
+        place.tap()
+        let browse = app.buttons["browse-start-folders"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 20))
+        browse.tap()
+        app.buttons["shop"].firstMatch.tap()
+        let checkout = app.switches["start-worktree"].firstMatch
+        XCTAssertTrue(checkout.waitForExistence(timeout: 20))
+        checkout.tap()
+        XCTAssertTrue(app.buttons["Use new worktree"].waitForExistence(timeout: 10))
+        app.buttons["Use new worktree"].tap()
+        XCTAssertTrue(place.waitForExistence(timeout: 10))
+        XCTAssertTrue(place.label.contains("shop"))
+    }
     func testLiveCommand() throws { try workPictures() }
 }
 

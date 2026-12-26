@@ -3,6 +3,66 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSessionControlsAreReadBackAndHiddenWhereUnavailable() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let old = try JSONDecoder().decode(MessageBox.self, from: Data(#"{"joins":false,"compacts":false,"commands":[],"waiting":[]}"#.utf8))
+        XCTAssertNil(old.work)
+        let names = SlashCommands.all(box: old, offers: .init(), sideChat: false).map(\.name)
+        XCTAssertFalse(names.contains("tasks"))
+        try await client.changeWork("c3", .many(true))
+        try await client.changeWork("c3", .style("Brief"))
+        try await client.changeWork("c3", .compactAt(64000))
+        let now = try await client.messageBox(session: "c3")
+        XCTAssertEqual(now.work?.manyAgents?.on, true)
+        XCTAssertEqual(now.work?.style?.now, "Brief")
+        XCTAssertEqual(now.work?.compactAt?.size, 64000)
+        let actions = SlashCommands.all(box: now, offers: .init(), sideChat: false, work: true).map(\.name)
+        XCTAssertTrue(["tasks", "agents", "context", "output-style"].allSatisfy(actions.contains))
+        let id = try await client.beginPrivate(computer: "Studio", model: nil, effort: nil)
+        let chats = try await client.phoneControls().privateChats
+        let listed = try await client.sessions()
+        XCTAssertEqual(chats, [id])
+        XCTAssertFalse(listed.contains { $0.id == id })
+        try await client.endPrivate(id)
+        let closed = try await client.phoneControls().privateChats
+        XCTAssertTrue(closed.isEmpty)
+    }
+
+    func testReadAndGroupingEditsUseOnlyTheirOwnField() throws {
+        let encoder = JSONEncoder()
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.label(nil)), as: UTF8.self), #"{"label":null}"#)
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.unread), as: UTF8.self), #"{"unread":true}"#)
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.transcript("all")), as: UTF8.self), #"{"transcript":"all"}"#)
+        var tool = ChatMessage(id: "c3#1", role: .note, text: "", at: 1)
+        tool.step = WorkStep(call: "read", name: "Read")
+        XCTAssertTrue(workRows([tool]).isEmpty)
+        XCTAssertEqual(workRows([tool], style: "all"), [tool])
+    }
+
+    func testWorktreeUsesTheSelectedRepositoryAndResetsWhenTheFolderChanges() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let start = NewSessionModel(client: client, computer: "Studio")
+        await start.load()
+        let page = try await client.startDirectory(on: "Studio", root: "home/Studio/shop")
+        start.choose(page, worktree: true, base: "release")
+        start.typedFolder = "tools"
+        XCTAssertFalse(start.worktree)
+        XCTAssertNil(start.base)
+        start.choose(page, worktree: true, base: "release")
+        let id = await start.start()
+        XCTAssertNotNil(id)
+        let made = await client.started.last
+        XCTAssertEqual(made?.root, page.root)
+        XCTAssertEqual(made?.base, "release")
+        XCTAssertEqual(made?.worktree, true)
+        let clone = try await client.clone(on: "Studio", repo: "sample/shop")
+        let result = try await client.cloneStatus(on: "Studio", id: clone)
+        XCTAssertEqual(result.folder?.root, "home/Studio/MOSS/shop")
+        try await client.stopClone(on: "Studio", id: clone)
+        let stopped = try await client.cloneStatus(on: "Studio", id: clone)
+        XCTAssertEqual(stopped.state, "stopped")
+    }
+
     func testOlderEngineOffersNoListAndWorkReadsNoOutputUntilOpened() async throws {
         let old = WorkBoard("c3", FakeEngineClient(scenario: .quiet))
         await old.refresh()
@@ -57,6 +117,7 @@ final class SessionWorkTests: XCTestCase {
 
     func testOverviewKeepsTheChosenPositions() {
         XCTAssertEqual(OverviewOrder.sections(""), OverviewOrder.names)
+        XCTAssertEqual(OverviewOrder.keepingUnknown("tasks,other,environment", in: OverviewOrder.names), "environment,other,agents,connectors,outputs,changes,pins,tasks")
         XCTAssertEqual(OverviewOrder.sections("tasks,environment,unknown,tasks"), ["tasks", "environment", "agents", "connectors", "outputs", "changes", "pins"])
     }
 }

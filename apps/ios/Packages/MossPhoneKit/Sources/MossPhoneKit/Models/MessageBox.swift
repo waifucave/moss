@@ -38,6 +38,7 @@ public struct MessageBox: Equatable, Sendable {
     public var waiting: [Waiting]
     /// How much of the context's window is used (0 to 1); `nil` when the agent reports none.
     public var used: Double?
+    public var work: WorkControls?
     /// The folders it works in beside its own; `nil`: it can't be given any.
     public var folders: [String]?
     public init(joins: Bool = false, compacts: Bool = false, sideChats: Bool = false, commands: [Command] = [], waiting: [Waiting] = [], used: Double? = nil, folders: [String]? = nil) {
@@ -54,6 +55,10 @@ extension MessageBox: Decodable {
                   sideChats: try c.decodeIfPresent(Bool.self, forKey: .sideChats) ?? false,
                   commands: try c.decode([Command].self, forKey: .commands), waiting: try c.decode([Waiting].self, forKey: .waiting),
                   folders: try c.decodeIfPresent([String].self, forKey: .folders))
+        if let more = try? WorkControls(from: decoder),
+           more.compactAt != nil || more.manyAgents != nil || more.style != nil || more.changesFolder == true || more.plans == true {
+            work = more
+        }
     }
 }
 
@@ -84,6 +89,7 @@ public struct RepliesNotOffered: Error, Sendable { public init() {} }
 struct SlashCommand: Equatable, Identifiable, Sendable {
     enum Does: Equatable, Sendable {
         case model, permissions, changes, compact, sideChat, branch, rename
+        case work(String)
         /// A plugin's command, by its full name.
         case plugin(String)
         /// The agent's own (`true`): only ever a message of its own, never inside a running turn. Or a skill.
@@ -103,7 +109,7 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
 /// the computer's own window (another folder, a file saved, the files taken back) is not in it.
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
-    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil) -> [SlashCommand] {
+    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -114,6 +120,13 @@ enum SlashCommands {
         else if let agent, !agent.sideChats, !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", does: .sideChat, off: SideAsk.off(agent.name))) }
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
+        if work, !sideChat {
+            out.append(.init(name: "tasks", about: "Show background tasks", does: .work("tasks")))
+            out.append(.init(name: "agents", about: "Open the session overview", does: .work("agents")))
+            if box.used != nil || box.work?.compactAt != nil { out.append(.init(name: "context", about: "Show context and compaction", does: .work("context"))) }
+            if box.work?.style != nil { out.append(.init(name: "output-style", about: "Choose how the agent answers", does: .work("style"))) }
+            if !offers.efforts.isEmpty { out.append(.init(name: "effort", about: "Choose the effort", does: .model)) }
+        }
         for c in box.commands {
             out.append(.init(name: c.name, about: c.description, takes: c.hint ?? (c.kind == "skill" ? "what it should do" : nil), does: .agent(own: c.kind != "skill")))
         }

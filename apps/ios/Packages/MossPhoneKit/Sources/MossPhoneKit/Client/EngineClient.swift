@@ -19,7 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 ///
 /// A client never gives a screen raw JSON: it hands back the models in `Models.swift`. It signs card answers and
 /// user messages with the device's own key itself (no Face ID, Touch ID or passcode is asked for).
-public protocol EngineClient: AnyObject, SessionWorkClient {
+public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
@@ -239,7 +239,7 @@ public struct LevelChange: Equatable, Sendable {
 public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
-    case title(String), pinned(Bool), archived(Bool)
+    case title(String), pinned(Bool), archived(Bool), label(String?), unread, transcript(String)
     /// Under another session in the list, or at the top level.
     case under(String?)
 
@@ -247,6 +247,9 @@ public enum SessionEdit: Sendable, Encodable {
         var value = encoder.singleValueContainer()
         switch self {
         case .title(let title): try value.encode(["title": title])
+        case .label(let name): try value.encode(["label": name])
+        case .unread: try value.encode(["unread": true])
+        case .transcript(let style): try value.encode(["transcript": style])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
         case .under(let session): try value.encode(["under": session])

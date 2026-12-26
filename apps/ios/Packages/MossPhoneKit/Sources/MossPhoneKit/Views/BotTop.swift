@@ -34,12 +34,14 @@ struct SessionControls {
 }
 
 extension EnvironmentValues {
+    @Entry var closePrivateChat: (() -> Void)? = nil
     @Entry var sessionControls: SessionControls? = nil
     @Entry var botControls: BotControls? = nil
 }
 
 /// The face and side controls share a centre line; the capsule defines the reading edge.
 struct BotTopBar: View {
+    @Environment(\.closePrivateChat) private var closePrivate
     let bot: Bot?
     var portrait: FaceAnimator.Frame? = nil
     let session: SessionControls?
@@ -70,7 +72,13 @@ struct BotTopBar: View {
     static func raised(_ windowControls: CGSize) -> CGFloat { windowControls.width > 0 ? 4 : 0 }
 
     var body: some View {
-        if let session {
+        if let closePrivate {
+            HStack {
+                Label("Private chat", moss: .lock).font(.headline)
+                Spacer()
+                Button("Close chat", action: closePrivate).frame(minHeight: 44)
+            }.padding(.horizontal, 20).padding(.bottom, 8)
+        } else if let session {
             CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon, branchOff: branchOff, asksBeside: asksBeside)
         } else {
             botHeader

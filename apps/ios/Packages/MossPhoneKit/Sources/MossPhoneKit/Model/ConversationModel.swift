@@ -17,8 +17,13 @@ public final class ConversationModel {
         return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
     private var projected: [ChatMessage]?
+    var transcriptStyle = "standard" {
+        didSet { if transcriptStyle != oldValue { projected = workRows(held, style: transcriptStyle) } }
+    }
+    var workPanel: String?
+    var offersWork = false
     private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { projected = workRows(held) } }
+        didSet { if kind != .bot { projected = workRows(held, style: transcriptStyle) } }
     }
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
     /// they were reading.
@@ -743,6 +748,7 @@ public final class ConversationModel {
     private(set) var anew: Anew?
     /// The place in the log a version is opened at; the end otherwise.
     var startsAt: Int64?
+    var pinnedTarget: String?
     /// The message that stands there, once it is read.
     var startsAtMessage: String? {
         guard let at = startsAt, loaded else { return nil }
@@ -818,7 +824,7 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil, work: offersWork && !isChat) }?.filter { !isChat || $0.name != "diff" } ?? [] }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -921,6 +927,7 @@ public final class ConversationModel {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .work(let panel): workPanel = panel
             case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:

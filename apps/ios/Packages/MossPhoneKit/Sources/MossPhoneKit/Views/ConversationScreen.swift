@@ -10,7 +10,7 @@ public struct ConversationScreen: View {
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.conversationStartsAtTop) private var startsAtTop
     @Environment(\.conversationScrollTo) private var askedTarget
-    private var scrollTarget: String? { askedTarget ?? model.startsAtMessage }
+    private var scrollTarget: String? { model.pinnedTarget ?? askedTarget ?? model.startsAtMessage }
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.drawerDocked) private var docked
@@ -344,6 +344,7 @@ public struct ConversationScreen: View {
                 // The rows that were in view before it say that they went.
                 for _ in 0..<3 { await FrameClock.presented() }
                 atTarget = true
+                if model.pinnedTarget == target { model.pinnedTarget = nil }
             }
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when
             // they were at the end already, so reading further up is never pulled away.

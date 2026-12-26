@@ -4,16 +4,19 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, detail(SessionWork.Row)
+        case overview, tasks, controls, detail(SessionWork.Row)
         var id: String {
-            switch self { case .overview: "overview"; case .tasks: "tasks"; case .detail(let row): "job-" + row.id }
+            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .detail(let row): "job-" + row.id }
         }
     }
     let id: String
     let client: EngineClient
+    weak var conversation: ConversationModel?
+    var features: [String] = []
     var list: SessionWork?
     var pins: [AnswerPins.Pin]?
     var showing: Place?
+    var jump: Int64?
     var failed = false
     var busy = false
     private var reading = 0
@@ -77,14 +80,36 @@ struct ShowsWork: ViewModifier {
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
             content.environment(\.workBoard, here)
+                .onChange(of: row.transcript, initial: true) { _, style in model.transcriptStyle = style ?? "standard" }
+                .onChange(of: model.workPanel) { _, panel in
+                    guard let panel, let here else { return }
+                    model.workPanel = nil
+                    switch panel {
+                    case "tasks": here.showing = .tasks
+                    case "agents": here.showing = .overview
+                    default: here.showing = .controls
+                    }
+                }
+                .onChange(of: here?.jump) { _, target in
+                    if let target {
+                        model.pinnedTarget = "\(row.id)#\(target)"
+                        here?.jump = nil
+                    }
+                }
                 .task(id: scene == .active ? watch : nil) {
                     guard scene == .active, !watch.reconnecting else { return }
                     let current = here ?? WorkBoard(row.id, client)
+                    current.conversation = model
                     if here == nil { board = current }
                     if current.list != nil { try? await Task.sleep(for: .milliseconds(250)) }
                     if !Task.isCancelled { await current.refresh() }
+                    if !Task.isCancelled { model.offersWork = current.list != nil }
                 }
                 .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
+                    guard let here, scene == .active, !model.reconnecting else { return }
+                    here.features = (try? await client.phoneControls())?.features ?? []
+                }
+                .task(id: scene == .active && !model.reconnecting ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }
                 }
                 .sheet(item: Binding(get: { here?.showing }, set: { here?.showing = $0 })) { place in
@@ -145,7 +170,7 @@ struct WorkLine: View {
                 MossGlyph(step.command ? .terminal : .list, size: 17)
                 if step.command || step.mark == .longLabel {
                     WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
-                } else { Text(step.words) }
+                } else { Text(verbatim: Sealed.visible(step.words)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
             }
             .font(.subheadline).foregroundStyle(Theme.subtle).frame(minHeight: 28)
@@ -218,6 +243,7 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .controls: WorkSettings(board: board, controls: controls)
                 case .tasks: WorkList(board: board, controls: controls)
                 case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
                 }

@@ -55,6 +55,9 @@ struct CodeSessionHeader: View {
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+            if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
+                panels.append(Entry(title: "Session controls", icon: .list) { board.showing = .controls })
+            }
         }
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
@@ -127,6 +130,13 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        if let many = row.many {
+            Button { board?.showing = .tasks } label: {
+                let count = "\(many.running) running · \(many.finished) finished"
+                Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
+                    .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Show background tasks")
+        }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
         .sheet(isPresented: $nesting) {

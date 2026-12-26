@@ -101,7 +101,9 @@ struct SessionsSidebar: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return groups }
         return groups.compactMap { g in
-            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.codingProject?.name.lowercased().contains(q) ?? false) || ($0.branch ?? "").lowercased().contains(q) }
+            let hit = g.sessions.filter { row in
+                [row.title, row.label, g.project, row.codingProject?.name, row.branch].compactMap { $0 }.contains { $0.lowercased().contains(q) }
+            }
             return hit.isEmpty ? nil : SessionGroup(project: g.project, sessions: hit)
         }
     }

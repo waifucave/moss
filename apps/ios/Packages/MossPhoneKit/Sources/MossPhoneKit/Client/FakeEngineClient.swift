@@ -1191,6 +1191,42 @@ public actor FakeEngineClient: EngineClient {
         .init(id: "types", kind: "command", title: "Check types", state: "done", startedAt: SampleData.ago(120), endedAt: SampleData.ago(88), canStop: false),
     ]
     private var pinnedAnswers = [AnswerPins.Pin]()
+    private var sectionOrder = ""
+    private var privateChats: [String] = []
+    public func phoneControls() async throws -> PhoneControls {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return PhoneControls(features: ["private", "worktree"], privateChats: privateChats)
+    }
+    public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
+        let id = "private-" + UUID().uuidString
+        privateChats.append(id)
+        conversations[id] = []
+        return id
+    }
+    public func endPrivate(_ id: String) async throws {
+        guard privateChats.contains(id) else { throw SessionPanelUnavailable() }
+        conversations[id] = nil
+        privateChats.removeAll { $0 == id }
+    }
+    public func overviewOrder() async throws -> String { sectionOrder }
+    public func saveOverviewOrder(_ order: String) async throws { sectionOrder = order }
+    public func context(_ id: String) async throws -> CodeContext {
+        CodeContext(used: 0.25, tokens: 32000, window: 128000, measured: true, fill: nil)
+    }
+    private var workControls = WorkControls(manyAgents: .init(on: false, atOnce: 4, helpers: nil),
+        style: .init(now: "default", list: [.init(name: "Brief")]), compactAt: .init(size: nil, auto: .init(limit: 128000, room: 8000),
+        sizes: [.init(limit: 128000, room: 8000), .init(limit: 64000, room: 4000)]), changesFolder: true, plans: true)
+    public func changeWork(_ id: String, _ change: WorkChange) async throws {
+        switch change {
+        case .many(let on): workControls.manyAgents?.on = on
+        case .style(let name): workControls.style?.now = name
+        case .compactAt(let size): workControls.compactAt?.size = size
+        case .folder(let path):
+            guard let index = sessionList.firstIndex(where: { $0.id == id }) else { throw SessionPanelUnavailable() }
+            sessionList[index].root = path
+            emit(.sessionChanged(sessionList[index]))
+        }
+    }
     private(set) var outputReads = 0
     public func work(_ id: String) async throws -> SessionWork {
         guard scenario == .work else { throw SessionPanelUnavailable() }
@@ -1262,6 +1298,9 @@ public actor FakeEngineClient: EngineClient {
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
         switch edit {
         case .title(let title): sessionList[i].title = title
+        case .label(let name): sessionList[i].label = name
+        case .unread: sessionList[i].unread = true
+        case .transcript(let style): sessionList[i].transcript = style
         case .pinned(let pinned): sessionList[i].pinned = pinned
         case .archived(let archived): sessionList[i].archived = archived
         case .under(let session):
@@ -1358,6 +1397,7 @@ public actor FakeEngineClient: EngineClient {
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
+        if scenario == .work { box.work = workControls; box.used = 0.25 }
         if row.kind == "coding", row.sideOf == nil { box.folders = addedFolders[session] ?? [] }
         return box
     }
@@ -1860,6 +1900,31 @@ public actor FakeEngineClient: EngineClient {
     public func recentStart() async throws -> RecentStart { try await maybeFail(); return recent }
     private var recent = SampleData.recentStart
     public private(set) var started: [StartRequest] = []
+    public func startDirectory(on computer: String, root: String?) async throws -> StartDirectory {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let home = "home/\(computer)"
+        if let root, root != home {
+            return StartDirectory(root: root, name: "shop", parent: home, folders: [], more: false,
+                                  git: .init(repository: "shop", branch: "main", branches: [.init(name: "main"), .init(name: "release")]))
+        }
+        return StartDirectory(root: home, name: computer, folders: [.init(root: home + "/shop", name: "shop", repository: true, branch: "main")], more: false)
+    }
+    public func repositories(on computer: String, refresh: Bool) async throws -> StartRepositories {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return StartRepositories(signedIn: true, repositories: [.init(repo: "sample/shop"), .init(repo: "sample/tools", root: "home/\(computer)/tools")], more: false)
+    }
+    private var clones: [String: String] = [:]
+    public func clone(on computer: String, repo: String) async throws -> String {
+        let id = UUID().uuidString
+        clones[id] = repo
+        return id
+    }
+    public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
+        guard let repo = clones[id] else { return RepositoryClone(state: "stopped") }
+        let name = String(repo.split(separator: "/").last ?? "")
+        return RepositoryClone(state: "done", folder: .init(root: "home/\(computer)/MOSS/\(name)", name: name, repository: true))
+    }
+    public func stopClone(on computer: String, id: String) async throws { clones[id] = nil }
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
         if let refusal { throw EnvironmentRefused(words: refusal) }

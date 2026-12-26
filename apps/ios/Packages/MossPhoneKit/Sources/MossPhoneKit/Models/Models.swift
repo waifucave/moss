@@ -371,6 +371,13 @@ public struct InputQuestion: Codable, Hashable, Sendable {
 
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
+    public var label: String?
+    public var transcript: String?
+    public var unread: Bool?
+    public var turnTokens: Int64?
+    public var pinsAt: Int64?
+    public var many: AgentGroup?
+    public var terminals: [SessionTab]?
     public var id: String
     public var kind: String
     public var bot: String?
@@ -719,6 +726,8 @@ public struct RecentStart: Hashable, Sendable {
 
 /// What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`).
 public struct StartRequest: Hashable, Sendable {
+    public var worktree = false
+    public var base: String?
     public var backend: String
     public var computer: String
     public var root: String

@@ -1520,6 +1520,59 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: The message box
 
+    public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
+        struct Answer: Decodable { let session: String }
+        var params = ["computer": computer]
+        if let model { params["model"] = model }
+        if let effort { params["effort"] = effort }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.startPrivate", params, link())).session
+    }
+    public func endPrivate(_ id: String) async throws {
+        struct Answer: Decodable { let ok: Bool }
+        guard try JSONDecoder().decode(Answer.self, from: try await boxCall("session.closePrivate", ["id": id], link())).ok else {
+            throw SessionPanelUnavailable()
+        }
+        await stopFollowing(session: id)
+    }
+    public func phoneControls() async throws -> PhoneControls {
+        try JSONDecoder().decode(PhoneControls.self, from: try await boxCall("session.phoneFeatures", [:], link()))
+    }
+    public func context(_ id: String) async throws -> CodeContext {
+        try JSONDecoder().decode(CodeContext.self, from: try await boxCall("session.context", ["id": id, "parts": true], link()))
+    }
+    public func changeWork(_ id: String, _ change: WorkChange) async throws {
+        let c = try await link()
+        switch change {
+        case .many(let on): _ = try await boxCall("session.setManyAgents", ["id": id, "on": on], c)
+        case .style(let name): _ = try await boxCall("session.setStyle", ["id": id, "style": name], c)
+        case .compactAt(let size): _ = try await boxCall("session.setCompactAt", ["id": id, "size": size.map { $0 as Any } ?? NSNull()], c)
+        case .folder(let path): _ = try await boxCall("session.changeFolder", ["id": id, "folder": path], c)
+        }
+    }
+    public func overviewOrder() async throws -> String {
+        struct Fields: Decodable {
+            struct Field: Decodable {
+                let key: String
+                let value: String?
+                enum Keys: String, CodingKey { case key, value }
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.container(keyedBy: Keys.self)
+                    key = try c.decode(String.self, forKey: .key)
+                    value = try? c.decode(String.self, forKey: .value)
+                }
+            }
+            let settings: [Field]
+        }
+        let reply = try await boxCall("plugin.settings.get", ["id": "moss/panel"], link())
+        guard let field = try JSONDecoder().decode(Fields.self, from: reply).settings.first(where: { $0.key == "sections" }),
+              let value = field.value else { throw SessionPanelUnavailable() }
+        return value
+    }
+    public func saveOverviewOrder(_ order: String) async throws {
+        struct Answer: Decodable { let applied: Bool }
+        let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
+        guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
+    }
     public func work(_ id: String) async throws -> SessionWork {
         try JSONDecoder().decode(SessionWork.self, from: try await boxCall("session.tasks", ["id": id], link()))
     }
@@ -1735,13 +1788,31 @@ public actor CoreEngineClient: EngineClient {
         try await link().finishProject(session: session)
     }
 
+    public func startDirectory(on computer: String, root: String?) async throws -> StartDirectory {
+        var params = ["computer": computer]
+        if let root { params["root"] = root }
+        return try JSONDecoder().decode(StartDirectory.self, from: try await boxCall("agent.folders", params, link()))
+    }
+    public func repositories(on computer: String, refresh: Bool) async throws -> StartRepositories {
+        try JSONDecoder().decode(StartRepositories.self, from: try await boxCall("agent.repositories", ["computer": computer, "refresh": refresh], link()))
+    }
+    public func clone(on computer: String, repo: String) async throws -> String {
+        struct Answer: Decodable { let clone: String }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.clone", ["computer": computer, "repo": repo], link())).clone
+    }
+    public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
+        try JSONDecoder().decode(RepositoryClone.self, from: try await boxCall("agent.cloneStatus", ["computer": computer, "clone": id], link()))
+    }
+    public func stopClone(on computer: String, id: String) async throws {
+        _ = try await boxCall("agent.cloneStop", ["computer": computer, "clone": id], link())
+    }
     public func startSession(_ request: StartRequest) async throws -> String {
         var r = request
         // The screens may leave the computer to the client: the one this phone is linked to.
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat && $0.request.worktree == r.worktree && $0.request.base == r.base }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }

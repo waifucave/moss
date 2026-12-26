@@ -1023,6 +1023,9 @@ public struct MossCodeRoot: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
+                                PrivateChatButton(client: client, computer: paired.name, cards: cards, connected: sessions.connection == .connected)
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
                                 Button("New project", moss: .peopleAdd) { showNewProject = true }
                                     .accessibilityIdentifier("new-project")
                             }
