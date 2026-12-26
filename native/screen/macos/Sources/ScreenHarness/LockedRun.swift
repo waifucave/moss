@@ -27,8 +27,8 @@ enum LockedRun {
         key(used.text)
         usleep(800_000)
         row("open_key_sent_seen_in_the_picture", was != picture(used.text).hash)
-        row("open_menu", menu(used))
         used.toStart()
+        if let other = Pair() { row("open_menu", menu(other)) }
         guard Unlocker.lock() else { row("result", "can't run: the screen didn't lock"); exit(1) }
         usleep(3_000_000)
         let awake = Awake(name: "Used by MOSS")
@@ -151,28 +151,33 @@ enum LockedRun {
         usleep(800_000)
         let wrote = picture(p.text).hash
         row("\(name)_key_sent_seen_in_the_picture", still != nil && wrote != nil && still != wrote)
-        row("\(name)_menu", menu(p))
         turn(p.text)
         usleep(800_000)
         let turned = picture(p.text).hash
         row("\(name)_wheel_sent_seen_in_the_picture", wrote != nil && turned != nil && wrote != turned)
+        row("\(name)_menu", menu(p))
     }
 
-    /// The app's menus, and one of them pressed: everything selected, which the picture shows.
+    /// The app's menus, and two of them pressed: a new window, and everything selected, which the picture shows.
     private static func menu(_ p: Pair) -> String {
         guard let bar = value(root(p.text), kAXMenuBarAttribute) else { return "no menu bar" }
-        var next = [bar as! AXUIElement], seen = 0, found: AXUIElement?
+        var next = [bar as! AXUIElement], seen = 0, found: [String: AXUIElement] = [:]
         while let e = next.first, seen < 900 {
             next.removeFirst(); seen += 1
-            if string(e, kAXIdentifierAttribute) == "selectAll:" { found = e; break }
+            if let c = string(e, kAXMenuItemCmdCharAttribute), (value(e, kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue == 0, found[c] == nil { found[c] = e }
             next += (value(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
         }
-        guard let item = found else { return "\(seen) parts, not the one looked for" }
+        func windows() -> Int {
+            let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+            return all.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == p.text && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 && area($0) > 20_000 }.count
+        }
         let was = picture(p.text).hash
-        let r = name1(AXUIElementPerformAction(item, kAXPressAction as CFString))
+        let select = found["A"].map { name1(AXUIElementPerformAction($0, kAXPressAction as CFString)) } ?? "not found"
         usleep(800_000)
-        let now = picture(p.text).hash
-        return "found, press \(r), seen in the picture \(was != nil && now != nil && was != now)"
+        let now = picture(p.text).hash, count = windows()
+        let new = found["N"].map { name1(AXUIElementPerformAction($0, kAXPressAction as CFString)) } ?? "not found"
+        _ = waitFor(3) { windows() > count }
+        return "\(seen) parts; everything selected: \(select), seen in the picture \(was != nil && now != nil && was != now); a new window: \(new), windows \(count) then \(windows())"
     }
 
     /// The point of the "8" while it could be read: the calculator's window stays where it is.
