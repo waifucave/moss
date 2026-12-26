@@ -235,6 +235,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
+import type { HelperLauncher } from "./registry/plugin-helper";
 import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
@@ -850,6 +851,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Starts MOSS or MOSS Code for `app.openIn` when it isn't running. Default: the engine's own launcher (`host/world.ts` `launchApp`).
    *  A test injects one that starts nothing real. */
   launchProgram?: (program: "moss" | "code") => Promise<void>;
+  /** How a plugin's helper app is started (default: Launch Services). A test starts it directly. */
+  helperLauncher?: HelperLauncher;
   /** How long `app.openIn` waits for a started program's window (the acceptance run scales it to its time scale). Default 20 s. */
   openInStartMs?: number;
   /** The app's heartbeat limit (ruling R9): how long an app may go without answering `app.ping` before the engine ends it. Default 15 s.
@@ -5546,6 +5549,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       approvals: pluginsBroker,
       // MOSS Screen, for a plugin of MOSS's own whose helper is a part of it: macOS's permissions are that app's, and so is the window that asks for them.
       helperApp: screenPartApp(() => daemonParts?.screen?.host),
+      ...(opts.helperLauncher !== undefined ? { helperLauncher: opts.helperLauncher } : {}),
       ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),

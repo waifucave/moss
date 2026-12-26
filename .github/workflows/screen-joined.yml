@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; looks: from the press to a screen that moves, four times, both ways; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; looks: from the press to a screen that moves, four times, both ways; stop: none of these, but Stop pressed while a script clicks in a window (the browser unit with MOSS Screen); start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -114,9 +114,62 @@ jobs:
         timeout-minutes: 8
         run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts --engine "$RUNNER_TEMP/packaged/Resources/daemon"
 
+  # The browser unit with a built MOSS Screen beside the engine's Bun, OpenSky's part in it: its rows about apps and about Stop
+  # (scripts/acceptance/stop-click-step.ts) then work in real windows of this Mac. The helper is started directly, so it has the runner's own permissions.
+  stop:
+    name: stop while it clicks · macos-26
+    if: ${{ inputs.only == 'stop' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: OpenSky's runtime
+        timeout-minutes: 5
+        run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+      - name: MOSS Screen with OpenSky's part, beside the engine's Bun
+        timeout-minutes: 15
+        run: |
+          app="$(dirname "$(bun -e 'console.log(require("node:fs").realpathSync(process.execPath))')")/MOSS Screen.app"
+          APP="$app" bun -e '
+            const { screenParts } = await import("./scripts/screen-parts.ts");
+            const { buildScreenApp } = await import("./scripts/bundled-binaries.ts");
+            const root = process.cwd();
+            const r = buildScreenApp({ root, out: process.env.APP, version: "0.0.1", kind: "dev", parts: await screenParts(root, { log: console.log }) });
+            if (!r.ok) throw new Error(r.reason);'
+          echo "MOSS_ACCEPTANCE_SCREEN_APP=$app" >> "$GITHUB_ENV"
+      - name: The browser unit
+        timeout-minutes: 25
+        run: bun scripts/ci/acceptance-unit.ts browser "$RUNNER_TEMP/acceptance-stop"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: acceptance-stop${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-stop
+          retention-days: 7
+          if-no-files-found: warn
+
   joined:
     name: joined · macos-26
-    if: ${{ inputs.only != 'start' && inputs.only != 'start-profile' && inputs.only != 'start-packaged' }}
+    if: ${{ inputs.only != 'start' && inputs.only != 'start-profile' && inputs.only != 'start-packaged' && inputs.only != 'stop' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
