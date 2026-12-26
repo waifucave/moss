@@ -23,6 +23,11 @@ import { WorkflowRuntime } from "../src/workflows/runtime";
 import { WorkflowStore } from "../src/workflows/store";
 import { darwinTest } from "./helpers/darwin-only";
 
+/** Waits for the thing itself; what the row then expects says so if it never came. */
+async function until(check: () => boolean, ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end && !check();) await Bun.sleep(5);
+}
+
 /** Minimal raw test client speaking NDJSON JSON-RPC. */
 class TestClient {
   private decoder = new LineDecoder();
@@ -1793,7 +1798,7 @@ describe("daemon IPC", () => {
       const srv = await bootRestartServer();
       const pluginId = "sample-echo";
       srv.supervisor.startAll([{ id: pluginId, dir: `/plugins/${pluginId}`, entry: { command: "bun" } }]);
-      await new Promise((r) => setTimeout(r, 50));
+      await until(() => srv.supervisor.status(pluginId) === "circuit-open");
       expect(srv.supervisor.status(pluginId)).toBe("circuit-open");
       expect(srv.spawned()).toBe(1);
 
@@ -1802,6 +1807,7 @@ describe("daemon IPC", () => {
       const res = await harness.request(METHODS.pluginRestart, { pluginId });
       expect(res.result).toEqual({ ok: true });
       // Respawned: a second process. Its status says "starting" for the 10 ms this server gives a plugin to register, which the answer may outlast.
+      await until(() => srv.spawned() === 2);
       expect(srv.spawned()).toBe(2);
 
       harness.close(); srv.stop();
@@ -1811,14 +1817,18 @@ describe("daemon IPC", () => {
       const srv = await bootRestartServer();
       const pluginId = "sample-echo";
       srv.supervisor.startAll([{ id: pluginId, dir: `/plugins/${pluginId}`, entry: { command: "bun" } }]);
-      await new Promise((r) => setTimeout(r, 50));
+      await until(() => srv.supervisor.status(pluginId) === "circuit-open");
       expect(srv.supervisor.status(pluginId)).toBe("circuit-open");
+
+      expect(srv.spawned()).toBe(1);
 
       const admin = await TestClient.connect(srv.socketPath);
       await admin.hello(srv.adminToken, "admin-restart", "admin");
       const res = await admin.request(METHODS.pluginRestart, { pluginId });
       expect(res.result).toEqual({ ok: true });
-      expect(srv.supervisor.status(pluginId)).toBe("starting");
+      // A second process, as above: "starting" is over 10 ms later.
+      await until(() => srv.spawned() === 2);
+      expect(srv.spawned()).toBe(2);
 
       admin.close(); srv.stop();
     });
@@ -2099,7 +2109,7 @@ describe("daemon IPC", () => {
       expect(srv.supervisor.status(pluginId)).toBe("running");
 
       plugin.close();
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => !srv.registry.has(`plugin__${pluginId}__a`));
 
       expect(srv.registry.has(`plugin__${pluginId}__a`)).toBe(false);
       expect(srv.registry.has(`plugin__${pluginId}__b`)).toBe(false);
