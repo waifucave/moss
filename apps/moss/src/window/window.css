@@ -988,6 +988,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* The Library is MOSS Code's page (build.ts puts its sheets in library.css) in MOSS's own colours and round corners, as wide as the window. */
 .side__page[data-page="library"] { position: relative; }
 .side__head--over { position: absolute; top: 0; right: 0; z-index: 2; }
+/* A file beside the list has its own way out in that corner: the page's comes back when it is closed. */
+.side__page:has(.cl-library__beside) .side__head--over { display: none; }
 .library-page {
   flex: 1; min-height: 0; display: flex;
   --moss-plugin-moss-bar-height: 0px;

@@ -211,6 +211,7 @@ describe("a bot as engine data", () => {
     b.drivers.for("b_nova").end({});
     await flush();
     expect(await now()).toMatchObject({ last: { text: "Hi!" }, unread: false });
+    await b.shutdown();
   });
 
   test("a routine run the bot leaves quiet changes neither its last line nor its unread state; one with news does", async () => {

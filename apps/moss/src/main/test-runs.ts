@@ -239,6 +239,8 @@ export interface Scene {
   after?: string;
   /** The rows the press opens, each with a face and a name: every frame the window paints is looked at, and the first that has a row has its face. */
   opens?: { row: string; name: string };
+  /** Another screen's bright picture fills the page: the window's own ground is looked for in its top bar alone. */
+  bright?: true;
   /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
   clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
@@ -814,12 +816,12 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel-memory", go: { bot: "juniper", panel: true, side: "memory" } },
   { name: "ma2-panel-agents", go: { bot: "juniper", panel: true, side: "agents" } },
   // Those pages with the whole window, and a routine made by hand in its bot's card.
-  ...(["routines", "agents", "screen"] as const).map((side): Scene => ({ name: `ma2-panel-${side}-filled`, go: { bot: "juniper", panel: true, side }, run: FILL })),
+  ...(["routines", "agents", "screen"] as const).map((side): Scene => ({ name: `ma2-panel-${side}-filled`, go: { bot: "juniper", panel: true, side }, run: FILL, ...(side === "screen" ? { bright: true } : {}) })),
   { name: "ma2-panel-routine-new", go: { bot: "juniper", panel: true, side: "routines" }, run: `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-new]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no plus on a bot's routines"); })()` },
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
   // The bell's list, and a file of the chat as a tab at the top.
   { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
-  { name: "ma2-file-tabs", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button)")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
+  { name: "ma2-file-tabs", go: { bot: "juniper", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button)")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
   // Replies in the chat, the same as a thread, and a message held (its reactions, Reply and Copy).
   { name: "ma2-replies", replies: true, go: { bot: "cobalt", panel: false } },
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
@@ -1657,7 +1659,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const pixels = image.toBitmap();
             let dark = 0;
             let samples = 0;
-            for (let i = 0; i + 3 < pixels.length; i += 4 * 101) {
+            const upTo = scene.bright === true ? Math.round(pixels.length * 0.07) : pixels.length;
+            for (let i = 0; i + 3 < upTo; i += 4 * 101) {
               if (pixels[i + 3]! < 128) continue;
               samples++;
               if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 3 * 128) dark++;
