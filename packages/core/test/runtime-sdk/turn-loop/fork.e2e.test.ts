@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cutAfterStep } from "../../../src/agents/saved-fork";
+import { rowForTag } from "../../../src/runtime-sdk/provider-selection";
 import { FROM_THE_CHAT, taskWords } from "../../../src/runtime-sdk/turn-loop/copied-chat";
 import { app, daemon, engine, stopEngine, type Asked } from "../../helpers/stand-in-engine";
 
@@ -221,9 +222,9 @@ describe("a copy with a task", () => {
   }, LIMIT);
 });
 
-/** What requests cost in the order they were sent, in the input tokens they come to at Opus's prices (a token is four characters here): what an earlier one already
- *  sent, up to the first difference, is read out of the cache for a tenth; the rest is written into it for an hour, at twice the price. */
-function costOf(sent: readonly Sent[]): { tokens: number; read: number; wrote: number } {
+/** What requests cost in the order they were sent, in thousandths of a dollar at the catalog's prices for the bot's model (a token is four characters here): what an
+ *  earlier one already sent, up to the first difference, is read out of the cache; the rest is written into it for an hour, at twice the input's price. */
+function costOf(sent: readonly Sent[]): { cost: number; read: number; wrote: number } {
   const before: string[][] = [];
   let read = 0, wrote = 0;
   for (const b of sent) {
@@ -232,7 +233,8 @@ function costOf(sent: readonly Sent[]): { tokens: number; read: number; wrote: n
     parts.forEach((x, i) => { if (i < same) read += x.length / 4; else wrote += x.length / 4; });
     before.push(parts);
   }
-  return { tokens: Math.round(read * 0.1 + wrote * 2), read: Math.round(read), wrote: Math.round(wrote) };
+  const p = rowForTag("anthropic/claude-opus-5-5")!.pricing!.value;
+  return { cost: (read * p.cacheReadPerMTokUsd! + wrote * 2 * p.inputPerMTokUsd!) / 1_000, read: Math.round(read), wrote: Math.round(wrote) };
 }
 
 test("the same work beside the conversation and in it: the conversation stays small, and what it costs once is made up by the turns after it", async () => {
@@ -247,8 +249,8 @@ test("the same work beside the conversation and in it: the conversation stays sm
     const w = await engine();
     await talk(w);
     const from = w.api.asked.length;
-    const sofar = () => costOf(w.api.asked.slice(0).filter(withTools).map((a) => a.body as Sent)).tokens - base;
-    const base = costOf(w.api.asked.slice(0, from).filter(withTools).map((a) => a.body as Sent)).tokens;
+    const sofar = () => costOf(w.api.asked.slice(0).filter(withTools).map((a) => a.body as Sent)).cost - base;
+    const base = costOf(w.api.asked.slice(0, from).filter(withTools).map((a) => a.body as Sent)).cost;
     if (way === "beside") {
       await start(w, "Look into row-three", [fork("Read the pages", "Read the six pages."), { say: "" }], { "Read the pages": [...pages(w), { say: "REPORT: The pages say the same." }] });
       await w.until("the report", () => inputs(w).length === 1);
@@ -260,7 +262,7 @@ test("the same work beside the conversation and in it: the conversation stays sm
     await stopEngine();
   }
   const even = spent.beside.at.findIndex((n, i) => n <= spent.within.at[i]!);
-  console.log(`[fork] the same work, in input tokens' worth: beside ${spent.beside.at.join(" ")}; within ${spent.within.at.join(" ")}; even after ${even} more turns; the conversation then has ${spent.beside.size} against ${spent.within.size} tokens`);
+  console.log(`[fork] the same work, in thousandths of a dollar: beside ${spent.beside.at.map((n) => n.toFixed(1)).join(" ")}; within ${spent.within.at.map((n) => n.toFixed(1)).join(" ")}; even after ${even} more turns; the conversation then has ${spent.beside.size} against ${spent.within.size} tokens`);
   expect(spent.beside.size).toBeLessThan(spent.within.size - 25_000);
   // At once it costs hardly more: the copy reads the conversation out of the cache.
   expect(spent.beside.at[0]!).toBeLessThan(spent.within.at[0]! * 1.25);
