@@ -17,7 +17,7 @@ internal fun StartFolders(model: NewSessionModel, done: () -> Unit) {
     val computer = model.environment ?: model.hostName
     key(computer) {
         FolderBrowser(model.code, computer, model.folder.takeIf { it.startsWith("home/$computer/") },
-            model.cloning, { model.cloning = it }, done) { path, tree ->
+            model.cloning, { model.cloning = it }, done, worktrees = !model.creatingProject && "worktree" in model.code.controls.collectAsState().value.features) { path, tree ->
             model.chooseFolder(path, tree)
             done()
         }

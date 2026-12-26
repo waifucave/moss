@@ -20,7 +20,11 @@ class FakeEngineClient(
     private val scenario: Scenario = Scenario.idle,
     private val clock: () -> Long = { SampleData.now },
 ) : EngineClient {
-    override val code = FakeCodeTools()
+    override val code = FakeCodeTools().also { tools ->
+        tools.readLibrary = { query, cursor -> library(query, cursor) }
+        tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
+        tools.privateClose = { id -> removePrivate(id) }
+    }
     enum class Scenario {
         /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
         connectToken, connectTokenKept,
@@ -1429,6 +1433,8 @@ class FakeEngineClient(
     }
 
     /** Tests: a session was deleted on the computer. */
+    private fun removePrivate(id: String) { conversations.remove(id); removeSession(id) }
+
     fun removeSession(id: String) {
         sessionList.removeAll { it.id == id }
         emit(EngineEvent.SessionRemoved(id))

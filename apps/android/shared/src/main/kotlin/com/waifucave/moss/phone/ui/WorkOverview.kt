@@ -25,6 +25,14 @@ internal object OverviewOrder {
         }
         return order
     }
+    /** Unrecognised sections retain their slots when this phone saves a new order. */
+    fun merged(previous: String, changed: List<String>): String {
+        val known = changed.iterator()
+        val out = previous.split(',').map { it.trim() }.filter { it.isNotBlank() }.distinct().mapNotNull {
+            if (it !in names) it else if (known.hasNext()) known.next() else null
+        }
+        return (out + known.asSequence().toList()).joinToString(",")
+    }
     fun title(key: String) = when (key) {
         "pins" -> "Pinned answers"
         "tasks" -> "Background tasks"
@@ -36,6 +44,13 @@ internal object OverviewOrder {
 internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsListModel, open: (SessionRow) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("code.overview", 0)
     var order by remember { mutableStateOf(OverviewOrder.sections(prefs.getString("sections", null).orEmpty())) }
+    val op = rememberSheetOperation()
+    var remote by remember(board) { mutableStateOf<String?>(null) }
+    val features = board.client.code.controls.collectAsState().value.features
+    LaunchedEffect(board, features) {
+        remote = if ("plugins" in features) workReply { board.client.code.panelOrder() } else null
+        remote?.let { order = OverviewOrder.sections(it) }
+    }
     var editing by remember { mutableStateOf(false) }
     var folded by remember { mutableStateOf(emptySet<String>()) }
     var options by remember { mutableStateOf<SessionOptions?>(null) }
@@ -50,16 +65,28 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
         outputs = workReply { board.client.outputs(board.id) }
         board.pins = workReply { board.client.pins(board.id) }
     }
+    fun finish() {
+        val previous = remote
+        if (previous == null) { editing = false; return }
+        op.run("Couldn’t save the section order.") {
+            val current = requireNotNull(board.client.code.panelOrder())
+            board.client.code.setPanelOrder(OverviewOrder.merged(current, order))
+            remote = requireNotNull(board.client.code.panelOrder())
+            order = OverviewOrder.sections(remote.orEmpty())
+            editing = false
+        }
+    }
     fun keep(changed: List<String>) {
         order = changed
         prefs.edit().putString("sections", changed.joinToString(",")).apply()
     }
-    BackHandler(editing) { editing = false }
+    BackHandler(editing) { finish() }
     LazyColumn {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Finish reordering" else "Reorder") }
+            TextButton(enabled = !op.busy, onClick = { if (editing) finish() else editing = true }) { Text(if (editing) "Finish reordering" else "Reorder") }
             if (editing) TextButton(onClick = { keep(OverviewOrder.names) }) { Text("Reset order") }
         } }
+        item { op.Status() }
         if (editing) items(order, key = { it }) { key ->
             val at = order.indexOf(key)
             val title = OverviewOrder.title(key)
@@ -100,8 +127,8 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                         trailingContent = { Text(if (item.on) "On" else "Off") }) }
                 }
                 "outputs" -> outputs?.let { files ->
-                    items(files.items) { file -> SelectionContainer { Text(file.name, modifier = Modifier.padding(16.dp)) } }
-                    if (files.more > 0) item { Text("${files.more} more") }
+                    items(files.items) { file -> OutputRow(board.client, row.id, file) }
+                    if (files.more > 0) item { OutputPages(board.client, row.id, files) }
                     files.away?.let { away -> item { Text("$away is offline") } }
                 }
                 "changes" -> item { TextButton(onClick = { panel = CodeAction.Changes }) { Text("View changes") } }

@@ -84,6 +84,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
     BottomSheet(page.title, "tools-" + page.name, ::close) {
         action.Status()
         when (page) {
+            CodePage.Export -> ExportPanel(model.engine, row)
             CodePage.Turns -> {
                 if (model.hasEarlier) TextButton(onClick = { action.run { model.loadEarlier() } }) { Text("Load earlier answers") }
                 model.messages.asReversed().filter { it.role == MessageRole.agent && it.text.isNotBlank() }.forEach { m ->
@@ -117,7 +118,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
-                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon,
+                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon, CodePage.Export,
                         CodePage.Options, CodePage.Plugins, CodePage.Help)
                     pages.filter { it.title.contains(query, true) }.forEach { to ->
                         SheetRow(to.title, null, false, "tool-" + to.name) { show(to) }

@@ -119,11 +119,12 @@ private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (Sta
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val fits = Modifier.weight(1f, fill = false)
         if (model.chat) {
-            StartPill(MossIcon.Chat, "Chat", "Chat", "start-in") { show(StartSheet.Place) }
+            val chatName = if (model.privateChat) "Private chat" else "Chat"
+            StartPill(MossIcon.Chat, chatName, chatName, "start-in") { show(StartSheet.Place) }
             val words = listOfNotNull(model.modelChoices.firstOrNull { it.id == model.model }?.name, model.effort?.let { ModelGroup.shown(it) }).joinToString(" ")
             Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, "Model, $words", "start-model") { show(StartSheet.Model) } }
             // Which environment it is on is a choice only where there is more than one.
-            if (choosesPlace) {
+            if (choosesPlace && !model.privateChat) {
                 val place = model.environment ?: model.hostName
                 StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
             }
@@ -159,7 +160,12 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
         StartSheet.Browse -> StartFolders(model) { scope.launch { model.begin(false) }; show(null) }
         StartSheet.Place -> BottomSheet(if (model.canChat) "Chat or folder" else "Folder", "start-places", { show(null) }) {
             if (model.canChat) Column(block) {
-                SheetRow("Chat", "Sees only what you send it", model.chat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
+                SheetRow("Chat", "Sees only what you send it", model.chat && !model.privateChat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
+                if (model.environment == null && "private" in model.code.controls.collectAsState().value.features) {
+                    SheetRow("Private chat", "Deleted when you close it or stay disconnected for a minute.", model.privateChat, "start-private") {
+                        scope.launch { model.privateStart() }; show(null)
+                    }
+                }
             }
             SheetSection("Folders") {
                 SheetRow(if (model.cloning != null) "Clone progress" else "Browse folders and repositories",

@@ -3,6 +3,28 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview")))
+    var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
+    var privateClose: (String) -> Unit = {}
+    override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {
+        val id = privateStart(computer, model, effort)
+        controls.value = controls.value.copy(privateChats = controls.value.privateChats + id)
+        return id
+    }
+    override suspend fun closePrivate(id: String) {
+        require(id in controls.value.privateChats)
+        privateClose(id)
+        controls.value = controls.value.copy(privateChats = controls.value.privateChats - id)
+    }
+    var order: String = ""
+    override suspend fun panelOrder() = order
+    override suspend fun setPanelOrder(order: String) { this.order = order }
+    var readLibrary: suspend (String, String?) -> LibraryPage = { _, _ -> LibraryPage(emptyList()) }
+    override suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage {
+        val page = readLibrary(query, cursor)
+        val rows = page.items.filter { (session == null || it.source == session) && (computer == null || it.on == computer) }
+        return page.copy(items = when (sort) { "oldest" -> rows.sortedBy { it.at }; "name" -> rows.sortedBy { it.name }; else -> rows })
+    }
     val seen = mutableSetOf<Pair<String, String>>()
     override suspend fun compare(id: String, base: String?, target: String?) = SessionChanges(listOf(
         FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"), PatchLine("del", "Draft", 1),

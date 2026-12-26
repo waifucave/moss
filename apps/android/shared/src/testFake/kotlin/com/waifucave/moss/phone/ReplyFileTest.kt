@@ -53,6 +53,16 @@ class ReplyFileTest {
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
 class ReplyViewerTest {
+    @Test fun officeAndDesignFilesHaveAViewerTypeAndOnlyReadAccess() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dir = java.io.File(ctx.cacheDir, "reply-files/test").apply { mkdirs() }
+        for (ext in listOf("docx", "xlsx", "pptx", "svg", "glb", "gltf", "png", "jpg", "pdf", "csv", "txt", "mp4")) {
+            val intent = com.waifucave.moss.phone.ui.replyViewer(ctx, java.io.File(dir, "sample.$ext"), false)
+            assertNotEquals(ext, "application/octet-stream", intent.type)
+            assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+            assertEquals("content", intent.data?.scheme)
+        }
+    }
     @Test fun anOpenedReplyUsesTheViewerAndAReadOnlyContentUri() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val dir = java.io.File(ctx.cacheDir, "reply-files/test").apply { mkdirs() }

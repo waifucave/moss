@@ -27,6 +27,7 @@ data class LibraryItem(
     val own: Boolean = false,
     /** Its ids among the files the library keeps: only such a one is deleted here. */
     val kept: List<String> = emptyList(),
+    val source: String? = null,
 )
 /** [asking]: the list is brought up to date meanwhile: asked again in a moment, it may have more. */
 data class LibraryPage(val items: List<LibraryItem>, val next: String?, val asking: Boolean = false)

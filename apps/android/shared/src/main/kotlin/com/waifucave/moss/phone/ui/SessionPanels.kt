@@ -252,8 +252,15 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
         } catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
         finally { loading = false }
     }
+    var filter by remember { mutableStateOf("") }
+    CodeField("Find in this folder", filter, "file-search") { filter = it }
     LazyColumn {
-        items(entries, key = { it.name }) { entry ->
+        if (path.isEmpty() && sessions.recentFiles(id).isNotEmpty() && filter.isEmpty()) {
+            item { WorkHeading("Recent files") }
+            items(sessions.recentFiles(id)) { recent -> TextButton({ open(recent, true) }) { Text(recent) } }
+            item { WorkHeading("Folder") }
+        }
+        items(entries.filter { it.name.contains(filter, true) }, key = { it.name }) { entry ->
             ListItem(headlineContent = { FadingText(entry.name, MossType.body, MossTheme.colors.text, maxLines = 2) },
                 leadingContent = { Icon(if (entry.folder) MossIcon.Folder.vector else MossIcon.File.vector, null) },
                 modifier = Modifier.clickable { open(childPath(path, entry.name), !entry.folder) })
@@ -322,17 +329,26 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
         result = null; error = false
         try {
             val data = bytes ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { bytes = it }
+            sessions.viewed(id, path)
             result = withContext(Dispatchers.IO) { render(data, cache, page) }
         } catch (e: CancellationException) { throw e }
         catch (_: PreviewTooLarge) { tooLarge = true }
         catch (_: Exception) { error = true }
     }
+    bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }
     when (val preview = result) {
         null -> if (tooLarge) Text("Preview is limited to 32 MB") else if (error) RetryPanel { retry++ } else CircularProgressIndicator()
-        Preview.Unsupported -> Text("Preview supports text, pictures and PDFs")
-        is Preview.TextFile -> LazyColumn {
-            if (preview.lines.isEmpty()) item { Text("Empty file") }
-            items(preview.lines) { Text(it, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
+        Preview.Unsupported -> Text("Use Open with to choose a compatible viewer.")
+        is Preview.TextFile -> {
+            var query by remember { mutableStateOf("") }
+            CodeField("Find in file", query, "content-search") { query = it }
+            val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
+            SelectionContainer {
+                LazyColumn {
+                    if (lines.isEmpty()) item { Text(if (query.isBlank()) "Empty file" else "No matches") }
+                    items(lines) { Text((if (query.isEmpty()) "" else "${it.index + 1}  ") + it.value, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
+                }
+            }
         }
         is Preview.Picture -> Column {
             Image(preview.bitmap.asImageBitmap(), path, modifier = Modifier.fillMaxWidth().weight(1f))

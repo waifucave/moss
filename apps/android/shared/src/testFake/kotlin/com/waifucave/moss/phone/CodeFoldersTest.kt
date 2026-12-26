@@ -28,6 +28,28 @@ class CodeFoldersTest {
         assertEquals(mapOf(0 to 1L..3L, 3 to 5L..9L), com.waifucave.moss.phone.ui.patchGaps(lines))
     }
 
+    @Test fun privateChatsStayOnTheLinkedEnvironmentAndCloseThere() = runBlocking {
+        val client = FakeEngineClient()
+        val model = NewSessionModel(client, "Studio")
+        model.load()
+        model.privateStart()
+        assertTrue(model.privateChat)
+        model.move("Laptop")
+        assertNull(model.environment)
+        val id = requireNotNull(model.start())
+        assertTrue(id in client.code.controls.value.privateChats)
+        client.code.closePrivate(id)
+        assertFalse(client.sessions().any { it.id == id })
+        assertTrue(client.code.controls.value.privateChats.isEmpty())
+    }
+
+    @Test fun newSectionNamesKeepTheirPlaces() {
+        val order = com.waifucave.moss.phone.ui.OverviewOrder
+        val merged = order.merged("agents,extra,environment", order.names)
+        assertEquals("extra", merged.split(',')[1])
+        assertEquals(order.names, order.sections(merged))
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

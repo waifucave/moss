@@ -110,6 +110,7 @@ object SlashCommands {
             if (!chat) page("rewind", CodePage.Rewind)
             if (box.folders != null) page("add-dir", CodePage.Folders)
             page("copy", CodePage.Copy)
+            page("export", CodePage.Export)
             page("help", CodePage.Help)
         }
         for (c in box.commands) add(SlashCommand(c.name, c.description, c.hint ?: if (c.skill) "what it should do" else null, SlashCommand.Does.Agent(own = !c.skill)))

@@ -611,7 +611,7 @@ fun ConversationScreen(
                                         Text(if (item.m.id in unfolded) "Hide steps" else "${run.size} steps · ${run.first().action?.words}")
                                     }
                                     if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
-                                        running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions) {
+                                        running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions, background = job != null) {
                                         expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                                     }
                                     if (!model.reconnecting && action.callId in model.runningActions) ElapsedStep(item.m.at)
@@ -902,6 +902,19 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    var closing by remember(session.id) { mutableStateOf(false) }
+    val op = rememberSheetOperation()
+    if (closing) AlertDialog(onDismissRequest = { closing = false }, title = { Text("Close and delete this private chat?") },
+        text = { op.Status() }, confirmButton = {
+            TextButton(enabled = !op.busy, onClick = {
+                op.run("The environment didn’t confirm closing this chat.") {
+                    model.engine.code.closePrivate(session.id)
+                    closing = false
+                    onArchived()
+                }
+            }) { Text("Close and delete", color = c.destructive) }
+        }, dismissButton = { TextButton({ closing = false }) { Text("Keep open") } })
     var moving by remember(session.id) { mutableStateOf(false) }
     if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
     var foldering by remember(session.id) { mutableStateOf(false) }
@@ -935,13 +948,14 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         else RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) session.untitled else "Session", MossType.name, c.text, Modifier.testTag("session-title"))
-            NameText(if (side) "Side chat" else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
+            NameText(if (privateChat) "Private chat" else if (side) "Side chat" else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
         Box {
             RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                if (privateChat) DropdownMenuItem({ Text("Close private chat") }, onClick = { menu = false; closing = true })
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
@@ -1445,7 +1459,7 @@ private fun ComposerOverlay(
 }
 
 @Composable
-private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
+private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
@@ -1460,7 +1474,7 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
         else {
             if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
             else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
-            val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
+            val status = if (background) "Running in background" else when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
             Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
         }
     }
@@ -1470,6 +1484,13 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
     val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
     val extension = file.extension.lowercase()
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "svg" -> "image/svg+xml"
+        "glb" -> "model/gltf-binary"
+        "gltf" -> "model/gltf+json"
+        "md" -> "text/markdown"
         "pdf" -> "application/pdf"
         "txt", "log" -> "text/plain"
         "csv" -> "text/csv"

@@ -345,6 +345,9 @@ class SessionsListModel(internal val client: EngineClient) {
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)
+    private val recentFiles = mutableMapOf<String, List<String>>()
+    fun recentFiles(id: String) = recentFiles[id].orEmpty()
+    fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }
     suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
     suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
 

@@ -29,7 +29,7 @@ data class DevServer(val title: String, val url: String, val inside: Boolean)
 data class DevServers(val servers: List<DevServer>, val notice: String?)
 
 enum class CodePage(val title: String) {
-    Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
+    Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
@@ -43,7 +43,15 @@ data class PullRequest(val number: Long, val title: String, val url: String, val
 data class ChangeOverview(val repo: String?, val base: String?, val branch: String, val added: Long, val removed: Long,
     val uncommitted: Long, val canCreate: Boolean, val prs: List<PullRequest>)
 
+data class PhoneControls(val features: Set<String> = emptySet(), val privateChats: Set<String> = emptySet())
+
 interface CodeTools {
+    val controls: kotlinx.coroutines.flow.StateFlow<PhoneControls>
+    suspend fun startPrivate(computer: String, model: String?, effort: String?): String
+    suspend fun closePrivate(id: String)
+    suspend fun panelOrder(): String?
+    suspend fun setPanelOrder(order: String)
+    suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage
     suspend fun compare(id: String, base: String?, target: String?): SessionChanges
     suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long): List<String>
     suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean)

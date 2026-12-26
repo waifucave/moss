@@ -366,6 +366,7 @@ class CoreEngineClient(
     private fun setState(s: ConnectionState) {
         if (s == state) return
         state = s
+        if (s != ConnectionState.Connected) calls.controls.value = PhoneControls()
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
     }
@@ -398,6 +399,10 @@ class CoreEngineClient(
                     }
                 }
                 if (app == PhoneApp.moss) events.tryEmit(EngineEvent.SecretPromptsChanged)
+                if (app == PhoneApp.code) scope.launch {
+                    val controls = try { calls.phoneFeatures() } catch (e: CancellationException) { throw e } catch (_: Exception) { PhoneControls() }
+                    if (gen == generation && state == ConnectionState.Connected) calls.controls.value = controls
+                }
                 scope.launch { if (gen == generation) { afterUp(); learnEnvironments() } }
             }
             is ConnEvent.Connecting -> if (e.attempt > 0u) setState(ConnectionState.Unreachable(lastUp))

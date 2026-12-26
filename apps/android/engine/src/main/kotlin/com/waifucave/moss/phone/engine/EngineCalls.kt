@@ -219,6 +219,37 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             hunk["lines"].arr().map { PatchLine(it["kind"].str().orEmpty(), clean(it["text"].str().orEmpty()), it["old"].long(), it["new"].long()) }
     }
 
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls())
+    suspend fun phoneFeatures(): PhoneControls {
+        val o = call("session.phoneFeatures", p())
+        return PhoneControls(o["features"].arr().mapNotNull { it.str() }.toSet(), o["privateChats"].arr().mapNotNull { it.str() }.toSet())
+    }
+    override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {
+        check("private" in controls.value.features)
+        val session = requireNotNull(call("agent.startPrivate", p("computer" to computer, "model" to model, "effort" to effort))["session"].str())
+        controls.value = controls.value.copy(privateChats = controls.value.privateChats + session)
+        return session
+    }
+    override suspend fun closePrivate(id: String) {
+        check(id in controls.value.privateChats)
+        check(call("session.closePrivate", p("id" to id))["ok"].bool() == true)
+        controls.value = controls.value.copy(privateChats = controls.value.privateChats - id)
+    }
+    override suspend fun panelOrder() = call("plugin.settings.get", p("id" to "moss/panel"))["settings"].arr()
+        .firstOrNull { it["key"].str() == "sections" }?.let { it["value"].str().orEmpty() }
+    override suspend fun setPanelOrder(order: String) {
+        check(call("plugin.settings.set", p("id" to "moss/panel", "key" to "sections", "value" to order, "noSecret" to true))["applied"].bool() == true)
+    }
+    override suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage {
+        val o = call("library.list", p("session" to session, "query" to query, "sort" to sort, "computer" to computer, "cursor" to cursor, "limit" to 50))
+        return LibraryPage(requireNotNull(o["items"] as? JsonArray).mapNotNull { item ->
+            LibraryItem(item["id"].str() ?: return@mapNotNull null, clean(item["name"].str() ?: return@mapNotNull null),
+                item["kind"].str().orEmpty(), item["at"].long() ?: 0, item["size"].long(), clean(item["computer"].str().orEmpty()),
+                item["off"].bool() == true, item["title"].str()?.let(clean), item["kept"]["attached"].bool() == true,
+                item["own"] != null, item["kept"]["files"].arr().mapNotNull { it.str() }, item["session"].str())
+        }, o["cursor"].str(), o["asking"].bool() == true)
+    }
+
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
