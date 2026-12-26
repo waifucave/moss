@@ -2670,8 +2670,9 @@ export class BotSessionDriver implements SessionDriver {
         return proc;
       };
     }
-    // A bot's own chat pauses: on Claude its cache is asked to live for an hour (`sessions/cache-life.ts`).
-    const cacheLife = ctx.kind === "bot" ? botChatCacheLife(options.model) : undefined;
+    // A bot's own chat pauses: on Claude its cache is asked to live for an hour (`sessions/cache-life.ts`). What runs as that chat asks for the same.
+    const asBot = ctx.kind === "bot";
+    const cacheLife = asBot ? botChatCacheLife(options.model) : undefined;
     if (cacheLife !== undefined) options.promptCacheLife = cacheLife;
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await during("bot runtime: provider fill", () => fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options));
