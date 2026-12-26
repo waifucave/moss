@@ -47,7 +47,8 @@ describe("one-use public pages", () => {
   test("two simultaneous reads open one after the other, with no tab left in the browser", async () => {
     const f = fixture();
     const got = await Promise.all([f.read(first), f.read(second)]);
-    expect(got).toEqual([first, second].map((url) => ({ url, html: "<h2>Tickets</h2><p>12 left</p>", status: 200 })));
+    const shown = (url: string) => ({ url, html: "<h2>Tickets</h2><p>12 left</p>", status: 200 });
+    expect(got).toEqual([shown(first), shown(second)]);
     expect(f.opened).toEqual([first, second]);
     expect(f.peak()).toBe(1);
     expect(f.app.tabs.size).toBe(0);

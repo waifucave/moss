@@ -91,6 +91,7 @@ describe("the host half", () => {
     const auths: unknown[] = [];
     start({
       net: {
+        page: () => Promise.reject(new Error("no browser in this test")),
         socket: () => Promise.reject(new Error("no socket in this test")),
         fetch: async (_url, _init, options) => {
           auths.push(options?.auth);
@@ -111,7 +112,11 @@ describe("whose mail", () => {
   test("only the core names another device's mailbox; any other caller reads and acks this device's own, whatever it names", async () => {
     const urls: string[] = [];
     start({
-      net: { socket: () => Promise.reject(new Error("no socket in this test")), fetch: async (url) => (urls.push(url), json({ mail: [] })) },
+      net: {
+        page: () => Promise.reject(new Error("no browser in this test")),
+        socket: () => Promise.reject(new Error("no socket in this test")),
+        fetch: async (url) => (urls.push(url), json({ mail: [] })),
+      },
       settings: { get: async <T>() => "https://r.example" as T, watch: () => () => {}, set: async () => {} },
       plugin: { id: "moss/relay-cloudflare", namespace: "moss", version: "0.0.0", computer: "Laptop", device: "laptop" },
     });

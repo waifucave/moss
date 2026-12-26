@@ -17,6 +17,7 @@ function context(c: FakeCompute, project: string | undefined = "my-moss-123", se
   return {
     api: {
       net: {
+        page: () => Promise.reject(new Error("no browser in this test")),
         socket: () => Promise.reject(new Error("no socket in this test")),
         fetch: (url, init = {}, opts = {}) => {
           seen.push(opts);
