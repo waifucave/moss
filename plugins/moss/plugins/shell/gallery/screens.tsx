@@ -754,7 +754,8 @@ const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig =>
       extraSessions: [{ ...session, title: "Riverside walking guide", root: "home/Studio/code/walks", inputQuestion: { seq: scene === "plan" ? 3 : 2, start: intro.length, end: intro.length + question.length } }],
       ...(scene === "plan" ? { answers: { "usage.plans": () => ({ readings: [{ source: session.backend, computer: session.computer, plan: "Pro", window: "weekly", usedPercent: 94, readAt: NOW, resetsAt: NOW + 86_400_000 }] }) } } : {}),
     },
-    ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: "Escape" } } : {}),
+    // Return through this conversation's button. Escape would close a different story's dialog on the shared page.
+    ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
   };
 };
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
