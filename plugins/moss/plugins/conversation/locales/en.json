@@ -407,6 +407,7 @@
     "moss.conversation.ui.mPeak": "m · Peak",
     "moss.conversation.ui.mFlight": "m · Flight",
     "moss.conversation.ui.copied": "Copied",
-    "moss.conversation.ui.copyManually": "Select the text to copy it manually"
+    "moss.conversation.ui.copyManually": "Select the text to copy it manually",
+    "moss.conversation.named.goTo": "Go to {title}"
   }
 }

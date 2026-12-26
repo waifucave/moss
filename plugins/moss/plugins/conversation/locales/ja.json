@@ -387,6 +387,7 @@
     "moss.conversation.ui.mPeak": "m・最高点",
     "moss.conversation.ui.mFlight": "m・飛行時間",
     "moss.conversation.ui.copied": "コピーしました",
-    "moss.conversation.ui.copyManually": "テキストを選択して手動でコピーしてください"
+    "moss.conversation.ui.copyManually": "テキストを選択して手動でコピーしてください",
+    "moss.conversation.named.goTo": "{title}に移動"
   }
 }

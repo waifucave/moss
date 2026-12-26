@@ -64,7 +64,7 @@ function Flow({ props }: RenderProps) {
         <div className={row}>
           <button type="button" className={button} disabled={live} aria-pressed={selected === i} onClick={() => select(i)}>{titles[i]}</button>
           {next.map((title, j) => <button type="button" key={j} className={button} disabled={live || !titles.includes(title)}
-            aria-label={`Go to ${title}`} onClick={() => select(titles.indexOf(title))}>
+            aria-label={windowText("moss.conversation.named.goTo", { title })} onClick={() => select(titles.indexOf(title))}>
             <MossIcon className="cl-code-direction" name="arrow-right" size={14} /> {title}
           </button>)}
           {!next.length && <small>{windowText("moss.conversation.ui.end")}</small>}
