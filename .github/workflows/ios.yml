@@ -169,6 +169,8 @@ jobs:
           fi
       - name: The parts' own rows (every test in exactly one part)
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_parts.py'
+      - name: The rows of the script that writes down what keeps the Mac busy
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_mac_busy.py'
       - *xcode
       - *resolve
       - name: Runner load
@@ -272,8 +274,13 @@ jobs:
           xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/tests.json" | tail -3
           python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6 > "$RUNNER_TEMP/part.txt"
           cat "$RUNNER_TEMP/part.txt"
-      - name: Runner load
-        run: Scripts/runner-load.sh
+      # The simulator says it is started long before its first start is over: the tests began at a load of 500 to 700, and 27 first tries failed in
+      # the first two minutes of their part (24 to 26 December). They begin when the Mac has room.
+      - &room
+        name: Wait until the Mac has room
+        run: |
+          Scripts/runner-load.sh
+          python3 -I Scripts/mac-busy.py settle 300
       - name: UI tests and accessibility audits
         id: ui
         # Before the job's own limit: a job stopped at its limit loses its whole log, and with it the name of the test that hung. Stopped here, the next
@@ -285,6 +292,9 @@ jobs:
           # (600 s, run 51184840753) where it otherwise gives up after about 30 s.
           ONLY=()
           while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
+          python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
       # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
       - name: End what the stopped tests left running
@@ -293,8 +303,14 @@ jobs:
         run: |
           tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
           ps -Ao pcpu,etime,comm -r | head -8 || true
+          # Whether the simulator went down by itself, and what it says of it (run 51858563367).
+          xcrun simctl list devices | grep "$SIM" || true
+          grep -F "$SIM" "$HOME/Library/Logs/CoreSimulator/CoreSimulator.log" | tail -n 40 | cut -c1-300 || true
           pkill -9 -x xcodebuild || true
           xcrun simctl shutdown "$SIM" || true
+      - name: What kept the Mac busy
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
@@ -333,6 +349,7 @@ jobs:
       - *fetch
       - *unpack
       - *boot
+      - *room
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.
