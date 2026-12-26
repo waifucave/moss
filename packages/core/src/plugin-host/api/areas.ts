@@ -31,7 +31,7 @@ import type { UsageLedger } from "../../usage/ledger";
 import { listMemory, readMemory } from "../../bots/memory";
 import { botPaths } from "../../bots/paths";
 import { existsSync } from "node:fs";
-import { ContractError, type Unsubscribe } from "../../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../../contracts/common";
 import type { BotSide } from "../../bots/wiring";
 import { browserApiHandlers } from "../../browser/api-handlers";
 import type { BrowserService } from "../../browser/service";
@@ -56,6 +56,10 @@ export interface AreaServices {
   links(): DeviceLinks | undefined;
   /** The MOSS Browser (the bundled Browser tool's `browser.*`), once the daemon's parts have started it. */
   browser?(): BrowserService | undefined;
+  /** Public page reads use the browser's availability and the same web rules and audit as a public fetch. */
+  pageAvailable?(): boolean;
+  dangerousAdded?(): readonly string[];
+  audit?(line: Record<string, unknown>): void;
   /** The Browser tool drove a tab (`browser.open`, `navigate`, `screenshot`, `cdp`): its live picture follows (`browser/picture-bridge.ts`). */
   browserDrives?(ctx: ApiCallContext, tabId: string): void;
   /** Sends a core event to the app's connections (a layer's terminal output). */
@@ -341,6 +345,22 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   };
 
   const handlers: ApiHandlers = {
+    "net.page": async (ctx, args) => {
+      const url = stringArg(args, 0, "a public page's address", 4096);
+      if (!s.browser?.()) await s.starting?.();
+      const pages = s.browser?.()?.publicPages;
+      if (!pages || s.pageAvailable?.() === false) return "unavailable";
+      const record = { kind: "network", tool: "net.page", via: "browser.page", plugin: ctx.pluginId, host: URL.canParse(url) ? new URL(url).hostname : "" };
+      try {
+        const page = await pages.read(ctx.pluginId, url, s.dangerousAdded ?? (() => []));
+        if (typeof page !== "string") s.audit?.({ ...record, outcome: "ok", status: page.status });
+        return page;
+      } catch (err) {
+        s.audit?.({ ...record, outcome: "failed" });
+        if (isContractError(err)) throw err;
+        throw new ContractError("failed", "the built-in browser couldn't read the page");
+      }
+    },
     // The reads of a conversation, by kind (§3.6): `conversation.*` serves bots' conversations (`conversation.read`) and
     // `sessions.*` code sessions (`sessions.read`), each the same code over the sessions of its kind; a session of the
     // other kind answers `not_found`, as a session that isn't there does.

@@ -68,7 +68,9 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 ## Watched web pages
 
-When a bot [watches a web page](/docs/routines/#when-a-web-page-changes), your environment asks that site for the page every 15 minutes or as often as the routine says, directly and without your cookies. The site sees your IP address. What the page said last is kept in your MOSS home. To stop all of it, turn off the *Page trigger* plugin.
+When a bot [watches a web page](/docs/routines/#when-a-web-page-changes), your environment asks the site for the page, usually every 15 minutes. The site sees your IP address. MOSS keeps the last text it read in your MOSS home.
+
+If the text needs scripts, MOSS opens the page in a temporary tab in the built-in browser, at most every 30 minutes and only on external power. The page can load scripts and data from other public sites, which also see your IP address. MOSS skips images, fonts and media. The tab starts without your cookies or sign-ins and closes after each check. Turn off the *Page trigger* plugin to stop all page watches.
 
 ## Updates come from GitHub
 

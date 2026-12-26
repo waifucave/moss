@@ -397,7 +397,11 @@ export const BROWSER_METHODS = {
   // The daemon drives the app's tabs (desktops). The app reports back with `browser.report`.
   appTabOpen: defineMethod({
     name: "app.tab.open", owner: "L", roles: ["app"], direction: "from-daemon",
-    params: z.object({ id: utf16(128, 1), owner: TabOwner, url: utf16(8192).optional(), place: TabPlace }),
+    params: z.object({
+      id: utf16(128, 1), owner: TabOwner, url: utf16(8192).optional(), place: TabPlace,
+      /** A one-use public page. The engine sends the blocked hosts and checks the temporary partition before navigating. */
+      publicPage: z.array(z.string()).optional(),
+    }),
     result: z.object({ tab: TabView }),
     doc: "Opens a `WebContentsView` in the owner's partition.",
   }),

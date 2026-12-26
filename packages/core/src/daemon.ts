@@ -5374,6 +5374,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // A-M3: the plugins' host MCP servers for bots (the web plugin's WebSearch and WebFetch first), over that host.
   let pluginMcp: PluginMcp | undefined;
+  // The retired Browser tool's choices still decide availability. Both the attach gate and a
+  // background page read respect off and always block, including the migrated setting.
+  const browserSetting = () => {
+    if (toolSettings.availabilityOf("browser", "Browser") === "off") {
+      return { setting: "deny" as const, message: "Browsing is turned off in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
+    }
+    const migrated = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "mcp__opensky__js", (server, name) => toolSettings.availabilityOf(server, name));
+    if (migrated !== undefined && migrated.setting !== "ask") return migrated;
+    const legacy = connectorPermissions.table()["browser"]?.["Browser"];
+    if (legacy === "allow") return { setting: "allow" as const };
+    if (legacy === "deny") return { setting: "deny" as const, message: "Browsing is set to always block in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
+    return undefined;
+  };
   let stopMcpSettings: (() => void) | undefined;
   /** Lane J: the plugins' `stdio` MCP servers, run fenced on this computer (`computers/stdio-mcp.ts`); `PluginMcp`
    *  opens them through it. */
@@ -5655,6 +5668,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         starting: () => (partsStarted ? undefined : partsStart.promise),
         bots: () => daemonParts?.bots, node: () => daemonParts?.node, links: () => daemonLinks?.links ?? undefined, browser: () => daemonParts?.browser?.service,
         browserDrives: browserDrives,
+        pageAvailable: () => browserSetting()?.setting !== "deny",
         emitToApp: (event) => void mossServer?.coreEvent(event, { to: (conn) => conn.role === "app" }),
         whole: async (session) => daemonParts?.there?.whole(session),
         grants: () => pickedFiles,
@@ -7568,20 +7582,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // over; always lets it through. The broker's level decides the rest, as it did for the tool.
           attachGate: makeBrowserAttachGate({
             broker: () => daemonParts?.broker,
-            // The retired Browser tool's choices keep their meaning here: its availability off still
-            // turns browsing off, and its permission (migrated onto OpenSky's js at boot, read here
-            // as the fallback until then) still decides the card.
-            setting: () => {
-              if (toolSettings.availabilityOf("browser", "Browser") === "off") {
-                return { setting: "deny" as const, message: "Browsing is turned off in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
-              }
-              const migrated = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "mcp__opensky__js", (server, name) => toolSettings.availabilityOf(server, name));
-              if (migrated !== undefined && migrated.setting !== "ask") return migrated;
-              const legacy = connectorPermissions.table()["browser"]?.["Browser"];
-              if (legacy === "allow") return { setting: "allow" as const };
-              if (legacy === "deny") return { setting: "deny" as const, message: "Browsing is set to always block in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
-              return undefined;
-            },
+            setting: browserSetting,
             levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
             computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
             scratch: mossHome,

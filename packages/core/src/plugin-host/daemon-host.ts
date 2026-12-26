@@ -667,7 +667,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // An entry the core fills in itself changes: its reader's component is told as it is for a plugin's own entries.
   const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => o.emit?.({ type: "plugin_point_changed", pluginId: c.reader, point: c.point })));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
-  const areas = o.areas !== undefined ? areasParts({ home: o.home, ...o.areas }) : undefined;
+  const areas = o.areas !== undefined ? areasParts({ home: o.home, dangerousAdded: o.dangerousAdded, audit: o.audit, ...o.areas }) : undefined;
   // `logs.*`: a plugin's own tree's log files, as `pluginLog` writes them.
   const logs = logsApi({ home: o.home, granted: (id) => grantsInForce(o.registry.get(id)) });
   // Turns (§5.4): the one-at-a-time queues, one set for both halves of every plugin. A plugin that stops loses its turns
@@ -966,7 +966,10 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     return c !== undefined && typeof handler === "string" ? { pluginId: c.pluginId, handler } : undefined;
   };
   const callTrigger = (t: { pluginId: string; handler: string }, method: "arm" | "disarm" | "check", args: Record<string, unknown>) =>
-    host.invoke({ pluginId: t.pluginId, handler: t.handler, method, args, caller: { kind: "core" } });
+    host.invoke({ pluginId: t.pluginId, handler: t.handler, method, args, caller: { kind: "core" },
+      // A check that can render a page includes the plain fetch, waiting for the browser and the read itself.
+      ...(method === "check" && grantsInForce(o.registry.get(t.pluginId)).includes("browser.page") ? { timeoutMs: 120_000 } : {}),
+    });
   /** What a trigger says of itself for a routine as it is armed: in words, or why it couldn't be. */
   const told = new Set<(routine: string, said: TriggerSaid) => void>();
   const tell = (routine: string, said: TriggerSaid): void => { for (const fn of told) fn(routine, said); };

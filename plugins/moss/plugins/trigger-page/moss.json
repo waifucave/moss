@@ -1,10 +1,10 @@
 {
   "manifest": 1,
   "name": "Page trigger",
-  "description": "Runs a routine when a web page changes. MOSS looks at the page every 15 minutes or so, without any model, and wakes the bot only when the part it watches is different.",
+  "description": "Runs a routine when a public web page changes. MOSS checks the page without a model and wakes the bot when the part it watches is different.",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
-  "capabilities": ["network:public"],
+  "capabilities": ["network:public", "browser.page"],
   "contributes": {
     "triggers": [
       {
@@ -14,9 +14,9 @@
           "type": "object",
           "required": ["url"],
           "properties": {
-            "url": { "type": "string", "maxLength": 2000, "description": "The page's address. Read it first: MOSS sees what WebFetch sees, so no page behind a sign-in." },
+            "url": { "type": "string", "maxLength": 2000, "description": "A public page's address. Read it first. If scripts make the text, choose an environment with the built-in browser and power connected. No sign-ins." },
             "part": { "type": "string", "maxLength": 200, "description": "The part that matters, by words copied from the page that will stay (\"Tickets\", \"Price\"): a heading stands for all that is under it, any other words for their line and the four after it. When the words themselves go, that is a change too. Without it the whole page is watched." },
-            "every": { "type": "string", "maxLength": 20, "description": "How often to look, `<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest, 1d at most." }
+            "every": { "type": "string", "maxLength": 20, "description": "How often to look, `<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest (30m for pages that need scripts), 1d at most." }
           }
         },
         "handler": "page"
