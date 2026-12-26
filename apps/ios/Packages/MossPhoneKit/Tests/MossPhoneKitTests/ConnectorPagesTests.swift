@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import MossPhoneKit
 
 /// Connectors' pages on the iPhone (`PageRules`): what a page's web view may load, where its frames may go, and what it is told of its place.
@@ -28,5 +30,29 @@ struct ConnectorPagesTests {
         let context = try #require((PageRules.json(PageRules.placed(answer, startedBy: "n1", ["platform": "mobile", "theme": "dark"]))?["result"] as? [String: Any])?["hostContext"] as? [String: Any])
         #expect(context["platform"] as? String == "mobile" && context["theme"] as? String == "dark" && context["toolInfo"] != nil)
         #expect(PageRules.placed(answer, startedBy: "n2", [:]) == answer)
+    }
+}
+
+/// A page that is in sight when its conversation opens is opened with it: nobody has to touch or scroll first, on an iPhone and on an iPad.
+@MainActor
+struct ConnectorPageInSightTests {
+    private static let sizes: [(name: String, size: CGSize, wide: UIUserInterfaceSizeClass)] = [("iPhone", CGSize(width: 402, height: 874), .compact), ("iPad", CGSize(width: 834, height: 1210), .regular)]
+
+    @Test(arguments: [0, 1], [false, true]) func aPageInSightFromTheStartIsOpened(device: Int, code: Bool) async throws {
+        let shape = Self.sizes[device], client = FakeEngineClient(scenario: .quiet, replyPage: "connector-page")
+        let source: ConversationModel.Source = code ? .session(try #require(SampleData.sessions.first { $0.id == "c2" })) : .bot(try #require(SampleData.bots.first { $0.id == "alpha" }))
+        let model = ConversationModel(source: source, client: client), cards = CardsModel(client: client, app: code ? .code : .moss, now: { SampleData.now }, settleWait: .zero)
+        await model.load()
+        await cards.load()
+        let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards)), window = UIWindow(frame: CGRect(origin: .zero, size: shape.size))
+        host.traitOverrides.horizontalSizeClass = shape.wide
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        func web(_ v: UIView) -> PressedWebView? { v as? PressedWebView ?? v.subviews.lazy.compactMap(web).first }
+        let end = Date().addingTimeInterval(20)
+        while web(host.view) == nil, Date() < end { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(web(host.view) != nil, "\(shape.name): the page's place stayed empty")
     }
 }

@@ -22,6 +22,8 @@ for device in "$PHONE" "$PAD"; do
     xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$device" -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" \
       -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "-only-testing:${scheme}UITests/ConnectorPageUITests" > "$log" 2>&1 || { failure=1; red=1; }
     echo "load after: $(sysctl -n vm.loadavg)"; grep -E "Test Case|error:|^PAGE " "$log" | cut -c1-400 | tail -16
+    # How far each page came, and when, as the app says it (ConnectorPageView.swift).
+    perl -e 'alarm 120; exec @ARGV' xcrun simctl spawn "$device" log show --style compact --start "$began" --predicate 'subsystem == "'"$bid"'" AND category == "page"' 2>&1 | cut -c1-200 | tail -60
     # What the web view did, and when, for a page that didn't come.
     [ "$red" = 0 ] || perl -e 'alarm 120; exec @ARGV' xcrun simctl spawn "$device" log show --style compact --info --start "$began" \
       --predicate 'subsystem == "com.apple.WebKit" AND (process == "MOSS" OR process == "MOSS Code") AND (category == "Loading" OR category == "Process" OR category == "ContentRuleLists" OR category == "ProcessSwapping")' 2>&1 | cut -c1-260 | head -160

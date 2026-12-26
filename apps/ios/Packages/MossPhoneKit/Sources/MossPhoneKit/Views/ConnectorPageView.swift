@@ -1,5 +1,9 @@
+import OSLog
 import SwiftUI
 import WebKit
+
+/// How far a page came, for whoever reads why its place stays empty: the stages only, never whose it is or what it says.
+private let steps = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "page")
 
 /// One open page in a web view of its own: a store that keeps nothing, no camera, microphone or place, no way out, and only the hosts it declared. What it
 /// says goes to the engine, which judges it. A link or a message of its counts only after the person's touch or key in it, which the app saw.
@@ -32,9 +36,12 @@ final class OpenPageModel: NSObject {
         guard !begun || state == .gone else { return }
         begun = true
         state = .waiting
+        steps.notice("begun")
         do {
             let page = try await read()
+            steps.notice("read")
             let rules = try await Self.rules(page.csp)
+            steps.notice("its hosts are known")
             self.page = page
             let c = WKWebViewConfiguration()
             c.websiteDataStore = .nonPersistent()
@@ -53,7 +60,8 @@ final class OpenPageModel: NSObject {
             self.web = web
             web.load(URLRequest(url: URL(string: "\(PageRules.scheme)://\(id)/")!))
             state = .shown
-        } catch is CancellationError { begun = false } catch { state = .gone }
+            steps.notice("shown, its web view asked to load")
+        } catch is CancellationError { begun = false; steps.notice("cancelled") } catch { state = .gone; steps.notice("gone") }
     }
 
     /// The system's block list for this page. Its files lie in a folder of their own only while it is made.
@@ -87,7 +95,7 @@ final class OpenPageModel: NSObject {
                 return
             }
             for x in r.messages { say(PageRules.placed(x, startedBy: method == "ui/initialize" ? PageRules.key(m?["id"]) : nil, context)) }
-            if method == "ui/notifications/initialized" { started = true }
+            if method == "ui/notifications/initialized" { started = true; steps.notice("the page has started") }
             if let h = r.height, h > 0 { height = max(48, min(h, page?.maxHeight ?? 1_200)) }
             if pressed, let link = r.openLink { open(link) }
         }
@@ -108,6 +116,7 @@ extension OpenPageModel: WKURLSchemeHandler {
     func webView(_ w: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url, url.host == id, let page, url.path == "/" || url.path == "/view" else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
         let outer = url.path == "/"
+        steps.notice("the web view asks for \(outer ? "our document" : "the page", privacy: .public)")
         var headers = PageRules.headers
         headers["Content-Type"] = "text/html; charset=utf-8"
         headers["Content-Security-Policy"] = outer ? PageRules.outerPolicy : page.csp
@@ -123,7 +132,7 @@ extension OpenPageModel: WKNavigationDelegate, WKUIDelegate {
         guard let frame = action.targetFrame, !action.shouldPerformDownload else { return .cancel }
         return PageRules.mayGo(to: action.request.url, id: id, main: frame.isMainFrame, from: frame.request.url) ? .allow : .cancel
     }
-    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { started = false; w.reload() }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { started = false; steps.notice("the web view's program ended"); w.reload() }
     func webView(_ w: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision { .deny }
 }
 
@@ -197,6 +206,7 @@ struct ConnectorPageView: View {
             if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
         }
         .onScrollVisibilityChange(threshold: 0.01) { seen in
+            steps.notice("in sight: \(seen), known here: \(pages != nil)")
             guard seen, let m = pages?.page(page.call) else { model?.inSight = false; return }
             model = m
             m.inSight = true
@@ -204,6 +214,7 @@ struct ConnectorPageView: View {
             Task { await m.start(dark: scheme == .dark) }
         }
         .onChange(of: scheme) { model?.themed(dark: scheme == .dark) }
+        .onAppear { steps.notice("laid out") }
     }
 
     private struct Web: UIViewRepresentable {
