@@ -55,11 +55,11 @@ function Pronounce({ props }: RenderProps) {
   const [status, say] = useState("");
   const phrase = words(props.phrase);
   const language = words(props.language).toLowerCase();
-  const unavailable = "Local voice unavailable";
+  const unavailable = windowText("moss.conversation.dynamic.voiceUnavailable");
   return <div className={group}>
     <strong>{phrase}</strong>
     <div className={row}>
-      <button type="button" className={button} disabled={block.live || status === "Playing"} onClick={e => block.press(e, phrase, () => {
+      <button type="button" className={button} disabled={block.live || status === windowText("moss.conversation.dynamic.playing")} onClick={e => block.press(e, phrase, () => {
         try {
           const synth = window.speechSynthesis;
           const voices = synth.getVoices().filter(v => v.localService);
@@ -71,7 +71,7 @@ function Pronounce({ props }: RenderProps) {
           utterance.lang = voice.lang;
           utterance.onend = () => say("");
           utterance.onerror = () => say(unavailable);
-          say("Playing");
+          say(windowText("moss.conversation.dynamic.playing"));
           synth.speak(utterance);
         } catch { say(unavailable); }
       })}>{windowText("moss.conversation.ui.listen")}</button>

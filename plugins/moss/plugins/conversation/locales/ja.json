@@ -863,6 +863,23 @@
     },
     "moss.conversation.filesAction.renamed": {
       "other": "ファイル{count}件を名前変更"
-    }
+    },
+    "moss.conversation.dynamic.stopped": "MOSSが起動していないため選択を送信できませんでした。",
+    "moss.conversation.dynamic.gesture": "選択を送信できませんでした。もう一度押してください。",
+    "moss.conversation.dynamic.other": "選択を送信できませんでした。",
+    "moss.conversation.dynamic.again": "もう一度押してください。",
+    "moss.conversation.dynamic.repeat": "送信できませんでした。もう一度押してください。",
+    "moss.conversation.dynamic.source": "出典",
+    "moss.conversation.dynamic.price": "価格",
+    "moss.conversation.dynamic.reviewAgain": "もう一度復習",
+    "moss.conversation.dynamic.gotIt": "わかった",
+    "moss.conversation.dynamic.voiceUnavailable": "ローカル音声を使えません",
+    "moss.conversation.dynamic.playing": "再生中",
+    "moss.conversation.dynamic.solid": "実線",
+    "moss.conversation.dynamic.dashed": "破線",
+    "moss.conversation.dynamic.dotted": "点線",
+    "moss.conversation.dynamic.allowed": "許可済み",
+    "moss.conversation.dynamic.denied": "拒否済み",
+    "moss.conversation.dynamic.endedError": "エラーでターンが終了しました。"
   }
 }

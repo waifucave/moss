@@ -1035,6 +1035,23 @@
     "moss.conversation.filesAction.renamed": {
       "one": "renamed a file",
       "other": "renamed {count} files"
-    }
+    },
+    "moss.conversation.dynamic.stopped": "MOSS isn't running, so your choice wasn't sent.",
+    "moss.conversation.dynamic.gesture": "Your choice wasn't sent: press it again.",
+    "moss.conversation.dynamic.other": "Your choice wasn't sent.",
+    "moss.conversation.dynamic.again": "You can press it again.",
+    "moss.conversation.dynamic.repeat": "It wasn't sent. Press again.",
+    "moss.conversation.dynamic.source": "Source",
+    "moss.conversation.dynamic.price": "Price",
+    "moss.conversation.dynamic.reviewAgain": "Review again",
+    "moss.conversation.dynamic.gotIt": "Got it",
+    "moss.conversation.dynamic.voiceUnavailable": "Local voice unavailable",
+    "moss.conversation.dynamic.playing": "Playing",
+    "moss.conversation.dynamic.solid": "Solid",
+    "moss.conversation.dynamic.dashed": "Dashed",
+    "moss.conversation.dynamic.dotted": "Dotted",
+    "moss.conversation.dynamic.allowed": "Allowed",
+    "moss.conversation.dynamic.denied": "Denied",
+    "moss.conversation.dynamic.endedError": "The turn ended with an error."
   }
 }

@@ -46,7 +46,7 @@ function Deck({ props }: RenderProps) {
     <div className={row}>
       {!card ? <button type="button" disabled={live} className={button} onClick={() => set(cards.map((_, i) => i))}>{windowText("moss.conversation.ui.restart")}</button> :
         !flipped ? <button type="button" disabled={live} className={button} onClick={() => flip(true)}>{windowText("moss.conversation.ui.showAnswer")}</button> :
-          ["Review again", "Got it"].map((label, i) => <button key={i} type="button" disabled={live} className={button}
+          [windowText("moss.conversation.dynamic.reviewAgain"), windowText("moss.conversation.dynamic.gotIt")].map((label, i) => <button key={i} type="button" disabled={live} className={button}
             onClick={() => { set(i ? queue.slice(1) : [...queue.slice(1), queue[0]!]); flip(false); }}>{label}</button>)}
     </div>
   </div>;

@@ -107,7 +107,7 @@ function Market({ title, prices }: Record<string, unknown>) {
     {history.length > 5 && <div className={row}>{[5, 0].map(n => <button key={n} type="button" className={button}
       aria-pressed={range === n} disabled={live} onClick={() => { set(n); select(undefined); }}>{n ? windowText("moss.conversation.ui.lastFive") : windowText("moss.conversation.ui.all")}</button>)}</div>}
     <Coordinates title={words(title)} series={[points.map(p => [Number(p.x), typeof p.y === "number" ? p.y : NaN])]}
-      labels={points.map(p => words(p.label))} selected={index} select={select} yLabel="Price" />
+      labels={points.map(p => words(p.label))} selected={index} select={select} yLabel={windowText("moss.conversation.dynamic.price")} />
   </>;
 }
 

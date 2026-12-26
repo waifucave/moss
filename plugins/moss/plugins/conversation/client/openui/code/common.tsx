@@ -15,7 +15,7 @@ export const button = "cl-conv-ui__button";
 export const row = "cl-code-row";
 export const group = "cl-code-group";
 
-export function Source({ url, children = "Source" }: { url: unknown; children?: ReactNode }) {
+export function Source({ url, children = windowText("moss.conversation.dynamic.source") }: { url: unknown; children?: ReactNode }) {
   const block = useContext(BlockContext);
   const href = safeLink(words(url));
   return href && block.canOpen && !block.live ? <Link href={href} onOpenLink={block.open}>{children}</Link> : null;

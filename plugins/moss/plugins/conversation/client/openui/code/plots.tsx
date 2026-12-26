@@ -104,7 +104,7 @@ export function Grapher({ props }: RenderProps) {
   const fns = equations.map(expression);
   return <div className={group}>
     {equations.map((eq, i) => <label key={i} className={row}>
-      {["Solid", "Dashed", "Dotted"][i]} · y =
+      {[windowText("moss.conversation.dynamic.solid"), windowText("moss.conversation.dynamic.dashed"), windowText("moss.conversation.dynamic.dotted")][i]} · y =
       <input className={input} value={eq} disabled={live} aria-invalid={!fns[i]} onChange={e => set(equations.map((s, j) => i === j ? e.target.value : s))} />
       {!fns[i] && <small>{windowText("moss.conversation.ui.checkExpression")}</small>}
     </label>)}
