@@ -15,6 +15,18 @@ const call = (tool: string, input: object) => "ACCEPTANCE-CALL " + tool + " " + 
 type Event = { type: string; text?: string; seq: number; replyTo?: { thread: string }; message?: string; greeting?: boolean; files?: unknown[]; stopReason?: string; code?: string };
 type Bot = { id: string; name: string; mainSession: string; face?: { shape?: string }; model?: string; effort?: string };
 
+// A trigger check can fail before it ever creates a routine. Report the stage without printing
+// a tool result (a webhook result can hold its address) or treating an unsuccessful call as a pass.
+function routineFailure(text: string): string {
+  const causes = [
+    "no trigger", "trigger's type", "wasn't created", "not running", "not installed", "not found", "plugin",
+    "timed out", "timeout", "permission", "stopped", "not available", "not supported", "not allowed", "refused",
+    "can't be watched", "couldn't be reached", "isn't the address", "gave no text", "browser", "answered 4", "network",
+    "invalid", "fields", "schema", "no such file", "exists already", "couldn't be written", "write", "folder",
+  ];
+  return causes.filter(word => text.toLowerCase().includes(word)).join(", ") || "unclassified refusal";
+}
+
 export async function realDay(app: string, electron: string, pictures: string) {
   const home = dayHome(app, electron, pictures);
   const records = async () => (await home.client.request<{ bots: Bot[] }>("bot.records")).bots;
@@ -295,7 +307,10 @@ export async function realDay(app: string, electron: string, pictures: string) {
         const routine = await until(kind + " trigger saved", 45_000, async () => {
           const list = await home.client.request<{ routines: { id: string; name: string; triggers: { type: string }[] }[] }>("routine.list", { bot: "brook" });
           const found = list.routines.find(r => r.name === name && r.triggers.some(t => t.type === kind));
-          if (!found && home.fake.requests.slice(start).some(r => r.toolResult?.isError && r.toolResult.text.includes("Webhook triggers aren't available"))) throw new Error("Did not see webhook support on this engine");
+          const attempts = home.fake.requests.slice(start);
+          const called = attempts.findIndex(r => r.toolUse?.endsWith("Routine") && r.lastUserText.includes(name));
+          const refusal = called < 0 ? undefined : attempts.slice(called + 1).find(r => r.toolResult?.isError)?.toolResult;
+          if (!found && refusal) throw new Error("Did not see " + kind + " saved (" + routineFailure(refusal.text) + ")");
           return found;
         });
         await side("Routines");
