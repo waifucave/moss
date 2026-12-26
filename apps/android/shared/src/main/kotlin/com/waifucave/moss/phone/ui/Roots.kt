@@ -767,7 +767,7 @@ fun MossCodeApp(
                 }
                 // The session chosen last, for what another app shares.
                 val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
-                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
+                LaunchedEffect(shownSession) { shownSession?.let(sessions::visited); bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
                 val listed = remember(sessions.rows) { sessions.rows.filter { it.archived != true && it.isListed }.sortedByDescending { it.updatedAt } }
                 fun openRow(row: SessionRow) {
                     page = PhoneTab.Home

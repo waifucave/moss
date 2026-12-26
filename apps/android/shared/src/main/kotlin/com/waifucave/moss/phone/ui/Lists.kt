@@ -690,7 +690,12 @@ fun SessionsScreen(
     var library by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<CodePage?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        LibraryScreen(client) { library = false }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LibraryScreen(client, hosts.map { it.name }, source = { id ->
+            val owner = model.rows.firstOrNull { it.id == id && it.archived != true }
+            if (owner == null) android.widget.Toast.makeText(context, "Conversation unavailable in MOSS Code.", android.widget.Toast.LENGTH_SHORT).show()
+            else { library = false; onOpen(owner) }
+        }) { library = false }
     }
     val rows = (if (archived) model.rows.filter { it.isListed && it.archived == true } else model.inLists).filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty(), details[row.id]?.turn?.label.orEmpty()).any { it.contains(q, true) })
@@ -759,7 +764,16 @@ fun SessionsScreen(
                                     if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page ->
+                                    listOf(-1 to "Previous session", 1 to "Next session").forEach { (delta, title) ->
+                                        val next = model.neighbour(delta)
+                                        if (next != null) DropdownMenuItem({ Text(title) }, {
+                                            more = false
+                                            model.travel(delta)?.let { scope.launch { drawer.close() }; onOpen(it) }
+                                        })
+                                    }
+                                    val features = model.client.code.controls.collectAsState().value.features
+                                    listOfNotNull(CodePage.Projects, CodePage.Routines, CodePage.Memory, CodePage.Usage,
+                                        CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features }).forEach { page ->
                                         DropdownMenuItem({ Text(page.title) }, { more = false; workspace = page })
                                     }
                                     HorizontalDivider()
@@ -790,6 +804,13 @@ fun SessionsScreen(
                             if (model.loadFailed || model.connection != ConnectionState.Connected) {
                                 if (reconnecting) item("reconnecting") { ReconnectingLine() }
                                 else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+                            }
+                            if (searching && !archived && client != null) item("message-hits") {
+                                SearchAcross(model, q, environment, { s, seq ->
+                                    scope.launch { drawer.close() }
+                                    if (seq != null) bar?.conversation(s)?.targetSeq = seq
+                                    onOpen(s)
+                                }, { workspace = it }, { library = true }, onSettings, onNew)
                             }
                             if (restoreFailed) item { Text("Couldn’t restore the session. Try again.", color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {

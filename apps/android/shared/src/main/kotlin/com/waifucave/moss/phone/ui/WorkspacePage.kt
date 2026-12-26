@@ -27,6 +27,9 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
     }
     when (page) {
         CodePage.Memory -> Notes(code, op)
+        CodePage.Usage -> UsagePanel(sessions)
+        CodePage.Older -> OlderConversations(code)
+        CodePage.Import -> ImportConversation(code, op, ::show)
         CodePage.Routines -> CodingSchedules(sessions, row, op, ::show)
         CodePage.Projects, CodePage.MoveProject -> {
             var selected by remember { mutableStateOf(row?.codingProject?.id.takeIf { page == CodePage.Projects }) }

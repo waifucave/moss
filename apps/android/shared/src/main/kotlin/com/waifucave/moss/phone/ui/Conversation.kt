@@ -501,7 +501,8 @@ fun ConversationScreen(
     }
     val appCtxForJump = LocalContext.current
     LaunchedEffect(work?.jump) { work?.jump?.let { model.targetSeq = it; work.jump = null } }
-    LaunchedEffect(model.targetSeq, rows.firstOrNull(), rows.size, model.hasEarlier) {
+    LaunchedEffect(model.targetSeq, rows.firstOrNull(), rows.size, model.hasEarlier, model.firstRead) {
+        if (!model.firstRead) return@LaunchedEffect
         val target = model.targetSeq ?: return@LaunchedEffect
         val index = rows.indexOfFirst { it is Item.Msg && EarlierShown.seqOfMessage(it.m.id) == target }
         if (index >= 0) {

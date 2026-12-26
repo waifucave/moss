@@ -46,13 +46,14 @@ internal fun KeptFiles.onThisPhone(context: Context) {
 /** Every file of the person's: what the bots and agents made and what was sent, wherever it lies. A press gets one and opens it; one the library keeps can be deleted. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
+internal fun LibraryScreen(client: EngineClient, hosts: List<String> = emptyList(), source: (String) -> Unit = {}, onBack: () -> Unit) {
     val c = MossTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val model = remember(client) { LibraryModel(client).also { it.kept.onThisPhone(context) } }
+    var grid by remember { mutableStateOf(false) }
+    val model = remember(client) { LibraryModel(client, code = true).also { it.kept.onThisPhone(context) } }
     BackHandler(onBack = onBack)
-    if (inFront()) LaunchedEffect(model, model.query) {
+    if (inFront()) LaunchedEffect(model, model.query, model.computer, model.sort) {
         if (model.loaded) delay(250)
         model.follow()
     }
@@ -60,6 +61,12 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
         TopAppBar(title = { NameText("All files", MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) })
     }, bottomBar = { Box(Modifier.navigationBarsPadding().imePadding()) { BottomSearch(model.query, "Search files") { model.query = it } } }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).testTag("library"), contentPadding = PaddingValues(vertical = 8.dp)) {
+            item {
+                val sorts = listOf("newest", "oldest", "name")
+                AdvancedChoice("Sort", listOf("Newest", "Oldest", "Name"), sorts.indexOf(model.sort)) { model.sort = sorts[it] }
+                if (hosts.isNotEmpty()) AdvancedChoice("Environment", listOf("All") + hosts, hosts.indexOf(model.computer) + 1) { model.computer = hosts.getOrNull(it - 1) }
+                TextButton({ grid = !grid }) { Text(if (grid) "List" else "Grid") }
+            }
             model.error?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.destructive, style = MossType.footnote) } }
             if (!model.loaded) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) }
             else if (model.items.isEmpty()) item {
@@ -68,9 +75,17 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
                     else Text(if (model.query.isNotBlank()) "No file by that name" else "What your bots and agents make shows here", color = c.secondary)
                 }
             }
-            items(model.items, key = { it.id }) { item ->
-                LaunchedEffect(item.id, model.items.size) { model.more(item) }
-                LibraryRow(model, item) { scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
+            val columns = if (grid) 2 else 1
+            items(model.items.chunked(columns), key = { it.first().id }) { group ->
+                Row {
+                    group.forEach { item ->
+                        Column(Modifier.weight(1f)) {
+                            LaunchedEffect(item.id, model.items.size) { model.more(item) }
+                            LibraryRow(model, item, source) { scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
+                        }
+                    }
+                    if (group.size < columns) Spacer(Modifier.weight(1f))
+                }
             }
             if (model.items.isNotEmpty()) model.foot?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = c.secondary, style = MossType.footnote) } }
         }
@@ -86,31 +101,38 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryRow(model: LibraryModel, item: LibraryItem, open: () -> Unit) {
+private fun LibraryRow(model: LibraryModel, item: LibraryItem, source: (String) -> Unit, open: () -> Unit) {
     val c = MossTheme.colors
     val coming = model.kept.coming[model.key(item)]
     val away = model.away(item)
+    val context = LocalContext.current
+    val op = rememberSheetOperation()
     val line = model.line(item)
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth()
-            .combinedClickable(enabled = !away || item.kept.isNotEmpty(), onLongClickLabel = if (item.kept.isEmpty()) null else "Delete",
-                onLongClick = { if (item.kept.isNotEmpty()) menu = true }) { if (coming != null) model.kept.stop(model.key(item)) else if (!away) open() }
+            .combinedClickable(onLongClickLabel = "File actions", onLongClick = { menu = true }) { if (coming != null) model.kept.stop(model.key(item)) else if (!away) open() }
             .semantics(mergeDescendants = true) {
                 contentDescription = (if (coming == null) "" else "Stop getting ") + "${item.name}, $line"
                 if (item.kept.isNotEmpty()) customActions = listOf(CustomAccessibilityAction("Delete") { model.deleting = item; true })
             }
-            .padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(kindIcon(item.kind).vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FadingText(item.name, MossType.name, c.text, maxLines = 2)
                 Text(line, style = MossType.footnote, color = c.secondary)
             }
+            IconButton({ menu = true }) { Icon(MossIcon.More.vector, "File actions") }
             if (coming != null) { Spacer(Modifier.width(16.dp)); FetchRing(coming) }
         }
-        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item }) }
+        DropdownMenu(menu, { menu = false }) {
+            item.source?.let { id -> DropdownMenuItem({ Text("Open conversation") }, { menu = false; source(id) }) }
+            if (!away) DropdownMenuItem({ Text("Share") }, { menu = false; op.run("Couldn’t share this file.") { shareFile(context, requireNotNull(model.open(item))) } })
+            if (item.kept.isNotEmpty()) DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item })
+        }
     }
+    op.Status()
 }
 
 private fun kindIcon(kind: String) = when (kind) {

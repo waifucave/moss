@@ -345,6 +345,26 @@ class SessionsListModel(internal val client: EngineClient) {
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)
+    private var trail by mutableStateOf(emptyList<String>())
+    private var position by androidx.compose.runtime.mutableIntStateOf(-1)
+    fun visited(id: String) {
+        if (trail.getOrNull(position) == id) return
+        trail = (trail.take(position + 1) + id).takeLast(50)
+        position = trail.lastIndex
+    }
+    fun neighbour(delta: Int): SessionRow? {
+        var i = position + delta
+        while (i in trail.indices) {
+            rows.firstOrNull { it.id == trail[i] && it.archived != true }?.let { return it }
+            i += delta
+        }
+        return null
+    }
+    fun travel(delta: Int): SessionRow? {
+        val next = neighbour(delta) ?: return null
+        do { position += delta } while (trail[position] != next.id)
+        return next
+    }
     private val recentFiles = mutableMapOf<String, List<String>>()
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }

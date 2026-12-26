@@ -84,7 +84,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
     BottomSheet(page.title, "tools-" + page.name, ::close) {
         action.Status()
         when (page) {
-            CodePage.Projects, CodePage.MoveProject, CodePage.Memory, CodePage.Routines ->
+            CodePage.Usage, CodePage.Projects, CodePage.MoveProject, CodePage.Memory, CodePage.Routines ->
                 WorkspacePage(page, sessions, row, { model.opens = BoxPanel.Version(it, null, null); close() }, { words ->
                     if (model.draft.isEmpty()) model.draft = words else model.draft += "\n" + words
                     close()
@@ -125,7 +125,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
                         CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon, CodePage.Export,
                         CodePage.Projects, CodePage.MoveProject.takeUnless { row.chat || row.isProjectLead || row.parent != null },
-                        CodePage.Memory, CodePage.Routines,
+                        CodePage.Usage, CodePage.Memory, CodePage.Routines,
                         CodePage.Options, CodePage.Plugins, CodePage.Help)
                     pages.filter { it.title.contains(query, true) }.forEach { to ->
                         SheetRow(to.title, null, false, "tool-" + to.name) { show(to) }

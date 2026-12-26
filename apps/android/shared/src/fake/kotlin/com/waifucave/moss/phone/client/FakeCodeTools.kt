@@ -3,6 +3,16 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    override suspend fun search(query: String) = HistoryHits(listOf(HistoryHit("c1", null, "Review the garden plan", false))
+        .filter { it.text.contains(query, true) }, false, false, emptyList())
+    override suspend fun archived(query: String, cursor: String?) = OlderPage(listOf(OlderRow("older", "Garden plan", "Notes")).filter { it.title.contains(query, true) }, null)
+    override suspend fun archivedMessages(id: String, cursor: String?) = OlderPage(listOf(OlderRow("1", "You", "Review the garden plan.")), null)
+    override suspend fun outside() = OutsideChoices(listOf(OlderRow("sample", "Review notes", "Garden")), emptyList())
+    override suspend fun adopt(choice: String) = "c1"
+    override suspend fun plans(computer: String?) = listOf(PlanAmount("Weekly plan", 48.0, null, null))
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String) = listOf(TokenAmount("MOSS", 2400, 530, null))
+    override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?) = UsagePage(usage(computer, from, to, "model"), null)
+
     val projectRows = mutableMapOf("c1" to ProjectInfo("c1", "Garden", "Studio", "home/Studio/Garden"))
     val memberships = mutableMapOf<String, String?>()
     override suspend fun projects() = projectRows.values.toList()

@@ -331,6 +331,48 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun stopRoutine(row: CodingRoutine) { check(call("coderoutines.stop", routineKey(row))["ok"].bool() == true) }
     override suspend fun deleteRoutine(row: CodingRoutine) { check(call("coderoutines.delete", routineKey(row))["ok"].bool() == true) }
 
+    override suspend fun search(query: String): HistoryHits {
+        val o = call("session.search", p("query" to query, "limit" to 50))
+        return HistoryHits(o["hits"].arr().mapNotNull { h -> HistoryHit(h["session"].str() ?: return@mapNotNull null,
+            h["seq"].long(), clean(h["text"].str().orEmpty()), h["by"].str() == "person") }, o["reading"].bool() == true,
+            o["cut"].bool() == true, o["away"].arr().mapNotNull { it.str()?.let(clean) })
+    }
+    override suspend fun archived(query: String, cursor: String?): OlderPage {
+        val o = call("archive.list", p("query" to query, "limit" to 50, "cursor" to cursor))
+        return OlderPage(o["sessions"].arr().mapNotNull { s -> OlderRow(s["id"].str() ?: return@mapNotNull null,
+            clean(s["title"].str() ?: "Untitled"), clean(listOfNotNull(s["project"].str(), s["model"].str()).joinToString(" · "))) }, o["cursor"].str())
+    }
+    override suspend fun archivedMessages(id: String, cursor: String?): OlderPage {
+        val o = call("archive.history", p("id" to id, "cursor" to cursor, "limit" to 60))
+        return OlderPage(o["events"].arr().mapNotNull { e ->
+            val role = when (e["type"].str()) { "user_message" -> "You"; "assistant_message" -> "Agent"
+                "archive_omitted" -> "Message too large to show"; else -> return@mapNotNull null }
+            OlderRow(e["seq"].long().toString(), role, clean(e["text"].str().orEmpty()))
+        }, o["cursor"].str())
+    }
+    override suspend fun outside(): OutsideChoices {
+        val o = call("agent.listOutside", p())
+        return OutsideChoices(o["sessions"].arr().mapNotNull { s -> OlderRow(s["token"].str() ?: return@mapNotNull null,
+            clean(s["title"].str().orEmpty()), clean(listOfNotNull(s["backend"].str(), s["folder"].str()).joinToString(" · "))) },
+            o["failed"].arr().mapNotNull { it.str()?.let(clean) })
+    }
+    override suspend fun adopt(choice: String) = requireNotNull(call("agent.adoptOutside", p("token" to choice))["session"].str())
+    private fun decimal(o: JsonElement?) = (o as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it.isFinite() }
+    override suspend fun plans(computer: String?) = call("usage.plans", p("computer" to computer))["readings"].arr().mapNotNull { r ->
+        PlanAmount(clean(listOfNotNull(r["source"].str(), r["plan"].str(), r["window"].str()).joinToString(" · ")),
+            decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["note"].str()?.let(clean))
+    }
+    private fun amounts(rows: JsonElement?) = rows.arr().map { r ->
+        TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
+            r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
+    }
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by,
+            "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
+    override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
+        val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
+        return UsagePage(amounts(o["rows"]), o["next"].str())
+    }
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))

@@ -29,6 +29,7 @@ data class DevServer(val title: String, val url: String, val inside: Boolean)
 data class DevServers(val servers: List<DevServer>, val notice: String?)
 
 enum class CodePage(val title: String) {
+    Usage("Usage"), Older("Older conversations"), Import("Import conversation"),
     Projects("Projects"), MoveProject("Move to project"), Routines("Coding routines"), Memory("Instructions and memory"),
     Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
@@ -59,7 +60,24 @@ data class CodingRoutines(val rows: List<CodingRoutine>, val away: List<String>)
 data class CodingRun(val id: String, val at: Long, val outcome: String, val summary: String?)
 data class CodingRuns(val routine: CodingRoutine, val runs: List<CodingRun>)
 
+data class HistoryHit(val session: String, val seq: Long?, val text: String, val mine: Boolean)
+data class HistoryHits(val hits: List<HistoryHit>, val reading: Boolean, val cut: Boolean, val away: List<String>)
+data class OlderRow(val id: String, val title: String, val detail: String)
+data class OlderPage(val items: List<OlderRow>, val cursor: String?)
+data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
+data class PlanAmount(val title: String, val percent: Double, val reset: Long?, val note: String?)
+data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
+data class UsagePage(val rows: List<TokenAmount>, val next: String?)
+
 interface CodeTools {
+    suspend fun search(query: String): HistoryHits
+    suspend fun archived(query: String, cursor: String?): OlderPage
+    suspend fun archivedMessages(id: String, cursor: String?): OlderPage
+    suspend fun outside(): OutsideChoices
+    suspend fun adopt(choice: String): String
+    suspend fun plans(computer: String?): List<PlanAmount>
+    suspend fun usage(computer: String?, from: Long, to: Long, by: String): List<TokenAmount>
+    suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage
     suspend fun projects(): List<ProjectInfo>
     suspend fun project(id: String): ProjectContent
     suspend fun saveProject(before: ProjectInfo, after: ProjectInfo)

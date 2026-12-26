@@ -59,6 +59,17 @@ class CodeFoldersTest {
         assertEquals(order.names, order.sections(merged))
     }
 
+    @Test fun goingBackThenOpeningAnotherSessionReplacesForwardHistory() = runBlocking {
+        val sessions = com.waifucave.moss.phone.vm.SessionsListModel(FakeEngineClient())
+        sessions.load()
+        val rows = sessions.rows.filter { it.archived != true }
+        rows.take(3).forEach { sessions.visited(it.id) }
+        assertEquals(rows[1], sessions.travel(-1))
+        assertEquals(rows[2], sessions.neighbour(1))
+        sessions.visited(rows[0].id)
+        assertNull(sessions.neighbour(1))
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

@@ -72,6 +72,15 @@ class CodeToolsTest {
         assertEquals("c9", calls.runRoutine(CodingRoutine("r_morning", "Laptop", "Morning", "0 9 * * *", "home/Laptop/notes", "moss-code")))
     }
 
+    @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {
+        val calls = EngineCalls({ _, _ ->
+            Decode.parse("""{"events":[{"type":"user_message","text":"Hello","seq":1},{"type":"other"},{"type":"assistant_message","text":"Hi","seq":3}],"cursor":"more"}""")
+        }) { "shown $it" }
+        val page = calls.archivedMessages("one", null)
+        assertEquals("more", page.cursor)
+        assertEquals(listOf("shown Hello", "shown Hi"), page.items.map { it.detail })
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

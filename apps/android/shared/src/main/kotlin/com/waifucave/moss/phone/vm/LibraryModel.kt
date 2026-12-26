@@ -14,7 +14,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The library's list as the phone shows it, and what is done with a file of it. */
-class LibraryModel(private val client: EngineClient) {
+class LibraryModel(private val client: EngineClient, private val code: Boolean = false) {
+    var computer by mutableStateOf<String?>(null)
+    var sort by mutableStateOf("newest")
+    private val request get() = Triple(query, computer, sort)
+    private suspend fun page(cursor: String?) = if (code) client.code.projectLibrary(null, query.take(200), sort, computer, cursor)
+        else client.library(query, cursor)
     val kept = KeptFiles(client)
     var query by mutableStateOf("")
     var items by mutableStateOf(emptyList<LibraryItem>()); private set
@@ -28,7 +33,7 @@ class LibraryModel(private val client: EngineClient) {
     private var paging = false
 
     /** What the list shown was asked for. */
-    private var of: String? = null
+    private var of: Triple<String, String?, String>? = null
     /** Deleted here: out of the list at once, also while the environment's still has it. */
     private val gone = mutableSetOf<String>()
 
@@ -36,14 +41,14 @@ class LibraryModel(private val client: EngineClient) {
     suspend fun follow() { while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS) }
     /** Whether the environment is still looking. */
     suspend fun load(): Boolean {
-        val asked = query
-        val page = try { client.library(asked, null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            if (asked != query) return false
+        val asked = request
+        val page = try { page(null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (asked != request) return false
             if (of != asked) { items = emptyList(); next = null; of = asked }
             failed = true; loaded = true
             return false
         }
-        if (asked != query) return false
+        if (asked != request) return false
         val first = page.items.filter { it.id !in gone }
         if (of != asked || items.size <= PAGE) { items = first; next = page.next } else {
             // What was scrolled to stays under them, after the last one both know.
@@ -64,8 +69,8 @@ class LibraryModel(private val client: EngineClient) {
         if (after.id != items.lastOrNull()?.id || from == null || paging) return
         paging = true
         try {
-            val asked = query; val page = client.library(asked, from)
-            if (asked != query) return
+            val asked = request; val page = page(from)
+            if (asked != request) return
             val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
             items = items + new; next = page.next
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
