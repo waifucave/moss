@@ -259,6 +259,7 @@ extension EnvironmentValues {
 
 /// The rows of one block.
 struct ConversationRows: View, Equatable {
+    @Environment(\.workBoard) private var board
     let block: RowBlocks.Block
     let model: ConversationModel
     let speaker: String
@@ -308,7 +309,11 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
+                    if let step = m.step, let board {
+                        WorkLine(board: board, step: step)
+                    } else if let proposal = m.proposal, let board {
+                        ProposalLine(board: board, proposal: proposal)
+                    } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
                         AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
                     } else {
                         if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.disabled(m.message == nil).modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }

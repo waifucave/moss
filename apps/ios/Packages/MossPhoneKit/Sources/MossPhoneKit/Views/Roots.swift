@@ -31,6 +31,7 @@ public struct AppLaunch {
             case "replyFiles": l.scenario = .replyFiles
             case "everything": l.scenario = .everything
             case "codeLayout": l.scenario = .codeLayout
+            case "work": l.scenario = .work
             case "privateEntry": l.scenario = .privateEntry
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn

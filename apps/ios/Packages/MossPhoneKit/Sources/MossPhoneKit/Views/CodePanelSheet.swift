@@ -29,7 +29,7 @@ struct CodePanelSheet: View {
     }
 }
 
-private struct SessionChangesList: View {
+struct SessionChangesList: View {
     let session: String
     @Environment(SessionsListModel.self) private var model
     @State private var response: SessionChanges?
@@ -74,7 +74,7 @@ private struct SessionChangesList: View {
 }
 
 /// The session's own switches. What the environment says after a press is what shows.
-private struct SessionOptionsList: View {
+struct SessionOptionsList: View {
     let session: String
     @Environment(SessionsListModel.self) private var model
     @State private var options: SessionOptions?

@@ -509,6 +509,7 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(BranchesOff(model: model))
+        .modifier(ShowsWork(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }

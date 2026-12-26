@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
+    @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @State private var panel: CodePanel?
     @State private var renaming = false
@@ -51,6 +52,10 @@ struct CodeSessionHeader: View {
         if row.isProjectLead { own.append(Entry(title: "Finish project", icon: .checkCircle, off: finishing) { finish = true }) }
         own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
         var panels: [Entry] = []
+        if let board, board.list != nil {
+            panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+        }
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
         panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
@@ -197,6 +202,7 @@ struct SessionTitleGround: View {
 }
 
 struct CodeAnswerActions: View {
+    @Environment(\.workBoard) private var board
     let message: ChatMessage
     let model: ConversationModel
 
@@ -218,6 +224,12 @@ struct CodeAnswerActions: View {
                     MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
                 }.accessibilityLabel(Branches.title).accessibilityIdentifier("branch-answer")
+            }
+            if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
+                let pinned = pins.contains { $0.seq == seq }
+                Button { board.pin(seq, on: !pinned) } label: {
+                    MossGlyph(pinned ? .unpin : .pin, size: 19).frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel(pinned ? "Unpin answer" : "Pin answer").disabled(board.busy)
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

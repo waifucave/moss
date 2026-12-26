@@ -13,10 +13,13 @@ public final class ConversationModel {
     /// What the conversation shows: a message that waits stands over the box, not in it.
     public var messages: [ChatMessage] {
         let above = Set((box?.waiting ?? []).map { "\(sessionID)#\($0.seq)" })
-        let rows = above.isEmpty ? held : held.filter { !above.contains($0.id) }
-        return kind == .bot ? rows : workRows(rows)
+        let rows = projected ?? held
+        return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
-    private var held: [ChatMessage] = []
+    private var projected: [ChatMessage]?
+    private var held: [ChatMessage] = [] {
+        didSet { if kind != .bot { projected = workRows(held) } }
+    }
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
     /// they were reading.
     public private(set) var sentRevision = 0

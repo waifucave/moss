@@ -13,6 +13,7 @@ public actor FakeEngineClient: EngineClient {
         case quiet
         case privateEntry
         case codeLayout
+        case work
         /// Paired; two sessions stand under another one, one of them a step further in.
         case nested
         case replyFiles
@@ -334,6 +335,22 @@ public actor FakeEngineClient: EngineClient {
                 sessionList[i].root = "home/Studio/code/shop"
                 sessionList[i].needsYou = nil
             }
+        case .work:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c3" }) {
+                sessionList[i].title = "Check the folder picker"
+                sessionList[i].backend = "moss-code"
+            }
+            var call = ChatMessage(id: "c3#2", role: .note, text: "", at: SampleData.ago(60))
+            call.step = WorkStep(call: "watch", name: "Bash", mark: .longLabel)
+            var result = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(55))
+            result.step = WorkStep(call: "watch", name: nil, failed: false)
+            conversations["c3"] = [
+                ChatMessage(id: "c3#1", role: .user, text: "Run the folder picker tests and keep watching for changes.", at: SampleData.ago(75)),
+                call, result,
+                ChatMessage(id: "c3#4", role: .agent, text: "All 12 tests passed. I’ll run them again when a file changes.", at: SampleData.ago(12)),
+            ]
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1165,6 +1182,52 @@ public actor FakeEngineClient: EngineClient {
             return row.id
         }
         return nil
+    }
+
+    private static let watchCommand = "npm test -- --watch --filter folder-picker --reporter verbose"
+    private var jobs: [SessionWork.Row] = [
+        .init(id: "tests", kind: "command", title: FakeEngineClient.watchCommand, state: "running", startedAt: SampleData.ago(60), canStop: true, step: "watch", output: true),
+        .init(id: "review", kind: "agent", title: "Check keyboard navigation", state: "running", startedAt: SampleData.ago(44), canStop: true, steps: true),
+        .init(id: "types", kind: "command", title: "Check types", state: "done", startedAt: SampleData.ago(120), endedAt: SampleData.ago(88), canStop: false),
+    ]
+    private var pinnedAnswers = [AnswerPins.Pin]()
+    private(set) var outputReads = 0
+    public func work(_ id: String) async throws -> SessionWork {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let rows = id == "c3" ? jobs : []
+        let count = rows.filter(\.running).count
+        return SessionWork(tasks: rows, running: count, finished: rows.count - count)
+    }
+    public func taskPrint(_ id: String, task: String) async throws -> TaskPrint {
+        guard id == "c3", task == "tests" else { throw SessionPanelUnavailable() }
+        outputReads += 1
+        return TaskPrint(command: Self.watchCommand, text: "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", cut: false)
+    }
+    public func taskSteps(_ id: String, task: String) async throws -> TaskSteps {
+        TaskSteps(steps: [.init(title: "Read the focus order", state: "done", id: "read"), .init(title: "Test each arrow key", state: "running", id: "check")], more: 0)
+    }
+    public func labels(_ id: String, of: [String], make: Bool) async throws -> WorkLabels {
+        WorkLabels(labels: of.filter { ["call:watch", "task:tests"].contains($0) }.map { .init(of: $0, label: "Watch folder picker tests") }, making: [])
+    }
+    public func stopTask(_ id: String, task: String?) async throws -> Int {
+        var count = 0
+        for i in jobs.indices where jobs[i].canStop && (task == nil || task == jobs[i].id) {
+            jobs[i].state = "done"; jobs[i].canStop = false; jobs[i].endedAt = clock(); count += 1
+        }
+        return count
+    }
+    public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
+    public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? "c1" : nil }
+    public func outputs(_ id: String) async throws -> SessionOutputs {
+        SessionOutputs(items: [.init(id: "report", name: "Test report.html", kind: "page")], more: 0)
+    }
+    public func pins(_ id: String) async throws -> AnswerPins {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return AnswerPins(pins: pinnedAnswers)
+    }
+    public func pin(_ id: String, seq: Int64, on: Bool) async throws {
+        pinnedAnswers.removeAll { $0.seq == seq }
+        if on { pinnedAnswers.append(.init(seq: seq, text: conversations[id]?.first(where: { $0.id == "\(id)#\(seq)" })?.text ?? "")) }
     }
 
     public func changes(session: String) async throws -> SessionChanges {

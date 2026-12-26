@@ -3,6 +3,11 @@ import XCTest
 /// MOSS Code on an iPad, for the picture job alone (Scripts/pictures.sh, `code-ipad-`).
 @MainActor
 final class CodePadPictures: XCTestCase {
+    func testWork() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try workPictures()
+    }
+
     func testBranch() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }

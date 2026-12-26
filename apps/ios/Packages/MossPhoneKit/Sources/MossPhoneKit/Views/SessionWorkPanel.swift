@@ -1,0 +1,388 @@
+import SwiftUI
+
+/// The conversation and its sheets share the small task index. Output belongs to an open detail only.
+@MainActor @Observable
+final class WorkBoard {
+    enum Place: Identifiable {
+        case overview, tasks, detail(SessionWork.Row)
+        var id: String {
+            switch self { case .overview: "overview"; case .tasks: "tasks"; case .detail(let row): "job-" + row.id }
+        }
+    }
+    let id: String
+    let client: EngineClient
+    var list: SessionWork?
+    var pins: [AnswerPins.Pin]?
+    var showing: Place?
+    var failed = false
+    var busy = false
+    private var reading = 0
+
+    init(_ id: String, _ client: EngineClient) { self.id = id; self.client = client }
+
+    func refresh() async {
+        reading += 1
+        let now = reading
+        let reply = try? await client.work(id)
+        guard !Task.isCancelled, reading == now else { return }
+        if reply != list { list = reply }
+    }
+    func readPins() async {
+        let got = try? await client.pins(id)
+        if !Task.isCancelled { pins = got?.pins }
+    }
+    func change(_ perform: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await perform() } catch { failed = true }
+            await refresh()
+        }
+    }
+    func stop(_ task: String?) {
+        change { [self] in
+            if try await client.stopTask(id, task: task) == 0 { throw SessionPanelUnavailable() }
+        }
+    }
+    func pin(_ seq: Int64, on: Bool) {
+        change { [self] in
+            try await client.pin(id, seq: seq, on: on)
+            await readPins()
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var workBoard: WorkBoard? = nil
+}
+
+struct ShowsWork: ViewModifier {
+    let model: ConversationModel
+    @Environment(\.sessionControls) private var controls
+    @Environment(\.scenePhase) private var scene
+    @State private var board: WorkBoard?
+    private struct Watch: Equatable {
+        let id: String
+        let waiting: SessionWaiting?
+        let status: SessionStatus
+        let last: String?
+        let reconnecting: Bool
+    }
+    func body(content: Content) -> some View {
+        if let controls, let client = controls.client, !controls.row.chat, controls.row.sideOf == nil {
+            let row = controls.row
+            let here = board?.id == row.id ? board : nil
+            let watch = Watch(id: row.id, waiting: row.waiting, status: row.status,
+                              last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
+                              reconnecting: model.reconnecting)
+            content.environment(\.workBoard, here)
+                .task(id: scene == .active ? watch : nil) {
+                    guard scene == .active, !watch.reconnecting else { return }
+                    let current = here ?? WorkBoard(row.id, client)
+                    if here == nil { board = current }
+                    if current.list != nil { try? await Task.sleep(for: .milliseconds(250)) }
+                    if !Task.isCancelled { await current.refresh() }
+                }
+                .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
+                    if scene == .active, !model.reconnecting { await here?.readPins() }
+                }
+                .sheet(item: Binding(get: { here?.showing }, set: { here?.showing = $0 })) { place in
+                    if let here { WorkPanel(board: here, controls: controls, place: place) }
+                }
+                .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
+                    Button("OK") {}
+                }
+        } else { content }
+    }
+}
+
+/// A short name is requested only after the row has stayed in sight for four seconds.
+/// The original title remains in the task detail.
+struct WorkName: View {
+    let board: WorkBoard
+    let key: String?
+    let fallback: String
+    @Environment(\.scenePhase) private var scene
+    @State private var visible = false
+    @State private var name: String?
+    @State private var asked = false
+
+    var body: some View {
+        Text(verbatim: name ?? fallback).fadesWhenLong()
+            .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+            .task(id: visible && scene == .active ? key : nil) {
+                guard let key, visible, scene == .active, name == nil, key.utf16.count <= 160 else { return }
+                for ms in [0, 4000, 1500, 2500, 5000, 10000, 20000] {
+                    do {
+                        if ms > 0 { try await Task.sleep(for: .milliseconds(ms)) }
+                        try Task.checkCancellation()
+                        let make = ms == 4000 && !asked
+                        if make { asked = true }
+                        let result = try await board.client.labels(board.id, of: [key], make: make)
+                        try Task.checkCancellation()
+                        if let found = result.labels.first(where: { $0.of == key }) {
+                            name = Sealed.visible(found.label)
+                            return
+                        }
+                        if ms > 0 && !result.making.contains(key) { return }
+                    } catch { return }
+                }
+            }
+    }
+}
+
+struct WorkLine: View {
+    let board: WorkBoard
+    let step: WorkStep
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.sessionControls) private var controls
+
+    var body: some View {
+        let live = board.list?.live(step.call)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                MossGlyph(step.command ? .terminal : .list, size: 17)
+                if step.command || step.mark == .longLabel {
+                    WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
+                } else { Text(step.words) }
+                if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
+            }
+            .font(.subheadline).foregroundStyle(Theme.subtle).frame(minHeight: 28)
+            if let live {
+                Button { board.showing = .detail(live) } label: {
+                    Text("View live output").underline().frame(minHeight: 44).contentShape(.rect)
+                }.buttonStyle(.plain).font(.subheadline.weight(.medium)).accessibilityIdentifier("view-live-output")
+            } else if let id = step.started, let row = sessions.rows.first(where: { $0.id == id }) {
+                Button { controls?.openSession(row) } label: { Text(row.title ?? row.untitled).frame(minHeight: 44) }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct ProposalLine: View {
+    let board: WorkBoard
+    let proposal: WorkProposal
+    @Environment(\.sessionControls) private var controls
+    @Environment(SessionsListModel.self) private var sessions
+    @State private var answering = false
+    @State private var decided: String?
+    @State private var failure = false
+    private func answer(_ start: Bool) {
+        guard !answering else { return }
+        answering = true; failure = false
+        Task {
+            defer { answering = false }
+            do {
+                let id = try await board.client.answerProposal(board.id, proposal: proposal.id, start: start)
+                if start && id == nil { failure = true; return }
+                decided = id ?? ""
+                if start { await sessions.load() }
+            } catch { failure = true }
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if proposal.state == "dismissed" || decided == "" {
+                Text("Not started: \(proposal.title)").foregroundStyle(Theme.subtle)
+            } else if proposal.state == "started" || decided != nil {
+                if let row = sessions.rows.first(where: { $0.id == (proposal.session ?? decided) }) {
+                    Button { controls?.openSession(row) } label: { Text(row.title ?? proposal.title).frame(minHeight: 44) }
+                } else { Text("Started a session").foregroundStyle(Theme.subtle); Text(proposal.title) }
+            } else {
+                Text(proposal.title).font(.headline)
+                if let root = proposal.root { Text(root + (proposal.worktree ? " · New worktree" : "")).font(.footnote).foregroundStyle(Theme.subtle) }
+                if let task = proposal.task {
+                    Text(verbatim: task).textSelection(.enabled)
+                    if controls?.row.archived != true {
+                        HStack {
+                            Button("Not now") { answer(false) }
+                            Spacer()
+                            Button(answering ? "Starting" : "Start") { answer(true) }.buttonStyle(.borderedProminent)
+                        }.controlSize(.large).disabled(answering)
+                    }
+                }
+                if failure { Text("Couldn’t answer. Try again.").font(.footnote) }
+            }
+        }.padding(16).background(.quaternary, in: RoundedRectangle(cornerRadius: 18)).tint(.primary)
+    }
+}
+
+private struct WorkPanel: View {
+    @Bindable var board: WorkBoard
+    let controls: SessionControls
+    let place: WorkBoard.Place
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch place {
+                case .overview: WorkOverview(board: board, controls: controls)
+                case .tasks: WorkList(board: board, controls: controls)
+                case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .tint(.primary)
+        .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
+    }
+}
+
+struct TaskLink: View {
+    let board: WorkBoard
+    let controls: SessionControls
+    let row: SessionWork.Row
+    var body: some View {
+        NavigationLink {
+            WorkDetail(board: board, controls: controls, initial: row)
+        } label: {
+            HStack(spacing: 12) {
+                MossGlyph(row.connector == true ? .plugin : row.kind == "command" ? .terminal : .list, size: 20)
+                    .foregroundStyle(Theme.subtle)
+                VStack(alignment: .leading, spacing: 4) {
+                    WorkName(board: board, key: row.labelKey, fallback: Sealed.visible(row.title)).font(.body.weight(.medium))
+                    Text(row.detail).font(.subheadline).foregroundStyle(Theme.subtle)
+                }
+            }.frame(minHeight: 48)
+        }.accessibilityIdentifier("task-" + row.id)
+    }
+}
+
+struct WatchesWork: ViewModifier {
+    let board: WorkBoard
+    @Environment(\.scenePhase) private var scene
+    func body(content: Content) -> some View {
+        content.refreshable { await board.refresh() }.task(id: scene) {
+            guard scene == .active else { return }
+            repeat {
+                await board.refresh()
+                guard (board.list?.running ?? 0) > 0 else { return }
+                try? await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled
+        }
+    }
+}
+
+struct WorkList: View {
+    let board: WorkBoard
+    let controls: SessionControls
+    var body: some View {
+        List {
+            if let list = board.list {
+                if list.tasks.isEmpty { Text("No background tasks").foregroundStyle(Theme.subtle) }
+                let active = list.top.filter(\.running), ended = list.top.filter { !$0.running }
+                if !active.isEmpty {
+                    Section("Running · \(list.running)") {
+                        ForEach(active) { TaskLink(board: board, controls: controls, row: $0) }
+                        if active.contains(where: \.canStop) {
+                            Button("Stop all", role: .destructive) { board.stop(nil) }.disabled(board.busy)
+                        }
+                    }
+                }
+                if !ended.isEmpty {
+                    Section("Finished · \(list.finished)") {
+                        ForEach(ended) { TaskLink(board: board, controls: controls, row: $0) }
+                        Button("Clear finished") { board.change { try await board.client.clearTasks(board.id) } }.disabled(board.busy)
+                    }
+                }
+            } else { Text("Couldn’t load tasks") }
+        }
+        .modifier(WatchesWork(board: board))
+        .navigationTitle("Background tasks").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct WorkDetail: View {
+    let board: WorkBoard
+    let controls: SessionControls
+    let initial: SessionWork.Row
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.scenePhase) private var scene
+    @State private var steps: TaskSteps?
+    @State private var child: WorkBoard?
+    @State private var output: TaskPrint?
+    @State private var visible = false
+    @State private var error = false
+    @State private var retry = 0
+
+    var body: some View {
+        let current = board.list?.tasks.first { $0.id == initial.id }
+        let row = current ?? initial
+        let running = current?.running == true
+        List {
+            Section {
+                Text(verbatim: Sealed.visible(row.title)).font(.headline).textSelection(.enabled)
+                Text(current == nil ? "No longer listed" : row.detail).foregroundStyle(Theme.subtle)
+                if let server = row.server {
+                    Text(verbatim: Sealed.visible(server.url)).font(.callout.monospaced()).textSelection(.enabled)
+                    Text(server.inside == true ? "Only within this session" : "On \(Sealed.visible(server.computer))").foregroundStyle(Theme.subtle)
+                }
+                if let session = row.session, let other = sessions.rows.first(where: { $0.id == session }) {
+                    Button("Open session") { board.showing = nil; controls.openSession(other) }
+                }
+                if running && row.canStop { Button("Stop", role: .destructive) { board.stop(row.id) }.disabled(board.busy) }
+            }
+            if row.output == true {
+                if let command = output?.command, !command.isEmpty {
+                    Section("Command") { Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled) }
+                }
+                Section("Output") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if error { Button("Retry") { retry += 1 } }
+                        if let output {
+                            if output.cut { Text("Earlier output omitted").font(.caption).foregroundStyle(Theme.subtle) }
+                            if output.text.isEmpty { Text(running ? "Waiting for output" : "No output").foregroundStyle(Theme.subtle) }
+                            else { Text(verbatim: output.text).font(.callout.monospaced()).textSelection(.enabled).accessibilityIdentifier("task-output") }
+                        } else if !error { ProgressView() }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .onScrollVisibilityChange(threshold: 0.001) { visible = $0 }
+                    .task(id: "\(scene == .active && visible)-\(running)-\(retry)") {
+                        guard visible && scene == .active else { return }
+                        error = false
+                        repeat {
+                            do {
+                                let got = try await board.client.taskPrint(board.id, task: row.id)
+                                try Task.checkCancellation()
+                                output = TaskPrint(command: got.command.map(Sealed.visible), text: Sealed.visible(got.text), cut: got.cut)
+                                if !running { return }
+                                try await Task.sleep(for: .seconds(got.text.utf16.count > 32_000 ? 5 : 2))
+                            } catch { if !Task.isCancelled { error = true }; return }
+                        } while !Task.isCancelled
+                    }
+                }
+            }
+            if let steps {
+                Section("Steps") {
+                    if steps.more > 0 { Text("\(steps.more) earlier steps").foregroundStyle(Theme.subtle) }
+                    ForEach(steps.steps) { step in
+                        VStack(alignment: .leading) {
+                            Text(verbatim: Sealed.visible(step.title))
+                            Text(Sealed.visible(step.state.capitalized)).font(.caption).foregroundStyle(Theme.subtle)
+                        }
+                    }
+                }
+            }
+            if row.many != nil {
+                ForEach(board.list?.tasks.filter { $0.of == row.id } ?? []) { TaskLink(board: board, controls: controls, row: $0) }
+            }
+            if let child, let nested = child.list, !nested.tasks.isEmpty {
+                Section("Background tasks") { ForEach(nested.top) { TaskLink(board: child, controls: controls, row: $0) } }
+            }
+        }
+        .navigationTitle("Task").navigationBarTitleDisplayMode(.inline)
+        .task(id: scene) {
+            guard scene == .active else { return }
+            if let other = row.session, other != board.id { child = WorkBoard(other, board.client) }
+            repeat {
+                await board.refresh()
+                if Task.isCancelled { return }
+                if row.steps == true { steps = try? await board.client.taskSteps(board.id, task: row.id) }
+                await child?.refresh()
+                guard board.list?.tasks.first(where: { $0.id == row.id })?.running == true else { return }
+                try? await Task.sleep(for: .seconds(4))
+            } while !Task.isCancelled
+        }
+    }
+}
