@@ -43,6 +43,8 @@
 // * **Only the engine's own records count:** everything is read from this computer's own log of the conversation, under
 //   the MOSS home, where no bot writes (the `command_approval_*` types are core-only: a driver's event of one is
 //   dropped); a record copied from another computer (`isCopiedRecord`) or naming another computer is never read as one.
+import { durationWords } from "../clock/time-words";
+export { durationWords };
 import { randomBytes } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { LEVELS, canonicalJson, type CommandApprovalNote, type Level } from "@waifucave/moss-protocol";
@@ -136,15 +138,6 @@ export function lapsedMessage(tool: string, command: string): string {
 /** The bot's message when an allowed command didn't start: `why` in MOSS's words. */
 export function notRunMessage(tool: string, command: string, why: string): string {
   return `The person allowed your ${tool} command, but it did not run: ${why}. Ask again if you still need it:\n${fenced(tool, command)}`;
-}
-
-/** A duration in plain words: "4.2 s", "3 min 5 s", "1 h 2 min". */
-export function durationWords(ms: number): string {
-  const s = Math.max(0, ms) / 1000;
-  if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ${Math.round(s - m * 60)} s`;
-  return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 /** How a started command ended. `bot`: its TaskStop; `paused`: the person paused the bots; `moved`: this computer stopped

@@ -12,11 +12,11 @@ import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
-import { DELIVERY_ID_MAX, type DeliveredInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, originOf, type DeliveredInput } from "../contracts/session-host";
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
@@ -28,7 +28,7 @@ import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
 import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
-import { lightForLook, OwnWork, type OwnWorkDeps } from "./own-work";
+import { lightForLook, ownWorkOn, OwnWork, type OwnWorkDeps } from "./own-work";
 import { unaskedTurn } from "./unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { isLocalModel } from "../local-model/address";
@@ -532,6 +532,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       note: async (id, label, text) => { await bots.deliverTo(id, { from: "note", label, text, by: { kind: "core" } }); },
     },
     ...(o.offline?.routines === undefined ? {} : { internet: o.offline.routines }),
+    mayRunOwn: async (id, model) => (await ownWork?.mayRunOwn(id, model)) ?? ownWorkOn(records?.get(id)),
+    ownOff: (id) => (records?.get(id) === undefined || ownWorkOn(records.get(id)) ? undefined : "\"Starts things by itself\" is off for this bot"),
     ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),
     ...(o.routines.secrets === undefined ? {} : { secrets: o.routines.secrets }),
@@ -562,6 +564,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       bots: {
         list: () => records.list(), modelOf: (id) => bots.effective(id).model, mainSession: (id) => bots.mainSession(id),
         runSideThread: (id, run) => bots.runSideThread(id, run),
+        routines: (id) => routines.list(id).filter((r) => r.state === "active").slice(0, 20).map((r) => `- ${r.id} ${JSON.stringify(r.name)} · ${r.triggers.map((t) => t.summary).join(", ")}${r.own === undefined ? " · the person set it" : ` · yours: ${r.own}`}${r.lately === undefined ? "" : ` · ${r.lately.brought} of its last ${r.lately.runs} runs brought something`}`),
         waitsForPerson: (id) => { const s = bots.mainSession(id), needs = host.get(s)?.needsYou; return host.openQuestions(s).length > 0 || (needs !== undefined && needs.cards + needs.questions > 0); },
       },
       clear: async (session) => { if (deletion === undefined) throw new ContractError("refused", "this environment isn't ready yet"); await deleteSession(deletion, session); },
@@ -594,6 +597,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
     home: o.home, computer: o.computer, routines, ...(o.environments === undefined ? {} : { environments: o.environments }),
+    mayOwn: (bot: string) => ownWorkOn(records?.get(bot)),
     computers: o.routines.computers ?? (() => [{ name: o.computer, level: computerLevel() }]),
     ...(o.routines.writeRemote === undefined ? {} : { writeRemote: o.routines.writeRemote }),
   };
@@ -620,7 +624,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, { bot, level: () => bots.runLevel(sessionId) }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, {
+        bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)),
+        person: () => host.turnInputs(sessionId, sentOffNow(sessionId)).some((i) => isUserTurn(originOf(i))),
+      }));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
       if (o.workshop !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") {
         const shop = workshopToolDefs(o.workshop, { bot, sessionId });

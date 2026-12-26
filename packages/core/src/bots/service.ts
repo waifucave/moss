@@ -123,6 +123,8 @@ export interface BotSessionContext {
   /** The session this one was started from (a side thread's bot conversation): an attached session starts on its parent's
    *  current computer. */
   readonly parentSession?: string;
+  /** The bot's conversation this session begins as a copy of (a routine's run that is to know it, `runtime-sdk/turn-loop/copied-chat.ts`). */
+  readonly copyOf?: string;
   /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
   readonly attachedComputer?: string;
   /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
@@ -224,6 +226,8 @@ interface RoutineResultNotice {
   failed: boolean;
   at?: number;
   note?: string;
+  lately?: string;
+  unasked?: true;
 }
 
 /** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
@@ -336,6 +340,14 @@ export interface SideThreadRun {
   onSession?(id: string): void;
   /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
   quiet?: true;
+  /** Of a routine its bot made in a turn nobody asked for (`TurnInput` `unasked`). */
+  unasked?: true;
+  /** The run begins as a copy of the bot's conversation as it is then. */
+  chat?: boolean;
+  /** Its report comes whatever it says: a reminder the person asked for. Otherwise one that ends with NOTHING is reported to nobody. */
+  always?: boolean;
+  /** What its bot reads with the report, for it alone. */
+  lately?(): string;
 }
 
 /** How long a hand-back waits for the bots' running turns to end before it gives up (they stay here). */
@@ -820,7 +832,7 @@ export class BotService {
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
       model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode)));
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat === true)));
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
@@ -835,7 +847,7 @@ export class BotService {
         }
       });
     });
-    await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: run.text });
+    await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: run.text, ...(run.unasked === true ? { unasked: true as const } : {}) });
     const end = await ended;
     const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
@@ -845,16 +857,17 @@ export class BotService {
     // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
     // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true) await this.#postRoutineResult(live.mainSession, {
+    const nothing = !failed && run.always !== true && run.lately !== undefined && ((end.text ?? "").trim() === "" || isNothing(end.text!));
+    if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
-      ...(chosen.note === undefined ? {} : { note: chosen.note }),
+      ...(chosen.note === undefined ? {} : { note: chosen.note }), ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
     this.#sideLevels.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
-      outcome: failed ? "failed" : "done", summary: said ?? text,
+      outcome: failed ? "failed" : "done", summary: nothing ? "Nothing to report." : said ?? text, ...(nothing ? { nothing: true as const } : {}),
     };
   }
 
@@ -902,7 +915,7 @@ export class BotService {
     try {
       const { seq } = await host.deliver(mainSession, {
         from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }),
+        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }), ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}),
         deliveryId: routineResultId(n.sideThread),
       } as DeliveredInput);
       // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
@@ -1854,7 +1867,7 @@ export class BotService {
     return newSessionShellMode(this.#o.shellMode?.());
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy = false): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
@@ -1871,7 +1884,7 @@ export class BotService {
       visitedChanged: (visited: readonly string[]) => {
         try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
-      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy ? { copyOf: live.mainSession } : {}),
       botId: live.id,
       sessionId,
       kind,
@@ -2012,6 +2025,9 @@ export class BotService {
 export function sideThreadSaid(end: TurnEnd): string | undefined {
   return end.reason === "failed" && end.said !== undefined ? `The run failed. ${end.said}` : undefined;
 }
+
+/** A run that says it has nothing for anybody: the one word, as it is told to say it. */
+export const isNothing = (text: string): boolean => /^[\s"'`*_.]*nothing[\s"'`*_.!]*$/i.test(text);
 
 /** A side thread's short result: its final text, or what stopped it. */
 export function sideThreadResult(end: TurnEnd): string {

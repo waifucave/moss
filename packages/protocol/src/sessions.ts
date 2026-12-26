@@ -446,6 +446,14 @@ export const RoutineView = z.object({
   level: utf16(32),
   /** A raised level waiting for its card, or a copy with the same id paused (§7). */
   state: z.enum(["active", "paused", "waiting-for-ok", "duplicate", "bot-removed"]),
+  /** It runs once, at `nextRunAt`, and then goes from the list. */
+  once: z.literal(true).optional(),
+  /** Its runs begin as a copy of the bot's conversation as it is then; absent: with nothing of it. */
+  chat: z.literal(true).optional(),
+  /** Its bot made it by itself: why, in the bot's words. */
+  own: utf16(300).optional(),
+  /** Its runs of the last 30 days that ended well, and how many of them brought something. */
+  lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
@@ -469,6 +477,8 @@ export const RoutineRunView = z.object({
   endedAt: Timestamp.optional(),
   outcome: z.enum(["running", "done", "failed", "skipped", "missed"]),
   summary: utf16(4000).optional(),
+  /** It found nothing worth a word, so nothing came of it in the conversation. */
+  nothing: z.literal(true).optional(),
   /** A coding routine's run: how often the routine's time came while it was going, and was passed over. */
   passedOver: z.number().int().positive().optional(),
 });

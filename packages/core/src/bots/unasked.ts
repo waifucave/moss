@@ -28,7 +28,7 @@ function begunAlone(host: UnaskedHost, id: string, at: number | undefined, deep:
   return false;
 }
 function alone(host: UnaskedHost, input: TurnInput, at: number | undefined, deep: number): boolean {
-  if (input.from === "routine") return input.own !== undefined || isOwnWork(input.routine);
+  if (input.from === "routine") return input.own !== undefined || input.unasked === true || isOwnWork(input.routine);
   // An agent's task, or a word to it later: as the turn of its bot that sent it.
   if (input.from === "bot" && deep > 0) return begunAlone(host, input.session, at, deep - 1);
   return false;

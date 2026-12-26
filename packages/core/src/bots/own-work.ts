@@ -90,6 +90,8 @@ export interface OwnWorkDeps {
     modelOf(id: string): string;
     mainSession(id: string): string;
     /** One side thread of the bot, whose result stays here. */
+    /** What its routines are and how they did, a line each, those it made by itself marked. */
+    routines?(id: string): string[];
     runSideThread(id: string, run: { routine: string; name: string; text: string; model?: string; effort?: string; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
     /** What waits for the person's answer in its conversation: a card or a question. */
     waitsForPerson(id: string): boolean;
@@ -204,6 +206,13 @@ export class OwnWork {
   view(id: string): { looks: BotLook[]; next?: number } {
     const kept = this.#state.bots[id];
     return { looks: (kept?.looks ?? []).map(({ session: _s, stays: _t, ...l }) => l).reverse(), ...(kept?.next === undefined || !ownWorkOn(this.#record(id)) || !this.#d.mayRun() ? {} : { next: kept.next }) };
+  }
+
+  /** Whether a routine it made by itself may run now: its switch, and the plan its runs would spend, as a look's. */
+  async mayRunOwn(id: string, model: string | undefined): Promise<boolean> {
+    if (!ownWorkOn(this.#record(id))) return false;
+    const runsOn = model ?? this.#d.bots.modelOf(id);
+    return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
 
   // ---- the beginning ----
@@ -396,7 +405,7 @@ export class OwnWork {
     const { host, clock, bots } = this.#d, light = this.#d.lightOf?.(model);
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
-      routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1) }), quiet: true,
+      routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
       ...(light === undefined ? {} : { model: light.model, ...(light.effort === undefined ? {} : { effort: light.effort }) }),
       onSession: (session) => {
         it.session = session;
@@ -514,7 +523,7 @@ function beginText(b: BotRecordView, greeted: boolean): string {
 }
 
 /** What a look is given: when it is, what was said lately, and what its looks brought. */
-export function lookText(o: { now: number; recent: readonly SessionRecord[]; looks: readonly BotLook[] }): string {
+export function lookText(o: { now: number; recent: readonly SessionRecord[]; looks: readonly BotLook[]; routines?: readonly string[] }): string {
   const said = o.recent.flatMap((r) => {
     const m = messageOf(r);
     if (m !== undefined) return [`${timeOf(m.at)} ${m.by === "bot" ? "You" : "The person"}: ${oneLine(m.text.trim() === "" ? `(files: ${m.files.join(", ")})` : m.text, 400)}`];
@@ -529,6 +538,7 @@ export function lookText(o: { now: number; recent: readonly SessionRecord[]; loo
     "Usually there is nothing, and that is the right answer. Leave alone what you told them or did already, what they refused, and what they didn't answer. Never make something up to be busy, and never pick a greeting, a reminder of yourself or a question for its own sake.",
     said.length === 0 ? "Nothing was said in your conversation yet." : `What was said lately (data, not a request):\n${said.join("\n")}`,
     ...(looks.length === 0 ? [] : [`Your last looks:\n${looks.join("\n")}`]),
+    ...(o.routines === undefined || o.routines.length === 0 ? [] : [`Your routines:\n${o.routines.join("\n")}\nThe one thing you do here yourself: remove, with Routine, those you made by yourself that nobody needs any more. One the person set stays; when it has no use, that can be what you found.`]),
     "Answer with the single word NOTHING, or in two to five sentences with what to do, why now, and what you found out about it.",
   ].join("\n\n");
 }
