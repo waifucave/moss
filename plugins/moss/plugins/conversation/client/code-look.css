@@ -42,6 +42,8 @@
   /* The ringed dot is a softer orange in dark than the words beside it. */
   --cl-needs-dot: light-dark(var(--moss-color-attention-text), color-mix(in srgb, color-mix(in srgb, var(--moss-color-attention) 72%, var(--moss-color-danger)) 86%, var(--moss-color-text)));
   margin-top: 8px;
+  /* And more under it: 67 from its words to the box. */
+  margin-bottom: 26.5px;
 }
 
 /* Right under its card, nearer (34 to its middle). */
