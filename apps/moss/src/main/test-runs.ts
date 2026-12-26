@@ -1741,12 +1741,19 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
 }
 
 /** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
- *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
+ *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). Of the frames the window asks for by itself it
+ *  also counts how many the display gave (`shown`) and the longest time between two (`longestMs`): a face can't be drawn in a frame that never came. */
 const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
   const orig = CanvasRenderingContext2D.prototype.clearRect;
   let frames = 0, draws = 0, lastFrameAt = -1e9, startedAt = performance.now();
   let byFace = Object.create(null), thinkingDraws = Object.create(null);
+  let shown = 0, shownAt = -1, longestMs = 0;
+  const ask = window.requestAnimationFrame;
+  window.requestAnimationFrame = (cb) => ask.call(window, (t) => {
+    if (t !== shownAt) { if (shownAt >= startedAt) longestMs = Math.max(longestMs, t - shownAt); if (t >= startedAt) shown++; shownAt = t; }
+    cb(t);
+  });
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
     if (c && c.hasAttribute && c.hasAttribute("data-face")) {
@@ -1765,7 +1772,7 @@ const FACE_COUNTER_INSTALL = `(() => {
   let hiddenOverride = false;
   const origVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState") || Object.getOwnPropertyDescriptor(document, "visibilityState");
   window.__mossFaceMeasure = {
-    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); },
+    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); shown = 0; longestMs = 0; },
     read() {
       const ms = Math.max(1, performance.now() - startedAt);
       const seconds = ms / 1000;
@@ -1777,6 +1784,7 @@ const FACE_COUNTER_INSTALL = `(() => {
         drawsPerSec: Math.round((draws / seconds) * 100) / 100,
         faces: document.querySelectorAll("canvas[data-face]").length,
         byFace, thinkingDraws,
+        shownPerSec: Math.round((shown / seconds) * 100) / 100, longestMs: Math.round(longestMs),
       };
     },
     setDocHidden(hidden) {

@@ -237,11 +237,13 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
         child.on("exit", () => { clearTimeout(t); resolve(); });
       });
       expect(existsSync(out), output.slice(-6000)).toBe(true);
-      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
+      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number>; shownPerSec: number; longestMs: number }
       interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
       interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; longer: Phase & { soft: boolean; cpuByType: Record<string, number>; thinkingDraws: Record<string, number> }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; reference: { drawn: number; gpuSeconds: number }; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
-      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
+      /** What the display gave the window meanwhile. */
+      const display = (p: Phase): string => `of ${p.shownPerSec} display frames a second, the longest wait for one ${p.longestMs} ms`;
+      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s, ${display(m.working)})`);
       expect(m.ok, output.slice(-6000)).toBe(true);
       expect(m.visibleWindows).toBe(0);
       // The start page's breathing light: the same ceiling and floor, and nothing once the window is put away.
@@ -253,19 +255,19 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
       expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
       expect(m.idle.faces).toBe(11);
-      console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
+      console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps ${display(m.thinking)}, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
       console.log(`REFERENCE-MEASURE [${m.platform}] a fixed drawing cost the graphics process ${(1000 * m.reference.gpuSeconds / m.reference.drawn).toFixed(2)} ms a picture, ${JSON.stringify(m.reference)}`);
       expect(m.reference.drawn).toBeGreaterThan(0);
       expect(m.thinking.visible).toBe(true);
       for (const surface of ["face face--list", "face face--header"]) {
         expect((m.thinking.thinkingDraws[surface] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);
       }
-      expect(m.thinking.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.thinking.framesPerSec, display(m.thinking)).toBeGreaterThanOrEqual(10);
       expect((m.thinking.cpuByType20s.GPU ?? 0) / m.thinking.seconds).toBeLessThanOrEqual(0.25);
       // And over a conversation that goes on under the top's soft edge, where the face moves over the blur: no more than that either.
-      console.log(`LONGER-MEASURE [${m.platform}] ${m.longer.framesPerSec} fps, soft ${m.longer.soft}, paints ${JSON.stringify(m.longer.thinkingDraws)}, CPU seconds ${JSON.stringify(m.longer.cpuByType)}`);
+      console.log(`LONGER-MEASURE [${m.platform}] ${m.longer.framesPerSec} fps ${display(m.longer)}, soft ${m.longer.soft}, paints ${JSON.stringify(m.longer.thinkingDraws)}, CPU seconds ${JSON.stringify(m.longer.cpuByType)}`);
       expect(m.longer.soft).toBe(true);
-      expect(m.longer.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.longer.framesPerSec, display(m.longer)).toBeGreaterThanOrEqual(10);
       expect((m.longer.cpuByType.GPU ?? 0) / m.longer.seconds).toBeLessThanOrEqual(0.25);
       // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
       expect(m.hidden.mainFrames).toBe(0);
@@ -276,7 +278,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(m.idle.framesPerSec).toBeLessThanOrEqual(5);
       // Working bot must animate actively without dragging all idle siblings up to full rate.
       expect(m.working.framesPerSec).toBeGreaterThan(m.idle.framesPerSec * 2);
-      expect(m.working.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.working.framesPerSec, display(m.working)).toBeGreaterThanOrEqual(10);
       expect(m.working.drawsPerSec).toBeLessThan(m.working.framesPerSec * 5);
     } finally {
       clearInterval(watchWork);
