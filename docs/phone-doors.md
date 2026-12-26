@@ -204,6 +204,12 @@ isn't revoked. No plugin, bot, web page or other environment reads or edits one 
 The engine answers `session.phoneFeatures` on a paired phone. Read it again on reconnect. An older engine that does not answer
 gets no new controls. This describes the engine, independently of which phone build has a screen for a call.
 
+With `voice`, check `talk.phoneReady` before offering a conversation. A press on an available session opens it with `talk.phoneOpen`.
+Only the opening connection may use `talk.phoneWrite`, `talk.phoneRead` and `talk.phoneEnd` with that ID. Each direction carries at
+most half a second of 24 kHz mono signed 16-bit little-endian PCM per call. Reads may wait two seconds for sound. A cut tells the
+phone to clear waiting playback before playing the next samples. Closing the view, backgrounding the phone or losing the connection
+ends the conversation. The ordinary plugin stream and send-as-user calls remain unavailable to the phone.
+
 - `agent.startPrivate` starts a private chat on the linked environment. Never substitute an ordinary start. Only that phone's private IDs
   come back with its features. `session.closePrivate` names one of them. The last connection holding those chats may be away for one minute.
 - `terminal.open` takes the session, its environment and the size. The engine supplies the working folder. `terminal.join` follows an agent tab.

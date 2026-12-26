@@ -712,7 +712,7 @@ export interface SessionsApi {
 }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
-export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number }
+export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number; phone?: true }
 
 /** `user.send`, host halves only: the talks the person opened in a part of this plugin's, with a press (`useTalk`). While one is open the plugin sends that one
  *  session what it hears the person say, as their messages; the engine and the person end it whatever the plugin does. */

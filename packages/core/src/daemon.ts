@@ -230,6 +230,7 @@ import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, plugin
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
 import { talkApi, talkMethods } from "./talks/doors";
+import { phoneTalkMethods } from "./talks/phone";
 import { placeOf, Talks } from "./talks/service";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import { modelApi } from "./plugin-host/api/model";
@@ -4655,6 +4656,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
+  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));

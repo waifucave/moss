@@ -13,6 +13,7 @@ import { Wanted } from "./wanted";
 export const CONVERSATIONS = "moss.voice.conversations";
 /** The background part's microphone, and the voice to it. */
 export const LIVE_MIC = "live-mic", LIVE_VOICE = "live-voice";
+export const PHONE_MIC = "phone-mic", PHONE_VOICE = "phone-voice";
 /** The microphone's and the voice's rate. */
 export const TALK_RATE = 24_000;
 /** What is heard lies this far behind what was sent: the way to the player and its own lead. */
@@ -67,10 +68,12 @@ export class TalkHost {
   start(): () => void {
     const { talks, streams } = this.d.api();
     if (talks === undefined) return () => undefined;
-    const accepting = streams.accept(LIVE_MIC, (stream, meta) => void this.#mic(stream, meta).catch(() => undefined));
+    const phone = streams.accept(PHONE_MIC, (stream, meta) => void this.#mic(stream, meta, true).catch(() => undefined));
+    void Promise.resolve(phone.opened).catch(() => undefined);
+    const accepting = streams.accept(LIVE_MIC, (stream, meta) => void this.#mic(stream, meta, false).catch(() => undefined));
     void Promise.resolve(accepting.opened).catch(() => undefined);
     const off = talks.watch((open) => this.#open(open.at(-1)));
-    return () => { off(); accepting(); this.#stop(); };
+    return () => { off(); accepting(); phone(); this.#stop(); };
   }
 
   /** What the person can do in the window while it is on, beside ending it (the engine's `talk.end`). */
@@ -217,9 +220,9 @@ export class TalkHost {
     const live: Live = { talk, talking };
     this.#live = live;
     void (async () => {
-      await Promise.race([this.d.playing(), new Promise((r) => setTimeout(r, 10_000))]);
+      if (!talk.phone) await Promise.race([this.d.playing(), new Promise((r) => setTimeout(r, 10_000))]);
       try {
-        const out = await api().streams.open(LIVE_VOICE, { meta: { talk: talk.id, session: talk.session } });
+        const out = await api().streams.open(talk.phone ? PHONE_VOICE : LIVE_VOICE, { meta: { talk: talk.id, session: talk.session } });
         if (this.#live !== live) return void out.abort("over").catch(() => undefined);
         live.out = out.getWriter();
         for (const f of queue ?? []) void live.out.write(f).catch(() => undefined);
@@ -257,20 +260,20 @@ export class TalkHost {
     // The last word of one that another has taken the place of.
     if (this.#live !== undefined && this.#live.talk.id !== talk.id) return;
     clearTimeout(this.#ended);
-    this.#state = { talk: talk.id, session: talk.session, ...s, ...(s.words !== undefined ? { words: { who: s.words.who, text: s.words.text.slice(-500) } } : {}) };
+    this.#state = { talk: talk.id, session: talk.session, ...(talk.phone ? { phone: true } : {}), ...s, ...(s.words !== undefined ? { words: { who: s.words.who, text: s.words.text.slice(-500) } } : {}) };
     this.#send(this.#state);
     if (s.phase === "over" && s.why === undefined) { this.#ended = setTimeout(() => this.#gone(), ENDED_MS); (this.#ended as { unref?(): void }).unref?.(); }
   }
 
   #send(state: Record<string, unknown>): void { try { this.d.api().ui.send("talk", state); } catch { /* no part to tell */ } }
 
-  async #mic(stream: ReadableStream<Uint8Array>, meta: Record<string, unknown>): Promise<void> {
+  async #mic(stream: ReadableStream<Uint8Array>, meta: Record<string, unknown>, phone: boolean): Promise<void> {
     const reader = stream.getReader();
     for (;;) {
       const live = this.#live;
-      if (live === undefined || live.talk.id !== meta.talk) return void (await reader.cancel("the talk is over").catch(() => undefined));
+      if (live === undefined || live.talk.id !== meta.talk || (live.talk.phone === true) !== phone) return void (await reader.cancel("the talk is over").catch(() => undefined));
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done || this.#live !== live) return;
       live.talking.hear(value);
     }
   }

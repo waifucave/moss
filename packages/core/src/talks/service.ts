@@ -64,7 +64,7 @@ export class Talks {
   }
 
   /** The person's press. `conn`: the app's connection it came over, with which it ends. */
-  open(p: { session: string; environment?: string; plugin: string; window: string; conn: number; device?: string }): OpenTalk {
+  open(p: { session: string; environment?: string; plugin: string; window: string; conn: number; device?: string; phone?: true }): OpenTalk {
     if (!this.o.on()) throw new ContractError("refused", "Talking with a session aloud is switched off.");
     if (!this.o.mayTalk(p.plugin)) throw new ContractError("refused", `${p.plugin} may not send messages as you`);
     const view = this.o.session(p.session);
@@ -74,7 +74,7 @@ export class Talks {
     if (environment !== this.o.computer() && !this.o.reachable(environment)) throw awayError(environment, { out: this.o.out, there: "this session is there" });
     this.#over("replaced");
     const since = this.#now(), most = this.o.maxMs ?? TALK_MAX_MS;
-    const talk: OpenTalk = { id: `talk_${randomUUID()}`, session: p.session, environment, plugin: p.plugin, since, until: since + most };
+    const talk: OpenTalk = { id: `talk_${randomUUID()}`, session: p.session, environment, plugin: p.plugin, since, until: since + most, ...(p.phone ? { phone: true as const } : {}) };
     const timer = setTimeout(() => this.#over("time"), most);
     timer.unref?.();
     this.o.log?.(`talks: ${talk.id} with ${talk.session} began (${talk.plugin})`);
@@ -85,6 +85,7 @@ export class Talks {
 
   /** Whether one can be opened: the person's switch. */
   get on(): boolean { return this.o.on(); }
+  mayUse(plugin: string): boolean { return this.o.on() && this.o.mayTalk(plugin); }
 
   list(plugin?: string): OpenTalk[] {
     this.#due();

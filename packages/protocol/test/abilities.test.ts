@@ -41,6 +41,12 @@ test("phone folder search and blank library files have separate paired, user-onl
   }
 });
 
+test("phone talks use only the five paired audio calls, never the window's stream controls", () => {
+  const phone = [...MOSS_METHODS.values()].filter((m) => m.name.startsWith("talk.") && m.roles.includes("remote"));
+  expect(phone.map((m) => m.name).sort()).toEqual(["talk.phoneEnd", "talk.phoneOpen", "talk.phoneRead", "talk.phoneReady", "talk.phoneWrite"]);
+  for (const m of phone) expect([m.userOnly, LIVES.get(m.name)?.paired]).toEqual([true, "talk with a session"]);
+});
+
 test("a phone looks at a file of the library small as it opens one, and only reads", () => {
   const calls = ["library.preview", "library.read"].map((name) => MOSS_METHODS.get(name)!);
   for (const m of calls) expect([m.roles, m.userOnly, m.capability]).toEqual([["app", "remote"], true, "conversation.*"]);

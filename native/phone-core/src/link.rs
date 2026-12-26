@@ -1425,6 +1425,11 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
+        if matches!(method, "talk.phoneReady" | "talk.phoneOpen" | "talk.phoneWrite" | "talk.phoneRead" | "talk.phoneEnd") {
+            // Audio belongs to one live session. Never redial for a frame, or replay it after reconnecting.
+            let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("voice needs a live link"))?;
+            return live.request(method, params, Some(Duration::from_secs(8))).await;
+        }
         if method == "phone.push" || crate::engine::is_private(method, &params) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
