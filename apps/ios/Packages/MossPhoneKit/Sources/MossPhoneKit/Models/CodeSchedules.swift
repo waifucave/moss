@@ -23,7 +23,7 @@ public struct CodeSchedule: Identifiable, Decodable, Sendable {
     var key: String { computer + "/" + id }
 }
 public struct CodeSchedulePage: Decodable, Sendable {
-    let routine: CodeSchedule
+    var routine: CodeSchedule
     let instructions: String
     var runs: [CodeRun]
 }
