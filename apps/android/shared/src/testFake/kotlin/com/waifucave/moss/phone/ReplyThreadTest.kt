@@ -2,9 +2,11 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -74,7 +77,8 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         open()
         compose.onNodeWithText("Ember took this message back").assertExists()
         compose.onNodeWithText("Edited").assertExists()
-        compose.onAllNodesWithTag("reply-line").onLast().performClick()
+        // Just over the line, in the gap to the message above it: that is the line's too.
+        compose.onAllNodesWithTag("reply-line").onLast().performTouchInput { click(Offset(centerX, -2.dp.toPx())) }
         settle()
         compose.onNodeWithTag("reply-thread").assertIsDisplayed()
         assertEquals(listOf("ember-2", "ember-4", "ember-5", "ember-9"), model.thread.messages.map { it.id })
