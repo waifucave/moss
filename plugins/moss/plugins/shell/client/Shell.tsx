@@ -43,7 +43,7 @@ import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
 import { newRoute, placeOn, sideOf, withTab, type Sides } from "./side";
 import { S, titleOfSession } from "./strings";
-import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
+import { NARROW_WINDOW, PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
@@ -1140,13 +1140,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setTaskAsk((a) => ({ of: tabSession, id, n: (a?.n ?? 0) + 1 }));
     openPanelTab("tasks", { person: true });
   };
-  const hidePanel = () => {
+  const hidePanel = (after?: () => void) => {
     const heldTab = model.tabs.find((t) => !shared(t.kind) && guard.holds(elOfView(viewOf(t))));
-    if (heldTab === undefined) setModel((m) => T.setShown(m, false));
-    else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), () => setModel((m) => T.setShown(m, false)));
+    const done = () => { setModel((m) => T.setShown(m, false)); after?.(); };
+    if (heldTab === undefined) done();
+    else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), done);
   };
   /** Sets the session column (it is not a tab). */
   const setColumnAsking = (on: boolean) => {
+    // At the container's narrow width the panel and overview cannot stand together. Keep the tabs, but give the requested column room.
+    const width = model.shown ? document.querySelector(".cl-window__main")?.getBoundingClientRect().width : undefined;
+    if (width && width <= NARROW_WINDOW && (on || column)) return hidePanel(() => setColumn(true));
     if (!on && column && guard.holds(elOfView("session"))) guard.request(titleOfView("session"), elOfView("session"), () => setColumn(false));
     else setColumn(on);
   };
