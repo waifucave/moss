@@ -157,7 +157,8 @@ jobs:
           echo "MOSS_ACCEPTANCE_SCREEN_APP=$app" >> "$GITHUB_ENV"
       - name: The browser unit
         timeout-minutes: 25
-        run: bun scripts/ci/acceptance-unit.ts browser "$RUNNER_TEMP/acceptance-stop"
+        # A short folder: the helper's socket path has a limit.
+        run: mkdir -p /private/tmp/sc && TMPDIR=/private/tmp/sc bun scripts/ci/acceptance-unit.ts browser "$RUNNER_TEMP/acceptance-stop"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         continue-on-error: true
