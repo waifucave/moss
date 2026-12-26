@@ -269,7 +269,7 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return d.devices.filter((x) => !x.isThis && x.kind === "phone").map((x) => x.id);
     }
     case "phoneBrowser":
-      return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere);
+      return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere, ok);
     case "browserPicture": {
       const { name, png } = cmd;
       if (typeof name !== "string" || !/^iphone-browser-(dark|light)\.png$/.test(name) ||

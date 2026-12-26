@@ -365,7 +365,7 @@ Bun.serve({
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
         case "/browser": return json(await browser.run(u.searchParams.get("step")!,
-          u.searchParams.get("app") === "moss" ? (await bot()).mainSession : await coding(), broker(), answerHere));
+          u.searchParams.get("app") === "moss" ? (await bot()).mainSession : await coding(), broker(), answerHere, ok));
         case "/agentcoding": return json({ id: await agentCoding() });
         case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {

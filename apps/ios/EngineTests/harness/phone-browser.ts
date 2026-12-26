@@ -45,7 +45,8 @@ export class PhoneBrowserHarness {
 
   use(parts: Parts) { this.parts = parts; }
 
-  async run(step: string, session: string, broker: Broker, approve: (card: string, answer: "approve") => Promise<void>) {
+  async run(step: string, session: string, broker: Broker, approve: (card: string, answer: "approve") => Promise<void>,
+            request: <T>(method: string, params?: unknown) => Promise<T>) {
     const phones = () => this.parts?.phones?.() ?? [];
     const ready = () => phones().find((p) => p.online && p.browser === true);
     if (step === "background" || step === "foreground" || step === "open") {
@@ -91,6 +92,19 @@ export class PhoneBrowserHarness {
     }, 50);
     let ok = false;
     try {
+      // Touch and handback arrive over the phone link, independently of the test socket. Wait for the
+      // real tab state in the engine before making a single attempt at the next act.
+      if (step === "held" || step === "finish") {
+        const held = step === "held";
+        const phone = ready();
+        if (!phone) throw new Error("The browser left the foreground");
+        for (const end = Date.now() + 10_000; ; ) {
+          const { tabs } = await request<{ tabs: { url: string; heldByUser: boolean }[] }>("browser.tabs", {});
+          if (tabs.some((tab) => tab.url === "http://127.0.0.1:8794/next" && tab.heldByUser === held)) break;
+          if (Date.now() > end) throw new Error("The engine did not see the phone's " + (held ? "hold" : "handback"));
+          await Bun.sleep(50);
+        }
+      }
       await running.step(step);
       console.log("OpenSky js on the phone: " + step + " passed");
       ok = true;

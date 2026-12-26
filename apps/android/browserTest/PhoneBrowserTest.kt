@@ -20,6 +20,8 @@ import com.waifucave.moss.phonecore.RelayChoice
 import java.io.File
 import java.net.Socket
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
@@ -59,7 +61,9 @@ class PhoneBrowserTest {
         check(proposal.words == request("/words?pairing=" + offer.getString("pairingId")).split(" "))
         pairing.confirm()
         check(pairing.step is PairingModel.Step.Paired)
-        client.sessions()
+        withTimeout(60_000) {
+            while (client.connectionState() != com.waifucave.moss.phone.model.ConnectionState.Connected) delay(100)
+        }
         row("background")
         val intent = Intent().setClassName(context, context.packageName + ".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<Activity>(intent).use { scenario ->
@@ -71,7 +75,8 @@ class PhoneBrowserTest {
             row("held")
             if (app == PhoneApp.moss) pictures(scenario)
             compose.onNodeWithTag("phone-tab-give-back").performClick()
-            compose.waitForIdle()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("phone-tab-give-back").fetchSemanticsNodes().isEmpty() }
+            row("foreground")
             row("finish")
             page.assertDoesNotExist()
         }
