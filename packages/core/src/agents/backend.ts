@@ -120,6 +120,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   began?: (agentSession: string) => void;
   /** The conversation goes on with this saved session from now on (one begun on the local model, once its own model answers). */
   goesOnWith?: (agentSession: string) => void;
+  /** The agent session it was copied from, whose prompt cache it asks for (records.ts), for MOSS's coding agent. */
+  cacheOf?: string;
   /** The session is a chat (`agents/chat.ts`): what it may reach. */
   chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;

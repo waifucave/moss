@@ -224,6 +224,7 @@ import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
+import { DeskNotices, deskLevelFrom } from "./notify/desk-notices";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor, type PersonInstallDoor } from "./plugin-host/registry-methods";
 import { refuseWhileUpdating } from "./bots/update-gate";
@@ -4536,6 +4537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       memory: memoryEnabledHot, setMemory: async (on) => { updateSdkSettings(mossHome, (s) => ({ ...s, autoMemoryEnabled: on })); },
       transcript: () => settings?.coding?.transcript ?? "standard",
       setTranscript: async (view) => writeSettings((s) => { const { transcript: _was, ...coding } = s.coding ?? {}; return { ...s, coding: view === "standard" ? coding : { ...coding, transcript: view } }; }),
+      notices: () => deskLevelFrom(settings), setNotices: async (notices) => writeSettings((s) => ({ ...s, coding: { ...s.coding, notices } })),
       branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
@@ -4705,6 +4707,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
+  /** What this computer's desktop tells the person of coding sessions, made with them. */
+  let deskNotices: DeskNotices | undefined;
   /** `Suggest`: what an agent or a bot finds and proposes to the person (`registry/suggest.ts`), once the registry is open. */
   let suggestions: Suggestions | undefined, partConnects: PartConnects | undefined;
   // Picked files (`plugin.grant.*`, lane G's pickers): served from the start, not through the registry's late-bound
@@ -4943,14 +4947,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     ...moving,
   });
   /** The person's start, made by the engine for a session of theirs whose agent asked: on whichever environment it names, through the one door. */
-  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named">): Promise<{ session: string }> => {
+  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named" | "copyOf">): Promise<{ session: string }> => {
     const caller = { kind: "user", client: "app" } as const, name = AGENTS_METHODS.agentStart.name;
+    // (One that begins with a conversation is made where that is: here, or it is refused.)
+    if (more.copyOf !== undefined) return agentCalls[name]!(params, { caller, ...more }) as Promise<{ session: string }>;
     return oneDoor.through(name, params, caller, () => agentCalls[name]!(params, { caller, ...more }), more) as Promise<{ session: string }>;
   };
   // The sessions agents propose: started as the person's own, on the environment that keeps the session they were proposed in.
   const proposals = new SessionProposals({
     host: () => daemonParts?.bots?.host,
-    start: ({ title, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title } }),
+    start: ({ title, copyOf, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title }, ...(copyOf === undefined ? {} : { copyOf }) }),
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
@@ -5295,6 +5301,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
+    desk: async () => deskNotices?.telling(),
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -6312,8 +6319,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }, { private: true });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
-        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
-        return () => { offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
+        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { const push = () => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
+        const router = mossServer!.surfaces.router;
+        const desk = deskNotices = new DeskNotices({
+          host: side.host, clock: new SystemClock(), desktop: desktopPort, level: () => deskLevelFrom(settings), inSight: (id) => router.inSight(id), watchSight: (fn) => router.watchSight(fn), open: () => router.open("code"), elsewhere: () => phoneAlerts.deskElsewhere(),
+          // The person's "Sounds" switch, which stands with the bots' notices.
+          silent: async () => ((await mossServer!.dispatch("plugin.settings.get", { id: "moss/notifications" }, { caller: { kind: "user", client: "app" }, role: "app" })) as { settings?: { key: string; value?: unknown }[] }).settings?.find((s) => s.key === "sounds")?.value === false,
+          atDesk: async () => {
+            const at = hostSupervision?.door.hostConn() ?? mossServer!.connections().find((c) => c.role === "app" && c.surface === "code");
+            return at !== undefined && ((await mossServer!.ask(at, "app.atDesk", {}, 2_000)) as { active?: unknown }).active === true;
+          },
+        });
+        return () => { offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's
@@ -7652,7 +7669,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
             return oneDoor.through(method, params, caller, () => run(params, { caller }));
           },
-          sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
+          sessionStart: ({ title, copyOf, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title }, ...(copyOf === undefined ? {} : { copyOf }) }),
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a
           // card; the levels, the secrets and the rest of `SettingsAction` stay the person's.

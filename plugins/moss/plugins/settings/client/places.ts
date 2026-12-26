@@ -37,6 +37,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "coding.memory": code("coding", CODING),
   "coding.transcript": code("coding", CODING),
   "coding.branchPrefix": code("coding", CODING),
+  "coding.notices": code("notifications", CODING),
   "ui.appearance": both("appearance"),
   "ui.theme": code("appearance", LOOK),
   "ui.newSessionKey": code("appearance", CODING),

@@ -847,6 +847,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
+          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} /> : null}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>

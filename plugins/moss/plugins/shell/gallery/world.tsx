@@ -275,7 +275,7 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
       case "proposal":
-        push("session_proposal", it.at, { proposal: it.proposal, state: it.state, title: it.title, task: it.task, ...(it.root === undefined ? {} : { root: it.root }), ...(it.worktree ? { worktree: true } : {}), ...(it.session === undefined ? {} : { session: it.session }) });
+        push("session_proposal", it.at, { proposal: it.proposal, state: it.state, title: it.title, task: it.task, ...(it.root === undefined ? {} : { root: it.root }), ...(it.worktree ? { worktree: true } : {}), ...(it.knows ? { conversation: true } : {}), ...(it.session === undefined ? {} : { session: it.session }) });
         break;
       case "question":
         push("question_asked", it.at, { callId: it.callId, questions: it.questions });

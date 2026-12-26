@@ -13,7 +13,7 @@ export type Unit =
   | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
   /** A session of the project that was started here. */
-  | { type: "session"; key: string; title: string; session?: string }
+  | { type: "session"; key: string; title: string; session?: string; knows?: true }
   /** A terminal the agent opened beside the conversation. */
   | { type: "terminal"; key: string; title: string; tab: string }
   /** The files the steps over it changed (a coding session's). */

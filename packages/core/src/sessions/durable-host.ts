@@ -1350,6 +1350,7 @@ export class DurableSessionHost implements SessionHost {
     // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
     if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
     if (spec.chat !== undefined && spec.kind === "coding") meta.chat = { ...spec.chat };
+    if (spec.branchOf !== undefined && spec.kind === "coding") meta.branchOf = spec.branchOf;
     if (spec.transcript !== undefined && spec.kind === "coding") meta.transcript = spec.transcript;
     // What a private chat starts is as private as it is.
     const by = spec.parent ?? (spec.startedBy?.kind === "session" ? spec.startedBy.session : undefined);

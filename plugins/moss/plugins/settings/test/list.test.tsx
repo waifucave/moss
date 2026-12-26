@@ -33,6 +33,7 @@ const ENTRIES: ListedSetting[] = [
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),
   entry("coding.transcript", { title: "New sessions show", kind: "choice", choices: [{ value: "standard", title: "Standard" }, { value: "all", title: "Every step" }], value: "standard" }),
+  entry("coding.notices", { title: "Tell me about coding sessions", kind: "choice", choices: [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }], value: "all" }),
   entry("coding.branchPrefix", { title: "New branches start with", kind: "text", value: "moss/", belongs: "person" }),
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
@@ -135,6 +136,20 @@ describe("every place is a row", () => {
       });
     }
   }
+});
+
+test("what the desktop tells of coding sessions is one row of MOSS Code's Notifications page, and no row of MOSS's", async () => {
+  const { of } = mount("notifications");
+  await settle();
+  const choice = within(screen.getByRole("radiogroup", { name: "Tell me about coding sessions" }));
+  expect(choice.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Needs me and done", "true"], ["Needs me", "false"], ["None", "false"]]);
+  fireEvent.click(choice.getByRole("radio", { name: "None" }));
+  await settle();
+  expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.notices", value: "none" }]);
+  cleanup();
+  mount("notifications", { app: "moss" });
+  await settle();
+  expect(document.querySelector('[data-item="coding.notices"]')).toBeNull();
 });
 
 describe("the Coding agent page", () => {

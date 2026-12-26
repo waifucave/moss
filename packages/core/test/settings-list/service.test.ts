@@ -1,4 +1,5 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
+import { deskLevelFrom } from "../../src/notify/desk-notices";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -487,6 +488,19 @@ describe("settings.set on this environment", () => {
     await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
     expect([(await read())?.value, view]).toEqual(["all", "all"]);
     await expect(w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "none" })).rejects.toThrow();
+  });
+
+  test("Tell me about coding sessions: needs me and done until changed, one of three, on MOSS Code's Notifications page", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => deskLevelFrom(settings), setNotices: async (notices) => { settings = { ...settings, coding: { ...settings.coding, notices } }; } };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.notices");
+    expect(await read()).toMatchObject({ section: "notifications", kind: "choice", value: "all", apps: ["moss-code"], change: "yes" });
+    expect((await read())!.choices?.map((c) => c.value)).toEqual(["all", "needs", "none"]);
+    for (const value of ["needs", "none", "all"]) { await w.list.set(phone, { computer: "Studio", id: "coding.notices", value }); expect((await read())?.value).toBe(value); }
+    await expect(w.list.set(phone, { computer: "Studio", id: "coding.notices", value: "loud" })).rejects.toThrow();
+    // A word a later MOSS wrote reads as the usual.
+    expect(deskLevelFrom({ coding: { notices: "sometimes" } })).toBe("all");
   });
 
   test("Agents at once: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
