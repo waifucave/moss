@@ -455,7 +455,7 @@ public struct MossRoot: View {
                         } else { railOpen.toggle() }
                     }
                 }
-                .sheet(item: $settingsBot) { bot in
+                .fullScreenCover(item: $settingsBot) { bot in
                     BotPreferences(bot: bot, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
                 .sheet(item: $lookBot) { bot in
@@ -479,7 +479,7 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
-                .sheet(isPresented: $showSettings) {
+                .fullScreenCover(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
                         appName: "MOSS",

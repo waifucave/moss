@@ -113,7 +113,9 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       root={{ "data-bot-panel": id, tabIndex: -1 }}
       rootRef={box}
       title={`${props.bot.name}'s settings`}
-      closeLabel="Close"
+      closeLabel="Back to app"
+      backLabel="Back to app"
+      navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel="Sections"

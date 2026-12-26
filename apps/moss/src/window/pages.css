@@ -217,6 +217,8 @@
    lies on the sidebar's grey as a conversation does. */
 .settings-layer:has(> [data-app-settings]), [data-app-settings].cl-settings, [data-app-settings] .cl-settings__nav { background: var(--list-bg); }
 [data-app-settings] .cl-settings__nav { border: 0; }
+/* A bot's own settings fill the window too: whose they are stands over the list. */
+.ma2-bot-panel__who { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; padding: 0 10px; font-size: 15px; font-weight: 600; } .ma2-bot-panel__who > :first-child { flex: none; } .ma2-bot-panel__who > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-app-settings] .cl-settings__page { background: var(--bg); border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
 [data-app-settings] {
   --set-corner: 25px;
