@@ -9,8 +9,9 @@ export interface ActGate { mayAct(): boolean; watch(fn: () => void): () => void 
 /** The two plugins that work the person's screen (OpenSky, on a Mac and on Linux and Windows). */
 export const actsOnScreen = (server: { plugin: string }): boolean => server.plugin === "moss/opensky" || server.plugin === "moss/opensky-browser";
 
-/** What holds whatever the pause's length: the call was under way, so its first steps may have landed. Whether its code had started isn't known here. */
-const ENDED = "The user paused the bots while this call was under way, so it was ended where it stood. Part of it may be done, such as its first clicks. If its code had started, the names it kept are gone.";
+/** What holds whatever the pause's length: the call was under way, so its first steps may have landed. Whether its code had started, and so whether its runtime
+ *  started over, isn't known here. */
+const ENDED = "The user paused the bots while this call was under way, so it was ended where it stood. Part of it may be done, such as its first clicks. Names kept from earlier calls may be gone; if so, attach again.";
 /** What the bot reads in place of the call's result, once the bots are let go again. */
 export const PAUSED_MID_ACT = `${ENDED} The bots are let go again now. Look first at what is done, then go on from there; don't just run the call again.`;
 /** The same where the bot may not act yet: the pause outlasted how long a call can wait, or this environment no longer runs the bot. */
