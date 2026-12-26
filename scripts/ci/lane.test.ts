@@ -234,6 +234,19 @@ describe("lane start", () => {
     expect(log).not.toContain("base=");
   });
 
+  test("--at-once starts one own run and cannot be mixed with a different scope", () => {
+    fixtures({});
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--at-once", "--keep"]).code).toBe(0);
+    for (const extra of [["--all"], ["--scoped"], ["--only", "acceptance"]]) expect(lane(["start", "--at-once", ...extra]).code).toBe(2);
+    const calls = readFileSync(join(dir, "gh.log"), "utf8").split("\n").filter((l) => l.startsWith("workflow run "));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("-f scope=own");
+    expect(calls[0]).toContain("-f at_once=true");
+    expect(calls[0]).toContain("-f keep=true");
+  });
+
   test("an unknown option is refused", () => {
     expect(lane(["start", "--wide"]).code).toBe(2);
   });
@@ -308,6 +321,40 @@ describe("lane start", () => {
 });
 
 describe("lane wait and result", () => {
+  test("short reports progress without a green exit, including a failure before other jobs finish", () => {
+    fixtures({ conclusion: "success" });
+    const running = (short: string | null, unit: string | null) => {
+      writeFileSync(join(fixDir, "runview.json"), JSON.stringify({ status: "in_progress", conclusion: null }));
+      writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs: [
+        check("100", 1, "short tests", short, short ? "completed" : "in_progress"), check("100", 2, "unit", unit, unit ? "completed" : "queued"),
+        check("100", 3, "long build", null, "in_progress"), check("100", 4, "lane gate", "success"),
+      ] }));
+      return lane(["short", "100"]);
+    };
+    const early = running("success", "success");
+    expect(early.out).toContain("short part green, long part still running: long build");
+    expect(early.code).toBe(3);
+    const red = running(null, "failure");
+    expect(red.out).toContain("red: unit (failure)");
+    expect(red.code).toBe(1);
+    expect(running(null, null).code).toBe(3);
+    expect(running("skipped", "success").code).toBe(3);
+  });
+
+  test("a green lane gate cannot stand for a green run. The skipped typecheck alternative is not the selected one", () => {
+    for (const state of ["success", "failure", "in_progress", "cancelled"]) {
+      fixtures({ conclusion: "success" });
+      writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs: [
+        check("100", 1, "typecheck", "skipped"), check("100", 2, "typecheck", "success"), check("100", 3, "short tests", "success"),
+        check("100", 4, "lane gate", "success"), check("100", 5, "gate", "success"), check("100", 6, "windows", state === "in_progress" ? null : state, state),
+      ] }));
+      const wait = lane(["wait", "100"]);
+      expect(wait.out).not.toContain("suites did not run");
+      expect(wait.code).toBe(state === "success" ? 0 : 1);
+      expect(lane(["short", "100"]).code).toBe(state === "success" ? 0 : 1);
+    }
+  });
+
   test("wait prints the jobs, the gate and the scope; a scoped red is still red", () => {
     fixtures({ scope: SCOPE });
     const r = lane(["wait"]);

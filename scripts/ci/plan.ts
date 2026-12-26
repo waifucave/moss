@@ -4,7 +4,7 @@
 // areas to the jobs behind them.
 //
 //   bun scripts/ci/plan.ts [--base <rev> | --all | --files a,b] [--event workflow_dispatch|push|pull_request|merge_group] [--only all|acceptance|acceptance-linux] [--list]
-//                          [--own [--areas a,b] [--units u,v]]
+//                          [--own [--areas a,b] [--units u,v] [--at-once]]
 //   bun scripts/ci/plan.ts --core-reads (--base <rev> | --files a,b)
 //                                   the core test files an own run's one `core · linux` job runs (corelinux_reads): ownTests' core files that Linux runs,
 //                                   one repo path per line
@@ -22,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import type { Texts } from "./mac-jobs";
+import { partsOf, sensitiveParts } from "./short-first";
 
 export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
 
@@ -43,6 +44,8 @@ export interface PlannedJob {
 
 export interface Plan {
   jobs: PlannedJob[];
+  /** Display names, one per selected matrix leg (including calls to other workflows). */
+  names: string[];
   /** Jobs the run leaves out (skipped: they start no runner). */
   skipped: string[];
   checks: number;
@@ -117,20 +120,30 @@ function fromJson(text: string, areas: Record<string, boolean | string>): unknow
   return JSON.parse(String(areas[m[1]!] ?? "") === "true" ? m[2]! : m[3]!) as unknown[];
 }
 
-/** The legs of a job's matrix, each as its runner (the leg's `runner`, or the job's own `runs-on`). */
-function legs(job: Job, units: readonly string[], areas: Record<string, boolean | string> = {}, mac?: MacPart): string[] {
+/** GitHub's display name for a leg, including the two computed labels in ci.yml and GitHub's cut for long names. */
+function legName(template: string, row: Record<string, unknown>, areas: Record<string, boolean | string>): string {
+  const name = template.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key: string) => String(row[key]))
+    .replace("${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}",
+      String(areas.corelinux_reads) === "true" ? "the tests that read the change" : `${row.shard}/3`)
+    .replace("${{ matrix.unit == 'computers' && ' (engines from source, the launcher installed as the deb installs it)' || '' }}",
+      row.unit === "computers" ? " (engines from source, the launcher installed as the deb installs it)" : "");
+  return name.length > 99 ? name.slice(0, 96) + "..." : name;
+}
+
+/** Expand each matrix once for both the runner counts and the list of expected checks. */
+function legs(job: Job, units: readonly string[], areas: Record<string, boolean | string> = {}, mac?: MacPart, prefix = "") {
   const runsOn = typeof job["runs-on"] === "string" && !job["runs-on"].includes("${{") ? job["runs-on"] : "";
   const matrix = job.strategy?.matrix;
-  if (matrix === undefined) return [runsOn];
-  const include = includeOf(matrix.include, mac);
-  const axes = Object.entries(matrix).filter(([k]) => k !== "include" && k !== "exclude");
-  const values = axes.map(([k, v]) => (typeof v === "string" ? (k === "unit" ? [...(v.includes("mac_units") ? mac?.units ?? units : units)] : fromJson(v, areas)) : (v as unknown[])));
-  if (axes.length === 0) return include.map((l) => String(l.runner ?? runsOn));
-  const runnerAxis = axes.findIndex(([k]) => k === "runner");
-  const count = values.reduce((n, v) => n * v.length, 1);
-  if (runnerAxis < 0) return Array<string>(count).fill(runsOn);
-  // The other axes multiply each runner of the runner axis.
-  return values[runnerAxis]!.flatMap((r) => Array<string>(count / values[runnerAxis]!.length).fill(String(r)));
+  let rows: Record<string, unknown>[] = [{}];
+  if (matrix !== undefined) {
+    const axes = Object.entries(matrix).filter(([k]) => k !== "include" && k !== "exclude");
+    if (axes.length === 0) rows = includeOf(matrix.include, mac);
+    for (const [k, v] of axes) {
+      const values = typeof v === "string" ? (k === "unit" ? (v.includes("mac_units") ? mac?.units ?? units : units) : fromJson(v, areas)) : v as unknown[];
+      rows = rows.flatMap((row) => values.map((value) => ({ ...row, [k]: value })));
+    }
+  }
+  return rows.map((row) => ({ runner: String(row.runner ?? runsOn), name: legName(prefix + job.name, row, areas) }));
 }
 
 /** Whether a job of windows-fence.yml runs with these inputs: its condition is a row of `inputs.… != …`, all of them asked. */
@@ -147,9 +160,11 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
   const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units, ...(mac !== undefined ? { mac } : {}) };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
   const jobs: PlannedJob[] = [];
+  const names: string[] = [];
   const skipped: string[] = [];
   for (const [id, job] of Object.entries(wf.jobs)) {
     if (!evaluate(job.if, ctx)) { skipped.push(id); continue; }
+    let checks: ReturnType<typeof legs>;
     if (job.uses !== undefined) {
       // A workflow this one calls: its jobs are this job's checks. An own run calls parity twice, its macOS leg by itself (`legs`).
       const legsIn = id === "parity-mac" ? "mac" : id === "parity" && String(ctx.areas.own) === "true" ? "no-mac" : "";
@@ -161,26 +176,23 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
       const rows = Object.values(called.jobs).filter((j) => legsIn === "" || !(j.if ?? "").includes(`inputs.legs != '${legsIn}'`)).filter((j) => fence === undefined || fenceJobRuns(j.if ?? "", fence))
         // (parity's rows on Windows' fence start on a push to a rows branch alone, never when ci.yml calls it)
         .filter((j) => !(j.if ?? "").includes("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/"));
-      const n = rows.reduce((sum, j) => sum + legs(j, units).length, 0);
-      const win = rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
-      jobs.push({ id, checks: n, macos: rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("macos")).length, windows: win || legsIn === "mac" ? win : Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
-      continue;
-    }
-    const runners = legs(job, units, ctx.areas, mac);
-    jobs.push({ id, checks: runners.length, macos: runners.filter((r) => r.startsWith("macos")).length, windows: runners.filter((r) => r.startsWith("windows")).length });
+      checks = rows.flatMap((j) => legs(j, units, ctx.areas, mac, `${job.name} / `));
+    } else checks = legs(job, units, ctx.areas, mac);
+    names.push(...checks.map((c) => c.name));
+    jobs.push({ id, checks: checks.length, macos: checks.filter((c) => c.runner.startsWith("macos")).length, windows: checks.filter((c) => c.runner.startsWith("windows")).length });
   }
   const sum = (f: (j: PlannedJob) => number) => jobs.reduce((n, j) => n + f(j), 0);
-  return { jobs, skipped, checks: sum((j) => j.checks), macos: sum((j) => j.macos), windows: sum((j) => j.windows) };
+  return { jobs, names, skipped, checks: sum((j) => j.checks), macos: sum((j) => j.macos), windows: sum((j) => j.windows) };
 }
 
 /** The plan of a lane's OWN run for the files changed (ci-changes.ts ownAreasFor; `read` gives a changed file's text, by default the
  *  working tree's), with the areas and units the lane names. */
-export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string; texts?: Texts } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
+export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string; texts?: Texts; atOnce?: boolean } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
   const root = opts.root ?? ROOT;
   const read: ReadFile = opts.read ?? ((p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return undefined; } });
   const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}), ...(opts.texts !== undefined ? { texts: opts.texts } : {}) });
   const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, own.outputs[o]]));
-  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root, own.mac), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
+  return { ...planFor({ ...own.areas, ...outputs, at_once: opts.atOnce === true }, own.units, "workflow_dispatch", "all", root, own.mac), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
 }
 
 /** A test file a change reaches, why, the job that runs it and that job's systems. */
@@ -305,10 +317,16 @@ if (import.meta.main) {
     let own: ReturnType<typeof planForOwn>;
     try {
       const show = (rev: string, p: string) => { try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return undefined; } };
-      own = planForOwn(changed, { ...(base !== undefined ? { texts: { base: (p: string) => show(base, p), head: (p: string) => show("HEAD", p) } } : {}), force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
+      own = planForOwn(changed, { atOnce: argv.includes("--at-once"), ...(base !== undefined ? { texts: { base: (p: string) => show(base, p), head: (p: string) => show("HEAD", p) } } : {}), force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
     } catch (e) { console.error((e as Error).message); process.exit(2); }
     p = own;
     console.log(ownScopeOf({ changed, own: own.own, why: "plan.ts", ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}) }).scope);
+    if (argv.includes("--at-once")) {
+      const parts = partsOf(own.names);
+      console.log(`${parts.short.length} short checks, ${parts.long.length} long checks. One extra Linux runner reports progress. Both parts count.`);
+      const longToo = sensitiveParts(changed);
+      if (longToo.length) console.log(`Wait for the long checks before joining changes to ${longToo.join(", ")}.`);
+    }
   } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked);
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
   const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
