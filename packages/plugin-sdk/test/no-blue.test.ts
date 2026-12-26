@@ -89,9 +89,17 @@ function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: n
 
 const isBlue = ({ h, s, l }: { h: number; s: number; l: number }): boolean => s >= MIN_SATURATION && l > 0.02 && l < 0.98 && h >= BLUE.from && h <= BLUE.to;
 
+const UNIT = "(0(?:\\.\\d+)?|1(?:\\.0+)?|\\.\\d+)";
+const THREE = `${UNIT}\\s*,\\s*${UNIT}\\s*,\\s*${UNIT}`;
+const FLOAT_CALL = new RegExp(`rgba?\\(\\s*${THREE}\\s*(?:,\\s*[\\d.]+\\s*)?\\)`, "g");
+const FLOAT_ARRAY = new RegExp(`\\[\\s*${THREE}\\s*(?:,\\s*[\\d.]+\\s*)?\\]`, "g");
+/** Every spelling below has one of these in it; most lines have none, and there are some hundred thousand. */
+const MAY_HOLD = /[#[]|rgb|hsl/;
+
 /** The blue colour literals on one line: hex (3, 4, 6, 8 digits), rgb()/rgba() and hsl()/hsla() with plain numbers. */
 export function blues(line: string): string[] {
   const out: string[] = [];
+  if (!MAY_HOLD.test(line)) return out;
   for (const m of line.matchAll(/#([0-9a-fA-F]{3,8})\b/g)) {
     let hex = m[1]!;
     if (![3, 4, 6, 8].includes(hex.length)) continue;
@@ -106,12 +114,10 @@ export function blues(line: string): string[] {
   }
   // 0-1 floats, as a canvas or a GPU call takes them: `rgb(0.05, 0.33, 1.0)` (three numbers, each 0 to 1, with a decimal point somewhere:
   // `rgb(0, 0, 1)` is a near-black in CSS and stays one) and `[0.05, 0.33, 1.0]` on a line that names a colour.
-  const unit = "(0(?:\\.\\d+)?|1(?:\\.0+)?|\\.\\d+)";
-  const three = `${unit}\\s*,\\s*${unit}\\s*,\\s*${unit}`;
   const floatBlue = (m: RegExpMatchArray) => /\./.test(`${m[1]}${m[2]}${m[3]}`) && isBlue(rgbToHsl(Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255));
-  for (const m of line.matchAll(new RegExp(`rgba?\\(\\s*${three}\\s*(?:,\\s*[\\d.]+\\s*)?\\)`, "g"))) if (floatBlue(m)) out.push(m[0]);
+  for (const m of line.matchAll(FLOAT_CALL)) if (floatBlue(m)) out.push(m[0]);
   if (/colou?r|tint|fill|stroke|palette|tail|body|hot\b|ink|glow|rgb|background/i.test(line)) {
-    for (const m of line.matchAll(new RegExp(`\\[\\s*${three}\\s*(?:,\\s*[\\d.]+\\s*)?\\]`, "g"))) if (floatBlue(m)) out.push(m[0]);
+    for (const m of line.matchAll(FLOAT_ARRAY)) if (floatBlue(m)) out.push(m[0]);
   }
   for (const m of line.matchAll(/hsla?\(\s*(\d+(?:\.\d+)?)(?:deg)?[\s,]+(\d+(?:\.\d+)?)%[\s,]+(\d+(?:\.\d+)?)%/g)) {
     if (isBlue({ h: Number(m[1]) % 360, s: Number(m[2]) / 100, l: Number(m[3]) / 100 })) out.push(m[0] + ")");
@@ -152,5 +158,6 @@ describe("no blue anywhere a person can see", () => {
       }
     }
     expect(found).toEqual([]);
-  });
+    // It judges colours, not the disk: reading the sources takes about a second on a hosted Mac, and took 5.3 once (2026-12-26).
+  }, 30_000);
 });
