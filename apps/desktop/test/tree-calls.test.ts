@@ -1152,7 +1152,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       let client: string[] = [];
       try { client = files(join(BUNDLED, name, "client")); } catch { continue; }
       // (Settings' `places.ts` names calls to say where each one's setting stands; `bot.edit` in its types is a button's own name.)
-      for (const f of client.filter((x) => !/settings\/client\/(places|types)\.ts$/.test(x))) for (const [, m] of readFileSync(f, "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/["'`]([a-z]+(?:\.[a-zA-Z]+)+)["'`]/g)) {
+      for (const f of client.filter((x) => !/settings\/client\/(places|types)\.ts$/.test(x.replaceAll("\\", "/")))) for (const [, m] of readFileSync(f, "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/["'`]([a-z]+(?:\.[a-zA-Z]+)+)["'`]/g)) {
         if (!MOSS_METHODS.has(m!) && !Object.hasOwn(TREE_CALLS, m!)) continue;
         seen++;
         if (otherwise.has(m!) || otherwise.has(`${name} ${m}`) || LAYER_METHODS.has(m!) || (`moss/${name}` === SETTINGS_PART && SETTINGS_LIST_CALLS.has(m!))) continue;
