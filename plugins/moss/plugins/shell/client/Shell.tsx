@@ -1212,7 +1212,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const toggles = small ? (
     <>
-      {shownId !== undefined && session?.status === "prompting" && (
+      {/* As long as the message box would show its own, which isn't drawn here. */}
+      {shownId !== undefined && (session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling") && (
         <button type="button" className="cl-small__stop" onClick={() => void core?.call("session.interrupt", { id: shownId }).catch(() => undefined)}><span className="cl-small__square" aria-hidden="true" /><span className="cl-small__word">{S.stopNow}</span></button>
       )}
       <button type="button" className="cl-small__large" aria-label={S.makeLarge} title={S.makeLarge} onClick={() => props.onWindow?.({ op: "enlarge" })}><IconExpand /></button>

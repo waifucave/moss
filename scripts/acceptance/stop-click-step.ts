@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/held-acts";
-import { callTurn, clickTree, fail, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
 export const STOP_CLICK_STEP = "Stop pressed in the conversation while a script clicks in a loop: the window's count of its clicks stands still from then on, and the next call works; pausing the bots ends a bot's clicking the same way, and it reads that it was paused once they are let go again; an area of the screen a session keeps is let go with its turn (Linux; a Mac with MOSS Screen, there also a held key)";
@@ -61,8 +61,15 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     const opened = await callTurn(ctx, session, "js", { code: `await cua.getApp(${JSON.stringify(program)}); nodeRepl.write("OPENED");` }, { answer: (card) => { row = (card as unknown as { accessRow?: string }).accessRow ?? ""; return "always"; } });
     if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
 
+    /** The Stop the window shows: the message box's, or the small window's own while the call uses the whole screen. */
+    const pressStop = async (): Promise<void> => {
+      const small = async () => { for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, "document.querySelector('.cl-window')?.hasAttribute('data-small') === true").catch(() => false)) === true) return true; return false; };
+      const own = await small();
+      await clickTree(ctx.cdp, "Stop", own ? ".cl-small__stop" : ".cl-composer__stop");
+      if (own) lines.push("pressed in the small window");
+    };
     /** A call that runs in the coding session until Stop is pressed in its window; then what the model reads of it, and the next call. */
-    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number, press: () => Promise<void> = () => clickTree(ctx.cdp, "Stop", ".cl-composer__stop")): Promise<string> => {
+    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number, press: () => Promise<void> = pressStop): Promise<string> => {
       await toSessionTab(ctx, session);
       const before = count();
       const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, forSession).then(() => undefined, (e: unknown) => e as Error);
