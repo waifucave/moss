@@ -24,7 +24,7 @@
     "moss.settings.section.devices": "デバイス",
     "moss.settings.section.appearance": "外観",
     "moss.settings.section.notifications": "通知",
-    "moss.settings.section.coding": "コーディングエージェント",
+    "moss.settings.section.coding": "開発エージェント",
     "moss.settings.section.plugins": "プラグイン",
     "moss.settings.section.tools": "ツール",
     "moss.settings.section.opensky": "OpenSky",
@@ -459,6 +459,22 @@
     "moss.settings.list.alwaysAllow": "常に許可",
     "moss.settings.list.refuse": "拒否",
     "moss.settings.list.holdCommandOptionAndShiftAnd": "どこからでもCommand、Option、Shiftを押しながら文字キーを押すと、MOSS Codeで新しいセッションが開きます。Macでは他のプログラムとの重複を検出できず、両方が反応する場合があります。",
-    "moss.settings.list.holdCtrlAltAndShiftAnd": "どこからでもCtrl、Alt、Shiftを押しながら文字キーを押すと、MOSS Codeで新しいセッションが開きます。"
+    "moss.settings.list.holdCtrlAltAndShiftAnd": "どこからでもCtrl、Alt、Shiftを押しながら文字キーを押すと、MOSS Codeで新しいセッションが開きます。",
+    "moss.settings.plainTheme": "シンプル",
+    "moss.settings.list.statusLabels": "セッションの状態ラベル",
+    "moss.settings.list.statusHelp": "MOSSの開発エージェントが返信すると、同じプロバイダーの軽量モデルが分類用のラベルを選びます。1時間に最大60回です。自分で付けたラベルが優先されます。",
+    "moss.settings.list.helperLimit": "ボット全体のヘルパー上限",
+    "moss.settings.list.helperLimitHelp": "この環境のボットが開始した全コーディングセッションで、同時に使えるヘルパーの合計です。1セッションにつき最大20件です。",
+    "moss.settings.list.notices": "コーディングセッションの通知",
+    "moss.settings.list.noticesHelp": "セッションが手前にないときにシステム通知を表示します。セッション名だけを表示し、会話の内容は表示しません。この環境でMOSS Codeを開いて作業中は、スマートフォンに通知しません。",
+    "moss.settings.list.noticesAll": "確認待ちと完了",
+    "moss.settings.list.noticesNeeds": "確認待ちのみ",
+    "moss.settings.list.noticesNone": "なし",
+    "moss.settings.list.codeTheme": "テーマに合わせる",
+    "moss.settings.list.codeWarm": "暖色",
+    "moss.settings.list.codeCool": "寒色",
+    "moss.settings.list.codeStrong": "鮮やか",
+    "moss.settings.list.codePlain": "色なし",
+    "moss.settings.list.toolType": "ツールの種類"
   }
 }

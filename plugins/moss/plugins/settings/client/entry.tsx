@@ -487,7 +487,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     notifications: own.notifications ?? DEFAULT_NOTIFICATIONS,
     phoneAlerts: phoneAlerts?.rows,
     plugins: (loaded?.plugins ?? []).map(pluginRow),
-    themes: loaded?.themes ?? [],
+    themes: loaded?.themes.map(t => t.id.startsWith("moss/base-theme#") && t.name === "Plain" ? { ...t, name: windowText("moss.settings.plainTheme") } : t) ?? [],
     theme: loaded?.globalTheme ?? loaded?.themes[0]?.id ?? "",
     // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
     levels: computers.map((c) => {

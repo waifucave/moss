@@ -21,11 +21,15 @@ function label(text: string): string {
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
   if (!/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock") return entry;
-  const fixedChoices = !["ui.language", "ui.theme", "model.default", "ui.codeTheme"].includes(id);
+  const fixedChoices = !["ui.language", "ui.theme", "model.default"].includes(id);
   const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer) : label(entry.title);
+  // The list also goes to non-window readers. Keep their wording intact.
+  const help = entry.help;
+  const notices = id === "coding.notices" && help?.replace("this computer,", "this environment,") === en.strings["moss.settings.list.noticesHelp"];
+  const noticeWords = notices ? windowText("moss.settings.list.noticesHelp") : undefined;
   return {
     ...entry, title,
-    ...(entry.help ? { help: label(entry.help) } : {}),
+    ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : label(help) } : {}),
     ...(fixedChoices && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: label(c.title) })) } : {}),
   };
 }

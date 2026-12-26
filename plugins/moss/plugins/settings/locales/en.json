@@ -467,6 +467,22 @@
     "moss.settings.list.alwaysAllow": "Always allow",
     "moss.settings.list.refuse": "Refuse",
     "moss.settings.list.holdCommandOptionAndShiftAnd": "Hold Command, Option and Shift and press the letter, wherever you are. MOSS Code opens on a new session. A Mac doesn't say when another program has the same key; then both hear it.",
-    "moss.settings.list.holdCtrlAltAndShiftAnd": "Hold Ctrl, Alt and Shift and press the letter, wherever you are. MOSS Code opens on a new session."
+    "moss.settings.list.holdCtrlAltAndShiftAnd": "Hold Ctrl, Alt and Shift and press the letter, wherever you are. MOSS Code opens on a new session.",
+    "moss.settings.plainTheme": "Plain",
+    "moss.settings.list.statusLabels": "Session status labels",
+    "moss.settings.list.statusHelp": "After a reply from MOSS’s coding agent, a light model on the same provider picks a label for grouping. Up to 60 requests an hour. Your own label comes first.",
+    "moss.settings.list.helperLimit": "Helpers across bot sessions",
+    "moss.settings.list.helperLimitHelp": "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.",
+    "moss.settings.list.notices": "Tell me about coding sessions",
+    "moss.settings.list.noticesHelp": "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.",
+    "moss.settings.list.noticesAll": "Needs me and done",
+    "moss.settings.list.noticesNeeds": "Needs me",
+    "moss.settings.list.noticesNone": "None",
+    "moss.settings.list.codeTheme": "The theme's",
+    "moss.settings.list.codeWarm": "Warm",
+    "moss.settings.list.codeCool": "Cool",
+    "moss.settings.list.codeStrong": "Strong",
+    "moss.settings.list.codePlain": "No colours",
+    "moss.settings.list.toolType": "Tool type"
   }
 }
