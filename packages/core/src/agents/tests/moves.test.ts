@@ -93,6 +93,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
   const box: { broken?: Break | undefined; lost?: ((call: string) => boolean) | undefined; /** The other one's MOSS doesn't start by the one door yet, only step by step (`OTHER_WAYS.start`). */ stepByStep?: boolean; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; /** Sessions of an agent that keeps its conversations itself, as Codex does. */ others?: Set<string>; /** That agent, by the environment it isn't on, or isn't signed in on. */ noAgent?: string[]; signedOut?: string[]; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
+  const commandSessions = new Map<string, SavedSessions>();
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -185,7 +186,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over, saved: (agent) => {
       if (agent !== "fake" || box.others === undefined) return undefined;
-      const saved = codexIn(w);
+      const saved = commandSessions.get(w.computer) ?? codexIn(w);
       saved.signedIn = async () => box.signedOut?.includes(w.computer) !== true;
       return { saved, installed: async () => box.noAgent?.includes(w.computer) !== true };
     } });
@@ -245,7 +246,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, call: a.call, starts: a.starts, methods: a.methods, press: a.press, get moves() { return a.moves; }, forget: a.forget, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
+  return { p, host: a.host, call: a.call, starts: a.starts, methods: a.methods, press: a.press, get moves() { return a.moves; }, forget: a.forget, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box, commandSessions };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -1801,6 +1802,40 @@ describe("a session of an agent that keeps its conversations itself", () => {
     return { id, sid };
   }
   const go = async (w: W, id: string, moves = w.moves) => { moves.go(id, []); return settled(w, id, moves, "done", "failed", "waiting"); };
+
+  for (const fails of [false, true]) test(fails ? "a failed OpenCode import leaves the conversation here" : "OpenCode exports just this session and resumes it in its new folder", async () => {
+    const w = world();
+    const { id, sid } = await begun(w);
+    const decl = readQuirksFile(join(import.meta.dir, "../../../../../plugins/moss/plugins/agent-opencode"), "quirks.json").savedSessions!;
+    const data = JSON.stringify({ info: { id: sid }, messages: [{ info: { id: "msg_1" }, parts: [] }] });
+    const calls: string[][] = [];
+    let imported: string | undefined;
+    for (const name of ["Studio", "Laptop"]) w.commandSessions.set(name, new SavedSessions({
+      name: "OpenCode", decl, env: () => ({}), command: async (args) => {
+        calls.push([name, ...args]);
+        if (args[1] === "export") return name === "Studio" ? data : imported;
+        if (fails) return undefined;
+        imported = readFileSync(args[2]!, "utf8");
+        return "";
+      },
+    }));
+    w.moves.start(id, "Laptop", false);
+    expect((await settled(w, id, "ready", "failed")).state).toBe("ready");
+    const result = await go(w, id);
+    expect(calls[0]).toEqual(["Studio", "session", "export", sid, "--standalone"]);
+    expect(calls.find((a) => a[2] === "import")).toEqual(["Laptop", "session", "import", expect.any(String), "--directory", join(w.p.b.userHome, "MOSS", "project1"), "--standalone"]);
+    if (fails) {
+      expect(result).toMatchObject({ state: "failed", why: expect.stringContaining("couldn't import") });
+      expect(everything(join(w.p.b.userHome, "MOSS"))).toEqual([]);
+      oneKeeper(w, id, "Studio");
+    } else {
+      expect(result.state).toBe("done");
+      expect(imported).toBe(data);
+      await idle(w, id, 2, w.there.host);
+      expect(w.p.b.report("session")[0]).toMatchObject({ sessionId: sid });
+      oneKeeper(w, id, "Laptop");
+    }
+  });
 
   test("its agent is asked, its conversation goes where that agent keeps them there, and it goes on on it; here it stays too", async () => {
     const w = world({ a: [[{ say: "Done." }], [{ say: ANSWER }]] });

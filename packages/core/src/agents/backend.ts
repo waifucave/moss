@@ -39,7 +39,7 @@ import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import { levelStartKey, type LevelModes } from "./level-modes";
-import type { ModelListDecl } from "./model-list";
+import { runBounded, type ModelListDecl } from "./model-list";
 import { SavedSessions, type SavedSessionsDecl } from "./saved-sessions";
 import { adapterPin, type AdapterStore } from "./adapter/store";
 import { adapterDeclinedLine, adapterFailedLine, type AdapterBackend, type AdapterDecl, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts, type AdapterUse } from "./adapter/types";
@@ -223,7 +223,14 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   /** Its conversations as they lie on this computer, where its plugin says how it keeps them. */
   get saved(): SavedSessions | undefined {
     const decl = this.#opts.savedSessions;
-    return decl === undefined ? undefined : new SavedSessions({ decl, name: this.name ?? this.id, env: () => this.#env() });
+    return decl === undefined ? undefined : new SavedSessions({
+      decl, name: this.name ?? this.id, env: () => this.#env(),
+      command: async (args, max) => {
+        const found = await this.detect();
+        if (!found.identityOk || !found.versionOk || !found.path) return undefined;
+        return runBounded(found.path, [...(this.command()?.prefixArgs ?? []), ...args], this.#env(), 30_000, max);
+      },
+    });
   }
 
   /** The agent's read-only mode (the approval level's option), which MOSS owns. */
