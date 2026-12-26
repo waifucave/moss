@@ -597,7 +597,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [archived, code, core, loadedFor, seen, came, onSeen, props.session],
   );
   // The steps whose commands still run lead to what they print.
-  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]));
+  const remote = kindOf?.session === props.session && kindOf.computer !== undefined && here !== undefined && kindOf.computer !== here.name;
+  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]), remote);
   // A step whose agent gave it no words gets a few of a light model's, while its row is in sight.
   const stepLabels = useStepLabels(archived ? undefined : core, props.session);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
@@ -705,7 +706,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
         agentStatus={shownStatus}
-        background={live === undefined ? background : { ...background, live }}
+        background={live === undefined ? background : { ...background, commands: Math.max(live.size, background.commands), live }}
         {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         {...(props.onOpenTask !== undefined ? { onOpenTask: props.onOpenTask } : {})}
         {...(props.tasksShown === true ? { tasksShown: true } : {})}

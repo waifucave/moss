@@ -826,7 +826,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
       ? { app: id, session: agentSession.id, sessionKind: agentSession.kind }
-      : { app: id, session: tabSession, sessionKind: kind };
+      : { app: id, session: tabSession, sessionKind: kind, ...(id === "tasks" && session && offlineComputers.has(session.computer) ? { away: session.computer } : {}) };
   // Which panels anything fills (the `panel` spot by key): a toggle is offered only for one that does, and an open panel
   // whose filler goes away closes. A constant list of hooks, whatever the tab.
   const answers: boolean[] = [];

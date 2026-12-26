@@ -97,6 +97,8 @@ export const S = {
   unpin: (text: string) => `Unpin: ${text}`,
   unpinShort: "Unpin",
   tasks: "Background tasks",
+  tasksAway: (environment: string) => `${environment} is off. Task status and output may be out of date.`,
+  lastRunning: "Last seen running",
   noTasks: "Nothing runs in the background. Commands and agents that go on while you talk show here.",
   running: (count: number) => `Running ${count}`,
   finished: (count: number) => `Finished ${count}`,
