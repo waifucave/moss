@@ -62,6 +62,7 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
+  reviewFolder?: true;
   /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
   /** How many more of the same kind from the same computer were folded into this one. */
@@ -220,8 +221,6 @@ export interface ProviderRow {
   auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string }[];
 }
 
-export type BotHomeView = { entries: { name: string; folder: boolean }[] } | { text: string } | { why: string };
-
 export interface Attachment {
   /** The file's name as shown (its last path segment), never its contents. */
   name: string;
@@ -241,19 +240,6 @@ export interface Attachment {
   width?: number;
   height?: number;
 }
-
-/** One file of the library's list (`library.list`): what bots and sessions sent, and the person. */
-export interface LibraryRow {
-  id: string; name: string; kind: string; at: number; size?: number;
-  /** The bot's name or the session's title. */
-  of?: string; attached?: true; own?: true;
-  /** It lies only on this environment, which is off. */
-  away?: string;
-  /** The library keeps it, on that environment, under these ids: it can be deleted (`library.remove`). */
-  kept?: { on: string; files: string[] };
-}
-/** A page of it, newest first. `asking`: it is still being brought up to date, so asked again in a moment it may have more. */
-export type LibraryPage = { items: LibraryRow[]; next?: string; asking: boolean } | { why: string };
 
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
@@ -384,6 +370,16 @@ export interface RoutineRow {
   nextRunAt?: number;
   /** The environment it runs on, when that is another one. */
   on?: string;
+}
+
+/** A routine the person makes themselves (`routine.create`): what it is called, when it runs and what it does; the rest as in an edit. */
+export interface RoutineNew {
+  name: string;
+  schedule: string;
+  instructions: string;
+  model?: string;
+  effort?: string;
+  offline?: "wait" | "local" | "skip";
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
@@ -563,6 +559,8 @@ export interface CodingSessionNow {
   state?: string;
   /** The bot that started it. */
   bot?: string;
+  /** No coding agent's: a task its bot gave to a copy of itself. There is nothing to open. */
+  task?: true;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
@@ -619,8 +617,7 @@ export interface MossBridge {
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
   /** What a file's own page shows of it: a text as it is, a document's first page or a picture (a data URL). Neither: its sign. */
   fileLook?(file: ShownFile): Promise<{ picture?: string; text?: string }>;
-  /** The library's list; `query`: words of a name. And a small preview of one of its files: a picture (a data URL) or a text's beginning. */
-  library?(query: string, cursor?: string): Promise<LibraryPage>;
+  /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
   libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
@@ -634,12 +631,13 @@ export interface MossBridge {
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */
+  createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** Takes a routine away for good (`routine.remove`), after the person's own press. */
   removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
-  botHome(bot: string, path: string): Promise<BotHomeView>;
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
   /** What a bot did by itself, the newest first, and when it looks next (`bot.looks`). */
   botLooks?(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }>;
@@ -793,6 +791,8 @@ export interface MossBridge {
   /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
   noticesSeen(id?: string): Promise<boolean>;
   noticesDismiss(id?: string): Promise<boolean>;
+  /** Asks on a local card. The window never supplies a folder or answers the card. */
+  reviewFolder(id: string): Promise<boolean>;
 }
 
 /** Whether each of these changes a setting, and then how MOSS's own agent does the same when asked in a chat (the protocol's chat-reach.ts): `call`: it is a
@@ -822,7 +822,6 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   fileInFront: "none",
   openShown: "none",
   fileLook: "none",
-  library: "none",
   libraryPreview: "none",
   createBot: "call",
   markRead: "none",
@@ -831,8 +830,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   routines: "none",
   routineInstructions: "none",
   runRoutine: "call",
-  editRoutine: "call", removeRoutine: "call",
-  botHome: "none",
+  editRoutine: "call", removeRoutine: "call", createRoutine: "call",
   memory: "none",
   botLooks: "none",
   memoryFile: "none",
@@ -917,6 +915,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setRelay: "call",
   noticesSeen: "none",
   noticesDismiss: "none",
+  reviewFolder: "call",
 };
 
 /** The notices' words (the window's list), in one place. */
@@ -925,6 +924,9 @@ export const NOTICE_WORDS = {
   title: "From MOSS",
   dismiss: "Dismiss",
   dismissAll: "Dismiss all",
+  reviewFolder: "Allow changes again",
+  reviewing: "Waiting for your answer",
+  reviewFailed: "MOSS couldn't clear this folder. Check the list with moss device folders.",
   repeats: "said {} times",
   more: "and {} more",
   unseen: "{} unseen",
@@ -954,4 +956,4 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
 };
 
 export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
-export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };
+export type MenuAction = { bot: string; draft: string; /** Clear only this sent draft, never newer words from the other window. */ sent?: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };

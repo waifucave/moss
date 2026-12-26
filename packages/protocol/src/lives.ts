@@ -161,6 +161,8 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   [{ of: "routine", key: "id", paired: "remove a routine", writes: true }, "routine.remove"],
+  // (A new one begins where the bots run.)
+  [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
   [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
@@ -206,7 +208,7 @@ const LINES: Lines = [
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
-  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],

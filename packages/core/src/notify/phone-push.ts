@@ -7,6 +7,7 @@ import { WAIFUCAVE_DEVICE_SERVICES } from "../devices/account-devices";
 import { mintedTokenSource, type KeyedTokenSource, type SecretStore } from "../contracts/secret-store";
 import type { AccountClient } from "../identity/account";
 import type { CoreNoticeSink } from "./core-updates";
+import type { DeskLevel } from "./desk-notices";
 import type { PhoneStanding } from "./note";
 
 type Notice = Parameters<CoreNoticeSink["core"]>[0];
@@ -39,6 +40,8 @@ interface Options {
   now?: () => number;
   preferences?: () => Record<string, boolean>;
   changed?: () => void;
+  /** What this computer's desktop tells the person of while they are at it (`DeskNotices.telling`), for the other environments. */
+  desk?: () => Promise<DeskLevel | undefined>;
 }
 
 export class PhoneAlerts {
@@ -47,7 +50,8 @@ export class PhoneAlerts {
   private readonly active = new Set<PhoneApp>();
   private readonly leftAt = new Map<PhoneApp, number>();
   private readonly registered = new Set<string>();
-  private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number }>();
+  private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number; desk?: DeskLevel }>();
+  private desk: DeskLevel | undefined;
   private publish?: () => void;
   ready() { return this.registered.size > 0; }
 
@@ -58,14 +62,16 @@ export class PhoneAlerts {
     const environment = (id: string) => isSyncComputer(this.o.registry()?.get(id));
     const off = transport.onNotify(method, (raw, from) => {
       if (!environment(from) || !raw || typeof raw !== "object") return;
-      const { moss, code } = raw as Record<string, unknown>;
+      const { moss, code, desk } = raw as Record<string, unknown>;
       if (typeof moss === "boolean" && typeof code === "boolean") {
-        this.peers.set(from, { moss, code, until: this.now() + 20_000 });
+        this.peers.set(from, { moss, code, until: this.now() + 20_000, ...(desk === "all" || desk === "needs" ? { desk } : {}) });
         this.trackFront();
       }
     });
     const publish = () => {
-      const state = { moss: this.local("moss"), code: this.local("code") };
+      // (As it was known a moment ago: the next report has what is asked for now.)
+      const state = { moss: this.local("moss"), code: this.local("code"), ...(this.desk === undefined ? {} : { desk: this.desk }) };
+      if (this.o.desk && transport.links().some(({ peer, up }) => up && environment(peer))) void this.o.desk().then(desk => { this.desk = desk; }, () => { this.desk = undefined; });
       for (const { peer, up } of transport.links()) if (up && environment(peer)) {
         void transport.connect(peer).then(link => {
           if (this.publish === publish && environment(peer)) link.notify(method, state);
@@ -209,6 +215,12 @@ export class PhoneAlerts {
       else if (report[app]) return true;
     }
     return this.local(app);
+  }
+
+  /** What another of the person's environments tells them of, while they are at it. */
+  deskElsewhere(): DeskLevel | undefined {
+    const live = [...this.peers].filter(([peer, report]) => report.until > this.now() && isSyncComputer(this.o.registry()?.get(peer))).map(([, report]) => report.desk);
+    return live.includes("all") ? "all" : live.includes("needs") ? "needs" : undefined;
   }
 
   private local(app: PhoneApp) {

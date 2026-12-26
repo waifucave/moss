@@ -83,6 +83,7 @@
       "computer.acting",
       "computer.get",
       "computer.list",
+      "computer.peerFolders.review",
       "computer.rename",
       "computer.setLevel",
       "computers.atWork",
@@ -201,6 +202,7 @@
       "release.bring",
       "release.record",
       "release.status",
+      "routine.create",
       "routine.edit",
       "routine.get",
       "routine.list",
@@ -413,6 +415,7 @@
       "usage_changed"
     ],
     "daemonSends": [
+      "app.atDesk",
       "app.notify",
       "app.notify.close",
       "app.ping",
@@ -977,6 +980,7 @@
       "reads.deny",
       "reads.list",
       "reads.remove",
+      "routine.create",
       "routine.edit",
       "routine.get",
       "routine.list",

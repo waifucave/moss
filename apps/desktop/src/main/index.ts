@@ -61,7 +61,7 @@ import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
-import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
+import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -71,6 +71,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { AtDesk } from "./at-desk";
 import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
@@ -390,6 +391,9 @@ function personAway(): boolean {
   }
   return headless || powerMonitor.getSystemIdleTime() * 1000 >= AWAY_INSTALL_MS;
 }
+/** Whether the person is at this computer, for the engine (`app.atDesk`). */
+const atDesk = new AtDesk(process.platform);
+let screenIsLocked = false;
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
@@ -593,8 +597,10 @@ async function ready(): Promise<void> {
   });
   powerMonitor.on("resume", () => windowPause.setSuspended(false));
   endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
-  powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
-  powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
+  // (A run without a screen of a person's has nobody to be away.)
+  if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
+  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); });
+  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); });
   if (process.platform === "darwin") {
     powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
     powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
@@ -2287,6 +2293,7 @@ function makePair(): Pair {
     const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
+  p.handle("app.atDesk", () => ({ active: atDesk.active(headless ? undefined : powerMonitor.getSystemIdleTime(), screenIsLocked) }));
   p.handle("app.notify.close", (params) => {
     const id = (params as { id?: unknown } | undefined)?.id;
     notifications.close(typeof id === "string" ? id : undefined);
@@ -4575,10 +4582,10 @@ ipcMain.on("moss:held-key", (event, a: { key?: unknown; code?: unknown }) => {
 });
 /** Tracks hidden/minimised/locked/suspended state per UI window so faces and shards draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
-function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
+function pushToFrames(win: BrowserWindow, channel: string, on: boolean): void {
   if (win.isDestroyed()) return;
   for (const f of win.webContents.mainFrame.framesInSubtree) {
-    if (!f.detached) f.send(WINDOW_PAUSED_CHANNEL, paused);
+    if (!f.detached) f.send(channel, on);
   }
 }
 ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
@@ -4817,7 +4824,9 @@ function endTalks(p: { window: string } | { sleep: true }): void {
  *  placed in it. (The guards come from `web-contents-created`.) */
 function watchWindow(win: BrowserWindow): void {
   const id = win.id;
-  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushToFrames(win, WINDOW_PAUSED_CHANNEL, paused), front: win.isFocused(), rest: (resting) => pushToFrames(win, WINDOW_RESTING_CHANNEL, resting) });
+  win.on("focus", () => windowPause.setFront(id, true));
+  win.on("blur", () => windowPause.setFront(id, false));
   win.on("show", () => windowPause.setShown(id, true));
   win.on("hide", () => { windowPause.setShown(id, false); endTalks({ window: String(id) }); });
   win.on("closed", () => endTalks({ window: String(id) }));
@@ -4825,7 +4834,9 @@ function watchWindow(win: BrowserWindow): void {
   win.on("restore", () => windowPause.setMinimized(id, false));
   win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
     const f = webFrameMain.fromId(pid, rid);
-    if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+    if (f === undefined || f.detached) return;
+    f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+    if (windowPause.isResting(id)) f.send(WINDOW_RESTING_CHANNEL, true);
   });
   // MOSS Code Dev wears its own icon on Windows and Linux (docs/moss-brand.md); macOS's is the Dock's, set at ready.
   if (devIcon.window !== undefined) win.setIcon(join(here, "icons", devIcon.window));

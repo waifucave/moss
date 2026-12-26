@@ -163,9 +163,8 @@ export function uncPath(path: string, os?: Os): boolean {
   return dev === null ? true : /^UNC[\\/]/i.test(dev[1]!);
 }
 
-/** What a bot is told of a path on a network drive (a mapped letter or a share), by its file tools and by RequestAccess
- *  alike: neither reaches one (a bot's granted roots are never a share, and the sandbox account has no mapped drives). */
-export const NETWORK_DRIVE_SAID = "is on a network drive; a bot can't use network drives yet.";
+/** A sandboxed bot has no share roots, and the sandbox account has no mapped drives. */
+export const NETWORK_DRIVE_SAID = "is on a network drive, which bots can't use in the Windows sandbox.";
 
 /** Whether a file tool's deny decision on Windows refuses `path` outright (lane WS8, the reviewer's findings): a device
  *  path no comparison can place (`opaqueWindowsPath`), and a share (`uncPath`) unless it lies inside a root the caller

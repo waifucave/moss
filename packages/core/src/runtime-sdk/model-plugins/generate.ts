@@ -63,6 +63,19 @@ function ownPart(providerId: string): OwnPart {
   return own;
 }
 
+/** Claude on Bedrock has a row for each place it can run in (`global.`, `eu.`, a single region ...). A person sees each model once: the row that
+ *  picks the place by itself, else the global one, else the only one there is. A model that names a row left out here as its successor names the one
+ *  that stays. The others are in the SDK's catalog alone. */
+export function oncePerModel<T extends { key: string; displayName: string; successor?: { value: string } }>(rows: readonly T[]): T[] {
+  const placed = / \(Bedrock · ([^)]+)\)$/, rank = (r: T): number => ["Automatic", "Global"].indexOf(placed.exec(r.displayName)?.[1] ?? "") >>> 0;
+  const model = (r: T): string => r.displayName.replace(placed, ""), id = (r: T): string => r.key.slice(r.key.indexOf("/") + 1);
+  const best = new Map<string, T>(), stays = new Map<string, string>();
+  for (const r of rows) if (placed.test(r.displayName)) { const was = best.get(model(r)); if (was === undefined || rank(r) < rank(was)) best.set(model(r), r); }
+  for (const r of rows) if (placed.test(r.displayName)) stays.set(id(r), id(best.get(model(r))!));
+  return rows.filter((r) => !placed.test(r.displayName) || best.get(model(r)) === r).map((r) => ({ ...r, displayName: r.displayName.replace(placed, " (Bedrock)"),
+    ...(r.successor === undefined ? {} : { successor: { ...r.successor, value: stays.get(r.successor.value) ?? r.successor.value } }) }));
+}
+
 /** One provider's plugin files. */
 export function modelPluginFiles(catalog: WinterCatalog, providerId: string): GeneratedFiles {
   const provider = catalog.providers.find((p) => p.id === providerId);
@@ -103,7 +116,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...own.contributes },
     };
   }
-  return { "moss.json": json(manifest), "catalog.json": json(file) };
+  return { "moss.json": json(manifest), "catalog.json": json(providerId === "bedrock" ? { ...file, rows: oncePerModel(file.rows) } : file) };
 }
 
 /** Every provider's plugin files, by folder name. */

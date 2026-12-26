@@ -19,6 +19,7 @@ import type { Unsubscribe } from "../contracts/common";
 import { isCrashStop, type HostedStatus } from "../contracts/plugin-host";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
+import { PLUGIN_STOPPED_LABEL } from "../sessions/wire";
 
 /** How many crash-stops of one plugin within `CRASH_NOTICE_WINDOW_MS` its builder is told of. */
 export const CRASH_NOTICES_PER_WINDOW = 3;
@@ -81,7 +82,7 @@ export function crashNotices(o: CrashNoticeOptions): CrashNotices {
     if (bots === undefined || !bots.has(bot)) return void o.log(`[plugin-host] ${s.pluginId} stopped; its builder ${bot} doesn't run here, so it isn't told`);
     const name = typeof record.name === "string" ? record.name : record.name?.en;
     const text = crashNoticeText(name || s.pluginId, s.pluginId, s.reason!, capped);
-    bots.deliverTo(bot, { from: "notice", label: "Plugin stopped", text }).then(
+    bots.deliverTo(bot, { from: "notice", label: PLUGIN_STOPPED_LABEL, text }).then(
       ({ disposition }) => o.log(`[plugin-host] ${s.pluginId} stopped; told its builder ${bot} (${disposition})`),
       (err: unknown) => o.log(`[plugin-host] ${s.pluginId} stopped; telling its builder ${bot} failed: ${err instanceof Error ? err.message : String(err)}`),
     );

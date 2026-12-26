@@ -131,7 +131,7 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
-      // The trial that says whether a landing's content has been tested already: a landing's two runs, and nobody waits for it.
+      // What tells whoever lands how the kinds the gate doesn't ask for last ran: a landing's two runs, and nobody waits for it.
       if (cond === "github.event_name == 'merge_group' || github.event_name == 'pull_request'") return event === "merge_group" || event === "pull_request";
       // Only `scope=own` prints this output, and only a manual run can be one.
       if (cond.includes("needs.changes.outputs.own == 'true' &&") && event !== "workflow_dispatch") return false;
@@ -153,7 +153,7 @@ describe("ci-changes", () => {
     // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
     const OWN_ONLY = ["core-linux-own", "parity-mac", "short-tests", "typecheck-at-once", "workspaces-at-once", "core-linux-at-once", "scripts-at-once"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
-    expect(on("pull_request")).toEqual(["already-tested", "changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
+    expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "unasked", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
     expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...OWN_ONLY, ...LANE_ONLY].includes(id)).sort());
@@ -183,7 +183,7 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["already-tested", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["unasked", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
     for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
@@ -298,7 +298,7 @@ describe("ci-changes", () => {
     // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own", "at_once"].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "already-tested", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "unasked", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -315,8 +315,9 @@ describe("CI on a merge-queue group", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
     // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
-    for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.areas.outputs.${name} }}`);
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped", "left_to", "repeats"].sort());
+    // (who has tested a landing's very content is another step's answer: scripts/ci/proven.test.ts)
+    for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.${["left_to", "repeats"].includes(name) ? "asked" : "areas"}.outputs.${name} }}`);
   });
 
   test("ci.yml runs on merge_group, and gate runs whatever happened", () => {
@@ -329,7 +330,7 @@ describe("CI on a merge-queue group", () => {
     expect(step?.env?.GROUP_BASE).toBe("${{ github.event.merge_group.base_sha }}");
     expect(step?.run).toContain('merge_group)');
     // The group is the full run: every area, the parked ones only for their own sources changed since the group's base.
-    expect(step?.run).toContain('--all --queue --parked-base "$GROUP_BASE"');
+    expect(step?.run).toContain('--all --queue --event merge_group --parked-base "$GROUP_BASE"');
   });
 });
 
@@ -874,10 +875,10 @@ describe("the shape of the full run", () => {
     const steps = (Bun.YAML.parse(text("ci.yml")) as { jobs: Record<string, { steps: Array<{ id?: string; run?: string }> }> }).jobs.changes!.steps;
     const run = steps.find((x) => x.id === "areas")!.run!;
     expect(run).toContain('push) bun scripts/ci-changes.ts --tip ');
-    expect(run).toContain('bun scripts/ci-changes.ts --all --queue --parked-base "$GROUP_BASE"');
+    expect(run).toContain('bun scripts/ci-changes.ts --all --queue --event merge_group --parked-base "$GROUP_BASE"');
     expect(run).not.toContain("a push to an integration branch runs everything");
     // The queue's flags give every area and every unit, the parked ones apart.
-    const out = cli(["--all", "--queue", "--parked-base", "0000000000000000000000000000000000000000", "--why", "q"]);
+    const out = cli(["--all", "--queue", "--event", "merge_group", "--parked-base", "0000000000000000000000000000000000000000", "--why", "q"]);
     for (const a of CI_AREA_NAMES) expect([a, out.includes(`\n${a}=true\n`)]).toEqual([a, true]);
     expect(out).toContain(`acceptance_units=${JSON.stringify([...ON_GITHUB])}`);
     expect(queueAreasFor(undefined).acceptance).toBe(true);

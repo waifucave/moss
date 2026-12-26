@@ -314,7 +314,10 @@ export class ContributedBackendCache<B extends AgentBackend> {
   readonly #built = new Map<string, { key: string; backend: B }>();
   constructor(private readonly build: (c: ContributedBackend) => B) {}
 
-  backends(registry: Pick<PluginRegistry, "entries" | "get">, log?: (line: string) => void): B[] {
+  backends(registry: Pick<PluginRegistry, "entries" | "get">, log?: (line: string) => void, forId?: string): B[] {
+    // Nothing from a plugin can have one of these ids. Restoring each built-in session used
+    // to read and parse every plugin's quirks and adapter lock again to find that out.
+    if (forId !== undefined && RESERVED_BACKEND_IDS.has(forId)) return [];
     const seen = new Set<string>();
     const out: B[] = [];
     for (const c of contributedBackends(registry, log)) {

@@ -33,9 +33,9 @@ const ANSWER_MAX = 40_000;
 /** How many sessions one has at work at once that it started itself. */
 export const STARTED_AT_ONCE = 10;
 /** What a start names (`agent.start`), without the task. */
-export interface SessionStart { backend: string; computer: string; root: string; model?: string; effort?: string; worktree?: Record<string, never>; title?: string }
+export interface SessionStart { backend: string; computer: string; root: string; model?: string; effort?: string; worktree?: Record<string, never>; title?: string; /** The session whose whole conversation it begins with (begins-knowing.ts). */ copyOf?: string }
 /** What the model may say of one. */
-export interface SessionBegin { folder?: string; agent?: string; model?: string; effort?: string; worktree: boolean; title?: string }
+export interface SessionBegin { folder?: string; agent?: string; model?: string; effort?: string; worktree: boolean; title?: string; /** With this whole conversation. */ knows?: true }
 
 const DOING = ["start", "propose", "list", "read", "search", "rename", "pin", "unpin", "group", "archive", "unarchive", "model", "watch", "unwatch"] as const;
 
@@ -46,6 +46,7 @@ export const SESSIONS: BridgeToolDef = {
     "`rename`, `pin`, `unpin`, `group` (a label; an empty one takes it off), `archive` or `unarchive` one, or set its `model` and effort.",
     "`watch` one that works, whoever started it: you get one message when it is done, so don't wait or ask meanwhile; `unwatch` ends that. One you started yourself tells you anyway.",
     "`start` a session of its own for a `task` that stands apart from yours: it begins at once, the user sees it under yours in their list, and its answer comes back to you when it is done. Write the task whole: it knows nothing of this conversation.",
+    "With `begin_with` \"conversation\" it knows this whole one instead: right only for work that leans on what was said here (a decision to carry out, a thread to follow up beside you), wrong for a task you can write down in a few paragraphs. It costs more, as it reads all of this again with every step; it works on this environment with your own agent, and another model makes it dearer still.",
     "`propose` one instead when it is work the user may want and didn't ask for: a card with your `title` and `task` stays in this conversation, they start it or set it aside, and you go on without waiting. One at a time, and not again once it was set aside; `list` says what became of it.",
     "Change one when the user asked for it or plainly wants it, and say what you changed. Deleting a session, its approval level and its cards are the user's alone.",
     "To write to a session, use SendMessage.",
@@ -63,6 +64,7 @@ export const SESSIONS: BridgeToolDef = {
       folder: { type: "string", description: "For start and propose: the folder it works in, by its whole path, or home/<environment>/… on another environment. Yours when left out." },
       worktree: { type: "boolean", description: "For start and propose: in a git worktree of its own, so its changes stay apart from yours." },
       agent: { type: "string", description: "For start and propose: another coding agent's id. Yours when left out." },
+      begin_with: { type: "string", enum: ["task", "conversation"], description: "For start and propose: what it knows at first: the task alone (when left out), or this whole conversation and the task." },
       title: { type: "string", description: "For rename, start and propose: a short name." },
       label: { type: "string", description: "For group." },
       model: { type: "string", description: "For model, start and propose: the model's id, as list shows it." },
@@ -130,7 +132,8 @@ export async function sessionsCall(raw: unknown, o: {
       const max = doing === "propose" ? PROPOSED_MAX : TASK_MAX;
       if (task.length > max) return no(`The task is ${task.length} characters; it takes at most ${max}. Put the rest in a file and name it.`);
       const some = (key: "folder" | "agent" | "model" | "effort" | "title", max: number) => (words(key) === "" ? {} : { [key]: words(key).replace(/\s+/g, " ").slice(0, max) });
-      const named = { ...some("folder", 4_096), ...some("agent", 128), ...some("model", 200), ...some("effort", 32), ...some("title", 120), worktree: input.worktree === true };
+      if (words("begin_with") !== "" && !["task", "conversation"].includes(words("begin_with"))) return no("begin_with is \"task\" or \"conversation\".");
+      const named = { ...(words("begin_with") === "conversation" ? { knows: true as const } : {}), ...some("folder", 4_096), ...some("agent", 128), ...some("model", 200), ...some("effort", 32), ...some("title", 120), worktree: input.worktree === true };
       if (doing === "propose") {
         if (words("title") === "") return no("Name the title: the user reads it first.");
         const refused = o.propose === undefined ? { refused: "Sessions can't be proposed here." } : await o.propose(named, task);
@@ -141,7 +144,7 @@ export async function sessionsCall(raw: unknown, o: {
       if ("refused" in r) return no(r.refused);
       if (r.unsaid !== undefined) return no(`Session ${r.session} is there, but your task didn't reach it: ${r.unsaid.replace(/[.\s]+$/, "")}. Send it again with SendMessage.`);
       if (r.silent === true) return yes(`Session ${r.session} works on it now, and the user sees it in their list. MOSS there is older, so its answer won't come to you by itself: read it later.`);
-      return yes(`Session ${r.session} works on it now. The user sees it in their list. Its answer comes to you when it is done, so don't wait or ask; SendMessage reaches it meanwhile.`);
+      return yes(`Session ${r.session} works on it now${named.knows === true ? ", and knows this conversation up to here" : ""}. The user sees it in their list. Its answer comes to you when it is done, so don't wait or ask; SendMessage reaches it meanwhile.`);
     }
     // (The person's coding sessions and chats: no bot's conversation, no agent a bot started, and a side chat goes with its session.)
     const all = (await o.ask("session.list", { kinds: ["coding"] }) as { sessions: View[] }).sessions.filter((s) => s.kind === "coding" && s.sideOf === undefined);

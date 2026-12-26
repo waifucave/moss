@@ -15,6 +15,7 @@ import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approval
 import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
+import { reviewFolderCard } from "../../src/computers/rpc";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
@@ -92,6 +93,7 @@ async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> 
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const out: { site: string; card: AnyCard }[] = [];
   const add = (site: string, card: AnyCard) => void out.push({ site, card });
+  add("computers/rpc.ts", raised(reviewFolderCard("D:\\Work\\Spring")));
   add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
   add("approvals/bot-check.ts", await startCard("someones-agent"));
   add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme", name: "Acme" } }));

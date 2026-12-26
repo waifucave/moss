@@ -1000,7 +1000,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
   }
   const end = Math.min(total, start - 1 + (limit ?? READ_LIMIT));
   const out: string[] = [];
-  let size = 0, shownEnd = end, cutLine = false;
+  let size = 0, shownEnd = end, leftOut = 0;
   for (let n = start; n <= end; n++) {
     const line = lines[n - 1]!;
     const long = line.length > LINE_MAX;
@@ -1012,7 +1012,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
       shownEnd = n - 1;
       break;
     }
-    cutLine ||= long;
+    if (long) leftOut += line.length - LINE_MAX;
     out.push(row);
     size += row.length + 1;
   }
@@ -1020,7 +1020,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
   if (limit === undefined && shownEnd < total) {
     text += `\n\n[PARTIAL: showing lines ${start}-${shownEnd} of ${total} total lines in ${name}. Call again with offset=${shownEnd + 1} to continue.]`;
   }
-  if (cutLine) text += `\n[one or more lines exceeded ${LINE_MAX} characters and were truncated]`;
+  if (leftOut) text += `\n[${leftOut} characters omitted beyond column ${LINE_MAX}. Split long lines in a copy before reading it.]`;
   return { text, isError: false, start, end: shownEnd };
 }
 

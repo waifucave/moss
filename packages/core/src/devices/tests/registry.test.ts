@@ -113,6 +113,25 @@ describe("one rule for a device's name (`names.ts`) at every door of the registr
 });
 
 describe("FileDeviceRegistry", () => {
+  test("a rename keeps newer device and group fields without admitting a new kind of device", async () => {
+    const { registry, dir, store, clock } = await open();
+    const path = join(dir, "devices", "registry.json");
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    saved.devices[0].later = { order: 2 };
+    const other = { id: "n".repeat(32), kind: "later", name: "Later", runsCore: true };
+    saved.devices.push(other);
+    saved.group = { id: "g", joinedAt: 1, members: {}, later: [2] };
+    writeFileSync(path, JSON.stringify(saved));
+    const again = await FileDeviceRegistry.open({ home: dir, key: await DeviceKey.loadOrCreate(store), clock, self: { name: "Studio" } });
+    expect(again.get(other.id)).toBeUndefined();
+    await again.rename(registry.self().id, "Study");
+    await again.kept();
+    const after = JSON.parse(readFileSync(path, "utf8"));
+    expect(after.devices[0].later).toEqual({ order: 2 });
+    expect(after.devices).toContainEqual(other);
+    expect(after.group.later).toEqual([2]);
+  });
+
   test("survives a restart, keeps no secret, and is readable by the user only", async () => {
     const { registry, dir, store } = await open();
     const p = await peer();

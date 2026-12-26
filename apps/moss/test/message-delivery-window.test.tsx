@@ -29,6 +29,37 @@ const bot: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
 const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 30)); });
 
 describe("the window's delivery marks", () => {
+  test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {
+    const root: Message = { id: "s:1", seq: 1, at: 1, from: "user", message: "m1-aaaaa", text: "Which train?" };
+    const reply = (n: number): Message => ({ id: "s:" + n, seq: n, at: n, from: "user", text: "Train " + n, message: "m" + n + "-aaaaa", replyTo: root.id, thread: root.id, replied: { from: "user", text: root.text } });
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const read: (number | undefined)[] = [];
+      window.moss = {
+        ...bridgeFor({ bot: "kite", hasMore: false, messages: [] }, {}),
+        conversation: async (bot, before) => {
+          read.push(before);
+          return { bot, hasMore: false, messages: before === undefined ? [reply(201)] : [root, reply(2), { ...root, id: "unrelated" }] };
+        },
+        replyThread: async () => ({ messages: [root, ...Array.from({ length: 199 }, (_, i) => reply(3 + i))], more: true }),
+        react: async () => ({ ok: true }),
+      };
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      const list = r.container.querySelector<HTMLElement>('.thread [role=log][aria-label=Replies]')!;
+      expect(list.querySelectorAll("[data-message]")).toHaveLength(200);
+      expect(r.container.querySelector("[data-moss-transcript]")?.hasAttribute("inert")).toBe(true);
+      await act(async () => { fireEvent.click(r.getByText("Show earlier replies")); });
+      expect(read).toEqual([undefined, 3]);
+      expect([...list.querySelectorAll("[data-message]")].map(e => e.getAttribute("data-message"))).toEqual(Array.from({ length: 201 }, (_, i) => "s:" + (i + 1)));
+      expect(list.textContent).not.toContain("Show earlier replies");
+      await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+      expect(r.container.querySelector("[data-moss-transcript]")?.hasAttribute("inert")).toBe(false);
+    } finally { window.matchMedia = media; }
+  });
+
   test("Queued sits on the person's bubble and a note; what only the bot is told isn't in its chat; a message with none shows none", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
@@ -187,16 +218,19 @@ describe("the window's delivery marks", () => {
     expect([...r.container.querySelectorAll(".held__menu button")].map((b) => b.textContent)).toEqual(["Copy"]);
   });
 
-  test("an agent the bot started has its session's block once, also when the bot names it again", async () => {
+  test("an agent the bot started has its session's block once at its start, and again where the bot shows it later", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     const session = (title: string) => ["```moss-bot", JSON.stringify({ type: "session", id: "c_abc12345", title }), "```"].join("\n");
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
       { id: "s:5", from: "bot", text: session("Move the settings page"), at: 1_005, opened: "c_abc12345" },
       { id: "s:6", from: "bot", text: `It is on its way.\n\n${session("The settings")}`, at: 1_006 },
+      { id: "s:7", from: "user", text: "How is it going?", at: 1_007 },
+      { id: "s:8", from: "bot", text: `Nearly there.\n\n${session("Asked for")}`, at: 1_008 },
+      { id: "s:9", from: "bot", text: `It is done.\n\n${session("Much later")}`, at: 1_008 + 20 * 60_000 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
-    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page"]);
+    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page", "Asked for", "Much later"]);
     expect(r.container.textContent).toContain("It is on its way.");
   });
 });

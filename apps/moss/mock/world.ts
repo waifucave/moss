@@ -5,7 +5,8 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { LibraryRow, PictureFrameView, Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import type { PictureFrameView, Attached, Message, MossBridge, MossView, RoutineRow, ShownFile } from "../src/shared/view";
+import { scheduleWords } from "../src/window/panel/when";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
@@ -41,23 +42,45 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
   juniper: [
     [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
     [98, "The [dune cabin](https://example.com/stays/dune-cabin) is free that weekend, and the train leaves at 9:12, see the [coast timetable](https://example.org/timetable/coast)", []],
+    [4, "The cabin's owner sent this one this morning.", [["View from the porch.jpg", "porch"]]],
+    [150, "The ferry, and the walk from the harbour.", [["Ferry.jpg", "ferry"], ["Coast walk.gpx"], ["Ferry times.pdf", undefined, "ticket"]]],
     [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
   ],
-  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]]],
-  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]]],
-  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
+  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]],
+    [320, "Everything from the old site, in case we need it.", [["Old site.zip"]]], [410, "The colours of the new one.", [["Theme colours.json"]]]],
+  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]], [260, "How the shelves go together, in slides.", [["Shelf steps.key"]]], [262, "A shelf bracket for the printer.", [["Bracket.stl"]]]],
+  ember: [[60, "The dentist's form, filled in as far as I could.", [["Dentist form.pdf", undefined, "scan"]]], [230, "The birthdays of this year, for your calendar.", [["Birthdays.ics"]]], [300, "Your talk from Tuesday, written down.", [["Tuesday talk.m4a"], ["Tuesday talk.docx", undefined, "scan"]]]],
+  pip: [[90, "The guest list, with who can come.", [["Guest list.xlsx", undefined, "receipts"]]], [170, "Two invitations to choose from.", [["Garden invitation.png", "garden"], ["Evening invitation.png", "stars"]]]],
+  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]],
+    [20, "The first page of the album.", [["Album page.png", "album"]]], [180, "Dinners for the week, and what to buy for them.", [["Week of dinners.md", undefined, "scan"], ["Shopping list.txt", undefined, "scan"]]], [340, "The market on Saturday, as a short film.", [["Market.jpg", "market"], ["Market walk.mp4"]]]],
 };
 /** A file with a long name in every bot's folder. */
-const LONG = "Everything we still have to buy before the weekend on the coast.md";
+/** What the samples of the library read as. */
+const LIBRARY_TEXTS: Readonly<Record<string, string>> = {
+  "o.a1.Release notes.md": "# What is new\n\n- Routines stand in cards, one for each bot\n- The library holds every file\n- Settings fill the window\n\nThe older ones stay readable where they were.\n",
+  "o.a2.landing.html": "<!doctype html>\n<title>The workshop</title>\n<h1>The workshop</h1>\n<p>Two days by the harbour, in May.</p>\n",
+};
 const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
 /** Something in every tab: routines for the bots the made-up engine has none for, and what each remembers. */
 const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
-  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"]],
+  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"], ["Name new scans", "Every day at 20:00", "0 20 * * *"]],
+  juniper: [["Watch train prices", "Every day at 7:00", "0 7 * * *"], ["Weather for the weekend", "Thursdays at 17:00", "0 17 * * 4"]],
   tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"]],
   ember: [["Tomorrow's calendar", "Every day at 21:00", "0 21 * * *"], ["Remind me of birthdays", "Mondays at 9:00", "0 9 * * 1"]],
   pip: [["Answer new invitations", "Weekdays at 12:00", "0 12 * * 1-5"]],
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
+/** What was changed on a routine of the samples; one is paused from the start. */
+const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string }>([["luna-2", { paused: true }]]);
+/** The ones the person removed. */
+const removed = new Set<string>();
+/** What the person made in the mockup. */
+const made = new Map<string, { row: RoutineRow; text: string }[]>();
+const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
+  const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
+  return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? scheduleWords(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
+}).filter((r) => !removed.has(r.id));
+const madeOf = (bot: string, id: string) => made.get(bot)?.find((m) => m.row.id === id);
 const remembers = (bot: string): [path: string, text: string][] => [
   ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
   ["People.md", "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.\n"],
@@ -136,7 +159,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
-  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry" });
+  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too" });
   // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
@@ -185,9 +208,36 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     attached.set(id, { path: `/sample/${file.name}`, ...(plain !== undefined ? { preview: plain } : {}) });
     return { id, name: file.name, kind: file.kind, ...(file.preview !== undefined ? { preview: file.preview } : {}) };
   };
-  const homeText = (path: string): string | undefined => path === LONG ? "- Bread and coffee\n- Sunscreen\n- A map of the harbour\n"
-    : path === "Packing list.md" ? "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" : undefined;
-  const copyOf = (file: ShownFile): Promise<string> => sampleFile(home, file, file.path === undefined ? undefined : homeText(file.path));
+  const copyOf = (file: ShownFile): Promise<string> => sampleFile(home, file);
+  /** The library's calls, as the engine answers them: what the sample conversations hold, and some of the agents' and the person's own. */
+  const library = async (method: string, p: Record<string, unknown>): Promise<unknown> => {
+    if (method === "library.space") return { on: "Studio", bytes: 48_200_000, files: 31, waiting: [] };
+    if (method === "library.open") return { name: "", exists: true };
+    if (method === "library.preview" || method === "library.read") {
+      const id = String(p.id), picture = drawn.get(id)?.split(",").at(-1), text = LIBRARY_TEXTS[id];
+      return method === "library.preview" ? (picture !== undefined ? { picture } : text !== undefined ? { text: text.slice(0, 600) } : {})
+        : { name: id, ...(picture !== undefined ? { dataBase64: picture, mediaType: "image/jpeg" } : text !== undefined ? { text } : {}) };
+    }
+    type Item = { id: string; name: string; kind: string; at: number; computer: string; title?: string; session?: string; bot?: { id: string; name: string }; kept?: { files: string[]; bot?: string; attached?: true }; own?: { folder: string }; off?: true };
+    const now = Date.now(), items: Item[] = [
+      { id: "o.a1.Release notes.md", name: "Release notes.md", kind: "document", at: now - 3 * 3_600_000, computer: "Studio", session: "a1", title: "Write the release notes" },
+      { id: "o.a2.landing.html", name: "landing.html", kind: "page", at: now - 26 * 3_600_000, computer: "Studio", session: "a2", title: "A page for the workshop" },
+      { id: "o.a3.Measurements.xlsx", name: "Measurements.xlsx", kind: "sheet", at: now - 50 * 3_600_000, computer: "Laptop", session: "a3", title: "Read the sensors", off: true },
+      { id: "p.Studio/Letter to the landlord.docx", name: "Letter to the landlord.docx", kind: "document", at: now - 74 * 3_600_000, computer: "Studio", own: { folder: "MOSS/Library" } },
+    ];
+    for (const b of engine.view().bots) {
+      const page = await engine.conversation(b.id);
+      for (const m of "waiting" in page ? [] : page.messages) for (const [i, f] of (m.files ?? []).entries()) {
+        const id = `k.${b.id}.${m.id}.${i}`, end = f.name.split(".").at(-1)?.toLowerCase() ?? "";
+        if (f.preview !== undefined) drawn.set(id, f.preview);
+        items.push({ id, name: f.name, at: m.at, computer: "Studio", title: b.name, bot: { id: b.id, name: b.name }, kept: { files: [id], bot: b.name, ...(m.from === "user" ? { attached: true as const } : {}) }, kind: f.kind === "image" || /^(jpe?g|png)$/.test(end) ? "picture" : /^(csv|xlsx?)$/.test(end) ? "sheet" : /^pptx?$/.test(end) ? "slides" : /^(pdf|docx?|md|txt)$/.test(end) ? "document" : "file" });
+      }
+    }
+    const words = String(p.query ?? "").toLowerCase().split(/\s+/).filter(Boolean), kinds = p.kinds as string[] | undefined;
+    const by = (i: Item): string => (i.own !== undefined || i.kept?.attached === true ? "person" : i.session !== undefined ? "sessions" : "bots");
+    const found = items.filter((i) => words.every((w) => i.name.toLowerCase().includes(w) || i.bot?.name.toLowerCase().includes(w) === true) && (kinds === undefined || kinds.includes(i.kind)) && (p.by === undefined || by(i) === p.by) && (p.bot === undefined || i.bot?.id === p.bot));
+    return { items: found.sort((a, b) => (p.sort === "name" ? a.name.localeCompare(b.name) : p.sort === "oldest" ? a.at - b.at : b.at - a.at)), more: false, asking: false };
+  };
   /** A bot that is stopped: its sample turn ends where it is. */
   const quiet = (bot: string): void => {
     turn++;
@@ -257,19 +307,6 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     copyOf,
     handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
     onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
-    // The library's list, of what the sample conversations hold.
-    library: async (query) => {
-      const items: LibraryRow[] = [], words = query.toLowerCase().split(/\s+/).filter(Boolean);
-      for (const b of engine.view().bots) {
-        const page = await engine.conversation(b.id);
-        for (const m of "waiting" in page ? [] : page.messages) for (const [i, f] of (m.from === "bot" ? m.files ?? [] : []).entries()) {
-          const id = `s.${b.id}.${m.id}.${i}`, end = f.name.split(".").at(-1)?.toLowerCase() ?? "";
-          if (f.preview !== undefined) drawn.set(id, f.preview);
-          if (words.every((w) => f.name.toLowerCase().includes(w))) items.push({ id, name: f.name, at: m.at, of: b.name, kind: f.kind === "image" || /^(jpe?g|png)$/.test(end) ? "picture" : /^(csv|xlsx?)$/.test(end) ? "sheet" : /^(pdf|docx?|md|txt)$/.test(end) ? "document" : "file" });
-        }
-      }
-      return { items: items.sort((a, b) => b.at - a.at), asking: false };
-    },
     libraryPreview: async (id) => { const picture = drawn.get(id); return picture === undefined ? {} : { picture }; },
     // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
     openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
@@ -305,13 +342,32 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     }), releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
-    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.rows.length > 0 ? own : { away: [], rows: (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => ({ id: `${bot}-${i}`, name, schedule, scheduleSpec, paused: false, state: "active" as const })) }; }, routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
-    botHome: async (bot, path) => {
-      const text = homeText(path);
-      if (text !== undefined) return { text };
-      const home = await engine.botHome(bot, path);
-      return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
-    }, memory: async (bot) => remembers(bot).map(([path, text], i) => ({ path, size: text.length, modifiedAt: Date.now() - (i * 50 + 1) * 3_600_000 })), memoryFile: async (bot, path) => ({ text: remembers(bot).find(([p]) => p === path)?.[1] ?? "" }),
+    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
+    createRoutine: async (bot, r) => {
+      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.offline !== undefined ? { offline: r.offline } : {}) };
+      made.set(bot, [...all, { row, text: r.instructions }]);
+      return { ok: true, routine: row };
+    },
+    routineInstructions: async (bot, id) => madeOf(bot, id) !== undefined ? { text: madeOf(bot, id)!.text } : sampleRoutines(bot).some((r) => r.id === id) ? { text: changed.get(id)?.text ?? "Do it, then tell me in one line how it went." } : engine.routineInstructions(bot, id),
+    runRoutine: async (id) => Object.keys(ROUTINES).some((bot) => id.startsWith(`${bot}-`)) ? { ok: true } : engine.runRoutine(id),
+    editRoutine: async (bot, id, patch) => {
+      const own = madeOf(bot, id);
+      if (own !== undefined) {
+        own.row = { ...own.row, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: scheduleWords(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
+        own.text = patch.instructions ?? own.text;
+        return { ok: true, routine: own.row };
+      }
+      if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
+      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}) });
+      return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
+    },
+    removeRoutine: async (bot, id) => {
+      if (madeOf(bot, id) !== undefined) made.set(bot, made.get(bot)!.filter((m) => m.row.id !== id));
+      else if (sampleRoutines(bot).some((r) => r.id === id)) removed.add(id);
+      else return engine.removeRoutine(bot, id);
+      return { ok: true };
+    },
+    memory: async (bot) => remembers(bot).map(([path, text], i) => ({ path, size: text.length, modifiedAt: Date.now() - (i * 50 + 1) * 3_600_000 })), memoryFile: async (bot, path) => ({ text: remembers(bot).find(([p]) => p === path)?.[1] ?? "" }),
     pictures: async (bot) => [{ id: `screen-${bot}`, publisher: "moss/browser", publisherName: "Browser", width: 800, height: 540, screen: false }], openPicture: async (id) => { const url = `data:image/jpeg;base64,${await small("screen")}`; for (const fn of frames) fn({ id, seq: 1, url }); return true; }, closePicture: () => undefined, onPictureFrame: (fn) => { frames.add(fn); return () => frames.delete(fn); },
     cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
     cardSaid: (id: string, what: string, words: string) => {
@@ -319,7 +375,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       else { const i = waiting.findIndex((c) => c.id === id); if (i >= 0) waiting.splice(i, 1); for (const fn of views) fn(withCards(engine.view())); }
     }, onCardSaid: none, talk: () => {}, pictureInput: () => {},
     plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),
-    settings: () => engine.settings(), settingsCall: (method, params) => engine.settingsCall(method, settingsParams(method, params)), botSettings: (bot) => engine.botSettings(bot), setBotSetting: (bot, plugin, key, value) => engine.setBotSetting(bot, plugin, key, value),
+    settings: () => engine.settings(), settingsCall: async (method, params) => method.startsWith("library.") ? { ok: true, value: await library(method, params as Record<string, unknown>) } : engine.settingsCall(method, settingsParams(method, params)), botSettings: (bot) => engine.botSettings(bot), setBotSetting: (bot, plugin, key, value) => engine.setBotSetting(bot, plugin, key, value),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (theme) => engine.setAppearance(theme), appIcon: async () => "auto", setAppIcon: async () => true,
     notifications: () => engine.notifications(), setNotification: (key, on) => engine.setNotification(key, on), setLevel: (computer, level) => engine.setLevel(computer, level), setAttachMode: (mode) => engine.setAttachMode(mode), setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     submitSecret: async () => false, pairBegin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairJoin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairCancel: async () => true, removeDevice: async () => false,
@@ -331,5 +387,6 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
     sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),
     version: () => engine.version(), relay: () => engine.relay(), setRelay: (choice) => engine.setRelay(choice), noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
+    reviewFolder: (id) => engine.reviewFolder(id),
   };
 }

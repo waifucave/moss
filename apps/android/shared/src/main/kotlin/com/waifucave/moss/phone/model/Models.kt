@@ -453,6 +453,10 @@ data class SessionRow(
     val isListed: Boolean get() = bot == null && (parent == null || placed)
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
+    /** A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open. */
+    val isTask: Boolean get() = kind == "side-thread" && backend == "fork"
+    /** What a bot has at work beside its chat: its coding agents, and the tasks that go on. */
+    val isBotsWork: Boolean get() = bot != null && (kind == "agent" || kind == "coding" || isTask && status != SessionStatus.stopped && status != SessionStatus.failed)
     /** The person can put it under another one: a session in no project, and no chat. */
     val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)

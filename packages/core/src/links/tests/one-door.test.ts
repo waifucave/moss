@@ -16,7 +16,7 @@ function setup(answer: (method: string, computer: string) => unknown = () => ({ 
   const went: unknown[] = [], settled: string[] = [];
   const door = new OneDoor({
     listMs: 50, routineHere: (id) => id === "r_here", library: () => o.library,
-    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
+    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), runsBot: (bot: string) => (bot === "luna" ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
     phoneMay: () => mayStart,
   });
   const press = (method: string, params: unknown, caller = APP, here: () => unknown = () => "here") => door.through(method, params, caller, here);
@@ -36,6 +36,12 @@ describe("the one door", () => {
       expect(await press(method, { [key]: "agent_here" })).toBe("here");
     }
     expect(went).toEqual([]);
+  });
+
+  test("a routine the person makes is made where that bot runs", async () => {
+    const { press, went } = setup();
+    const made = (bot: string) => ({ bot, name: "Brief", schedule: "every 1d", instructions: "Do it." });
+    expect([await press("routine.create", made("luna")), await press("routine.create", made("alpha")), went]).toEqual([{ ok: true }, "here", [["Laptop", { method: "routine.create", params: made("luna") }]]]);
   });
 
   test("the person's message is looked at here first, and its handler sends it on", async () => {

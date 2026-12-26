@@ -320,6 +320,17 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_file_stays_opaque_to_an_older_reader() {
+        let h = here("newer");
+        let body = br#"{"choice":"future","rows":[{"next":1}]}"#;
+        h.ask("files.upload", json!({"upload":"one", "offset":0, "data":STANDARD.encode(body), "later":true}));
+        h.ask("files.commit", json!({"upload":"one", "path":"note.json", "size":body.len(), "replace":false}));
+        let read = h.ask("files.read", json!({"path":"note.json", "offset":0, "length":100, "later":true}));
+        assert_eq!(read["value"]["data"], STANDARD.encode(body));
+        assert_ne!(h.code("files.later", json!({"path":"note.json"})), "ok");
+    }
+
+    #[test]
     fn a_file_is_written_and_read_back() {
         let h = here("back");
         let e = h.put("notes/today.txt", "milk", true);

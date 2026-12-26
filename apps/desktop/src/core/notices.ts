@@ -8,7 +8,7 @@ import type { Call, Translate } from "./pages";
 
 /** A session that waits for the person (main's waiting.ts): `open` is where a press goes. */
 export interface WaitingRow { id: string; open: string; title: string; since: number; side?: boolean; routine?: boolean }
-export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
+export interface NoticeRow { id: string; text: string; reviewFolder?: true; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -49,9 +49,10 @@ export function noticeRows(raw: unknown): NoticeRow[] {
   if (!Array.isArray(list)) return [];
   const rows: NoticeRow[] = [];
   for (const n of list) {
-    const r = (n ?? {}) as Partial<NoticeRow>;
+    const r = (n ?? {}) as Partial<NoticeRow> & { kind?: string };
     if (typeof r.id !== "string" || typeof r.text !== "string" || typeof r.at !== "number") continue;
-    rows.push({ id: r.id, text: r.text, ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
+    const review = (raw as { windows?: boolean }).windows === true && r.kind === "peer-folder-unchecked" && typeof r.where?.folder === "string" && r.where.folder !== "";
+    rows.push({ id: r.id, text: r.text, ...(review ? { reviewFolder: true } : {}), ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
   }
   return rows.sort((a, b) => b.at - a.at);
 }
@@ -81,6 +82,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   let open = false;
   let rows: NoticeRow[] = [];
   let waiting: WaitingRow[] = [];
+  const reviews = new Map<string, "waiting" | "failed">();
   // Keep the actual pointer target attached while the seen event refreshes the list.
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
@@ -108,7 +110,27 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
         const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, iconElement("close", 12));
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
-        list.append(el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x));
+        const item = el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x);
+        if (r.reviewFolder) {
+          const state = reviews.get(r.id);
+          const review = el("button", { type: "button", class: "moss-notices__review", "data-review-folder": "" }, t(state === "waiting" ? "notices.reviewing" : "notices.review-folder"));
+          review.disabled = state === "waiting";
+          review.addEventListener("click", async () => {
+            reviews.set(r.id, "waiting");
+            draw();
+            try {
+              await call("notices.reviewFolder", { id: r.id });
+              reviews.delete(r.id);
+              await refresh();
+            } catch {
+              reviews.set(r.id, "failed");
+              draw();
+            }
+          });
+          item.append(review);
+          if (state === "failed") item.append(el("p", { class: "moss-notices__meta", role: "status" }, t("notices.review-failed")));
+        }
+        list.append(item);
       }
       const all = el("button", { type: "button", "data-notices-dismiss-all": "" }, t("notices.dismiss-all"));
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));

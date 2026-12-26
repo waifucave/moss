@@ -3,8 +3,31 @@ import SwiftUI
 extension EnvironmentValues {
     /// What is known of this environment's coding sessions, for a bot's blocks that point to them.
     @Entry var linkedSessions: SessionsListModel? = nil
-    /// The sessions the conversation says its bot started, each with the message that has its block.
-    @Entry var openedSessions: [String: String] = [:]
+    /// The messages round a started session's own block that leave it out, so that it doesn't stand twice at its start.
+    @Entry var repeatedSessions: Set<RepeatedSession> = []
+}
+
+struct RepeatedSession: Hashable {
+    let message: String, session: String
+    /// So near its start (ms) a session the bot shows is the same one said twice.
+    private static let sameStart: Int64 = 120_000
+    /// Round each started session's block, up to a word of the person's and no further off than that: later the bot shows it again on
+    /// purpose. The Mac's `repeatedSessions`.
+    static func among(_ messages: [ChatMessage]) -> Set<RepeatedSession> {
+        var out = Set<RepeatedSession>(), seen = Set<String>()
+        for (i, start) in messages.enumerated() {
+            guard let session = start.opened else { continue }
+            // Its block is there already: one is enough.
+            guard seen.insert(session).inserted else { out.insert(.init(message: start.id, session: session)); continue }
+            for round in [Array(messages[..<i].reversed()), Array(messages[(i + 1)...])] {
+                for m in round {
+                    if m.role == .user || abs(m.at - start.at) > sameStart { break }
+                    if m.opened == nil { out.insert(.init(message: m.id, session: session)) }
+                }
+            }
+        }
+        return out
+    }
 }
 
 /// Keeps what is known of the sessions current while the conversation on the screen points to one.
@@ -16,7 +39,7 @@ struct KeepsSessions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.linkedSessions, model.linkedSessions)
-            .environment(\.openedSessions, Dictionary(model.messages.compactMap { m in m.opened.map { ($0, m.id) } }, uniquingKeysWith: { first, _ in first }))
+            .environment(\.repeatedSessions, RepeatedSession.among(model.messages))
             .task(id: points) { if points { model.linkedSessions?.start() } }
             .onDisappear { model.linkedSessions?.stopListening() }
     }
@@ -24,7 +47,12 @@ struct KeepsSessions: ViewModifier {
 
 extension SessionRow {
     /// What the session is doing, in the lists' own words, and "Done" when it has finished; nothing where there is nothing to say.
-    var word: String? { badge == .none ? (status == .idle ? "Done" : nil) : badge.rawValue }
+    var word: String? {
+        // Between two of its turns a task waits for something it started.
+        if isTask, status == .stopped { return "Ended" }
+        if isTask, status == .idle, badge == .none { return "Waiting" }
+        return badge == .none ? (status == .idle ? "Done" : nil) : badge.rawValue
+    }
 }
 
 /// The coding sessions a bot points to: each a block of its own, one under the other as bubbles are, all of one width and one height.
@@ -86,6 +114,10 @@ struct LinkBlock: View {
 /// block opens it; its id is never shown.
 struct SessionBlock: View {
     let session: BasicPart.SessionRef
+    /// What a page that read the sessions itself knows of this one.
+    var given: SessionRow?
+    /// The sidebar's own ground needs a lighter one.
+    var ground = Theme.cardGround
     let open: (@MainActor (String) async -> Bool)?
     @Environment(\.linkedSessions) private var known
     @Environment(\.dynamicTypeSize) private var size
@@ -102,7 +134,7 @@ struct SessionBlock: View {
     }
 
     var body: some View {
-        let row = known?.sessions.first { $0.id == session.id && $0.kind == "coding" }
+        let row = given ?? known?.sessions.first { $0.id == session.id && ($0.kind == "coding" || $0.isBots || $0.isTask) }
         let missing = known?.loaded == true && row == nil
         let line = Self.line(row, known: known, failed: failed), name = row?.title ?? session.title
         Button {
@@ -117,7 +149,7 @@ struct SessionBlock: View {
                 if size.isAccessibilitySize {
                     // The marks grow with the words: they stand above them, so a name has the whole width.
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack { mark(row, missing); Spacer(); if !missing { opens } }.frame(height: marksHigh)
+                        HStack { mark(row, missing); Spacer(); if !missing, row?.isTask != true { opens } }.frame(height: marksHigh)
                         Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
                         Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
                     }
@@ -137,7 +169,7 @@ struct SessionBlock: View {
                             .font(.footnote).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        if !missing { opens }
+                        if !missing, row?.isTask != true { opens }
                     }
                 }
             }
@@ -145,28 +177,30 @@ struct SessionBlock: View {
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
             .frame(minHeight: 60)
         }
-        .buttonStyle(SessionBlockStyle())
-        .disabled(opening || open == nil)
+        .buttonStyle(SessionBlockStyle(ground: ground))
+        .disabled(opening || open == nil || row?.isTask == true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([name, row.map { AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([name, row.flatMap { $0.isTask ? nil : AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(missing ? "" : "Opens the session")
+        .accessibilityHint(missing || row?.isTask == true ? "" : "Opens the session")
         .accessibilityIdentifier("session-block")
     }
 
     @ViewBuilder private func mark(_ row: SessionRow?, _ missing: Bool) -> some View {
-        if let row { AgentMarkView(backend: row.backend, size: 26) }
+        if row?.isTask == true { MossGlyph(.agent, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+        else if let row { AgentMarkView(backend: row.backend, size: 26) }
         else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(minWidth: 26) }
     }
     private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
 }
 
 private struct SessionBlockStyle: ButtonStyle {
+    var ground = Theme.cardGround
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.1 : 0), in: shape)
-            .background(Theme.cardGround, in: shape)
+            .background(ground, in: shape)
             .bubbleRim()
             .contentShape(shape)
     }

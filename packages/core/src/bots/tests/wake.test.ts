@@ -27,7 +27,9 @@ describe("a turn the driver asks for", () => {
     expect(records.find((r) => r.type === "turn_started")).toMatchObject({ origin: "task-notification" });
     expect(records.find((r) => r.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn", usage: { inputTokens: 1200, outputTokens: 40 } } });
     const wire = projectRecords(records, { kind: "bot" });
-    expect(wire.find((e) => e.type === "note")).toMatchObject({ label: "Background task completed", text: "The build passed." });
+    // The bot says what became of it; its chat has no line of the engine's.
+    expect(wire.find((e) => e.type === "note")).toBeUndefined();
+    expect(projectRecords(records, { kind: "bot", botsOwn: true }).find((e) => e.type === "note")).toMatchObject({ label: "Background task completed", text: "The build passed." });
     expect(wire.find((e) => e.type === "turn_completed")).toBeDefined();
     await b.shutdown();
   });
@@ -46,7 +48,7 @@ describe("a turn the driver asks for", () => {
     expect(await ctx.wake!({ task: "monitor_1", status: "event", text: "CPU above 90%" })).toMatchObject({ disposition: "turn" });
     await flush();
     expect(d.turns[1]).toMatchObject({ origin: "task-notification", input: { from: "task", task: "monitor_1", status: "event" } });
-    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "note").at(-1)).toMatchObject({ label: "Background task event", text: "CPU above 90%" });
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot", botsOwn: true }).filter((e) => e.type === "note").at(-1)).toMatchObject({ label: "Background task event", text: "CPU above 90%" });
     d.end({ text: "noted" });
     await flush();
     await b.bots.setPaused(true, theUser);

@@ -9,6 +9,7 @@
 // The plugin manager lists every plugin but the app's own and turns one off or removes it; turning plugins on waits
 // for a normal start, where its OK is a sealed card.
 import type { WaitingRow } from "./waiting";
+import { UNATTENDED_CARD_TIMEOUT_MS } from "@waifucave/moss-protocol";
 import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState } from "@waifucave/moss-protocol";
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
@@ -184,7 +185,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss", "notices.open"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss", "notices.open", "notices.reviewFolder"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -243,7 +244,12 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const list = (answer as { notices?: unknown } | undefined)?.notices;
     const waiting = deps.waiting?.() ?? [];
     if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0);
-    return waiting.length === 0 ? answer : { ...(answer as object), waiting };
+    const windows = process.platform === "win32" && Array.isArray(list) && list.length > 0;
+    return waiting.length === 0 && !windows ? answer : { ...(answer as object), ...(waiting.length ? { waiting } : {}), ...(windows ? { windows } : {}) };
+  }
+  if (name === "notices.reviewFolder") {
+    if (typeof p.id !== "string" || p.id.length === 0 || p.id.length > 64) throw new Error("Missing folder notice.");
+    return client.request("computer.peerFolders.review", { id: p.id }, UNATTENDED_CARD_TIMEOUT_MS + 10_000);
   }
   // Only a session that is in the list now, never one the page names by itself.
   if (name === "notices.open") {

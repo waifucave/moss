@@ -7,8 +7,8 @@ enum HostSettingsChecks {
         let row = SettingsTabsChecks.element(app, id)
         var tries = 0
         // The search field lies over the list's foot: a row under it would give the press to it.
-        let search = app.searchFields.firstMatch
-        func free() -> Bool { row.exists && row.isHittable && (!search.exists || search.frame.minY < 200 || row.frame.maxY < search.frame.minY - 12) }
+        let search = SettingsTabsChecks.search(app)
+        func free() -> Bool { row.exists && row.isHittable && (!search.exists || search.frame.minY < 200 || row.frame.maxY < search.frame.minY - 24) }
         while !free() && tries < 6 { app.swipeUp(); tries += 1 }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "\(id) is listed, on screen: \(app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | "))")
         row.tap()

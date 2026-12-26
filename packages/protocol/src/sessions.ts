@@ -1662,6 +1662,25 @@ export const SESSIONS_METHODS = {
     params: z.object({ bot: BotId, id: utf16(128, 1) }), result: z.object({}),
     doc: "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window and their paired phone only, each after asking them once more.",
   }),
+  routineCreate: defineMethod({
+    name: "routine.create", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { not: "A bot asked for a routine makes it with its own Routine tool." },
+    params: z.object({
+      bot: BotId,
+      name: utf16(200, 1),
+      /** As `routine.edit`'s: `every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once. */
+      schedule: utf16(200, 1),
+      /** What it does, the file's body. */
+      instructions: utf16(60_000, 1),
+      /** The model its runs go on and their effort; absent: its bot's own. */
+      model: utf16(256, 1).optional(),
+      effort: utf16(128, 1).optional(),
+      /** What a run does with no internet; absent: the setting's. */
+      offline: z.enum(["wait", "local", "skip"]).optional(),
+    }),
+    result: z.object({ routine: RoutineView }),
+    doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
+  }),
   routineEdit: defineMethod({
     name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: { action: "routine.edit" },
@@ -1837,6 +1856,8 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   effort: utf16(32, 1).optional(),
   /** In a git worktree of its own, made at the start. */
   worktree: z.literal(true).optional(),
+  /** It would begin with the whole conversation of this session, as it is at the start; without it, with the task alone. */
+  conversation: z.literal(true).optional(),
   session: SessionId.optional(),
 });
 
@@ -2095,7 +2116,7 @@ export const SESSIONS_EVENTS = {
   }),
   sessionProposal: defineEvent({
     type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
-    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true, conversation: true },
     doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({

@@ -236,6 +236,22 @@ describe("which instruction files count", () => {
     expect(await text(repo)).toBeUndefined();
   });
 
+  test("an empty folder needs no path comparisons, and each file found is checked in order on every start", async () => {
+    const { repo } = make();
+    const checks: string[] = [];
+    const first = join(repo, "MOSS.md"), second = join(repo, "AGENTS.md");
+    const read = () => instructionFilesText({ root: repo, refused: path => { checks.push(path); return path === first; } });
+    expect(await read()).toBeUndefined();
+    expect(checks).toEqual([]);
+    put(first, "one");
+    put(second, "two");
+    expect(await read()).toContain("two");
+    expect(checks).toEqual([first, second]);
+    rmSync(first);
+    expect(await read()).toContain("two");
+    expect(checks).toEqual([first, second, second]);
+  });
+
   test("a very long file is cut, and says so", async () => {
     const { repo, text } = make();
     put(join(repo, "AGENTS.md"), "a rule é\n".repeat(20_000));

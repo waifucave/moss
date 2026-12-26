@@ -537,6 +537,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         list.splice(i, 1);
         return {};
       }
+      case "routine.create": {
+        piece("routines", method);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
+        const id = `${p.bot}-made-${list.length}`;
+        const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
+        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "model", "effort", "offline"] as const) delete (r as Record<string, unknown>)[k];
+        Object.assign(r, { ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(p.offline === undefined ? {} : { offline: p.offline }) });
+        list.push(r);
+        routineText.set(id, `${p.instructions}\n`);
+        return { routine: r };
+      }
       case "routine.edit": {
         piece("routines", method);
         const list = routinesFor(String(params.bot));
@@ -719,12 +731,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // Two pages of three files.
       case "library.list": {
         const all = [
-          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", kept: { files: ["file_1"], bot: "Juniper" } },
-          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", kept: { files: ["file_2"], bot: "Juniper", attached: true } },
-          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
+          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: now - 3_600_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
+          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: now - 86_400_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
+          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: now - 6 * 86_400_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
         ].filter((i) => i.name.toLowerCase().includes(String(params.query ?? "").toLowerCase()));
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
+      case "library.read":
+        return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
+      case "library.open":
+        return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {

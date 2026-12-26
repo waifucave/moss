@@ -24,6 +24,7 @@
 //   set (`<home>/settings/routine-oks.json`), so a bot can't approve its own raise.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -36,7 +37,7 @@ import type { SideThreadRun } from "../bots/service";
 import type { RoutineOffline } from "../local-model/offline";
 import { settingsDir } from "../bots/gate";
 import { readOwnFile } from "../bots/own-file";
-import { onceOf, parseRoutine, patchRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
+import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
 import { ENDING_WORDS } from "./ending";
@@ -132,7 +133,7 @@ export function dropLeftoverLinks(folder: string): string[] {
   for (const names of byFile.values()) {
     if (names.length !== 2) continue;
     const text = readFileSync(join(folder, names[0]!), "utf8").slice(0, ROUTINE_FILE_MAX_BYTES);
-    const parsed = parseRoutine(text, basename(names[0]!, ".md"));
+    const parsed = parseRoutine(text, basename(names[0]!, ".md"), true);
     if (!parsed.ok) continue;
     const wanted = `${routineFileName(parsed.routine.name)}.md`;
     const drop = names[0] === wanted ? names[1] : names[1] === wanted ? names[0] : undefined;
@@ -321,7 +322,7 @@ export class RoutineEngine {
     this.#o = opts;
     const saved = readJson(this.#stateFile()) as Partial<EngineState> | undefined;
     const deliveries = saved?.deliveries !== null && typeof saved?.deliveries === "object" && !Array.isArray(saved.deliveries) ? saved.deliveries : {};
-    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, calls: { ...(saved?.calls ?? {}) }, done: { ...(saved?.done ?? {}) } };
+    this.#state = { ...saved, fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, calls: { ...(saved?.calls ?? {}) }, done: { ...(saved?.done ?? {}) } };
   }
 
   async start(): Promise<void> {
@@ -510,10 +511,43 @@ export class RoutineEngine {
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
     if (!read.ok) throw new ContractError("refused", `${basename(l.path)} can't be read (${read.why})`);
-    const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"));
+    const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"), true);
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
     return { routine: this.#view(l), instructions: parsed.routine.body };
+  }
+
+  /** The person's own new routine (`routine.create`, §7): its file in the bot's folder, written as the `Routine` tool writes one, then loaded. As there, a
+   *  run begins as a copy of the conversation. A name another routine of the bot has is refused, and no file is written over. */
+  async create(bot: string, made: { name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: RoutineOffline }): Promise<RoutineView> {
+    if (!this.#o.bots.has(bot)) throw new ContractError("not_found", `no bot ${bot} on this environment`);
+    const name = made.name.trim(), body = made.instructions.trim();
+    if (name === "") throw new ContractError("invalid", "a routine needs a name");
+    if (body === "") throw new ContractError("invalid", "a routine needs its instructions");
+    let spec: string;
+    try { spec = this.fixed(made.schedule.trim()); }
+    catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
+    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+    const id = mintRoutineId(), model = made.model?.trim(), effort = made.effort?.trim();
+    const text = serializeRoutine({
+      id, name, missed: "run-once", body, chat: true, triggers: [{ type: "schedule", spec }],
+      ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(made.offline === undefined ? {} : { offline: made.offline }),
+    });
+    const read = parseRoutine(text, name);
+    if (!read.ok) throw new ContractError("invalid", read.reason);
+    // Two names may make one file name ("Café" and "Caf"): the next free one.
+    const file = routineFileName(name);
+    for (let n = 1; ; n++) {
+      const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
+      await mkdir(dirname(path), { recursive: true });
+      try { await writeFile(path, text, { flag: "wx" }); break; }
+      catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
+    }
+    await this.rescan();
+    const view = this.get(id);
+    if (!view) throw new ContractError("failed", "the routine was written, but didn't load; look at it in the list");
+    return view;
   }
 
   /** The user's edit (`routine.edit`, §7): that routine's own file, read again from disk (the file is the truth: a hand
@@ -796,7 +830,7 @@ export class RoutineEngine {
             continue;
           }
           let text = read.data.toString("utf8");
-          const parsed = parseRoutine(text, basename(file, ".md"));
+          const parsed = parseRoutine(text, basename(file, ".md"), true);
           if (!parsed.ok) {
             this.#warn(`${path} isn't loaded: ${parsed.reason}`);
             continue;

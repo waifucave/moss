@@ -7,6 +7,9 @@ export const ICON_MAX_SIDE = 1024;
 
 export type RasterType = "image/png" | "image/jpeg" | "image/webp";
 
+/** Pictures in one user.send, also read in the desktop app's sandboxed preload. The byte limits still apply. */
+export const USER_SEND_PICTURES_MAX = 8;
+
 /** The picture type of `bytes` by their first bytes: PNG, JPEG or WebP; undefined for anything else. */
 export function rasterType(bytes: Uint8Array): RasterType | undefined {
   if (bytes.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) return "image/png";

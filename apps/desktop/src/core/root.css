@@ -101,7 +101,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .moss-notices__many { color: var(--moss-color-text-muted, GrayText); font-weight: 400; }
-.moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
+.moss-notices__head button, .moss-notices__review { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
+.moss-notices__review { margin-top: 6px; }
 .moss-notices__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .moss-notices__item { position: relative; padding: 7px 28px 7px 8px; border-radius: 8px; }
 .moss-notices__item:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }

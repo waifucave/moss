@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { GENERIC_ADAPTER_IDS, loadCatalog } from "@waifucave/clover-provider-catalog";
 import { pluginFromFolder } from "../../../src/bots/tests/fixtures";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
-import { checkModelPlugins, generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
+import { checkModelPlugins, generateModelPlugins, oncePerModel } from "../../../src/runtime-sdk/model-plugins/generate";
 
 const whole = loadCatalog();
 // The model MOSS runs itself (`local-model/`, in the catalog of a runtime that has the engine) is the core's own, no plugin.
@@ -16,6 +16,19 @@ const sdk = { ...whole, providers: whole.providers.filter((p) => p.id !== "local
 describe("the bundled model plugins", () => {
   test("the committed folders match what the SDK's catalog generates (run generate.ts --write if not)", () => {
     expect(checkModelPlugins()).toEqual([]);
+  });
+
+  test("Claude on Bedrock stands once for each model, whatever places it can run in", () => {
+    const row = (key: string, displayName: string): { key: string; displayName: string; successor?: { value: string } } => ({ key, displayName });
+    const rows = [row("bedrock/anthropic.claude-a", "Claude A (Bedrock · Automatic)"), row("bedrock/eu.anthropic.claude-a", "Claude A (Bedrock · EU)"), row("bedrock/global.anthropic.claude-a", "Claude A (Bedrock · Global)"),
+      row("bedrock/eu.anthropic.claude-b", "Claude B (Bedrock · EU)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock · Global)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock · US)"), row("bedrock/amazon.nova", "Amazon Nova")];
+    expect(oncePerModel(rows)).toEqual([row("bedrock/anthropic.claude-a", "Claude A (Bedrock)"), row("bedrock/global.anthropic.claude-b", "Claude B (Bedrock)"), row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock)"), row("bedrock/amazon.nova", "Amazon Nova")]);
+    // An older model's successor is a row that is still there.
+    expect(oncePerModel([{ ...row("bedrock/us.anthropic.claude-c", "Claude C (Bedrock · US)"), successor: { value: "eu.anthropic.claude-b" } }, ...rows.slice(3, 5)])[0]!.successor).toEqual({ value: "global.anthropic.claude-b" });
+    const { rows: real } = JSON.parse(generateModelPlugins().get("model-bedrock")!["catalog.json"]) as { rows: { key: string; displayName: string; successor?: { value: string } }[] };
+    expect(new Set(real.map((r) => r.displayName)).size).toBe(real.length);
+    const keys = new Set(real.map((r) => r.key));
+    expect(real.flatMap((r) => (r.successor === undefined || keys.has(`bedrock/${r.successor.value}`) ? [] : [r.key]))).toEqual([]);
   });
 
   test("one plugin per provider: 220 of them, 6 with code, the rest data on a generic adapter", () => {

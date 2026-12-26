@@ -93,7 +93,7 @@ export function routineHash(text: string): string {
 export type ParseResult = { ok: true; routine: RoutineFile; minted: boolean } | { ok: false; reason: string };
 
 /** Reads a routine file's text. `fallbackName` is its file name without `.md`. */
-export function parseRoutine(text: string, fallbackName: string): ParseResult {
+export function parseRoutine(text: string, fallbackName: string, stored = false): ParseResult {
   const doc = splitFrontmatter(text);
   if (!doc) return { ok: false, reason: "it has no frontmatter (a `---` block with its triggers)" };
   let meta: unknown;
@@ -140,9 +140,14 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
   if (level !== undefined && !(LEVELS as readonly unknown[]).includes(level)) return { ok: false, reason: `its level must be one of ${LEVELS.join(", ")}` };
   const timezone = m["timezone"];
   if (timezone !== undefined && (typeof timezone !== "string" || !isTimeZone(timezone))) return { ok: false, reason: `its time zone "${String(timezone).slice(0, 60)}" isn't one this environment knows` };
-  const offline = m["offline"];
+  // An older reader neither catches up nor chooses a different model on an
+  // unfamiliar policy. Edits patch the original lines, never these fallbacks.
+  const future = (v: unknown) => stored && typeof v === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(v);
+  let offline = m["offline"];
+  if (future(offline) && !(ROUTINES_OFFLINE as readonly unknown[]).includes(offline)) offline = "wait";
   if (offline !== undefined && !(ROUTINES_OFFLINE as readonly unknown[]).includes(offline)) return { ok: false, reason: "`offline` is wait, local or skip" };
-  const missed = m["missed"] ?? "run-once";
+  let missed = m["missed"] ?? "run-once";
+  if (future(missed) && missed !== "run-once") missed = "skip";
   if (missed !== "run-once" && missed !== "skip") return { ok: false, reason: "`missed` is run-once or skip" };
   const model = m["model"];
   if (model !== undefined && (typeof model !== "string" || model.trim() === "" || model.length > 256)) return { ok: false, reason: "its `model` is a model tag of at most 256 characters" };
@@ -237,7 +242,7 @@ export function routineFileName(name: string): string {
  *  "edit the file", while its name, instructions and pause still change. The result is read again, and anything but the
  *  named fields read differently is refused rather than written. */
 export function patchRoutine(text: string, fallbackName: string, patch: RoutinePatch): { ok: true; text: string; routine: RoutineFile } | { ok: false; reason: string } {
-  const parsed = parseRoutine(text, fallbackName);
+  const parsed = parseRoutine(text, fallbackName, true);
   if (!parsed.ok) return parsed;
   if (parsed.minted) return { ok: false, reason: "the file has no id yet; it gets one when it is loaded" };
   const r = parsed.routine;
@@ -323,7 +328,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     } else return { ok: false, reason: `its triggers aren't written as a list of lines: ${editFile}` };
   }
   const out = joinFrontmatter({ lines, body, newline: doc.newline });
-  const again = parseRoutine(out, fallbackName);
+  const again = parseRoutine(out, fallbackName, true);
   if (!again.ok) return { ok: false, reason: `the change wouldn't read as a routine (${again.reason}): ${editFile}` };
   // What the patch didn't name reads exactly as before; what it named reads as asked.
   const n = again.routine;
