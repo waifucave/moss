@@ -951,7 +951,45 @@
   cursor: pointer;
 }
 
-/* The account and the settings gear, at the bottom, under a line across the whole sidebar. */
+/* A downloaded update: one filled row as wide as the others, 8 over the line of the account. Its rim is inside its 36. */
+.cl-sidebar__update {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--moss-space-s);
+  height: 36px;
+  margin: var(--moss-space-s) 0;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--moss-color-text) 4%, transparent);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-sidebar__update:hover {
+  border-color: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
+}
+
+.cl-sidebar__update-words {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Pressed: it says what it waits for, and there is nothing more to press. */
+.cl-sidebar__update[aria-disabled] {
+  border-color: color-mix(in srgb, var(--moss-color-text) 4%, transparent);
+  color: var(--moss-color-text-secondary);
+  cursor: default;
+}
+
+/* The account and the settings gear, at the bottom, under a line across the whole sidebar: as far from its ground in light as in dark, a step
+   clearer than the window's other lines. */
 .cl-sidebar__footer {
   box-sizing: border-box;
   display: flex;
@@ -962,7 +1000,7 @@
   height: 45px;
   margin: 0 calc(-1 * var(--moss-space-s));
   padding: 0 var(--moss-space-s);
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: 1px solid color-mix(in srgb, var(--moss-color-text) 13%, transparent);
 }
 
 .cl-sidebar__account {
@@ -989,13 +1027,19 @@
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
 }
 
 .cl-sidebar__account-names > .cl-sidebar-icon {
-  margin-left: auto;
+  align-self: center;
+  margin: 0 2px 0 auto;
   color: var(--moss-color-text-muted);
+}
+
+/* Small, with a pen of one point: the least a sign in the window has. */
+.cl-sidebar__account-names > .cl-sidebar-icon path {
+  stroke-width: 2.3;
 }
 
 .cl-sidebar__account-names > .cl-sidebar__title {
@@ -1011,6 +1055,13 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   white-space: nowrap;
+  word-spacing: 1px;
+}
+
+/* The plan's word stays whole: in a narrow sidebar the person's name fades before it. */
+.cl-sidebar__account-plan {
+  flex: none;
+  max-width: 100%;
 }
 
 /* What is used of the plan: a ring of 14 that fills, in the attention colour near its end. */

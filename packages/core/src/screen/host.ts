@@ -471,6 +471,9 @@ export class ScreenHost {
   private guidedForPart = false;
 
   /** Calls `fn` when the permission window opens and once it has closed. */
+  /** Whether the permission window is open now. */
+  get guiding(): boolean { return this.guides > 0; }
+
   watchGuide(fn: (open: boolean) => void): () => void {
     this.guideWatchers.add(fn);
     return () => { this.guideWatchers.delete(fn); };

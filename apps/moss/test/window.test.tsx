@@ -1558,6 +1558,22 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(await pieces(`${PICKS}\n\n${LINKS}`)).toEqual(["[choices]", "[links]"]);
   });
 
+  test("a blank line begins a bubble; a single line break stays one inside it, one Markdown makes itself isn't doubled, and code keeps its own", async () => {
+    const lines = async (text: string): Promise<string[]> => {
+      const r = await draw(IDLE(), reply(text));
+      const got = [...[...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!.querySelectorAll<HTMLElement>("[data-bubble=bot]")].map((b) => {
+        b.querySelectorAll("br").forEach((br) => br.replaceWith("|"));
+        return b.textContent!.trim();
+      });
+      r.unmount();
+      return got;
+    };
+    expect(await lines("Name: **Luna**\nPlace: Porto  \nDay: Friday\n\nShall I book it?")).toEqual(["Name: Luna|Place: Porto|Day: Friday", "Shall I book it?"]);
+    expect((await lines("- Soup\n  with **bread**\n  and salt\n- Rice"))[0]!.replace(/\n/g, " ")).toMatch(/^Soup\|with bread\|and salt\s+Rice$/);
+    expect((await lines("```\none\ntwo\n```"))[0]).toContain("one\ntwo");
+    expect(await lines("One line.")).toEqual(["One line."]);
+  });
+
   // The table every surface keeps (the engine lets the same bubbles go one by one).
   for (const c of JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/conversation/bubble-cases.json"), "utf8")).cases as { name: string; parts: string[]; bubbles: string[] }[]) {
     const letters = (all: string[]) => all.map((b) => b.replace(/[^\p{L}\p{N}]/gu, ""));

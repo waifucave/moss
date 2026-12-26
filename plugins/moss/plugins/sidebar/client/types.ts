@@ -135,6 +135,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** `waitsFor` is an environment whose screen the person has to unlock. */
+  waitsLocked?: true;
   /** The person speaks with it aloud now. */
   talks?: true;
 }
@@ -165,7 +167,7 @@ export interface SidebarProject {
 /** Who is signed in to this app, at the bottom of the sidebar. */
 export interface SidebarAccount {
   name: string;
-  /** A second word: the plan, or the computer. */
+  /** A second word where no plan's name is known: the computer. */
   detail?: string;
 }
 
@@ -198,6 +200,9 @@ export interface SidebarProps {
   onOpenSettings: () => void;
   /** Where the plans' and the bots' use is told in full; the account's menu has a row for it. */
   onOpenUsage?: () => void;
+  /** A downloaded update of MOSS Code, and the press that installs it: a row over the account. None: nothing is ready. */
+  update?: AppUpdate;
+  onUpdate?: () => void;
   /** The fullest plan window now: a ring at the foot. None: the settings' gear stands there. */
   plan?: PlanUse;
   /** New: a coding session (the shell's page that starts one). */
@@ -273,8 +278,16 @@ export interface SidebarProps {
   onToggleCollapsed?: () => void;
 }
 
+/** Where MOSS Code's downloaded update stands, as the app says it (`app.update`). */
+export type AppUpdate =
+  | { state: "ready" | "installing" }
+  | { state: "waiting"; agents: number; bots: number; for?: "answer" | "unsaved" | "engine" };
+
 /** One window of one of the person's own plans, as its app told MOSS. */
 export interface PlanUse {
+  /** The app the plan was read from; it stands for the plan's name where the app says none. */
+  source?: string;
+  plan?: string;
   usedPercent: number;
   resetsAt?: number;
 }

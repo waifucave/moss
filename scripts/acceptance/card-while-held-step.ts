@@ -91,6 +91,8 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/card-while-held`, model, prompt: "Say hello." }, 30_000)).session;
     await idle();
     await press("the session's row", `[data-session=${JSON.stringify(session)}]`);
+    // (Its program there is a PowerShell line, which the reviewer reads, and this run has no model for one. On the others it is harmless.)
+    if (process.platform === "win32") await rpc.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: TITLE, command: PROGRAM })}`);
     await until("the agent's terminal in the engine", 90_000, async () => (await view()).terminals?.[0]);
     await idle();

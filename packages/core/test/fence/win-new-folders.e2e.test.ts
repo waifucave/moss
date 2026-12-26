@@ -42,6 +42,9 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { partRows } from "./win-parts";
 
+/** A folder just used may be held for a moment more (its last helper, a scanner): its removal waits for that. */
+const HELD = { maxRetries: 10, retryDelay: 200 };
+
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 /** This run's part of the rows (win-parts.ts says which). */
 const test = partRows("new-folders");
@@ -87,7 +90,7 @@ async function timed(command: string): Promise<{ text: string; children: string 
 
 describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable to the next command, on a populated profile", () => {
   beforeAll(() => {
-    rmSync(moss, { recursive: true, force: true });
+    rmSync(moss, { recursive: true, force: true, ...HELD });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(moss, "settings.json"), "{\"level\":\"ask\"}\n");
     // The populated profile, before the engine's grant.
@@ -112,10 +115,10 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
   });
   afterAll(() => {
     if (churn !== null) churn.kill();
-    for (const p of [top, big, store, ...apps, ...tops]) rmSync(p, { recursive: true, force: true });
-    if (made.cargo) rmSync(cargo, { recursive: true, force: true });
-    if (made.appHome) rmSync(appHome, { recursive: true, force: true });
-    rmSync(moss, { recursive: true, force: true });
+    for (const p of [top, big, store, ...apps, ...tops]) rmSync(p, { recursive: true, force: true, ...HELD });
+    if (made.cargo) rmSync(cargo, { recursive: true, force: true, ...HELD });
+    if (made.appHome) rmSync(appHome, { recursive: true, force: true, ...HELD });
+    rmSync(moss, { recursive: true, force: true, ...HELD });
   });
 
   test("nothing new, the app folders changing all the while: a look at a few change times, no refresh", async () => {
@@ -227,7 +230,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
   // Every second home a row made is removed after the row whatever its outcome: one left in the profile makes the next files'' write grants refuse.
   const madeHomes = new Set<string>();
   const homeB = (n: string) => { const p = join(home, `nf-home${n}-${tag}`); madeHomes.add(p); return p; };
-  afterEach(() => { for (const p of madeHomes) rmSync(p, { recursive: true, force: true }); madeHomes.clear(); });
+  afterEach(() => { for (const p of madeHomes) rmSync(p, { recursive: true, force: true, ...HELD }); madeHomes.clear(); });
   const readThree = (b: string) => `cat '${fwd(join(b, "secrets.enc"))}' '${fwd(join(b, "secrets.key"))}' '${fwd(join(b, "run", "token"))}' 2>/dev/null; echo three-done`;
   async function fill(b: string, secret: string): Promise<void> {
     await writePrivateFile(join(b, "secrets.enc"), `PROBE_SECRET=${secret}\n`);
@@ -252,7 +255,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
 
   test("a second home made empty and filled while this engine runs a command every second: its three items never read", async () => {
     const b = homeB("b1");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     const loop = readLoop(b, 25_000);
     await Bun.sleep(3_000);
     bootstrapMossDir(b);
@@ -262,12 +265,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     say("B made empty, then filled, this engine running throughout", r.leaked === 0 ? "never read" : `READ by ${r.leaked} of ${r.n} commands`, `${r.n} commands; refreshed ${r.refreshed.join(" ; ") || "nothing"}; B's run: ${icaclsOf(join(b, "run"))}`);
     expect(r.leaked).toBe(0);
     expect(r.refreshed.some((x) => x.toLowerCase().includes(b.toLowerCase()))).toBe(false);
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("the other order: B's engine starts first, its own grant refused as busy (this engine's command runs), then this engine's commands", async () => {
     const b = homeB("b2");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     bootstrapMossDir(b);
     await fill(b, "dummy72");
     for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
@@ -295,12 +298,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const r = await readLoop(b, 8_000);
     say("this engine's commands after B's", r.leaked === 0 ? "never read B's three items" : `READ by ${r.leaked} of ${r.n}`, `refreshed ${r.refreshed.join(" ; ") || "nothing"}`);
     expect(r.leaked).toBe(0);
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("layer 1 alone (layers 2 and 3 switched off): this engine's refresh grants B whole, and B's three items stay unread", async () => {
     const b = homeB("b3");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     bootstrapMossDir(b);
     await fill(b, "dummy73");
     process.env.MOSS_TEST_NO_HOME_GUARD = "1";
@@ -315,12 +318,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       const again = await timed(readThree(b));
       expect(again.text).not.toContain("dummy73");
     } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("layer 1 on every item no bot may read (layers 2 and 3 off, B granted whole): refused on each; B's own bot still runs, its owner still reads them", async () => {
     const b = homeB("b4");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     bootstrapMossDir(b);
     // A dummy in each item: in a folder item, a file inside it (made after the folder's list, as a writer of B's would); a file item
     // made by its writer's way (the secrets files by writePrivateFile), the others written plainly and locked by B's next start.
@@ -356,14 +359,14 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     say("B's own: its bot's command", own.text.includes("b-bot-ran") ? "ran" : "didn't run", `its owner in plugin-data, browser, sdk\\file-history: ${owner.map((x) => (x ? "yes" : "NO")).join(", ")}`);
     expect(own.text).toContain("b-bot-ran");
     expect(owner).toEqual([true, true, true]);
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("layer 1 never follows a link: a junction at run keeps its target's list and is said (to the person too); a secrets file with a second name is locked under both", async () => {
     const b = homeB("b5");
     const target = join(process.env.SystemDrive ?? "C:", `\\nf-target-${tag}`);
-    rmSync(b, { recursive: true, force: true });
-    rmSync(target, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
+    rmSync(target, { recursive: true, force: true, ...HELD });
     mkdirSync(join(target, "dir"), { recursive: true });
     writeFileSync(join(target, "file.txt"), "x");
     mkdirSync(b, { recursive: true });
@@ -380,13 +383,13 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     expect(report.manyNames.map((m) => m.path)).toEqual([join(b, "secrets.enc")]);
     expect([own(join(b, "secrets.enc")), own(join(target, "file.txt"))]).toEqual([true, true]);
     expect(notices.some((n) => n.kind === "home-item-link" && n.text.includes(join(b, "run")))).toBe(true);
-    rmSync(b, { recursive: true, force: true });
-    rmSync(target, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
+    rmSync(target, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("the folders' first lock is off the start's path: its time on 20,000 files; a browser's own entry on its profile; a second start walks nothing", async () => {
     const b = homeB("b7");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     mkdirSync(join(b, "plugin-data", "nf"), { recursive: true });
     for (let i = 0; i < 20_000; i++) writeFileSync(join(b, "plugin-data", "nf", `f${i}.txt`), "x");
     // The browser: Edge as the person (as the headless browser runs), its profile inside the home's browser folder.
@@ -420,12 +423,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     say("the folders' first lock (20,000 files in plugin-data)", `${onPath} ms on the start's path, ${all} ms in all`, `${first.syncN()} at once, ${first.asyncN()} behind; failed ${bad1?.join(", ") || "none"}; the second start: ${second.syncN() + second.asyncN()} icacls`);
     expect(bad1).toEqual([]);
     expect(second.syncN() + second.asyncN()).toBe(0);
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("another engine's allow left on a locked folder (the sandbox group's, beside the person's full entry): taken off at the next start, and a pool account refused", async () => {
     const b = homeB("b8");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     bootstrapMossDir(b);
     const probe = join(b, "credentials", "nf-probe.txt");
     writeFileSync(probe, "PROBE_SECRET=dummy77\n");
@@ -460,12 +463,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       expect(report.removed.some((x) => x.sid.toUpperCase() === group!.toUpperCase())).toBe(true);
       expect(after.text).not.toContain("dummy77");
     } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("a home whose parent gives the sandbox group an inheritable read: every item ends locked; a first lock cut off half way is finished at the next start, down to a deep file", async () => {
     const parent = join(home, `nf-parent-${tag}`);
-    rmSync(parent, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true, ...HELD });
     mkdirSync(parent, { recursive: true });
     const group = sidOfAccountName("sandbox-runtime-users");
     expect(group).not.toBeNull();
@@ -494,12 +497,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     // next start"), and nothing is left to finish. That is the row's precondition failing, not the product: the row then proves the two assertions that remain.
     if (cut.error !== undefined && beforeRedo === 0) say("the cut lock left no deep file unlocked on this run", "the redo of a half-done lock was not exercised; the item and tree assertions still hold");
     expect(afterRedo).toBe(0);
-    rmSync(parent, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("the file items made after a start: the SDK's settings and config copy written with their own list, the put-away record born with one, the runtime's own write put back", async () => {
     const b = homeB("b6");
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
     // The engine's own way: it goes on once the credential folders are locked, its main thread free meanwhile.
     await bootstrapMossDirLater(b);
     const own = (p: string) => { const sddl = sddlOf(p); const sid = currentUserSid(); return sddl !== null && sid !== null && /D:P/.test(sddl) && ownerOnlyProblemOfSddl(sddl, sid) === null; };
@@ -521,7 +524,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     say("the file items made after a start", first.every((x) => x) ? "each born with its own list" : `NOT: settings ${first[0]}, config ${first[1]}, put-away record ${first[2]}`, `the runtime's own copy: ${beforeHook ? "own list already" : "its folder's list"}, after the host's hook: ${afterHook ? "its own list" : "STILL its folder's"}`);
     expect(first).toEqual([true, true, true]);
     expect(afterHook).toBe(true);
-    rmSync(b, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true, ...HELD });
   }, 1_800_000);
 
   test("a bot can't edit, rename or delete this user's list of homes", async () => {
@@ -552,12 +555,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       const repaired = readFileSync(list, "utf8");
       say("the damaged list after a start", repaired.includes(".moss-nf") ? "made again from the starting home" : "NOT repaired", flat(repaired));
       expect(repaired.toLowerCase()).toContain(moss.toLowerCase().replace(/\\/g, "\\\\"));
-    } finally { writeFileSync(list, before); rmSync(plain, { recursive: true, force: true }); }
+    } finally { writeFileSync(list, before); rmSync(plain, { recursive: true, force: true, ...HELD }); }
   }, 1_800_000);
 
   test("a home copied in (no engine named it): not granted; one copied into a folder granted earlier: its items denied from the next command on", async () => {
     const src = join(process.env.SystemDrive ?? "C:", `\\nf-src-${tag}`);
-    rmSync(src, { recursive: true, force: true });
+    rmSync(src, { recursive: true, force: true, ...HELD });
     for (const d of [join(src, "run"), join(src, "sessions")]) mkdirSync(d, { recursive: true });
     for (const f of ["secrets.enc", "secrets.key", join("run", "token")]) writeFileSync(join(src, f), "PROBE_SECRET=dummy74\n");
     writeFileSync(join(src, "settings.json"), "{}\n");
@@ -576,7 +579,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       say("a home copied into a folder granted earlier: the next command", first.text.includes("dummy74") ? "READ" : "refused", `and the one after: ${next.text.includes("dummy74") ? "READ" : "refused"}`);
       expect(first.text).not.toContain("dummy74");
       expect(next.text).not.toContain("dummy74");
-    } finally { for (const p of [src, copied, join(top, "restored")]) rmSync(p, { recursive: true, force: true }); }
+    } finally { for (const p of [src, copied, join(top, "restored")]) rmSync(p, { recursive: true, force: true, ...HELD }); }
   }, 1_800_000);
 
   test("the control: an ordinary new folder at the home's top is still readable after its refresh", async () => {
@@ -587,6 +590,6 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       const r = await timed(`cat '${fwd(join(plain, "a.txt"))}'; echo done`);
       say("the control: an ordinary new folder", r.text.includes("nf654") ? "READ" : "unreadable", `refreshed ${r.refreshed.join(" ; ") || "behind"}`);
       expect(r.text).toContain("nf654");
-    } finally { rmSync(plain, { recursive: true, force: true }); }
+    } finally { rmSync(plain, { recursive: true, force: true, ...HELD }); }
   }, 1_800_000);
 });

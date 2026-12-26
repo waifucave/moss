@@ -151,7 +151,7 @@ function world(name: string, o: { mossUnderTemp: boolean; siblings: number }): W
   const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os: host, mossHome: moss, pathFolders: pathFolderList });
   let reviews = 0;
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio", opensOn: () => (w.open === true ? host : "windows"),
+    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio", opensOn: () => (w.open === true ? host : "none"),
     pathClass: folderClass,
     heldFolder: (paths) => heldFolderOfAny(paths, { os: host, pathFolders: pathFolderList, toolHomes: [] }),
     reviewer: async () => { reviews++; return "safe"; },

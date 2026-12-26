@@ -1,7 +1,7 @@
 // A bot of one environment that uses an app on another (approvals/app-access-link.ts): one card where its conversation is, naming the
 // app and its environment; the answer kept where the app is. Two whole ends over the fake link, each with its own broker and answers.
 import { afterEach, describe, expect, test } from "bun:test";
-import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, type Card } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK, type Card } from "@waifucave/moss-protocol";
 import { AccessLink, peerSession, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessRow } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
@@ -40,6 +40,7 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
     choice,
     transport: net.endpoint(device), mayCall: () => o.paired?.() ?? true, features: () => o.features ?? [LINK_FEATURE_APP_ACCESS], access,
     conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]),
+    waitsForUnlock: (s, on) => waits.push([s, on === undefined ? undefined : `unlock ${on}`]),
   });
   closing.push(() => link.close());
   const answer = async (card: Card, option: string) => {
@@ -64,6 +65,19 @@ function world(o: { conversations?: Record<string, AccessConversation>; studioFe
 const title = (c: Card) => (c.fields.title as { text: string }).text;
 
 describe("a bot that works on another environment", () => {
+  test("the screen is locked there: its conversation shows that it waits, and hears once when it is unlocked; an older environment is sent neither", async () => {
+    const w = world({ studioFeatures: [LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK] });
+    const who = (await w.laptop.link.asker(STUDIO, "s_alpha"))!;
+    who.there!.lock!(true);
+    await settle();
+    expect([w.studio.waits, w.studio.told]).toEqual([[["s_alpha", "unlock Laptop"]], []]);
+    who.there!.lock!(false, true);
+    await settle();
+    expect(w.studio.waits).toEqual([["s_alpha", "unlock Laptop"], ["s_alpha", undefined]]);
+    expect(w.studio.told).toEqual([["s_alpha", "Laptop is unlocked now. Look at it again and go on where you were."]]);
+    expect((await world().laptop.link.asker(STUDIO, "s_alpha"))!.there!.lock).toBeUndefined();
+  });
+
   test("one card, where its conversation is: it names the app and its environment, and nothing shows where the app is", async () => {
     const w = world();
     expect(await w.ask("s_alpha")).toBe("cancel");

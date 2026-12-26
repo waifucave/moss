@@ -22,6 +22,14 @@ final class CodePadPictures: XCTestCase {
             try shot("branch-menu", when: app.buttons["Branch off"].firstMatch)
             app.buttons["Branch off"].firstMatch.tap()
             try shot("branch-where", when: app.buttons["branch-worktree"])
+            app.launch()
+            let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 40))
+            answer.press(forDuration: 1)
+            let about = app.buttons["Ask about this in a side chat"].firstMatch
+            try shot("side-ask-held", when: about)
+            about.tap()
+            try shot("side-ask-about", when: app.descendants(matching: .any)["side-ask-about"].firstMatch)
         }
     }
 }

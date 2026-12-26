@@ -111,6 +111,7 @@ enum SlashCommands {
         if box.compacts { out.append(.init(name: "compact", about: "Free up context by turning the conversation so far into a summary", does: .compact)) }
         if !sideChat { out.append(.init(name: "diff", about: "What this session changed in its folder", does: .changes)) }
         if box.sideChats && !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", does: .sideChat)) }
+        else if let agent, !agent.sideChats, !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", does: .sideChat, off: SideAsk.off(agent.name))) }
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         for c in box.commands {
@@ -176,7 +177,7 @@ enum BoxHint: String, CaseIterable, Sendable {
 
     static func can(box: MessageBox?, commands: [SlashCommand], running: Bool, chat: Bool = false) -> [BoxHint] {
         guard let box else { return [] }
-        let has = Set(commands.map(\.name))
+        let has = Set(commands.filter { $0.off == nil }.map(\.name))
         // A chat's box says only that it is nearly full (the desktop's rule).
         if chat { return !running && (box.used ?? 0) >= full && has.contains("compact") ? [.compact] : [] }
         if running { return [box.joins ? .queue : .queueOnly] + (has.contains("btw") ? [.btw] : []) }

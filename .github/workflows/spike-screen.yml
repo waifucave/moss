@@ -376,6 +376,14 @@ jobs:
           echo "::group::session refusals (no display)"
           env -u DISPLAY timeout 120 "$bin/screen-harness" "$bin/moss-screen" session || fail=1
           echo "::endgroup::"
+          echo "::group::the display kept on for an agent (--awake)"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq x11-xserver-utils >/dev/null 2>&1 || true
+          power() { xset q 2>/dev/null | sed -n 's/^ *Monitor is //p' || true; }
+          xset +dpms dpms force off || true; echo "[screen] $SCREEN_RUNNER awake_display_before=$(power)"
+          said=$( (sleep 1; echo look; sleep 1; echo "[screen] $SCREEN_RUNNER awake_display_while_held=$(power)" >&2) | timeout 20 "$bin/moss-screen" --awake | tr '\n' ' ')
+          echo "[screen] $SCREEN_RUNNER awake_says=$said"
+          [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ] || fail=1
+          echo "::endgroup::"
           echo "::group::H.264 through libopenh264"
           timeout 300 "$bin/screen-harness" "$bin/moss-screen" h264 || fail=1
           echo "::endgroup::"
@@ -662,3 +670,18 @@ jobs:
         timeout-minutes: 12
         run: |
           "$WIN_HELPER/target/release/screen-harness.exe"
+      - name: the display kept on for an agent (--awake)
+        # After the harness, which counts the pictures of a screen that stands still.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          # The display told to go off, as the power button's menu does it (informational: a runner's display may not).
+          cat > "$RUNNER_TEMP/off.ps1" <<'PS'
+          Add-Type -Name W -Namespace M -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);'
+          $r = [IntPtr]::Zero
+          [void][M.W]::SendMessageTimeout([IntPtr]0xffff, 0x112, [IntPtr]0xF170, [IntPtr]2, 2, 2000, [ref]$r)
+          PS
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$RUNNER_TEMP/off.ps1" || echo "[screen] $SCREEN_RUNNER awake_display_off=could not be asked for"
+          said=$( (sleep 2; echo look; sleep 1; powercfg //requests | tr -d '\r' | grep -i "moss-screen" | sed "s/^/[screen] $SCREEN_RUNNER awake_held_as=/" >&2 || true) | timeout 30 "$WIN_HELPER/target/release/moss-screen.exe" --awake | tr -d '\r' | tr '\n' ' ')
+          echo "[screen] $SCREEN_RUNNER awake_says=$said"
+          [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ]

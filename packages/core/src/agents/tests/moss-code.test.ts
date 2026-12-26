@@ -5,7 +5,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
@@ -849,8 +849,9 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     let ready = true;
     // The bot holds its agent's root, so a command it is asked about isn't carded every time.
     const w = make(spawn, { query: fakeQuery, sandboxReady: () => ready, windowsShell: () => [tool("Bash"), tool("PowerShell")], childCommandsHeld: () => true });
-    // At the widest level, so each request MOSS is asked answers at once: what is counted is whether it was asked.
-    w.changeLevel("automatic");
+    // At ask, whose commands have the fence; each request MOSS is asked is answered no at once: what is counted is whether it was asked.
+    w.changeLevel("ask");
+    (w.approvals as { request: unknown }).request = async () => ({ allowed: false, by: "card" });
     const r = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Shell", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     const asked = () => (readFileSync(join(w.mossHome, r.transcript), "utf8").match(/session\/request_permission/g) ?? []).length;
@@ -907,6 +908,15 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
     expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
+  });
+
+  test("where this environment's level has no sandbox, a coding session and a subagent need none set up; at the other levels both say it is missing", async () => {
+    let open = true;
+    const deps = { home: tmpdir(), defaultModel: () => MODEL, sandboxReady: () => false, openHere: () => open };
+    const both = [new MossCodeBackend({ ...deps, clock: { now: () => 0 } as never } as never), inProcessAgentBackend({ ...deps, spawn, pauseGateFor: () => ({ mayAct: () => true }) })];
+    expect(await Promise.all(both.map(async (b) => (await b.detect()).installed))).toEqual([true, true]);
+    open = false;
+    expect(await Promise.all(both.map(async (b) => { const d = await b.detect(); return [d.installed, d.reason !== undefined]; }))).toEqual([[false, true], [false, true]]);
   });
 
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {

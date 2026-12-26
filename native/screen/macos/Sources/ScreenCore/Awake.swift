@@ -2,19 +2,21 @@ import Foundation
 import CoreGraphics
 import IOKit.pwr_mgt
 
-/// The display's sleep while a person watches from elsewhere: watching wakes it, as a key pressed at the Mac would, and while a stream runs it
-/// does not go to sleep by itself. A Mac that is itself asleep is not reached by any of this.
+/// The display's sleep while a person watches from elsewhere, or a bot works on the screen: it wakes, as by a key pressed at the Mac, and while a
+/// stream or the work runs it does not go to sleep by itself. A Mac that is itself asleep is not reached by any of this.
 public final class Awake: @unchecked Sendable {
     private let lock = NSLock()
     private var held: IOPMAssertionID?
     private var activity = IOPMAssertionID(0)
+    /// What `pmset -g assertions` calls it.
+    private let name: String
 
-    public init() {}
+    public init(name: String = "Watched with MOSS") { self.name = name }
 
     /// Counts as a person at the Mac: the display wakes.
     public func wake() {
         lock.lock(); defer { lock.unlock() }
-        IOPMAssertionDeclareUserActivity("Watched with MOSS" as CFString, kIOPMUserActiveLocal, &activity)
+        IOPMAssertionDeclareUserActivity(name as CFString, kIOPMUserActiveLocal, &activity)
     }
 
     /// The display stays on until `release`.
@@ -23,7 +25,7 @@ public final class Awake: @unchecked Sendable {
         guard held == nil else { return }
         var id = IOPMAssertionID(0)
         if IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                       "Watched with MOSS" as CFString, &id) == kIOReturnSuccess { held = id }
+                                       name as CFString, &id) == kIOReturnSuccess { held = id }
     }
 
     public func release() {
@@ -73,5 +75,31 @@ public struct LoginSession: Equatable {
 
     public static func current() -> LoginSession {
         LoginSession((CGSessionCopyCurrentDictionary() as? [String: Any]) ?? [:])
+    }
+}
+
+/// Whether the screen can be worked on: the display is on, and the session isn't locked.
+public struct ScreenLook: Equatable {
+    public var awake: Bool
+    public var locked: Bool
+
+    public init(awake: Bool, locked: Bool) {
+        self.awake = awake
+        self.locked = locked
+    }
+
+    /// Wakes the display first, and asks only once it is on whether the screen is locked. macOS says "locked" of a display that is merely off, also where
+    /// it asks for no password yet, and takes that back a moment after the display came on: a display that has just been woken gets `settle` seconds for it.
+    /// `wokenAt`: when that was, kept from one look to the next.
+    public static func take(wokenAt: inout Double?, settle: Double = 5, displayAwake: () -> Bool, wake: () -> Bool, locked: () -> Bool, now: () -> Double, pause: () -> Void) -> ScreenLook {
+        if !displayAwake() {
+            guard wake() else { return ScreenLook(awake: false, locked: false) }
+            wokenAt = now()
+        }
+        while locked() {
+            guard let at = wokenAt, now() - at < settle else { return ScreenLook(awake: true, locked: true) }
+            pause()
+        }
+        return ScreenLook(awake: true, locked: false)
     }
 }

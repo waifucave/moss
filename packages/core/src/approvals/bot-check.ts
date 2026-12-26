@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
+import type { CommandShell } from "./harmless-command";
 import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { TOOL_TITLES } from "./card-words";
@@ -678,7 +679,7 @@ export function botApprovalCheck(
     open?: (ctx: BotSessionContext) => boolean;
     /** Where such a level judges risk (ask if risky, accept edits): whether a command is plainly harmless (`approvals/harmless-command.ts`), so the reviewer
      *  isn't asked. `cwd`: the folder it starts in, when known. */
-    harmless?: (ctx: BotSessionContext, command: string, cwd: string | undefined) => boolean;
+    harmless?: (ctx: BotSessionContext, command: string, cwd: string | undefined, shell: CommandShell) => boolean;
     /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
      *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
     readRulesHeld?: () => boolean;
@@ -1115,7 +1116,7 @@ export function botApprovalCheck(
       const at = (call as { cwd?: unknown }).cwd, cwd = typeof at === "string" ? at : undefined;
       const command = (input as Record<string, unknown>).command;
       if (cwd !== undefined) req.cwd = cwd;
-      if (typeof command === "string" && opts.harmless?.(ctx, command, cwd) === true) req.contained = true; else delete req.contained;
+      if (typeof command === "string" && opts.harmless?.(ctx, command, cwd, tool === "PowerShell" ? "powershell" : "bash") === true) req.contained = true; else delete req.contained;
     }
     // (Stopping a command it started is no command.)
     else if (tab === undefined && open && builtin && BUILTIN_EFFECTS.get(tool) === "execute") req.contained = true;
