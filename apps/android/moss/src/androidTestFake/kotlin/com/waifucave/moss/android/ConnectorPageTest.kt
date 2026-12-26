@@ -30,6 +30,8 @@ class ConnectorPageTest {
 
     @Test fun mossLight() = use(code = false, dark = false)
     @Test fun mossDark() = use(code = false, dark = true)
+    @Test fun goneLight() = gone(dark = false)
+    @Test fun goneDark() = gone(dark = true)
     @Test fun codeLight() = use(code = true, dark = false)
     @Test fun codeDark() = use(code = true, dark = true)
 
@@ -57,13 +59,24 @@ class ConnectorPageTest {
             SystemClock.sleep(40)
         }
     }
-    private fun key(code: Int) { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) check(ui.injectInputEvent(KeyEvent(action, code), true)) { "the key wasn't taken" } }
+    private fun key(code: Int) = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
 
     private fun shot(name: String) {
         compose.waitForIdle()
         SystemClock.sleep(600)
         val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
         File(dir, "moss-page-$name.png").outputStream().use { check(ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    /** Its connector is gone: the message's words stand, and the bot is asked for the page again by one press. */
+    private fun gone(dark: Boolean) {
+        val sample = FakeLaunch.of(AppLaunch.Screen.conversation, Scenario.connectorPageGone, openID = "alpha").still()
+        val fake = sample.client()
+        compose.setContent { MossApp(fake, sample.launch, dark) }
+        compose.waitUntil("the way to ask again", 20_000) { compose.onAllNodesWithText("Ask for it again").fetchSemanticsNodes().isNotEmpty() }
+        shot(if (dark) "moss-dark-gone" else "moss-light-gone")
+        compose.onNodeWithText("Ask for it again").performClick()
+        compose.waitUntil("the bot to be asked", 10_000) { fake.sent.any { it.second == "Show me the page from walks again." } }
     }
 
     private fun use(code: Boolean, dark: Boolean) {
@@ -73,6 +86,9 @@ class ConnectorPageTest {
         compose.setContent { if (code) MossCodeApp(fake, sample.launch, dark) else MossApp(fake, sample.launch, dark) }
         says("Walks, week 1")
         compose.onNodeWithText("walks").assertIsDisplayed()
+        // Read at its end, and still there once the page has its height.
+        compose.waitUntil("the conversation's end in sight", 5_000) { compose.onAllNodesWithText(if (code) "Saturday was the longest, with 8 km." else "Nice, more than last week").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(if (code) "Saturday was the longest, with 8 km." else "Nice, more than last week").assertIsDisplayed()
         shot("$name-open")
         touch(says("Next week"))
         says("Walks, week 2")

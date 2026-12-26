@@ -45,7 +45,7 @@ import org.json.JSONObject
  * One open page (MCP Apps) in a web view of its own: nothing kept, no camera, microphone or place, no way out, and only the hosts it declared. What it says
  * goes to the engine, which judges it. A link or a message of its counts only after the person's touch or key in it, which the app saw.
  */
-internal class OpenPage(height: Int, private val scope: CoroutineScope, private val read: suspend () -> ConnectorPage, private val ask: suspend (String, Boolean) -> ConnectorPageReply) {
+internal class OpenPage(height: Int, private val grew: () -> Unit, private val scope: CoroutineScope, private val read: suspend () -> ConnectorPage, private val ask: suspend (String, Boolean) -> ConnectorPageReply) {
     enum class State { Waiting, Shown, Gone }
     var state by mutableStateOf(State.Waiting); private set
     /** In dp, which is what a page's own pixels are. */
@@ -143,7 +143,7 @@ internal class OpenPage(height: Int, private val scope: CoroutineScope, private 
             }
             for (x in r.messages) say(PageRules.placed(x, m.opt("id").takeIf { method == "ui/initialize" }, context()))
             if (method == "ui/notifications/initialized") ready = true
-            r.height?.takeIf { it > 0 }?.let { height = it.coerceIn(48, maxHeight) }
+            r.height?.takeIf { it > 0 }?.coerceIn(48, maxHeight)?.let { if (it != height) { height = it; grew() } }
             if (pressed) r.openLink?.let { open(it) }
         }
     }
@@ -177,9 +177,11 @@ internal class ConnectorPages(private val model: ConversationModel) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val open = LinkedHashMap<String, OpenPage>()
     private val heights = HashMap<String, Int>()
+    /** Counts each time a page became another height: a conversation read at its end stays there. */
+    var grown by mutableIntStateOf(0); private set
     fun page(call: String): OpenPage {
         open.remove(call)?.let { open[call] = it; return it }
-        val page = OpenPage(heights[call] ?: 96, scope, { model.openPage(call) }, { message, pressed -> model.pageMessage(call, message, pressed) })
+        val page = OpenPage(heights[call] ?: 96, { grown++ }, scope, { model.openPage(call) }, { message, pressed -> model.pageMessage(call, message, pressed) })
         open[call] = page
         if (open.size > KEPT) open.entries.firstOrNull { it.value.inSight == 0 && it.key != call }?.let { old -> heights[old.key] = old.value.height; open.remove(old.key); old.value.close() }
         return page

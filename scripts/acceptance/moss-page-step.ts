@@ -34,6 +34,8 @@ export async function mossPageRow(s: PageUnit, o: { turn(text: string, reply: st
     const says = () => w.cdp.evaluate(doc.session, "document.getElementById('t').textContent") as Promise<string>;
     await x.until("the page's word that it could tell nothing by itself", 20_000, async () => ((await says()) === "by itself refused" ? true : undefined), 200).catch(async () => x.fail(`with no press the page says "${await says()}"`));
     const high = await x.until("the page as high as it says", 10_000, async () => { const h = await w.eval<number>("document.querySelector('.mcp-page__frame').clientHeight"); return h === 140 ? h : undefined; }, 200);
+    const short = () => w.eval<number>("(() => { const m = document.querySelector('.messages'); return Math.round(m.scrollHeight - m.scrollTop - m.clientHeight); })()");
+    await x.until("the conversation at its end, the page in sight", 10_000, async () => ((await short()) <= 8 ? true : undefined), 200).catch(async () => x.fail(`once the page has its height the conversation stands ${await short()} px above its end`));
     await w.eval("document.querySelector('.mcp-page').scrollIntoView({ block: 'center' })");
     const go = await x.until("its button", 10_000, () => w.cdp.centerOf(doc.session, "#go"), 200);
     from = x.fake.requests.length;

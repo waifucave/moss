@@ -513,13 +513,14 @@ fun ConversationScreen(
         linked = destination
         destination != null
     }
+    val connectorPages = rememberConnectorPages(model)
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
     CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
-        LocalConnectorPages provides rememberConnectorPages(model), LocalAskForPage provides model::sendPress,
+        LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
         LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
@@ -529,6 +530,7 @@ fun ConversationScreen(
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
                 .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+            grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
                     // Anchor the last item in the next measure, including a reply taller than the viewport.
@@ -1323,12 +1325,14 @@ private fun pictureOf(f: ChatReplyFile, small: ByteArray?): android.graphics.Bit
 @Composable
 private fun ComposerOverlay(
     modifier: Modifier,
+    /** Changes as something in the conversation grew by itself (a connector's page): then too it stays at its end. */
+    grown: () -> Int,
     anchor: () -> Unit,
     body: @Composable (composerHeight: Dp) -> Unit,
     composer: @Composable () -> Unit,
     overlay: @Composable (composerHeight: Dp) -> Unit,
 ) {
-    val previousRoom = remember { intArrayOf(-1) }
+    val previousRoom = remember { intArrayOf(-1, 0) }
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
@@ -1336,8 +1340,9 @@ private fun ComposerOverlay(
         val bar = subcompose("composer", composer).map { it.measure(loose) }
         val barHeight = bar.maxOfOrNull { it.height } ?: 0
         val room = height - barHeight
-        if (previousRoom[0] >= 0 && room != previousRoom[0]) anchor()
-        previousRoom[0] = room
+        val grew = grown()
+        if (previousRoom[0] >= 0 && (room != previousRoom[0] || grew != previousRoom[1])) anchor()
+        previousRoom[0] = room; previousRoom[1] = grew
         val barDp = barHeight.toDp()
         val full = Constraints(minWidth = width, maxWidth = width, minHeight = height, maxHeight = height)
         val under = subcompose("body") { body(barDp) }.map { it.measure(full) }

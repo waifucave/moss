@@ -240,7 +240,7 @@ export class McpAppsService {
       }
     };
     return {
-      hostInfo: { name: "MOSS Code", version: this.deps.version },
+      hostInfo: { name: site.hears === true ? "MOSS" : "MOSS Code", version: this.deps.version },
       tool, input: site.input, result: site.result,
       listTools: () => site.listTools(),
       callTool: (name, args, signal, ticket) => site.callTool(name, args, signal, ticket),

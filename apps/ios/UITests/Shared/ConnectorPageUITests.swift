@@ -12,6 +12,23 @@ final class ConnectorPageUITests: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
     }
 
+    /// Its connector is gone: the message's words stand, and the bot is asked for the page again by one press.
+    func testAPageThatIsGoneCanBeAskedForAgain() throws {
+        guard !code else { return }
+        for look in ["light", "dark"] {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", "connector-page-gone", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let ask = app.buttons["Ask for it again"].firstMatch
+            XCTAssertTrue(ask.waitForExistence(timeout: 40), app.debugDescription)
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "35 km in all")).firstMatch.exists)
+            try shot("gone-\(look)")
+            ask.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Show me the page from walks again.")).firstMatch.waitForExistence(timeout: 10), "the bot wasn't asked")
+            app.terminate()
+        }
+    }
+
     func testAPageIsDrawnAndUsed() throws {
         for look in ["light", "dark"] {
             let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")

@@ -48,6 +48,8 @@ class FakeEngineClient(
         quiet,
         /** The same; a connector's page stands in Alpha's chat and in the coding session c2. */
         connectorPage,
+        /** The same, its connector gone since. */
+        connectorPageGone,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
         midTurn,
         /** Not paired yet. */
@@ -284,6 +286,10 @@ class FakeEngineClient(
                 sessionList.addAll(SampleNewReplies.sessions(works))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
                 if (works) statusLines["c1"] = "Working"
+            }
+            Scenario.connectorPageGone -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.gone.toMutableList()
             }
             Scenario.connectorPage -> {
                 cardList = mutableListOf()

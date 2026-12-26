@@ -256,7 +256,7 @@ jobs:
             echo "@@END $name"
             n=$((n + 1))
           done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-page-*.png' -type f)
-          test "$n" -eq 8
+          test "$n" -eq 10
       - name: Logs
         if: always()
         run: |
