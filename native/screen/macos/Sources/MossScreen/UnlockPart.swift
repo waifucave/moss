@@ -7,7 +7,8 @@ import ScreenCore
 ///   {"op":"state"}                                    {"ev":"kept","kept":true}
 ///   {"op":"keep","password":"…"}                      {"ev":"kept","kept":true}  or {"ev":"wrong"}
 ///   {"op":"forget"}                                   {"ev":"kept","kept":false}
-///   {"op":"unlock"}  or with "password" and "keep"    {"ev":"unlocked"|"wrong"|"none"|"unexpected"|"stayed","kept":…}
+///   {"op":"unlock"}  or with "password" and "keep"    {"ev":"unlocked"|"open"|"wrong"|"none"|"unexpected"|"stayed","kept":…}; "watched":false: macOS
+///                                                     doesn't let it see whether the person uses the Mac, so it is locked again in any case
 ///   {"op":"lock"}                                     {"ev":"locked"}  or {"ev":"theirs"}: the person has begun to use it
 /// Its input ends with the engine: what it opened is locked again then too, unless the person uses it.
 enum UnlockPart {
@@ -16,7 +17,7 @@ enum UnlockPart {
         NSApp.setActivationPolicy(.prohibited)
         let kept = KeptPassword(service: (Bundle.main.bundleIdentifier ?? "com.waifucave.moss.screen") + ".unlock")
         let awake = Awake(name: "Used by MOSS"), person = PersonWatch()
-        var opened = false
+        var opened = false, watched = true
 
         func say(_ ev: String, _ more: [String: Any] = [:]) {
             guard let d = try? JSONSerialization.data(withJSONObject: more.merging(["ev": ev]) { $1 }, options: [.sortedKeys]) else { return }
@@ -50,9 +51,9 @@ enum UnlockPart {
                         if end == .unlocked {
                             if let given = given, m["keep"] as? Bool == true { kept.keep(given) }
                             opened = true
-                            person.start()
+                            watched = person.start()
                         }
-                        say(end.rawValue, ["kept": kept.has()])
+                        say(end.rawValue, ["kept": kept.has()].merging(watched ? [:] : ["watched": false]) { $1 })
                     case "lock": say(lockAgain() ? "locked" : "theirs")
                     default: say("failed")
                     }

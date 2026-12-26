@@ -21,39 +21,44 @@ public struct LockSigns: Equatable {
     }
     public var right: Bool { locked && mine && onScreen && inFront && secure && field }
 
+    /// Asked of macOS each time (`NSWorkspace` says what was in front when the main run loop last ran).
     public static func now() -> LockSigns {
         let d = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        let session = LoginSession(d)
-        let front = NSWorkspace.shared.frontmostApplication
         let secureBy = (d["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value
+        let keyboard = keyboardIsWithLoginWindow()
         return LockSigns(
-            locked: session.locked, mine: (d["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid(), onScreen: (d["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == true,
-            inFront: front.map(isLoginWindow) ?? false,
-            secure: IsSecureEventInputEnabled() && (secureBy.map { p in NSRunningApplication(processIdentifier: p).map(isLoginWindow) ?? false } ?? true),
-            field: loginFieldHasKeyboard())
+            locked: LoginSession(d).locked, mine: (d["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid(), onScreen: (d["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == true,
+            inFront: keyboard.app, secure: IsSecureEventInputEnabled() && secureBy.map(isLoginWindow) == true, field: keyboard.field)
     }
 
     /// macOS's own program, by where it is as well as by its name: nothing but the system can put one there.
-    static func isLoginWindow(_ app: NSRunningApplication) -> Bool {
-        app.bundleIdentifier == "com.apple.loginwindow" && app.executableURL?.path.hasPrefix("/System/Library/CoreServices/loginwindow.app/") == true
+    static func isLoginWindow(_ pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return app.bundleIdentifier == "com.apple.loginwindow" && app.executableURL?.path.hasPrefix("/System/Library/CoreServices/loginwindow.app/") == true
     }
 
-    private static func loginFieldHasKeyboard() -> Bool {
+    /// Whether the login window is what the keyboard goes to, and whether its password field has it.
+    private static func keyboardIsWithLoginWindow() -> (app: Bool, field: Bool) {
         let all = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(all, 1)
-        var found: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(all, kAXFocusedUIElementAttribute as CFString, &found) == .success, let e = found, CFGetTypeID(e) == AXUIElementGetTypeID() else { return false }
-        let field = e as! AXUIElement
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(field, &pid) == .success, NSRunningApplication(processIdentifier: pid).map(isLoginWindow) == true else { return false }
+        func focused(_ what: String) -> AXUIElement? {
+            var found: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(all, what as CFString, &found) == .success, let e = found, CFGetTypeID(e) == AXUIElementGetTypeID() else { return nil }
+            var pid: pid_t = 0
+            let element = e as! AXUIElement
+            return AXUIElementGetPid(element, &pid) == .success && isLoginWindow(pid) ? element : nil
+        }
         var kind: CFTypeRef?
-        return AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &kind) == .success && kind as? String == kAXSecureTextFieldSubrole as String
+        let field = focused(kAXFocusedUIElementAttribute).map { AXUIElementCopyAttributeValue($0, kAXSubroleAttribute as CFString, &kind) == .success && kind as? String == kAXSecureTextFieldSubrole as String } ?? false
+        return (focused(kAXFocusedApplicationAttribute) != nil, field)
     }
 }
 
-/// How an unlock ended. Only `unlocked` opened the screen; with `wrong`, `none` and `unexpected` nothing was typed, or no more than up to where it changed.
+/// How an unlock ended. Only `unlocked` opened the screen with the password; with `wrong`, `none` and `unexpected` nothing was typed, or no more than up to where it changed.
 public enum UnlockEnd: String {
     case unlocked
+    /// It was open once the display was on: nothing to type, and nothing to lock again.
+    case open
     /// It isn't this Mac's password: macOS's own check said so.
     case wrong
     /// None was given, and none is kept.
@@ -86,7 +91,7 @@ public struct Unlocker {
         // Woken within the time in which macOS asks for no password: it is open, and there is nothing to type.
         let end = now() + signsFor
         while !signs().right {
-            if !signs().locked && signs().mine { return .unlocked }
+            if !signs().locked && signs().mine { return .open }
             guard now() < end else { return .unexpected }
             pause(0.1)
         }
@@ -171,9 +176,8 @@ public struct KeptPassword {
         return f()
     }
 
-    public func has() -> Bool {
-        quietly { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
-    }
+    /// Whether there is one this program can read: any other is of no use.
+    public func has() -> Bool { read() != nil }
     public func read() -> String? {
         quietly {
             var q = query, out: CFTypeRef?
@@ -210,16 +214,18 @@ public final class PersonWatch: @unchecked Sendable {
     public init() {}
     public var hasUsed: Bool { lock.lock(); defer { lock.unlock() }; return used }
 
-    public func start() {
+    /// False when macOS doesn't let this program listen: then nobody can say whether the person uses it.
+    @discardableResult public func start() -> Bool {
         lock.lock(); used = false; lock.unlock()
         let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved, .scrollWheel, .leftMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         let me = Unmanaged.passUnretained(self).toOpaque()
-        guard tap == nil, let made = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, me in
+        if tap != nil { return true }
+        guard let made = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, me in
             let watch = Unmanaged<PersonWatch>.fromOpaque(me!).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { watch.again() } else if PersonWatch.isPersons(event.getIntegerValueField(.eventSourceUnixProcessID)) { watch.mark() }
             return Unmanaged.passUnretained(event)
-        }, userInfo: me) else { return }
+        }, userInfo: me) else { return false }
         tap = made
         let ready = DispatchSemaphore(value: 0)
         Thread.detachNewThread { [weak self] in
@@ -230,6 +236,7 @@ public final class PersonWatch: @unchecked Sendable {
             CFRunLoopRun()
         }
         ready.wait()
+        return true
     }
     public func stop() {
         if let t = tap { CGEvent.tapEnable(tap: t, enable: false); CFMachPortInvalidate(t) }

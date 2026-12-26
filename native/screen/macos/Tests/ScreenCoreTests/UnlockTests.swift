@@ -61,9 +61,9 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(mac.said.filter { $0 == "return" }.count, 1)
     }
 
-    func testAMacThatIsOpenOnceItsDisplayIsOnNeedsNothingTyped() {
+    func testAMacThatIsOpenOnceItsDisplayIsOnNeedsNothingTypedAndIsNotLockedAfter() {
         let mac = FakeMac(); mac.signs = LockSigns(locked: false, mine: true, onScreen: true, inFront: false, secure: false, field: false)
-        XCTAssertEqual(mac.unlocker().run(mac.password), .unlocked)
+        XCTAssertEqual(mac.unlocker().run(mac.password), .open)
         XCTAssertEqual(mac.typed, "")
     }
 
@@ -72,8 +72,9 @@ final class UnlockTests: XCTestCase {
         XCTAssertFalse(PersonWatch.isPersons(Int64(getpid())))
     }
 
-    /// A keychain file of the test's own, never the person's.
+    /// A keychain file of the test's own, on a runner only.
     func testAPasswordIsKeptReadReplacedAndDeleted() throws {
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { throw XCTSkip("a runner's row") }
         let path = NSTemporaryDirectory() + "moss-unlock-\(UUID().uuidString).keychain"
         var made: SecKeychain?
         let word = UUID().uuidString
