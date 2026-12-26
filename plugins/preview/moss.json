@@ -67,8 +67,12 @@
         "title": "Device preview",
         "icon": "assets/icon.svg",
         "component": "PreviewPanel",
+        "order": 50,
         "when": {
-          "session": "coding"
+          "session": "coding",
+          "os": [
+            "macos"
+          ]
         }
       }
     ],

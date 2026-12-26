@@ -96,6 +96,8 @@ export interface SpotEntryView {
   readonly pluginName: string;
   readonly bundled: boolean;
   readonly key?: string;
+  /** Its place, where its manifest names one. */
+  readonly order?: number;
   readonly fields: Readonly<Record<string, unknown>>;
 }
 

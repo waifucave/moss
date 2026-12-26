@@ -97,6 +97,7 @@ import type { Told } from "../notify/core-updates";
 import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
+import { lateWords } from "./late-words";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
@@ -1955,6 +1956,7 @@ export class AgentManager {
       });
     }
     let started = false;
+    const tasksHere = () => (this.#o.host as Partial<Pick<DurableSessionHost, "tasks">>).tasks?.list(id) ?? [];
     entry.driver = new AgentDriver({
       ...(backend.compacts === true ? { compacts: true } : {}),
       runsOn: () => this.#modelOf(entry),
@@ -2084,7 +2086,7 @@ export class AgentManager {
           return;
         }
         // (In the person's own session they read this line; no agent there is asked to report to anyone.)
-        const words = entry.bot === undefined ? LATE_RESULT_NOTE : { text: LATE_RESULT_TEXT };
+        const words = entry.bot === undefined ? { label: LATE_RESULT_NOTE.label, text: lateWords(tasksHere(), (entry.session === undefined ? undefined : lateResultsOf(entry.session)?.lateTasks?.()) ?? []) } : { text: LATE_RESULT_TEXT };
         void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", ...words }).catch((err: unknown) => {
           this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
         });

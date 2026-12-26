@@ -6,8 +6,8 @@
 // The shortcuts (Terminal, Changes, Files, Browser) are the bar's, drawn only while the panel is closed: this row has none.
 //
 // + (the owner's item 2):
-//   - a press opens a new tab whose page is the type picker (the options page): the row shows it as a "New tab" pill in front, and
-//     choosing a type puts that panel in its place;
+//   - a press opens a new tab whose page is the type picker (the options page): beside other tabs the row shows it as a "New tab" pill in
+//     front, and choosing a type puts that panel in its place;
 //   - resting the pointer on + opens a small menu of the tab types (after a short delay, and it stays open while the pointer crosses
 //     from + into it); Enter, Space or the down arrow on + opens it from the keyboard, the arrows move in it, Escape closes it.
 //
@@ -139,8 +139,8 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
     if (end.current !== null) ro.observe(end.current);
     return () => ro.disconnect();
   }, []);
-  const picker = model.shown && model.front === null;
-  // The picker's own tab is last and in front while it shows.
+  // The picker's own tab is last and in front while it shows. With no other tab there is nothing to tell it from: the + stands alone.
+  const picker = model.shown && model.front === null && model.tabs.length > 0;
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
   const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0));

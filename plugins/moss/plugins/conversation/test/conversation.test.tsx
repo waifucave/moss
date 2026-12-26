@@ -254,6 +254,15 @@ describe("the view", () => {
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
     expect(document.activeElement).toBe(viewport);
 
+    // A little way up it isn't offered yet: from 100 on. (Scrolling alone offers it in the window's own conversation.)
+    container.className = "cl-agent-tab";
+    container.dataset.place = "main";
+    for (const [up, there] of [[300, true], [60, false], [99, false], [100, true], [70, false]] as const) {
+      scrollTop = 1600 - up;
+      fireEvent.scroll(viewport);
+      expect([up, screen.queryByRole("button", { name: "Jump to latest" }) !== null]).toEqual([up, there]);
+    }
+
     // While the session works the button carries the running dots instead of the arrow.
     scrollTop = 200;
     fireEvent.scroll(viewport);

@@ -72,7 +72,7 @@ describe("the root and the shell", () => {
   test("a spot the part doesn't declare waits (its fillers aren't mounted)", () => {
     const s = setup();
     const { shellFrame, info } = mountShell(s);
-    expect(s.rt.resolve(shellFrame, info.mount, "composer")).toMatchObject({ items: [], undeclared: true });
+    expect(s.rt.resolve(shellFrame, info.mount, "conversation.message.action")).toMatchObject({ items: [], undeclared: true });
   });
 
   test("resolving the same spot again keeps its mounts (no remount, no reload)", () => {

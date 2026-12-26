@@ -261,6 +261,14 @@ describe("the composer entry", () => {
     expect(none).toEqual([]);
   });
 
+  test("a private chat, which no watch tells of, stops showing Stop when its answer is over", async () => {
+    const own = session({ status: "prompting", chat: {}, private: true });
+    const { core } = await mount(own);
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeNull();
+    act(() => core.emit("session_changed", { session: { ...own, status: "idle" } }));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   test("over a background agent's transcript in the tasks the box stands alone: it asks for a message to this agent, and says nothing of where it runs", async () => {
     const agent = session({ id: "agent-1", kind: "agent", parent: "s_alpha", backend: "Codex", root: "home/Studio/projects/moss" });
     await mount(agent, { task: true });
@@ -270,6 +278,10 @@ describe("the composer entry", () => {
     cleanup();
     await mount({ ...agent, status: "prompting" }, { task: true });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(); // its head has it
+    cleanup();
+    // A session of its own that this one started, while it works: the same box, without a model, a + or the key's hint.
+    await mount(session({ status: "prompting" }), { task: true });
+    expect([...said(), document.querySelector("[data-model]") !== null, screen.queryByRole("button", { name: /^Model/ }), screen.queryByRole("button", { name: /^Add/ })]).toEqual(["Message this agent", false, false, null, null]);
     cleanup();
     await mount(agent);
     expect(said()[1]).toBe(true);
@@ -1426,17 +1438,17 @@ describe("the composer entry", () => {
       expect(stopped).toBeGreaterThan(0);
     });
 
-    test("a part taken out again doesn't go; a fifth picture is refused in a line", async () => {
+    test("a part taken out again doesn't go; a ninth picture is refused in a line", async () => {
       let hand: ((part: HandedPart) => boolean) | undefined;
       const { sends } = await mount(session({ id: "code-1", kind: "coding", bot: undefined }), { onHanded: (take) => { hand = take; return () => undefined; } });
       const part = (n: number): HandedPart => ({ name: `Part ${n}`, place: "example.com", picture: new Blob([new Uint8Array([n])]), words: { name: "What the page says.txt", text: "> a" } });
-      await act(async () => { for (let n = 1; n <= 5; n++) hand!(part(n)); await settle(); });
-      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 4 pictures.");
-      for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
+      await act(async () => { for (let n = 1; n <= 9; n++) hand!(part(n)); await settle(); });
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 8 pictures.");
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
       fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "look" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
-      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[4]]);
+      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[8]]);
       expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
     });
 

@@ -421,7 +421,8 @@ describe("the whole windows at 1440 px", () => {
     expect(closed.querySelector('button[data-shortcut="browser"] svg[data-moss-icon="browser"]')?.getAttribute("aria-hidden")).toBe("true");
     // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
     const options = storyOf("screen/panel-options-1440");
-    expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);
+    expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(5);
+    expect(options.querySelector("[data-panel-options] [data-more-panels]")).not.toBeNull();
     expect(storyOf("screen/panel-tabs-1440").querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
   });
 

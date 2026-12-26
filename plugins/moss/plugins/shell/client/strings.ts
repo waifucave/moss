@@ -175,6 +175,7 @@ export const S = {
   allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
+  panelMore: "More",
   tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelNews: "Show the panel, your agent put something in it",

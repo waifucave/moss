@@ -41,6 +41,15 @@ test("between turns it waits for a turn of the session; the one asked for that a
   expect(w.out).toEqual(["its answer"]);
 });
 
+test("it says which tasks the turn that waits is about, for as long as it waits", async () => {
+  const w = world();
+  void w.mid.ownTurn("<task-notification>\n<task-id>bash_1</task-id>\n<status>completed</status>\n</task-notification>\n<task-notification>\n<task-id>a7</task-id>\n</task-notification>", never);
+  expect(w.mid.lateTasks()).toEqual(["bash_1", "a7"]);
+  w.mid.takeOwn();
+  await w.prompt("its turn");
+  expect(w.mid.lateTasks()).toEqual([]);
+});
+
 test("a message sent while it waits goes with it: the turn ends with the message's answer, or with the one when the runtime took it in", async () => {
   for (const taken of [false, true]) {
     const w = world();

@@ -112,7 +112,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -1138,7 +1138,7 @@ async function ready(): Promise<void> {
       };
       const target = sendTarget(to);
       if (target === undefined) return refuse("not a place the user's words go");
-      const images = sendImages(message.images);
+      const images = sendImages(message.images, "session" in target ? SESSION_PICTURES_MAX : undefined);
       if ("error" in images) return refuse(`images: ${images.error}`, images.error);
       // Files go to a coding session, as with its first message; a bot's are the ones the person picked in the app's own dialog.
       const files = sentFiles(message.files);
@@ -1158,7 +1158,8 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
-      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      // More pictures than its one call carries go as files do, each on its own.
+      if ((files.length > 0 || images.length > 4) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
@@ -1543,6 +1544,8 @@ function tellBell(): void {
 /** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
 const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
 const PRIVATE_CHAT_HELD = "Your private chat";
+/** MOSS's own parts that draw an open private chat. No other hears of one: the sidebar would list it. */
+const PRIVATE_CHAT_PARTS = ["moss/shell", "moss/conversation", "moss/composer"] as const;
 /** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
  *  the page a new one is begun on. The host has no icon. */
 const iconSessions = new IconSessions();
@@ -2417,8 +2420,11 @@ function makePair(): Pair {
     if (type === "session_changed") {
       const row = (params as { session?: SessionView }).session;
       // (A private chat is no session of the bell's or the menus'.)
-      if (row?.private === true) privateChats.hear(row.id);
-      else if (row) {
+      if (row?.private === true) {
+        privateChats.hear(row.id);
+        // The engine tells no plugin's connection of one, the window's own parts' neither: those that draw the chat hear of it here.
+        layerLinks.tell("sessions", params, PRIVATE_CHAT_PARTS);
+      } else if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
         iconSessions.hear(row);

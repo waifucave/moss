@@ -974,6 +974,7 @@ export class UiRuntime {
         pluginName: c.plugin.name ?? c.plugin.id,
         bundled: c.plugin.source === "bundled",
         ...(c.entry.key !== undefined ? { key: c.entry.key } : {}),
+        ...(c.entry.order !== undefined ? { order: c.entry.order } : {}),
         fields: c.entry.fields,
       }));
     }

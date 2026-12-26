@@ -14,7 +14,7 @@ import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
 import { useCardHold } from "./card-hold";
-import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
+import { afterContentChange, distanceFromBottom, isAtBottom, JUMP_FROM_PX } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { formatTokens } from "./format";
 import type { ManyAtWork } from "./tool-phrases";
@@ -630,6 +630,13 @@ export function ConversationView(props: ConversationViewProps) {
   }, [props.sent, props.session, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // A transcript read from its start: the next part comes as the reader nears the end, and at once while what is
   // here doesn't fill the view (nothing to scroll yet).
+  /** The way back to the end is offered from a little way up: over the last lines it would only stand on them. */
+  const offerEnd = (el: HTMLElement) => {
+    if (following.current) { if (!hold.holds()) setShowJump(false); }
+    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(distanceFromBottom(el) >= JUMP_FROM_PX);
+  };
+  const offerNow = useRef(offerEnd);
+  offerNow.current = offerEnd;
   const nearEnd = (el: HTMLElement) => distanceFromBottom(el) <= el.clientHeight;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -690,6 +697,8 @@ export function ConversationView(props: ConversationViewProps) {
         if (!following.current && quiet && grew > 0 && !more.current && !hold.holds() && Math.abs(distanceFromBottom(el) - grew) <= 1) following.current = true;
         if (!held(el) && following.current) toBottom(el);
         else rests();
+        // What came under a reader who stands a little way up puts the end further off.
+        if (!following.current) offerNow.current(el);
       }
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
@@ -798,8 +807,7 @@ export function ConversationView(props: ConversationViewProps) {
     const stands = pinnedTop.current >= 0 && (hold.holds() ? Math.abs(el.scrollTop - pinnedTop.current) <= 1 : el.scrollTop >= pinnedTop.current - 1);
     following.current = goneTo.current === undefined && (isAtBottom(el) || (following.current && stands));
     hold.scrolled();
-    if (following.current) { if (!hold.holds()) setShowJump(false); }
-    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
+    offerEnd(el);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
     freshLook.current?.();
     if (away && following.current) props.onBackAtEnd?.();

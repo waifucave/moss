@@ -791,6 +791,7 @@ async function main(): Promise<void> {
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
     await press("the panel button", "button[data-panel-button]");
+    if ((await docWith("[data-more-panels]")) !== undefined) await press("More", "[data-more-panels]");
     await press("the Screen panel", "[data-panel-option$=\"#screen\"]");
     const page = await until("the panel's page", 20_000, () => docWith("[data-computer=Beta]"));
     row("panel_decodes_h264", String(await cdp.evaluate(page, `Promise.all(["avc1.42E028", "avc1.640028", "avc1.640033"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 1024, codedHeight: 768, optimizeForLatency: true }).then((r) => codec + ":" + r.supported, (e) => codec + ":" + e.message))).then((a) => a.join(" "))`)));

@@ -340,6 +340,7 @@
 .cl-diff-line [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
 .cl-diff-line [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
 .cl-diff-line [data-code="comment"] { color: var(--moss-color-text-muted); }
+.cl-diff-line [data-strong] { font-weight: 700; }
 
 .cl-diff-split {
   display: grid;

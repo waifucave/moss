@@ -1060,6 +1060,7 @@ button.cl-conv-working__beside:hover {
 .cl-conv-code [data-code="call"], .cl-conv-command [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
 .cl-conv-code [data-code="type"], .cl-conv-command [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
 .cl-conv-code [data-code="comment"], .cl-conv-command [data-code="comment"] { color: var(--moss-color-text-muted); }
+.cl-conv__column .cl-conv-code [data-strong] { font-weight: 700; }
 
 /* The way back to the end: round, in the middle, over the end of the transcript. */
 .cl-conv > .cl-conv__footer {

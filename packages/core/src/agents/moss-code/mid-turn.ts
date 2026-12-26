@@ -34,7 +34,7 @@ export class MidTurn {
   #stopped = false;
   /** Whether a prompt is being answered; the runtime's own turn held at its start; whether the next prompt is only for that one. */
   #open = false;
-  #own: { go(): void; over(): void } | undefined;
+  #own: { /** The tasks its notice is about. */ tasks: readonly string[]; go(): void; over(): void } | undefined;
   #over = false;
   #takes = false;
   readonly #late = new Set<() => void>();
@@ -140,7 +140,7 @@ export class MidTurn {
     if (this.#open) { this.#waiting.unshift({ text: "", settle: () => {} }); return "go"; }
     if (this.#over) return "over";
     return await new Promise((resolve) => {
-      const own = { go: () => resolve("go"), over: () => resolve("over") };
+      const own = { tasks: [...words.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map((m) => m[1]!), go: () => resolve("go"), over: () => resolve("over") };
       this.#own = own;
       signal.addEventListener("abort", () => { if (this.#own === own) this.#own = undefined; own.over(); }, { once: true });
       for (const fn of [...this.#late]) fn();
@@ -159,6 +159,8 @@ export class MidTurn {
 
   onLate(fn: () => void): () => void { this.#late.add(fn); return () => { this.#late.delete(fn); }; }
   hasLate(): boolean { return this.#own !== undefined; }
+  /** What ended, that the turn which waits is about. */
+  lateTasks(): readonly string[] { return this.#own?.tasks ?? []; }
   /** The next prompt is there only for the turn that waits. */
   takeOwn(): void { this.#takes = this.#own !== undefined; }
 
