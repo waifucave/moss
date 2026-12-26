@@ -236,6 +236,7 @@ struct AccessCard: View {
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             Toggle(isOn: $keep) { Text("Keep it on \(Sealed.visible(unlock.computer)) for next time").font(.subheadline) }
+                .tint(Theme.switchTint)
                 .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
             if let why = empty ? "Enter \(unlock.computer)'s password first." : unlock.said {
                 Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
