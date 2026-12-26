@@ -98,6 +98,7 @@ final class WidePictures: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             line.tap()
             XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
+            XCTAssertTrue(identified("reply-thread").descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Your reaction: '")).firstMatch.waitForExistence(timeout: 5))
             try shot("report-thread")
         }
     }

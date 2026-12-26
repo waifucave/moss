@@ -642,9 +642,9 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
     val words = if (bubble) MossType.chat else MossType.body
     when (block) {
         is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark), sites = false), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
-            else LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text))
+            else LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text), hugs = bubble)
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
-        is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
+        is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold), hugs = true) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
             LinkedWords(markdownText(block.inlines, signs = !across, sites = !across), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }

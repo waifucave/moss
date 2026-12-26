@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -224,6 +225,23 @@ class BasicReplyActionsTest {
         rows[1].assertIsSelected()
         rows[0].performClick()
         assertEquals(listOf("Before lunch"), picked)
+    }
+
+    /** A bubble ends where its words do: words over several lines and a list take the room of their longest line, on the iPhone and the desktop too. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun wordsAndAListAreAsWideAsTheirLongestLine() {
+        val sizes = mutableMapOf<String, Int>()
+        @androidx.compose.runtime.Composable fun drawn(name: String, text: String) = com.waifucave.moss.phone.ui.MarkdownBlocks(MarkdownParser.parse(text), Modifier.onSizeChanged { sizes[name] = it.width }, bubble = true)
+        compose.setContent { MossTheme { Column(Modifier.width(300.dp)) {
+            drawn("line", "They are still at"); drawn("lines", "They are still at\nold")
+            drawn("wraps", "word ".repeat(20) + "incomprehensibilities " + "word ".repeat(20))
+            drawn("list", "I need:\n\n- a yes\n- your word")
+        } } }
+        compose.waitForIdle()
+        val all = with(compose.density) { 300.dp.roundToPx() }
+        assertTrue("$sizes", sizes.getValue("lines") in sizes.getValue("line") - 2..sizes.getValue("line") + 2)
+        assertTrue("$sizes of $all", sizes.getValue("wraps") in all / 2 until all)
+        assertTrue("$sizes of $all", sizes.getValue("list") < all * 2 / 3)
     }
 
     /** The words hold 4.5 to 1 on every ground they stand on: an option that waits, one that is pressed or was taken, and one that
