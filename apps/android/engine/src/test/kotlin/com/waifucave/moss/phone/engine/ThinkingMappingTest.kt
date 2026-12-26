@@ -34,6 +34,7 @@ class ThinkingMappingTest {
         assertEquals(true, Typed.isSaid(item(1, user), true))
         assertEquals(true, Typed.isSaid(item(2, ItemKind.Assistant("Done.", emptyList())), true))
         assertEquals(false, Typed.isSaid(item(3, ItemKind.Assistant(" ", emptyList())), true))
+        assertEquals("a routine's report is the person's to read", true, Typed.isSaid(item(3, ItemKind.Routine("Morning brief", "Ready", false)), true))
         for (kind in listOf(ItemKind.Other("tool_call"), ItemKind.Other("tool_result"), thinking(false, "Looked"), ItemKind.TurnEnded("aborted"), ItemKind.MessageGone(true),
             ItemKind.FromBot("luna", "For you"))) for (bot in listOf(true, false)) if (bot || kind !is ItemKind.FromBot) assertEquals("$kind", false, Typed.isSaid(item(4, kind), bot))
     }
