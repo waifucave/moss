@@ -6,7 +6,8 @@
 // asked for and never allowed, so nothing opens on any screen. What an answer allows is shown with an ordinary app on a runner of
 // Linux or Windows: Mousepad or Notepad, opened by OpenSky, asked for by its name, read once allowed, shown in Settings with its icon.
 import { desktopLogin } from "./desktop-login";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
@@ -15,6 +16,37 @@ export const APP_ACCESS_STEP = "OpenSky asks app by app: the person's own browse
 const CHROME = /^opensky:(?:google-chrome|com\.google\.chrome|(?:.*[\\/])?chrome\.exe)$/i;
 
 interface AccessCard { kind: string; access?: string; accessRow?: string; fields?: Record<string, { text?: string }>; options: { id: string; label?: unknown; more?: boolean }[]; say?: { always?: string } }
+
+/** Where the first call that needs an app spends its time on Windows: OpenSky's driver starts with it, a PowerShell that compiles driver.cs, inside js's own 30
+ *  seconds. On a fresh runner that start took 16.2 s, a second one 0.6, and finding the app by its name under one (12-26, 51963582980). One driver of the
+ *  step's own, timed; nothing is opened. */
+export async function windowsDriverTimes(home: string, name: string, longest = 60_000): Promise<string> {
+  const driver = [...new Bun.Glob("run/**/runtime/drivers/windows/driver.ps1").scanSync({ cwd: home, onlyFiles: true })][0];
+  if (driver === undefined) return "OpenSky's Windows driver is not under the home";
+  const from = performance.now(), s = (): string => `${((performance.now() - from) / 1000).toFixed(1)} s`;
+  const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(home, driver)], { stdio: ["pipe", "pipe", "ignore"] });
+  const seen: string[] = [];
+  await new Promise<void>((done) => {
+    const late = setTimeout(done, longest);
+    const end = (): void => { clearTimeout(late); done(); };
+    let text = "";
+    child.on("error", end).on("exit", end);
+    child.stdin.on("error", () => {});
+    child.stdout.on("data", (d: Buffer) => {
+      text += d.toString();
+      for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n")) {
+        const line = text.slice(0, at);
+        text = text.slice(at + 1);
+        if (/"id":\s*1\b/.test(line)) seen.push(`compiled and ready after ${s()}`);
+        else if (/"id":\s*2\b/.test(line)) seen.push(`"${name}" looked up after ${s()}`);
+        else if (/"id":\s*3\b/.test(line)) { seen.push(`once more after ${s()}`); end(); }
+      }
+    });
+    child.stdin.write([{ id: 1, cmd: "ping" }, { id: 2, cmd: "identify_app", query: name }, { id: 3, cmd: "identify_app", query: name }].map((m) => `${JSON.stringify(m)}\n`).join(""));
+  });
+  child.kill();
+  return `a driver of the step's own, started now: ${seen.join(", ") || "no answer"}${seen.length < 3 ? ` (ended after ${s()})` : ""}`;
+}
 
 export async function appAccessStep(ctx: ExampleCtx, session: string, bot: string): Promise<string> {
   let listed = false;
@@ -27,13 +59,15 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   /** `asked`: the question whether an app may be used, answered with `option`. `offered`: the card that offers MOSS's browser instead, answered with `offer`. */
   const answer = async (code: string, option: string, offer: "no" | "builtin" = "no") => {
     const asked: AccessCard[] = [], offered: AccessCard[] = [];
+    const from = performance.now();
     const r = await callTurn(ctx, session, "js", { code: `try { ${code} } catch (e) { nodeRepl.write("SAID:" + e.message); }` }, { answer: (c) => {
       const card = c as unknown as AccessCard;
       const isOffer = card.options.some((o) => o.id === "builtin");
       (isOffer ? offered : asked).push(card);
       return isOffer ? offer : option;
     } });
-    if (r.result.isError) fail(`js itself failed, with ${asked.length} question(s) whether an app may be used and ${offered.length} offer(s) of MOSS's browser answered: ${r.result.text.slice(0, 300)}`);
+    const took = ((performance.now() - from) / 1000).toFixed(1);
+    if (r.result.isError) fail(`js itself failed (the turn took ${took} s, its code: ${code.slice(0, 80)}), with ${asked.length} question(s) whether an app may be used and ${offered.length} offer(s) of MOSS's browser answered: ${r.result.text.slice(0, 300)}${process.platform === "win32" ? `; ${await windowsDriverTimes(ctx.home, "chrome")}` : ""}`);
     return { asked, offered, text: r.result.text.replace(/\s+/g, " ").trim() };
   };
   const rows = async () => {
