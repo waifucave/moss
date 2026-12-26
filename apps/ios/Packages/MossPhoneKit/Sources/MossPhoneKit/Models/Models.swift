@@ -218,6 +218,17 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return message
     }
 
+    /// What the person answered on a card about an app, told to the one who asked: the person knows it, no chat shows it.
+    public static let appAccess = "App access"
+    /// A note under a label. The engine's own are written to the bot (a tab given back, a message that didn't arrive, a background
+    /// task's end), so its chat leaves them out; one under any other label is for the person.
+    public static func note(id: String, label: String, text: String, at: Int64) -> ChatMessage {
+        var note = ChatMessage(id: id, role: .note, text: text, at: at)
+        note.forBot = ["Browser", "Not delivered", "Agent report", "Message from your agent", "Approval needed", "Tools loading"].contains(label)
+            || ["Background task", "Moved to ", "Getting ready to move"].contains { label.hasPrefix($0) }
+        return note
+    }
+
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")

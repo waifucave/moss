@@ -187,7 +187,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
-    return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
+    // The engine's own note is written to the bot ("The person lets you use …"); a plugin's is for the person.
+    const forBot = (e.from as { kind?: unknown } | undefined)?.kind === "core";
+    return { id, from: "note", ...(forBot ? { forBot: true as const } : {}), text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
 }

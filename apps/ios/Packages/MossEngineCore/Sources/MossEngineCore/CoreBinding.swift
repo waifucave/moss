@@ -178,8 +178,8 @@ enum Records {
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text), .turnError(let text): return m(.note, text)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
-        case .note(_, let text, let approval):
-            guard let a = approval else { return m(.note, text) }
+        case .note(let label, let text, let approval):
+            guard let a = approval else { return text.isEmpty || label == ChatMessage.appAccess ? .other : .message(.note(id: i.id, label: label, text: text, at: i.at)) }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
             // Ended by the person's Stop: the "Interrupted" note.

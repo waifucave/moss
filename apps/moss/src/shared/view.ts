@@ -275,6 +275,8 @@ export interface Message {
   answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
+  /** A note the engine wrote for the bot (an app it may use now, a tab given back, a message that didn't arrive): not in its chat. */
+  forBot?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */

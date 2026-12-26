@@ -498,6 +498,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
         const text = str(e.text) ?? "";
+        // What the person answered on a card about an app is told to the one who asked; the person knows it.
+        if (label === "App access" && from?.kind === "core") break;
         mark(add<NoteItem>({
           id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),

@@ -68,8 +68,8 @@ const JUMP_AT = 24;
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
 type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
-/** What only the bot is told (an agent's end or message, another bot's, session's or plugin's words) isn't in its chat; a started agent is there as its session's card. */
-const isShown = (m: Message): boolean => m.from !== "report";
+/** What only the bot is told (an agent's end or message, another bot's, session's or plugin's words, the engine's notes to it) isn't in its chat; a started agent is there as its session's card. */
+const isShown = (m: Message): boolean => m.from !== "report" && m.forBot !== true;
 
 /** Takes what the page looks like right before it changes. */
 class Before extends Component<{ take: () => void; children: ReactNode }> {
