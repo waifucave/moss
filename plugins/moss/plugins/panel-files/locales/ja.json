@@ -1,0 +1,28 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.panel-files.tree": "ファイル",
+    "moss.panel-files.filter": "ファイルを絞り込む",
+    "moss.panel-files.filterHint": "絞り込み・?語句で内容を検索",
+    "moss.panel-files.noMatch": "該当するファイルはありません",
+    "moss.panel-files.matches": "ファイル内：{query}",
+    "moss.panel-files.noInside": "「{query}」を含むファイルはありません",
+    "moss.panel-files.truncated": "結果が多すぎます。もっと長い語句で検索してください。",
+    "moss.panel-files.match": "{path}の{line}行目",
+    "moss.panel-files.emptyTitle": "ファイルが開いていません",
+    "moss.panel-files.emptyText": "右のツリーか会話内のパスから選んでください。",
+    "moss.panel-files.chatFiles": "このチャット",
+    "moss.panel-files.title": "{computer}の{folder}にあるファイル",
+    "moss.panel-files.on": "{computer}上",
+    "moss.panel-files.hiddenWarning": "不可視文字あり",
+    "moss.panel-files.hiddenMark": "不可視文字 {code}、{name}",
+    "moss.panel-files.loading": "一覧を読み込み中…",
+    "moss.panel-files.noPreview": "ここでは{type}をプレビューできません。",
+    "moss.panel-files.openWith": "{path}を開くアプリ",
+    "moss.panel-files.preview": "{path}のプレビュー",
+    "moss.panel-files.viewer": "{path}の内容",
+    "moss.panel-files.fold": "{name}を折りたたむ",
+    "moss.panel-files.unfold": "{name}を展開"
+  }
+}
