@@ -44,6 +44,7 @@ const { startLaptop } = await import(join(import.meta.dir, "laptop"));
 const { chatAgent } = await import(join(import.meta.dir, "chat-agent"));
 const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"));
 const phoneFolder = new PhoneFolderHarness();
+const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -61,6 +62,7 @@ const RELAY = opt("--relay") ?? "disabled";
 const log = (line: string) => process.stderr.write(`[iw-engine] ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-iw-engine-")));
+const browser = new PhoneBrowserHarness(root);
 // The home inside the user's home folder, as a real install keeps it (`~/.moss`): the folder tree names a phone's files there.
 const userHome = join(root, "user");
 const home = join(userHome, ".moss");
@@ -132,7 +134,7 @@ async function boot(): Promise<void> {
     parts: {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use({ node, phones }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones, attachments }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown; attachments: unknown }) => (phoneFolder.use({ node, phones }), browser.use({ phones, attachments }),
           (ctx: { sessionId: string }) => new ReplyDriver(ctx.sessionId, () => side()?.questions.canUseTool.bind(side()!.questions))), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
@@ -140,7 +142,7 @@ async function boot(): Promise<void> {
       agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock })] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
-      browser: { app: () => fakeApp, pagesOwnerIs: () => true },
+      browser: { app: () => fakeApp, pagesOwnerIs: () => true, attachSocketPaths: [browser.socket] },
     },
   });
   await daemon.mossParts.ready;
@@ -266,6 +268,8 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       const d = await ok<{ devices: { id: string; kind?: string; isThis: boolean }[] }>("device.list", {});
       return d.devices.filter((x) => !x.isThis && x.kind === "phone").map((x) => x.id);
     }
+    case "phoneBrowser":
+      return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere);
     case "folderWrite":
       return phoneFolder.write(String(cmd.path), String(cmd.text));
     case "folderRead":

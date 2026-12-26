@@ -244,6 +244,39 @@ jobs:
               echo "@@END $name"
             done
           done
+      # The ordinary API 34 suite above runs unchanged. The system browser is also tested with the
+      # current WebView, in a fresh emulator. Only the sample site is mapped into its loopback.
+      - name: Stage the pinned OpenSky js runtime for the phone browser
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+      - name: Phone browser in both apps with OpenSky
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 37
+          arch: x86_64
+          target: google_apis
+          avd-name: browser
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          script: |
+            adb reverse tcp:8794 tcp:8794
+            adb shell dumpsys webviewupdate
+            gradle --no-daemon --stacktrace --continue $VERIFY_ARGS -PphoneBrowserSuite=true -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.browser.PhoneBrowserTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' >> "$RUNNER_TEMP/logcat.txt" ; exit $status
+      - name: Phone and tablet browser pictures
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          dir=apps/android/moss/build/outputs/connected_android_test_additional_output
+          for device in phone tablet; do
+            for theme in light dark; do
+              name="android-$device-browser-$theme.png"
+              png=$(find "$dir" -name "$name" -type f -print -quit)
+              test -s "$png"
+              echo "@@BEGIN after $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+              base64 -w 76 "$png" | sed 's/^/@@D /'
+              echo "@@END $name"
+            done
+          done
       - name: Logs
         if: always()
         run: |

@@ -60,6 +60,7 @@ const { startLaptop } = await import(join(repo, "apps/ios/EngineTests/harness/la
 const { chatAgent } = await import(join(repo, "apps/ios/EngineTests/harness/chat-agent"));
 const { PhoneFolderHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-folder"));
 const phoneFolder = new PhoneFolderHarness();
+const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -102,6 +103,7 @@ function armLate(): void {
 const log = (line: string) => process.stderr.write(`[engine] ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-aw-engine-")));
+const browser = new PhoneBrowserHarness(root);
 // The MOSS home inside the user's home, as an install keeps it (`~/.moss`): the folder tree names a conversation's files
 // from the user's home, so a file a phone sends has a place it can be named.
 const userHome = join(root, "user");
@@ -183,7 +185,8 @@ async function boot(): Promise<void> {
     parts: {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), () => new EchoDriver()), defaultModel: () => ({ model: "winter-test/calls" }),
+      browser: { attachSocketPaths: [browser.socket] },
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), () => new EchoDriver()), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
@@ -361,6 +364,8 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/browser": return json(await browser.run(u.searchParams.get("step")!,
+          u.searchParams.get("app") === "moss" ? (await bot()).mainSession : await coding(), broker(), answerHere));
         case "/agentcoding": return json({ id: await agentCoding() });
         case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {
