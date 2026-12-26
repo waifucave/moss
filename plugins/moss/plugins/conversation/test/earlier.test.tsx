@@ -299,13 +299,27 @@ test("a window that loads anew has the reader where they were, far back too; one
 });
 
 test("back at the end after reading far back, only the newest part is kept, from a question on", async () => {
-  const s = await open(1_000, { at: { seq: 0, ask: 1 } });
-  expect(parts().length).toBeGreaterThan(2_900);
+  // As much is kept as a session has events, however little of it is drawn: a few long turns of forty steps each, whose steps stand in one line.
+  const long = (t: number) => [
+    { type: "user_message", seq: t * 82, ts: 1_000 + t, text: `question ${t}.` },
+    ...Array.from({ length: 40 }, (_, i) => [
+      { type: "tool_call", seq: t * 82 + 1 + i * 2, ts: 1_000 + t, callId: `${t}-${i}`, name: "Read", input: { file_path: `/x/${t}-${i}.txt` } }, { type: "tool_result", seq: t * 82 + 2 + i * 2, ts: 1_000 + t, callId: `${t}-${i}`, output: "ok" },
+    ]).flat(),
+    { type: "assistant_message", seq: t * 82 + 81, ts: 1_000 + t, text: `answer ${t}.` },
+  ] as unknown as CoreEvent[];
+  const all = Array.from({ length: 60 }, (_, t) => long(t)).flat();
+  expect(all.length).toBeGreaterThan(KEPT_AT_END * 2);
+  const s = await open(0, { at: { seq: 0, ask: 1 } }, { all });
+  expect(rowOf("question 0.")).toBeDefined();
+  const read = parts().length;
   await scrollTo(whole());
   await beat();
-  expect(parts().length).toBeLessThan(KEPT_AT_END);
+  expect(parts().length).toBeLessThan(read / 2);
+  // The kept events begin within turn 35, which is kept from its question on.
+  expect(Math.floor((all.length - KEPT_AT_END) / 82)).toBe(35);
+  expect(parts().find((el) => el.classList.contains("cl-conv__unit"))!.textContent).toContain("question 35.");
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
-  expect(rowOf("answer 999.")).toBeDefined();
+  expect(rowOf("answer 59.")).toBeDefined();
   // And it can be read back over again.
   const asked = s.asked.length;
   await scrollTo(200);
