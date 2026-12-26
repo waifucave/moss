@@ -685,7 +685,9 @@ describe("thinking", () => {
     expect(screen.queryByRole("button", { name: "3 tasks running" })).toBeNull();
     let opened = 0;
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
-    fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    fireEvent.click(screen.getByRole("button", { name: "3 tasks running", expanded: false }));
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; }, tasksShown: true });
+    expect(screen.getByRole("button", { name: "3 tasks running", expanded: true })).toBeTruthy();
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, turnTokens: 5_240 });
     expect(line()!.textContent).toBe("1m 12s5.2k tokens");
     // What its model has written, once its agent says so.

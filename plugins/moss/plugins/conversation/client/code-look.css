@@ -549,6 +549,19 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-text);
 }
 
+/* What it opens stands beside the conversation: the words on a light ground in the person's colour, in their own place. */
+button.cl-conv-working__beside > span {
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 20px;
+}
+
+button.cl-conv-working__beside[aria-expanded="true"] > span {
+  background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 12%, transparent);
+  color: var(--cl-person-line, var(--moss-color-text));
+}
+
 .cl-conv-elapsed + :is(.cl-conv-working__beside, .cl-conv-working__tokens)::before,
 .cl-conv-working__tokens + .cl-conv-working__beside::before {
   content: "·";

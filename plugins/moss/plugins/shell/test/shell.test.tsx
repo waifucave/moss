@@ -1528,7 +1528,7 @@ describe("the shell", () => {
 
   test("a step's way to its running command opens the background tasks with that one, also when they show a transcript; a second press asks again", async () => {
     COMPONENTS.TasksStub = ({ props }) => <div data-stub="tasks"><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button><output>{JSON.stringify(props.openTask ?? null)}</output></div>;
-    COMPONENTS.TalkStub = ({ props }) => (props.onOpenTask === undefined ? null : <button type="button" onClick={() => (props.onOpenTask as (t: string) => void)("t-1")}>live</button>);
+    COMPONENTS.TalkStub = ({ props }) => (props.onOpenTask === undefined ? null : <button type="button" onClick={() => (props.onOpenTask as (t: string) => void)("t-1")}>{props.tasksShown === true ? "live, open" : "live"}</button>);
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" }), entry("moss/talk", "conversation", "TalkStub", { enabledAt: 5, source: "installed" })]);
     fireEvent.click(screen.getByRole("button", { name: "live" }));
     await act(() => settle());
@@ -1536,7 +1536,8 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "transcript" }));
     await act(() => settle());
     expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
-    fireEvent.click(screen.getAllByRole("button", { name: "live" })[0]!);
+    // The conversation knows that they stand in front, so that its count of them says so.
+    fireEvent.click(screen.getByRole("button", { name: "live, open" }));
     await act(() => settle());
     expect([document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden, document.querySelector('[data-stub="tasks"] output')!.textContent]).toEqual([false, '{"id":"t-1","n":2}']);
   });

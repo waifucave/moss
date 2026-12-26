@@ -57,6 +57,8 @@ export interface ConversationEntryProps {
   opening?: () => ReactNode;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
+  /** It stands in front now. */
+  tasksShown?: boolean;
   /** Opens it with one of them unfolded. */
   onOpenTask?: (task: string) => void;
   /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
@@ -706,6 +708,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         background={live === undefined ? background : { ...background, live }}
         {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         {...(props.onOpenTask !== undefined ? { onOpenTask: props.onOpenTask } : {})}
+        {...(props.tasksShown === true ? { tasksShown: true } : {})}
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}

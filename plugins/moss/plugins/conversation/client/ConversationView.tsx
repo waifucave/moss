@@ -109,6 +109,8 @@ export interface ConversationViewProps extends ConversationActions {
   stepLabels?: MessageContext["stepLabels"];
   /** Opens the panel that lists them; none: the count is words alone. */
   onOpenTasks?: () => void;
+  /** That panel stands in front now: the count that opens it says so. */
+  tasksShown?: boolean;
   /** Opens that panel with one task unfolded. */
   onOpenTask?: (task: string) => void;
   bot: { id: string; name: string };
@@ -849,7 +851,7 @@ export function ConversationView(props: ConversationViewProps) {
     ? (agentsOn + commandsOn > 0 ? S.tasksRunning(agentsOn + commandsOn) : undefined)
     : [agentsOn > 0 ? S.agentsWorking(agentsOn) : undefined, commandsOn > 0 ? S.commandsRunning(commandsOn) : undefined].filter(Boolean).join(", ") || undefined;
   const besideShown = props.onOpenTasks !== undefined
-    ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
+    ? <button type="button" className="cl-conv-working__beside" aria-expanded={props.tasksShown === true} onClick={props.onOpenTasks}><span>{beside}</span></button>
     : <span className="cl-conv-working__beside">{beside}</span>;
   const sendOn = useCallback((text: string) => latest.current.onSendOn?.(text) ?? Promise.resolve(), []);
   // A question waits: the line under it says so, in place of the running line.
