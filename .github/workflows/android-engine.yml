@@ -65,7 +65,17 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-linux-android,aarch64-linux-android,armv7-linux-androideabi
-      # No Rust cache: in two days not one of 16 looks was a hit, and what this job wrote pushed main's entries out (rust-on-main.yml).
+      # Other people's crates, from main (rust-on-main.yml): the same two entries as phone-core.yml's Android job, only read.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-android
+          workspaces: native/phone-core -> target
+          save-if: false
       # JDK 21, as android.yml uses; the code targets Java 17.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
