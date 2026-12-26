@@ -277,6 +277,21 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-4.1",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -348,6 +363,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4.1-mini",
       "modelFamily": "gpt",
@@ -421,6 +451,21 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-4.1-nano",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -493,6 +538,21 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-4o",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -559,6 +619,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4o-mini",
       "modelFamily": "gpt",
@@ -658,6 +733,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -755,6 +845,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5-codex",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -853,6 +958,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5-mini",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -951,6 +1071,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5-nano",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -1045,6 +1180,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5-pro",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1143,6 +1293,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.1",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1239,6 +1404,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.1-codex",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1335,6 +1515,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.1-codex-max",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1431,6 +1626,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.1-codex-mini",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -1529,6 +1739,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.2",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1626,6 +1851,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.2-codex",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1722,6 +1962,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.3-codex",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1821,6 +2076,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.4",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1920,6 +2190,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.4-mini",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -2019,6 +2304,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.4-nano",
       "modelFamily": "gpt",
       "strength": "weak"
@@ -2110,6 +2410,21 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention (the default of GPT-5.4 and older)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.4-pro",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2209,6 +2524,18 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.5",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2309,6 +2636,22 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -2409,6 +2752,22 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2509,6 +2868,22 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2588,6 +2963,22 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2670,6 +3061,22 @@
         "continuation": "none",
         "defaultEffort": "medium"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -2751,6 +3158,22 @@
         ],
         "continuation": "none",
         "defaultEffort": "medium"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
@@ -2866,6 +3289,22 @@
         "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): Input: 922,000",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
@@ -2983,6 +3422,22 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -3097,6 +3552,22 @@
         "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): Input: 922,000",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
@@ -3213,6 +3684,22 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -3327,6 +3814,22 @@
         "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): Input: 922,000",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (12 hours only on some Responses deployments, so it is not offered here)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",

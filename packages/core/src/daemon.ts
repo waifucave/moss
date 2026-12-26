@@ -6326,8 +6326,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
-      // Before the bot side is up (its own start reads this too), the usual numbers.
-      compaction: (view) => { const bots = daemonParts?.bots?.bots; return compactionPolicyFor(view.bot !== undefined && bots?.has(view.bot) === true ? bots.effective(view.bot).model : undefined); },
+      compaction: (_view, model) => compactionPolicyFor(model),
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);

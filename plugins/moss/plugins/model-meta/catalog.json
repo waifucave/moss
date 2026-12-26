@@ -153,6 +153,16 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-ember-1.0",
       "modelFamily": "muse",
       "strength": "weak"
@@ -269,6 +279,16 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-ember-1.1",
       "modelFamily": "muse",
       "strength": "weak"
@@ -376,6 +396,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-1.1",
       "modelFamily": "muse",
       "strength": "medium"
@@ -483,6 +513,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-1.2",
       "modelFamily": "muse",
       "strength": "medium"
@@ -590,6 +630,16 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-1.2-contributor",
       "modelFamily": "muse",
       "strength": "medium"
@@ -698,6 +748,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-1.3",
       "modelFamily": "muse",
       "strength": "medium"
@@ -805,6 +865,16 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-spark-1.3-contributor",
       "modelFamily": "muse",
       "strength": "medium"
@@ -914,6 +984,16 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "muse-wonder-1.0",
       "modelFamily": "muse",
       "strength": "strong"

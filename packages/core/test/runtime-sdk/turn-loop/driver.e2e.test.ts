@@ -1133,6 +1133,17 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     expect(seen).toEqual([floor, floor]);
   }, 60_000);
 
+  test("a bot's own chat asks for an hour of cache on Claude; on GPT, and in a side thread, for nothing", async () => {
+    const home = tempHome();
+    const seen: unknown[] = [];
+    const query: typeof sdkQuery = (args) => { seen.push(args.options?.promptCacheLife); throw new Error("no runtime in this row"); };
+    for (const [model, kind] of [["anthropic/claude-opus-5-6", "bot"], ["openai/gpt-6.2-sol", "bot"], ["anthropic/claude-opus-5-6", "side-thread"]] as const) {
+      const driver = new BotSessionDriver(context(home, model, { sessionId: `${kind === "bot" ? "b" : "s"}_c${seen.length}`, kind }), deps(home, spawn, { query }));
+      try { await driver.turn(user("hi"), control()).catch(() => undefined); } finally { await driver.stop(); }
+    }
+    expect(seen).toEqual([{ upToSeconds: 3600 }, undefined, undefined]);
+  }, 60_000);
+
   // A Monitor's command half reports to the model when its command ends (its lines go to the output file); a Monitor
   // EVENT comes from the WebSocket half, which the runtime won't open to loopback, so the SDK's own engine test
   // (notification-delivery.engine.test.ts, 0.0.71) covers a folded event.

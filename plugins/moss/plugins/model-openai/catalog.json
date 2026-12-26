@@ -152,6 +152,20 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-4.1",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -272,6 +286,20 @@
       },
       "canonicalModelId": "gpt-4.1",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "medium"
     },
     {
@@ -382,6 +410,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4.1-mini",
       "modelFamily": "gpt",
@@ -496,6 +539,21 @@
       },
       "canonicalModelId": "gpt-4.1-mini",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "weak"
     },
     {
@@ -606,6 +664,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4.1-nano",
       "modelFamily": "gpt",
@@ -720,6 +793,21 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-4o",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -832,6 +920,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4o-2024-11-20",
       "modelFamily": "gpt",
@@ -946,6 +1049,21 @@
       },
       "canonicalModelId": "gpt-4o",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "medium"
     },
     {
@@ -1056,6 +1174,21 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-4o-mini",
       "modelFamily": "gpt",
@@ -1170,6 +1303,21 @@
       },
       "canonicalModelId": "gpt-4o-mini",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "weak"
     },
     {
@@ -1306,6 +1454,20 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5\"],[1.25],[0.125],[10]\" — USD 1.25 input / 10 output / 0.125 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5",
       "modelFamily": "gpt",
@@ -1461,6 +1623,20 @@
       },
       "canonicalModelId": "gpt-5",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -1741,6 +1917,20 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.1",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1889,6 +2079,20 @@
       },
       "canonicalModelId": "gpt-5.1",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2020,6 +2224,20 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5.2\"],[1.75],[0.175],[14]\" — USD 1.75 input / 14 output / 0.175 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.2",
       "modelFamily": "gpt",
@@ -2170,6 +2388,20 @@
       },
       "canonicalModelId": "gpt-5.2",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2442,6 +2674,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.3-codex",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -2588,6 +2835,21 @@
       },
       "canonicalModelId": "gpt-5.3-codex",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2769,6 +3031,20 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.4",
       "modelFamily": "gpt",
@@ -2961,6 +3237,20 @@
       },
       "canonicalModelId": "gpt-5.4",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention (the default for an organisation without zero data retention; with it, 5 to 10 idle minutes)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -3141,6 +3431,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.4-mini",
       "modelFamily": "gpt",
@@ -3340,6 +3645,21 @@
       },
       "canonicalModelId": "gpt-5.4-mini",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "weak"
     },
     {
@@ -3534,6 +3854,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.4-nano",
       "modelFamily": "gpt",
@@ -3884,6 +4219,20 @@
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.5",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -4075,6 +4424,20 @@
       },
       "canonicalModelId": "gpt-5.5",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -4416,6 +4779,32 @@
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -4586,6 +4975,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
@@ -4782,6 +5197,32 @@
       },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "medium"
     },
     {
@@ -4950,6 +5391,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
@@ -5146,6 +5613,32 @@
       },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -5314,6 +5807,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
@@ -5510,6 +6029,32 @@
       },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -5704,6 +6249,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
@@ -5917,6 +6488,32 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -6127,6 +6724,32 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -6322,6 +6945,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
@@ -6536,6 +7185,32 @@
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "medium"
     },
     {
@@ -6731,6 +7406,32 @@
         "confidence": "declared",
         "observedAt": "2026-09-26T00:00:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
@@ -6945,6 +7646,32 @@
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -7148,6 +7875,32 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
@@ -7370,6 +8123,32 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -7589,6 +8368,32 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -7793,6 +8598,32 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel ... You can prevent this by setting `parallel_tool_calls` to `false`\" (read 2026-10-29); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
@@ -8016,6 +8847,32 @@
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -8219,6 +9076,32 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
@@ -8441,6 +9324,32 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -8661,6 +9570,32 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -8864,6 +9799,32 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
@@ -9086,6 +10047,32 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -9306,6 +10293,32 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -9509,6 +10522,32 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
         "confidence": "inferred",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
@@ -9731,6 +10770,32 @@
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "minimum",
+            "renewedByRead": true,
+            "writeInputMultiplier": 1.25
+          },
+          "longer": [
+            {
+              "id": "12h",
+              "ask": "prompt_cache_options.ttl",
+              "seconds": 43200,
+              "basis": "minimum",
+              "renewedByRead": false,
+              "writeInputMultiplier": 2.5
+            }
+          ],
+          "minPrefixTokens": 1024
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime (the 12 hours: Responses API)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -9887,6 +10952,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "o3",
       "modelFamily": "o-series",
@@ -10062,6 +11142,21 @@
       },
       "canonicalModelId": "o3",
       "modelFamily": "o-series",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -10191,6 +11286,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "o3-mini",
       "modelFamily": "o-series",
@@ -10353,6 +11463,21 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 300,
+            "basis": "typical",
+            "atMostSeconds": 3600,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "o4-mini",
       "modelFamily": "o-series",

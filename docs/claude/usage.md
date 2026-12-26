@@ -31,7 +31,7 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 
 ## The numbers
 
-- `input` never includes cache reads and writes. They have columns of their own, because the savings matter.
+- `input` never includes cache reads and writes. They have columns of their own, because the savings matter. The totals (`usage.summary`, the Usage page) count what was written to a cache as input, since the model read it for the first time and it is paid for; what it read again from the cache is left out.
 - `reasoning` is part of the output for the sources that report it, and is never added to a total.
 - **A cost says where it comes from** (`cost_basis`): `list`, the catalog's price; `estimate`, what a subscription's tokens would cost at list price; `reported`, the program's own figure; `unknown`. Only an official price in the catalog counts. There is no guess.
 - **Free is a cost of 0, not a missing one** (`usage/free.ts`): MOSS Cloud, a model server on the person's own computer and the small model MOSS runs. The page says "Free", and beside paid use only the paid sum. Free use beside a model without a price has no cost: "not priced".

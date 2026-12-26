@@ -214,6 +214,20 @@ describe("MOSS's usage", () => {
     ledger.close();
   });
 
+  test("what was written to a model's cache counts as input in the totals, by day and by model; what was read again from it doesn't", () => {
+    const ledger = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio", timeZone: "UTC" });
+    const at = Date.UTC(2026, 11, 26, 12);
+    ledger.add([
+      { dedupe: "gpt", source: "moss", at, model: "openai/gpt-6.2-sol", inputTokens: 1_000, outputTokens: 10, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 },
+      { dedupe: "none", source: "moss", at, model: "xai/grok-4.7", inputTokens: 500, outputTokens: 5 },
+    ]);
+    const summary = (groupBy: "model" | "day") => ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.inputTokens]);
+    expect(summary("model")).toEqual([["openai/gpt-6.2-sol", 8_000], ["xai/grok-4.7", 500]]);
+    expect(summary("day")).toEqual([["2026-12-26", 8_500]]);
+    expect(ledger.rows({ since: 0 }).rows[0]).toMatchObject({ inputTokens: 1_000, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 });
+    ledger.close();
+  });
+
   test("days are the user's own: the same rows fall on other dates in another time zone", () => {
     const path = mossUsageDbPath(tempDir());
     const utc = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });

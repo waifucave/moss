@@ -31,7 +31,7 @@ export interface CoworkProviderBrokerDeps {
   refresh?(admission: Readonly<CoworkProviderAdmission>): Promise<void>;
   log?(event: { kind: "cowork_provider_activity"; providerId: string; model: string; bytes?: number }): void;
 }
-const TURN_FIELDS = new Set(["model", "system", "systemBlocks", "messages", "tools", "toolChoice", "effort", "thinking", "maxOutputTokens", "requestSummary", "cacheTtl", "cacheDiagnostics", "cacheKey", "allowedTools", "toolChanges", "resumesPausedTurn"]);
+const TURN_FIELDS = new Set(["model", "system", "systemBlocks", "messages", "tools", "toolChoice", "effort", "thinking", "maxOutputTokens", "requestSummary", "cacheTtl", "messageCacheTtl", "promptCacheOption", "cacheDiagnostics", "cacheKey", "cacheGroup", "cacheSession", "allowedTools", "toolChanges", "resumesPausedTurn"]);
 const SCOPE_FIELDS = ["homeId", "workspaceId", "sessionId", "backendSessionId", "taskId", "incarnationId", "bootId", "leaseEpoch", "grantRevision", "accountRevision", "modelRevision"] as const;
 const EVENT_TYPES = new Set(["message_start", "text_delta", "thinking_summary_delta", "thinking_exposed_delta", "native_thinking_block", "reasoning_progress", "tool_call_start", "tool_call_delta", "tool_call_end", "native_state", "usage", "rate_limit", "retry", "auth_status", "done", "error"]);
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);

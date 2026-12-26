@@ -161,6 +161,16 @@
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -290,6 +300,16 @@
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -418,6 +438,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-5.6-terra (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
@@ -549,6 +579,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-astra (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
@@ -697,6 +737,16 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -842,6 +892,16 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -970,6 +1030,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-luna (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
@@ -1118,6 +1188,16 @@
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "medium"
     },
     {
@@ -1246,6 +1326,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-sol (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
@@ -1394,6 +1484,16 @@
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -1529,6 +1629,16 @@
         "sourceRef": "codex-rs models-manager/models.json (openai/codex a6baf88, 2026-10-07): gpt-6.1-sol supports_parallel_tool_calls=true (true on every bundled model) — the vendor's own client sends parallel tool calls to this backend.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
@@ -1684,6 +1794,16 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -1836,6 +1956,16 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -1971,6 +2101,16 @@
         "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json (openai/codex 126a0ee, 2026-10-26, \"Add GPT-6.1 Terra to model catalogs\"; read 2026-10-29): gpt-6.1-terra supports_parallel_tool_calls=true — the vendor's own client sends parallel tool calls to this backend.",
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
@@ -2126,6 +2266,16 @@
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2254,6 +2404,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.2-astra (read 2026-11-18): maximum output tokens 128,000.",
         "confidence": "inferred",
         "observedAt": "2026-11-18T12:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
@@ -2402,6 +2562,16 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2547,6 +2717,16 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2675,6 +2855,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-11-18): maximum output tokens 128,000.",
         "confidence": "inferred",
         "observedAt": "2026-11-18T12:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
@@ -2823,6 +3013,16 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -2968,6 +3168,16 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     },
     {
@@ -3096,6 +3306,16 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.3-astra (read 2026-12-23): 128,000 max output tokens.",
         "confidence": "inferred",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
@@ -3244,6 +3464,16 @@
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/client.rs (the client asks for no life unless a turn names one; no page states what the backend keeps)",
+        "confidence": "unknown",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "strength": "strong"
     }
   ]

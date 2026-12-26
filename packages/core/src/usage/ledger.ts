@@ -104,6 +104,8 @@ function decodeCursor(cursor: string): { at: number; n: number } {
   throw new ContractError("invalid", "not a usage cursor");
 }
 
+const READ_ANEW = "SUM(input) + COALESCE(SUM(cache_write), 0)";
+
 export class UsageLedger {
   readonly computer: string;
   /** This file's own id, part of every row's id. */
@@ -249,7 +251,8 @@ export class UsageLedger {
     return { rows: page.map(toWire), ...(found.length > limit && last ? { next: encodeCursor(last.at, last.n) } : {}) };
   }
 
-  /** Totals over `[from, to)`, grouped (`usage.summary`); `day` is the date in `timeZone`, else in the ledger's own zone. */
+  /** Totals over `[from, to)`, grouped (`usage.summary`). A group's input is what a model read for the first time, kept in its cache or not:
+   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone. */
   summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
     const where = ["at >= $from", "at < $to"];
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
@@ -262,7 +265,7 @@ export class UsageLedger {
     if (q.groupBy === "day") {
       // A day's bounds move with daylight saving, so dates are worked out here, per quarter hour of rows (every time
       // zone's offset is a whole number of quarter hours).
-      const quarters = this.#db.query(`SELECT (at / 900000) AS h, SUM(input) AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
       const zone = q.timeZone ?? this.#timeZone;
       try { ownDay(q.from, zone); } catch { throw new ContractError("invalid", "timeZone is no time zone's name"); }
       const days = new Map<string, { k: string; i: number; o: number; c: number | null }>();
@@ -283,7 +286,7 @@ export class UsageLedger {
       computer: "computer",
       session: "COALESCE(session, '-')",
     }[q.groupBy];
-    return out(this.#db.query(`SELECT ${key} AS k, SUM(input) AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
   }
 
   /** Everything a bot or a session has used, over all time or a period. */

@@ -187,8 +187,8 @@ export interface BotSideOptions {
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
-  /** The compaction numbers for a session (the model's cache life and the settings); the spec's defaults otherwise. */
-  compaction?: (view: SessionView) => CompactionPolicy | undefined;
+  /** The compaction numbers for a session on its bot's model (undefined before the bots are up); the spec's defaults otherwise. */
+  compaction?: (view: SessionView, model: string | undefined) => CompactionPolicy | undefined;
   defaultModel: BotServiceOptions["defaultModel"];
   hasKeyFor?: BotServiceOptions["hasKeyFor"];
   modelOffer?: BotServiceOptions["modelOffer"];
@@ -459,8 +459,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const limiter = new SendLimiter(() => o.clock.now());
   const agents = o.agents?.({ host, levelOf });
   const hooks = agents?.sessionHooks();
+  let botsUp: BotService | undefined;
+  const modelOf = (view: SessionView): string | undefined => (view.bot !== undefined && botsUp?.has(view.bot) === true ? botsUp.effective(view.bot).model : undefined);
   const compaction = new CacheTimedCompaction({
-    host, clock: o.clock, ...(o.compaction === undefined ? {} : { policy: o.compaction }), ...(o.warn === undefined ? {} : { warn: o.warn }),
+    host, clock: o.clock, ...(o.compaction === undefined ? {} : { policy: (view: SessionView) => o.compaction!(view, modelOf(view)) }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
   // The computer's one SessionGrants, over this host and the broker; also what a bot's plugin-chosen provider asks with.
   const grants = o.approvals?.request === undefined ? undefined : new SessionGrants({ host, approvals: { request: o.approvals.request.bind(o.approvals) } });
@@ -510,6 +512,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
   letGo = (bot) => bots.letGo(bot);
+  botsUp = bots;
   const computerLevel = (): Level => levelOf(o.computer) ?? "ask-risky";
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
@@ -674,6 +677,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await bots.start();
+      compaction.rearm();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
       for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));
       o.connectorTasks?.restore();

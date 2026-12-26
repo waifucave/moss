@@ -58,6 +58,7 @@ import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
 import { writeJsonAtomic } from "../../sessions/atomic-file";
+import { botChatCacheLife } from "../../sessions/cache-life";
 import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
@@ -2668,6 +2669,9 @@ export class BotSessionDriver implements SessionDriver {
         return proc;
       };
     }
+    // A bot's own chat pauses: on Claude its cache is asked to live for an hour (`sessions/cache-life.ts`).
+    const cacheLife = ctx.kind === "bot" ? botChatCacheLife(options.model) : undefined;
+    if (cacheLife !== undefined) options.promptCacheLife = cacheLife;
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await during("bot runtime: provider fill", () => fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options));
     // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
