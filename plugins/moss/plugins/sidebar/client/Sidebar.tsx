@@ -145,15 +145,14 @@ function NameField({ title, label, max = 200, onDone }: { title: string; /** Wha
   );
 }
 
-/** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
+/** Only an open menu needs to check all the rows for a request in the page beside it. */
 const asksHere = (props: SidebarProps): boolean =>
   (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
 
+/** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
 function SessionRow({ session, props, fold }: { session: SidebarSession; props: SidebarProps; fold?: { folded: boolean; /** Something waits in one that is folded away. */ waits: boolean; onFold: () => void } }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target) || (props.route.kind === "agent" && session.of?.includes(props.route.agentId) === true);
-  // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
-  const waits = asksHere(props);
   const finished = FINISHED.has(session.status);
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
@@ -255,7 +254,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
       )}
       {menu && does !== undefined && (
         <SessionMenu
-          opener={dots} row={{ title: session.title, ...(session.chat === true ? { chat: true as const } : {}), ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}), ...(session.transcript !== undefined ? { transcript: session.transcript } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
+          opener={dots} row={{ title: session.title, ...(session.chat === true ? { chat: true as const } : {}), ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}), ...(session.transcript !== undefined ? { transcript: session.transcript } : {}) }} ownWindow={own} beside={!asksHere(props)} onClose={closeMenu}
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
