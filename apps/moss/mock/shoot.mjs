@@ -2,7 +2,7 @@
 // answered, a style and a part saved are drawn without the page starting again.
 //
 //   node apps/moss/mock/shoot.mjs <out dir>      with serve.ts running on 4178
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,35 @@ try {
   await mac().locator(".bubble--user", { hasText: "Yes, the same card." }).waitFor({ timeout: 10_000 });
   await page.waitForTimeout(5_000);
   await shot("mac-conversation");
+
+  // A file is let go of on the card that stands in the message box, as the browser itself does it: it is said over the card, which stays where it
+  // was, and lies in the box once the card is answered.
+  const paper = join(out, "Quarterly report.pdf"), wire = await page.context().newCDPSession(page);
+  writeFileSync(paper, "%PDF-1.4\n");
+  const cardAt = async () => { const r = await (await mac().locator(".box-card iframe").elementHandle()).boundingBox(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
+  for (const look of ["light", "dark"]) {
+    await open({ look });
+    await press('[data-bot-row="pip"]');
+    await mac().locator(".box-card iframe").waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1_200);
+    const at = await cardAt(), data = { items: [], files: [paper], dragOperationsMask: 1 };
+    await wire.send("Input.dispatchDragEvent", { type: "dragEnter", x: at.x, y: at.y - 320, data });
+    for (const y of [at.y - 300, at.y, at.y]) { await wire.send("Input.dispatchDragEvent", { type: "dragOver", x: at.x, y, data }); await page.waitForTimeout(120); }
+    await wire.send("Input.dispatchDragEvent", { type: "drop", x: at.x, y: at.y, data });
+    const line = mac().locator(".composer__kept");
+    await line.waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(600);
+    check(`${look}: the file is said over the card`, (await line.locator("span").allTextContents()).join(" ") === "Quarterly report.pdf goes with your next message");
+    const now = await cardAt();
+    check(`${look}: the card stays where it was (${JSON.stringify(at)}, ${JSON.stringify(now)})`, Math.abs(at.x - now.x) <= 1 && Math.abs(at.y - now.y) <= 1);
+    await shot(`file-over-card-${look}`);
+    await mac().frameLocator(".box-card iframe").getByRole("button", { name: "Deny" }).click();
+    await mac().locator(".composer .staged__item").waitFor({ timeout: 10_000 });
+    check(`${look}: it lies in the box once the card is answered`, await line.count() === 0);
+    await page.waitForTimeout(600);
+    await shot(`file-after-card-${look}`);
+  }
+  rmSync(paper);
 
   // A style and a part, saved while the mockup stands open: both are drawn at once, and the page is still the same one.
   await mac().evaluate(() => { window.sameOne = true; });
