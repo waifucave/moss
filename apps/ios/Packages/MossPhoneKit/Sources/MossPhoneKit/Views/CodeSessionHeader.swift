@@ -58,6 +58,7 @@ struct CodeSessionHeader: View {
         var panels: [Entry] = []
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
+            if board.voiceReady { panels.append(Entry(title: "Voice conversation", icon: .voiceWave) { board.showing = .voice }) }
             panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
             if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }

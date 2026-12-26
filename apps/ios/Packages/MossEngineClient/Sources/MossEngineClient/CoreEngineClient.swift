@@ -102,6 +102,7 @@ public actor CoreEngineClient: EngineClient {
     private var subscribers: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     // Terminal bytes belong only to the open terminal, never to the chat's event stream.
     private var terminalReaders: [String: [UUID: AsyncStream<TerminalText>.Continuation]] = [:]
+    private var voiceID: String?
     private var up = false
     private var lastUp: Int64?
     private var pairings: [String: PendingPairing] = [:]
@@ -269,6 +270,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// `keeping`: a core that goes on after this, with no link open.
     private func disconnectActiveCore(keeping: CoreLink? = nil) async {
+        voiceID = nil
         finishTerminals()
         invalidatePrompts()
         conn?.disconnect()
@@ -432,10 +434,12 @@ public actor CoreEngineClient: EngineClient {
             Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
+            voiceID = nil
             finishTerminals()
             invalidatePrompts()
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
+            voiceID = nil
             finishTerminals()
             invalidatePrompts()
             // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
@@ -1759,6 +1763,40 @@ public actor CoreEngineClient: EngineClient {
         let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
+    public func voiceReady() async throws -> Bool {
+        struct Ready: Decodable { let on, available: Bool }
+        guard app == .code, let c = conn, c.state() == .up else { return false }
+        let r = try JSONDecoder().decode(Ready.self, from: try await boxCall("talk.phoneReady", [:], c))
+        return c === conn && r.on && r.available
+    }
+
+    public func startVoice(_ session: String) async throws -> String {
+        struct Began: Decodable { let id: String; let rate: Int }
+        guard app == .code, let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let r = try JSONDecoder().decode(Began.self, from: try await boxCall("talk.phoneOpen", ["session": session], c))
+        guard c === conn, r.rate == VoiceAudio.rate, !Task.isCancelled else {
+            _ = try? await boxCall("talk.phoneEnd", ["id": r.id], c)
+            throw CancellationError()
+        }
+        voiceID = r.id
+        return r.id
+    }
+    public func writeVoice(_ id: String, pcm: Data) async throws {
+        guard id == voiceID, let c = conn, c.state() == .up, VoiceAudio.accepts(pcm) else { throw SessionPanelUnavailable() }
+        _ = try await boxCall("talk.phoneWrite", ["id": id, "pcm": pcm.base64EncodedString()], c)
+    }
+    public func readVoice(_ id: String) async throws -> VoiceAudio {
+        guard id == voiceID, let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let frame = try JSONDecoder().decode(VoiceAudio.self, from: try await boxCall("talk.phoneRead", ["id": id], c))
+        guard c === conn, voiceID == id, frame.pcm.map(VoiceAudio.accepts) != false else { throw SessionPanelUnavailable() }
+        return frame
+    }
+    public func endVoice(_ id: String) async {
+        guard id == voiceID else { return }
+        voiceID = nil
+        if let c = conn, c.state() == .up { _ = try? await boxCall("talk.phoneEnd", ["id": id], c) }
+    }
+
     public func codeSchedules() async throws -> CodeSchedules {
         try JSONDecoder().decode(CodeSchedules.self, from: try await boxCall("coderoutines.list", [:], link()))
     }

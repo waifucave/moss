@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
@@ -18,6 +18,7 @@ final class WorkBoard {
             case .memory: "memory"
             case .plugins: "plugins"
             case .connectors: "connectors"
+            case .voice: "voice"
             case .detail(let row): "job-" + row.id
             }
         }
@@ -26,6 +27,7 @@ final class WorkBoard {
     let client: EngineClient
     weak var conversation: ConversationModel?
     var features: [String] = []
+    var voiceReady = false
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
@@ -144,6 +146,12 @@ struct ShowsWork: ViewModifier {
                     let features = (try? await client.phoneControls())?.features ?? []
                     guard !Task.isCancelled else { return }
                     here.features = features
+                    here.voiceReady = false
+                    if features.contains("voice") {
+                        let available = (try? await client.voiceReady()) == true
+                        guard !Task.isCancelled else { return }
+                        here.voiceReady = available
+                    }
                     model.offersTerminal = features.contains("terminals")
                     model.offersPlugins = features.contains("plugins")
                     model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
@@ -308,6 +316,7 @@ private struct WorkPanel: View {
                 case .memory: CodingInstructions(client: board.client)
                 case .plugins: PluginCatalogueScreen(client: board.client)
                 case .connectors: PluginCatalogueScreen(client: board.client, connectors: true)
+                case .voice: VoiceConversation(client: board.client, row: controls.row)
                 case .folders: EmptyView()
                 case .export: SessionExport(board: board, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)
