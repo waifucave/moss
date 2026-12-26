@@ -381,7 +381,7 @@ export class Library {
     const shown = new Map(rows.flatMap((r) => (r.shown?.file === undefined ? [] : [[r.shown.file, r] as const])));
     const views = new Set(this.o.host.list({ kind: "coding" }).map((v) => v.id)), groups = new Map<string, Row>();
     for (const k of [...this.#kept.files].sort((a, b) => b.at - a.at)) {
-      if (k.by !== "person" && k.by !== "session") continue;
+      // Earlier senders used "agent". Only an explicit "person" marks a personal attachment.
       const key = `${k.session ?? ""} ${k.sha} ${k.by} ${k.name}`, one = groups.get(key);
       if (one !== undefined) { if (one.kept!.ids.length < 200) one.kept!.ids.push(k.id); continue; }
       const bot = k.bot === undefined ? undefined : this.o.kept?.botName?.(k.bot);

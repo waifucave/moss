@@ -114,7 +114,8 @@ export class UserLayerStore {
     const doc = this.#documents.get(botId);
     if (doc && doc.userLayer > 1) throw new ContractError("conflict", "This bot's settings need a newer MOSS");
     const { userLayer, bot, fields, ...extra } = doc ?? {};
-    const kept = applyUserLayerPatch(userLayer === 1 && bot === botId ? fields ?? {} : {}, patch);
+    // Earlier files used the filename alone to name the bot.
+    const kept = applyUserLayerPatch(userLayer === 1 && (bot === undefined || bot === botId) ? fields ?? {} : {}, patch);
     if (Object.keys(kept).length === 0 && Object.keys(extra).length === 0) {
       removeFileDurably(path);
       this.#documents.delete(botId);

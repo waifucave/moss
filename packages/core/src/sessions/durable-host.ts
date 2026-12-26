@@ -2694,13 +2694,9 @@ export class DurableSessionHost implements SessionHost {
    *  one running it is refused, unless it is a bot's main conversation whose lease is elsewhere (review S1). */
   /** `handed`: a coding session handed over, or an agent another environment keeps: it has the id its agent was started under. */
   #checkCopiedView(view: SessionView, handed = false): void {
-    // The status comes from replay, never from the view. A future status or
-    // transcript style is no reason to refuse the session's whole history.
-    const parsed = SessionViewSchema.safeParse({
-      ...view,
-      ...(typeof view.status === "string" && view.status.length > 0 && view.status.length <= 64 ? { status: "idle" } : {}),
-      ...(typeof view.transcript === "string" && view.transcript.length <= 64 ? { transcript: undefined } : {}),
-    });
+    // The active view must name a valid state. Historical status records
+    // remain in the log even when replay does not understand them.
+    const parsed = SessionViewSchema.safeParse(view);
     if (!parsed.success) throw new ContractError("invalid", `a copied session's view doesn't parse: ${parsed.error.issues[0]?.message ?? "invalid"}`);
     if (!view.id.startsWith(SESSION_ID_PREFIX[view.kind]) && !(handed && (view.kind === "coding" || view.kind === "agent") && view.id.startsWith("agent_"))) throw new ContractError("invalid", `session ${view.id} isn't a ${view.kind}'s id`);
     if (view.kind === "bot" && (view.bot === undefined || view.id !== mainSessionIdFor(view.bot))) {

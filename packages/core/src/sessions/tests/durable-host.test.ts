@@ -919,7 +919,7 @@ describe("DurableSessionHost when things go wrong", () => {
 
   test("a peer's new view fields and log entries survive a restart and are only passed to transcript sync", async () => {
     const { home, clock, host } = durable();
-    const id = "c_saved", view = { id, kind: "coding", computer: "Studio", status: "later", startedAt: 1, updatedAt: 2, extra: { next: true } };
+    const id = "c_saved", view = { id, kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 2, extra: { next: true } };
     const records = [
       { sessionId: id, seq: 0, ts: 1, type: "status", status: "idle", extra: 2 },
       { sessionId: id, seq: 1, ts: 2, type: "later", details: [3] },

@@ -410,7 +410,7 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
 }
 
 export interface SettingsSyncDeps extends SettingsSourceDeps {
-  registry: Pick<PluginRegistry, "list" | "get"> & Partial<Pick<PluginRegistry, "watch">>;
+  registry: Pick<PluginRegistry, "list" | "get" | "watchTrees"> & Partial<Pick<PluginRegistry, "watch">>;
   pluginSettings: PluginSettingsBackend;
   pluginSettingsHost(): Pick<PluginSettings, "set" | "watch"> | undefined;
   /** Values for plugins this computer doesn't know yet wait in this file (under the settings folder). */
@@ -503,6 +503,8 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
   const offs: Unsubscribe[] = [];
   // A plugin that arrives (or whose manifest changes) settles what waited for it.
   if (d.registry.watch !== undefined) offs.push(d.registry.watch(() => void plugin.settle()));
+  // An update can change the options without changing the plugin's state.
+  if (d.registry.watchTrees !== undefined) offs.push(d.registry.watchTrees(() => void plugin.settle()));
   plugin.settle();
   // A change is only ever "looked at": the stream makes a new version when the value's digest differs, so what it applied
   // itself never comes back as one.
