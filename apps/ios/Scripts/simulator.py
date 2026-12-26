@@ -58,11 +58,6 @@ def boot(sim, ui):
         print(f"Simulator {phase} took {time.monotonic() - start:.1f} s", flush=True)
         if result.returncode:
             return error(f"simctl {phase} failed, no test ran (exit {result.returncode})")
-    if omit:
-        jobs = subprocess.check_output(["xcrun", "simctl", "spawn", sim, "launchctl", "list"], text=True, timeout=30)
-        labels = {row.split()[-1] for row in jobs.splitlines() if row.strip()}
-        for label in omit:
-            print("Simulator job", label, "still listed" if label in labels else "absent", flush=True)
     return 0
 
 

@@ -217,12 +217,19 @@ jobs:
       - name: What kept the Mac busy
         if: ${{ !cancelled() && steps.package_tests.conclusion != 'skipped' }}
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/package.log"
-      - name: Which background jobs the simulator lists
+      - &listed_jobs
+        name: Which background jobs the simulator lists
         if: inputs.measure == 'settle' || inputs.measure == 'wallpaper' || inputs.measure == 'search'
         timeout-minutes: 1
         run: |
           set -o pipefail
-          xcrun simctl spawn "$SIM" launchctl list | awk 'tolower($3) ~ /suggest|search|index|spotlight|poster|wallpaper/ {print "Simulator job", $3}'
+          python3 -I - <<'PY'
+          import os, re, subprocess
+          jobs = subprocess.check_output(["xcrun", "simctl", "spawn", os.environ["SIM"], "launchctl", "list"], text=True, timeout=30)
+          for row in jobs.splitlines():
+              if row.strip() and re.search("suggest|search|index|spotlight|poster|wallpaper", row.split()[-1], re.I):
+                  print("Simulator job", row.split()[-1])
+          PY
 
   release:
     name: release builds carry no launch-argument door
@@ -381,6 +388,8 @@ jobs:
           path: ${{ runner.temp }}/ui.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+      - *listed_jobs
 
   comparison:
     name: Measure · ${{ matrix.app }} · ${{ matrix.part }} of 6
