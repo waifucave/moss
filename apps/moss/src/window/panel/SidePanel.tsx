@@ -5,7 +5,6 @@
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, WEEK, whenOf, type When } from "./when";
-import { dragOf } from "../drags";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
