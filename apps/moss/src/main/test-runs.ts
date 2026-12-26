@@ -1337,12 +1337,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       if (!input.isAttached()) input.attach("1.3");
       if (!listens) {
         listens = true;
-        input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; });
+        input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; else if (method === "Target.detachedFromTarget" && params.sessionId === pageSession) pageSession = undefined; });
         await Promise.race([input.sendCommand("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }), sleep(2_000)]);
       }
       for (let i = 0; i < 30 && pageSession === undefined; i++) await sleep(100);
       if (pageSession === undefined) return false;
-      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await Promise.race([input.sendCommand("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, pageSession), sleep(2_000)]); await sleep(80); }
+      const session = pageSession;
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await Promise.race([input.sendCommand("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, session).catch((err: unknown) => { o.log(`render: a page's press: ${String(err)}`); }), sleep(2_000)]); await sleep(80); }
       return true;
     };
     const pressOn = async (selector: string): Promise<boolean> => {
