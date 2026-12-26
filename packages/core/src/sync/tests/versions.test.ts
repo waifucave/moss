@@ -105,8 +105,8 @@ test("unfamiliar icon names travel and an unreadable neighbour is not a removal"
 });
 
 test("the plugin list carries extra fields but accepts only known scopes", () => {
-  const value = { v: 1, source: "bundled", enabled: true, rank: 0, extra };
-  const doc = { v: 1, extra, plugins: { notes: { extra, value } } };
+  const value = { v: 1, source: "bundled", enabled: true, rank: 0, extra } as const;
+  const doc = { v: 1, extra, plugins: { notes: { extra, value } } } as const;
   expect(SyncedListSchema.parse(doc)).toEqual(doc);
   expect(SyncedListSchema.safeParse({ ...doc, plugins: { notes: { value: { ...value, scopes: { notes: "later" } } } } }).success).toBe(false);
 });

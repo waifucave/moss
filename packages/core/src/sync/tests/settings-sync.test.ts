@@ -217,7 +217,7 @@ describe("settings.json", () => {
     writeFileSync(a.path, JSON.stringify({ schemaVersion: 3, provider, worktree: { baseRef: "later" }, next: true }));
     a.fire();
     await waitFor(() => read(b.path).worktree?.baseRef === "later" && read(b.path).provider?.extra?.style === "new");
-    expect(loadSettings(b.path).provider).toEqual({ model: provider.model });
+    expect(loadSettings(b.path).provider as unknown).toEqual({ model: provider.model });
     expect(read(b.path)).not.toHaveProperty("next");
     b.edit((s) => ({ ...s, provider: { ...s.provider!, model: "openai/gpt-y" } }) as Settings);
     await waitFor(() => read(a.path).provider?.model === "openai/gpt-y");
