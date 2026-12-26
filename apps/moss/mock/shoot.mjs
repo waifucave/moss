@@ -74,6 +74,18 @@ try {
     await take("routine-edit");
     await own.locator('.side__page input[type="search"]').fill("9:00");
     await take("routines-search");
+    // The Library is as wide as the window: its list, one kind of it, and a file beside it.
+    await at("Library");
+    await own.locator(".library-page [data-item]").first().waitFor({ timeout: 10_000 });
+    await take("library");
+    await own.locator('.library-page [title="List"], .library-page [aria-label="List"]').first().click();
+    await take("library-list");
+    await own.locator(".library-page [data-item]").first().click();
+    await own.locator(".cl-library__beside").waitFor({ timeout: 10_000 });
+    await take("library-beside");
+    check(`${size} ${look}: one way out beside a file`, await own.locator('[aria-label="Close the library"]').isHidden());
+    await own.locator(".cl-library__close").click();
+    await own.locator('[aria-label="Close the library"]').click();
     await own.locator(".side__last").click();
     await own.locator("[data-bot-panel]").waitFor({ timeout: 10_000 });
     await take("bot-settings");

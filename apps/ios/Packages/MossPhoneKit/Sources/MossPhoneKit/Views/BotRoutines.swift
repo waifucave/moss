@@ -75,6 +75,7 @@ struct BotRoutines: View {
         .task {
             await load()
             if opensAt == "routine-edit", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }), let first = m.routines?.first { editing = RoutineEditModel(first, in: m) }
+            if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
         }
         .refreshable { await load() }
         .confirmationDialog(going.map { "Remove “\(Sealed.visible($0.name))”?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in

@@ -321,7 +321,7 @@ public struct MossRoot: View {
             if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
             if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
+            if let at = launch.settingsTab, ["routines", "routine-edit", "routine-new"].contains(at) { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
