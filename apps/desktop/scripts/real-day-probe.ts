@@ -97,9 +97,14 @@ export async function run(ctx: Day): Promise<void> {
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e; }
   });
   let doc = "";
+  // The target table retains detached sessions for diagnostics. A real document can disappear between
+  // the engine reconnecting and the person's next press. Resolve the visible shell before locating a control.
+  const active = async (): Promise<string> => {
+    if (!await cdp.evaluate(doc, "!!document.querySelector('.cl-window') && !window.__mossLeaving").catch(() => false)) await findWindow();
+    return doc;
+  };
   const page = async <T>(js: string) => {
-    if (!cdp.frames.has(doc)) await findWindow();
-    return await cdp.evaluate(doc, js) as T;
+    return await cdp.evaluate(await active(), js) as T;
   };
   const shown = (sel: string, text = "") => page<boolean>(`[...document.querySelectorAll(${J(sel)})].some(e=>e.getClientRects().length && e.getBoundingClientRect().width && (e.innerText || e.getAttribute('aria-label') || '').includes(${J(text)}))`).catch(() => false);
   const see = (sel: string, text = "", ms?: number) => until(`${sel} ${text}`, () => shown(sel, text), ms);
@@ -108,7 +113,7 @@ export async function run(ctx: Day): Promise<void> {
   const press = async (sel: string, text?: string) => {
     // Buttons can trade places while a turn ends or a tab opens. One press, once the intended control is in place.
     const at = await until(`${sel} ${text ?? ""}`, async () => {
-      if (!cdp.frames.has(doc)) await findWindow();
+      await active();
       const a = await cdp.centerOf(doc, sel, text).catch(() => undefined);
       if (!a) return;
       await sleep(60);
@@ -144,7 +149,7 @@ export async function run(ctx: Day): Promise<void> {
         const at = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
         if (at) { await cdp.click(d.session, at.x, at.y); return undefined; }
       }
-      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action') && !window.__mossLeaving").catch(() => false)) return d.session;
+      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-window .cl-sidebar__action') && !window.__mossLeaving").catch(() => false)) return d.session;
     }, 90_000);
     const code = ".cl-sidebar__switch-option[aria-pressed=false][aria-label^=Code]";
     if (await shown(code)) await press(code);
@@ -168,7 +173,7 @@ export async function run(ctx: Day): Promise<void> {
   };
   const current = () => page<string | undefined>("document.querySelector('.cl-sidebar__row[aria-current][data-session]')?.dataset.session");
   const open = async (id: string) => {
-    const at = await until("session in the sidebar", () => cdp.sessionRowCenter(doc, id), 45_000);
+    const at = await until("session in the sidebar", async () => cdp.sessionRowCenter(await active(), id), 45_000);
     await cdp.click(doc, at.x, at.y);
     await until("the chosen session", async () => await current() === id);
     await see(box);
@@ -493,7 +498,7 @@ export async function run(ctx: Day): Promise<void> {
       await restart(which); await see("[data-start=folder]", "orchard"); await holds(".cv-start__field", draft);
     });
     for (const [id, prompt, selector] of [
-      ["question", choose, ".cl-conv-ask__option"], ["plan", plan, ".cl-conv-plan__text"], ["approval", modify, ".cl-conv__unit[data-pending]"],
+      ["question", choose, ".cl-conv-ask__option"], ["plan", plan, ".cl-conv-plan[data-state=pending]"], ["approval", modify, ".cl-conv__unit[data-pending]"],
     ] as const) {
       await row(id, "Restart the " + which + " with a pending " + id, "No unapproved change, no stale decision, a usable conversation", async () => {
         const session = await prepare(); await ask(prompt); await see(selector, "", 60_000);
@@ -542,7 +547,14 @@ export async function run(ctx: Day): Promise<void> {
         writeFileSync(crate, "fifteen\n"); await panel("diff"); await see(".cl-diff", "fifteen");
         await panel("terminal"); await see(".cl-term__screen"); await panel("browser");
         await write(".cl-browser__address", `http://127.0.0.1:${server.port}/`); await key("Enter", 13, 0, "\r"); await see("[data-panel-tab]", "Pear calendar");
-        await before("panels", session); await see("[data-panel-tab]", "Pear calendar");
+        await before("panels", session);
+        const resumePage = ".cl-browser__retry";
+        await until("restored browser page or address", async () => await shown("[data-panel-tab]", "Pear calendar") || await shown(resumePage, "Show the live page here"));
+        if (await shown(resumePage, "Show the live page here")) {
+          await holds(".cl-browser__address", `http://127.0.0.1:${server.port}/`);
+          await press(resumePage, "Show the live page here");
+        }
+        await see("[data-panel-tab]", "Pear calendar");
         for (const name of ["Files", "Changes", "Terminal", "Browser"]) await see(`[data-panel-type="${name}"]`);
         if (readFileSync(crate, "utf8") !== "fifteen\n") throw new Error("The disk edit changed");
       });

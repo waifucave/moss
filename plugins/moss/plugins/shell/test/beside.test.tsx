@@ -138,15 +138,15 @@ describe("a side chat in the panel", () => {
     const flush = () => window.dispatchEvent(new Event("blur"));
     await mount({ kept });
     await click("ask about main");
-    fireEvent.change(field()!, { target: { value: "also in winter?" } });
+    fireEvent.change(field()!, { target: { value: "also in July?" } });
     flush(); cleanup(); sessionStorage.clear();
     const w = await mount({ kept });
     await click("btw alone");
-    expect(field()?.value).toBe("also in winter?");
+    expect(field()?.value).toBe("also in July?");
     expect(document.querySelector(".cl-side__about")?.textContent).toBe("Oak, because it lasts.");
     await ask(field()!.value);
     flush();
-    expect(w.calls.at(-1)?.[1].question).toBe("“Oak, because it lasts.”\n\nalso in winter?");
+    expect(w.calls.at(-1)?.[1].question).toBe("“Oak, because it lasts.”\n\nalso in July?");
     expect(boxes).toEqual({});
   });
 

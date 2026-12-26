@@ -37,6 +37,12 @@ for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin), join
 const service = `com.waifucave.moss.core.test.probe-${randomBytes(4).toString("hex")}`;
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 writeFileSync(stubBin, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+// The Mac's login shell puts the runner's programs first again via path_helper. The walk's disposable home
+// selects its own stand-ins on that PATH as well, so the engine still sees the same local PR fixture.
+if (process.platform === "darwin" && process.env.PROBE_PATH_FIRST) {
+  const first = process.env.PROBE_PATH_FIRST.replaceAll("'", "'\\''");
+  writeFileSync(join(userHome, ".zshrc"), `export PATH='${first}':"$PATH"\n`);
+}
 const env = (): Record<string, string> => ({
   // PROBE_PATH_FIRST: a folder of stand-in programs (the walk's `gh`) the engine finds before the runner's own.
   PATH: [process.env.PROBE_PATH_FIRST, process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(delimiter), HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",

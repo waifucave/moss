@@ -1863,8 +1863,7 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
-/** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page
- *  for its last words: what was typed until then is with it already. */
+/** Batch ordinary typing. The app asks the shell to send the end of the batch before quitting. */
 const KEEP_LATE_MS = 150;
 const keepLater = new Map<string, () => void>();
 let keepTimer: ReturnType<typeof setTimeout> | undefined;
