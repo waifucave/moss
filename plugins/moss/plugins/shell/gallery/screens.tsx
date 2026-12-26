@@ -692,7 +692,9 @@ const README_SCREEN: ScreenConfig = {
   start: { route: { route: "agent", params: { session: "shop-orders" } }, tabs: ["shop-orders", "shop-checkout"], panels: ["files", "diff"] },
   world: {
     ownSessions: true, extraSessions: SHOP_SESSIONS, transcripts: { "shop-orders": { items: SHOP_ITEMS } }, changes: SHOP_CHANGES, models: CURRENT_MODELS.map(({ detail, ...m }) => ({ ...m, provider: detail, efforts: ["low", "medium", "high"] })),
-    beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }) },
+    beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }),
+      // No plan's name beside the person's: in the README it would read as one of MOSS's.
+      "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }) },
   },
 };
 const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
