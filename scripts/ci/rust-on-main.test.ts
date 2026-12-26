@@ -49,6 +49,17 @@ test("every job that reads an entry asks for it exactly as main writes it, and w
   expect([...read].sort()).toEqual([...kept.keys()].sort()); // and main keeps none that nobody reads
 });
 
+test("both Android jobs that build the phone core read the same two entries, and build it for the ABIs main built", () => {
+  const command = (j: Job) => j.steps!.flatMap((s) => s.run?.match(/cargo ndk .*/g) ?? []).map((c) => c.replace(/ -o \S+/, ""));
+  const mains = command(writer);
+  expect(mains).toHaveLength(1);
+  for (const at of ["android-engine.yml:emulator", "phone-core.yml:android"]) {
+    const here = readers.filter((r) => r.at === at);
+    expect([at, here.map((r) => r.step.with!["shared-key"])]).toEqual([at, ["on-main-link", "on-main-phone-android"]]);
+    expect([at, command(here[0]!.job)]).toEqual([at, mains]);
+  }
+});
+
 test("what still has a Rust cache of its own: the editors' builds and an old spike, nothing in the gate", () => {
   expect([...new Set(steps.filter((s) => !readers.includes(s)).map((s) => s.f))].sort()).toEqual(["craft-build.yml", "picture-craft.yml", "spike-s1.yml"]);
 });
