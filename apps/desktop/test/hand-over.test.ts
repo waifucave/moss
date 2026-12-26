@@ -49,6 +49,7 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   now.addEventListener("input", () => heard.push(now.value));
   const focused: Element[] = [];
   const f = follow((el) => focused.push(el));
+  expect(document.body.inert).toBe(true);
   expect(f.ready()).toBe(true);
   expect([now.value, now.selectionStart, now.selectionEnd, document.activeElement === now]).toEqual(["Half1🙂é2 a sen", 9, 9, false]);
   // Asked to take the keyboard in the middle of the typing: the words are drawn as they come, but the change waits for a pause.
@@ -60,8 +61,10 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   await Bun.sleep(650);
   // It takes nothing by itself: the root is told, moves the focus here, and what came to the old field until then comes with it.
   expect([document.activeElement === now, said()]).toEqual([false, [NOW]]);
+  expect(document.body.inert).toBe(true);
   sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value: "Half1🙂é234 a sen", start: 11, end: 11, at: Date.now() }));
   word(YOURS);
+  expect(document.body.inert).toBe(false);
   expect(said()).toEqual([NOW, TAKEN]);
   expect([now.value, now.selectionStart, document.activeElement === now, focused.at(-1) === now, note()]).toEqual(["Half1🙂é234 a sen", 11, true, true, null]);
   expect(heard).toEqual(["Half1🙂é2 a sen", "Half1🙂é23 a sen", "Half1🙂é234 a sen"]);
@@ -140,8 +143,24 @@ test("the keyboard is asked for at once in a pause, and never while a letter is 
 test("with nobody typing there is nothing to take: the root hears so at once", () => {
   document.body.innerHTML = `<button>x</button>`;
   follow(() => undefined);
+  expect(document.body.inert).toBe(false);
   word(KEYBOARD);
   expect(answers).toEqual([TAKEN]);
+});
+
+test("the old document reports late: hold focus on finding its draft and release it even if the person left the box", () => {
+  beside({});
+  const f = follow(() => undefined);
+  expect(document.body.inert).toBe(false);
+  box().focus();
+  leave(from);
+  beside({ __mossLeaving: from });
+  anew();
+  expect([f.ready(), document.body.inert]).toEqual([true, true]);
+  document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  expect(note()).toBeNull();
+  word(KEYBOARD);
+  expect([document.body.inert, answers]).toEqual([false, [TAKEN]]);
 });
 
 test("a selection stays one", () => {
@@ -183,7 +202,9 @@ test("without the keyboard (the person is in one of the core's cards) the words 
   type("x");
   const now = anew(), focused: Element[] = [];
   follow((el) => focused.push(el));
+  expect(document.body.inert).toBe(true);
   word(HERE);
+  expect(document.body.inert).toBe(false);
   expect([now.value, document.activeElement === now, focused.at(-1) === now, note()]).toEqual(["Half a senx", false, true, null]);
 });
 

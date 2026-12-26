@@ -14,7 +14,7 @@ let seed = 7;
 const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const gap = () => wait(20 + 60 * random());
 
-async function round() {
+async function round(focusDuringEdit = false) {
   const win = new BrowserWindow({ show: false, width: 600, height: 400, webPreferences: { backgroundThrottling: false } });
   const dbg = win.webContents.debugger, kids = [];
   // (DevTools has nothing to speak with before a first page.)
@@ -29,6 +29,25 @@ async function round() {
   await run("first()");
   const text = (t) => send("Input.insertText", { text: t });
   const press = async (key, code, t) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t === undefined && type === "keyDown" ? "rawKeyDown" : type, key, code: key, windowsVirtualKeyCode: code, ...(t !== undefined && type === "keyDown" ? { text: t } : {}) }); };
+  if (focusDuringEdit) {
+    // The accent holds the keyboard in the old page until both pages are there and the root has asked for it.
+    await run("focused");
+    await text("🙂");
+    await send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+    await run("window.changed = again(); waiting");
+    await text("é");
+    await text("012");
+    await send("Runtime.evaluate", { expression: "focusDuringNextEdit()" }, kids[0]);
+    await text("3");
+    await run("changed");
+    await text("4");
+    const state = await send("Runtime.evaluate", { expression: `(() => {
+      const box = document.querySelector("textarea");
+      return { before: box.dataset.before, after: box.dataset.after, got: box.value, start: box.selectionStart, end: box.selectionEnd };
+    })()`, returnByValue: true }, kids.at(-1));
+    win.destroy();
+    return state.result.value;
+  }
   // Begun only once the first letter has come to the old page.
   let typed = "";
   for (let i = 0; i < 100 && typed === ""; i++) { await text("|"); await wait(20); typed = await value(kids[0]); }
@@ -60,8 +79,12 @@ app.whenReady().then(async () => {
   protocol.handle("typed-root", () => page("", input.root));
   protocol.handle("typed-page", () => page('<textarea data-moss-types-on="message" style="width:400px;height:200px"></textarea>', input.page));
   const rounds = [];
-  try { for (let i = 0; i < input.rounds; i++) rounds.push(await round()); } catch (e) { rounds.push({ typed: "", got: String(e) }); }
-  writeFileSync(process.env.MOSS_TYPED_OUT, JSON.stringify(rounds));
+  let edit;
+  try {
+    if (input.focusDuringEdit) edit = await round(true);
+    for (let i = 0; i < input.rounds; i++) rounds.push(await round());
+  } catch (e) { rounds.push({ typed: "", got: String(e) }); }
+  writeFileSync(process.env.MOSS_TYPED_OUT, JSON.stringify({ edit, rounds }));
   app.exit(0);
 });
 app.on("window-all-closed", () => undefined);
