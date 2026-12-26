@@ -36,8 +36,9 @@ function world() {
   /** Runs `entry` in the plugin folder (its cwd, as a hook's): the inner `bun` takes what the env gives it. */
   const run = (root: string, entry: string, guarded: boolean) => {
     rmSync(mark, { force: true });
-    // NODE_ENV=test (bun test's) would have Bun read `.env.test` rather than `.env`; a plugin process has none.
-    const plain = { ...process.env, NODE_ENV: undefined };
+    // NODE_ENV=test (bun test's) would have Bun read `.env.test` rather than `.env`; a plugin process has none. A NODE_OPTIONS
+    // of the machine's own would hide the one in the plugin's `.env`.
+    const plain = { ...process.env, NODE_ENV: undefined, NODE_OPTIONS: undefined };
     const env = guarded ? guardedPluginEnv(plain, { pluginRoot: root, files, shared: [] }) : { ...plain, BUN_OPTIONS: "" };
     const r = Bun.spawnSync([process.execPath, entry], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
     return { ran: existsSync(mark), stderr: r.stderr.toString(), stdout: r.stdout.toString(), code: r.exitCode };

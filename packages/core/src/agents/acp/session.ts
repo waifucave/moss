@@ -658,9 +658,10 @@ export class AcpAgentSession implements AgentSession {
   commands(): readonly AgentCommand[] { return this.#commands; }
 
   /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
-   *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. */
+   *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. MOSS's own agent sees the picture and is
+   *  told as well: the file may be what the person wants used, and words that join a running turn carry no picture. */
   #withPictures(input: { text: string; images?: PromptPicture[] }): string {
-    const named = (input.images ?? []).flatMap((img, i) => (this.#caps?.image && IN_PROMPT.has(img.mimeType) ? [] : [img.path === undefined ? `[Image #${img.n ?? i + 1} couldn't be put where you can open it.]` : `[Image #${img.n ?? i + 1}: ${img.path}]`]));
+    const named = (input.images ?? []).flatMap((img, i) => (this.#inProcess === undefined && this.#caps?.image && IN_PROMPT.has(img.mimeType) ? [] : [img.path === undefined ? `[Image #${img.n ?? i + 1} couldn't be put where you can open it.]` : `[Image #${img.n ?? i + 1}: ${img.path}]`]));
     return named.length === 0 ? input.text : `${input.text}\n\n${named.join("\n")}`;
   }
 
