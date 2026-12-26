@@ -30,7 +30,7 @@ fn a_replys_pictures_ride_its_message() {
         ]
     });
     let i = engine::session_item(&v).expect("assistant_message decodes");
-    let ItemKind::Assistant { text, files } = i.kind else { panic!("{:?}", i.kind) };
+    let ItemKind::Assistant { text, files, .. } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(text, "![cat](/ok/cat.png)");
     assert_eq!(files.len(), 2);
     assert!(files[0].picture);

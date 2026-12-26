@@ -3,7 +3,6 @@ package com.waifucave.moss.phone.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
-import android.graphics.Color as Ink
 import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -89,7 +88,7 @@ internal class OpenPage(height: Int, private val scope: CoroutineScope, private 
     @SuppressLint("SetJavaScriptEnabled")
     private fun view(context: Context, page: ConnectorPage) = PressedWebView(MutableContextWrapper(context)).apply {
         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        setBackgroundColor(Ink.TRANSPARENT)
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false; overScrollMode = WebView.OVER_SCROLL_NEVER
         settings.apply {
             javaScriptEnabled = true

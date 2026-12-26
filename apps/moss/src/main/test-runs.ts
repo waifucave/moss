@@ -1544,10 +1544,17 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const mid = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
             const at = await win.webContents.executeJavaScript(mid(".mcp-page__frame")) as { x: number; y: number }, on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
             const point = { x: Math.round(at.x + (on?.x ?? 0) + (on?.w ?? 0) / 2), y: Math.round(at.y + (on?.y ?? 0) + (on?.h ?? 0) / 2) };
-            for (const type of ["mouseMoved", "mousePressed", "mouseReleased"] as const) { await pairInput(type, point); await sleep(80); }
+            await page?.executeJavaScript(`addEventListener("pointerdown", (e) => { document.documentElement.dataset.saw = e.isTrusted + " " + Math.round(e.clientX) + "," + Math.round(e.clientY); }, true)`);
+            const under = await win.webContents.executeJavaScript(`(() => { const e = document.elementFromPoint(${point.x}, ${point.y}); return e === null ? "nothing" : e.tagName + "." + e.className; })()`) as string;
+            // (The pointer rests on it first, as a hand does: the frame's process hears of it before the press.)
+            await pairInput("mouseMoved", point); await sleep(600);
+            await pairInput("mousePressed", point); await sleep(80); await pairInput("mouseReleased", point);
             let says = "";
             for (let i = 0; i < 30 && !says.includes(scene.inPage.says); i++) { await sleep(100); says = String(await page?.executeJavaScript("document.body.innerText").catch(() => "")); }
-            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200)}`); }
+            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200).replaceAll("\n", " | ")} (at ${point.x},${point.y}: ${under}; the page saw ${String(await page?.executeJavaScript("document.documentElement.dataset.saw").catch(() => "no page"))})`); }
+            // As high as it said it is: nothing of it is cut off, and it has no bar of its own.
+            const high = await page?.executeJavaScript("[innerHeight, document.documentElement.scrollHeight]").catch(() => undefined) as [number, number] | undefined;
+            if (high === undefined || high[1] > high[0]) { scriptFailed = true; o.log(`render: ${scene.name}: the page is ${high?.[1]} high in a frame of ${high?.[0]}`); }
           }
           if (scene.opens !== undefined) {
             // A slow machine paints the open list late: looked for until a painted frame has it as the picture does.

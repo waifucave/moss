@@ -44,7 +44,7 @@ enum ConnectorPageSample {
     const at=(i)=>document.getElementById(i),send=(m)=>parent.postMessage(m,"*"),wait={};let n=0;
     const ask=(method,params)=>new Promise((r)=>{const id=++n;wait[id]=r;send({jsonrpc:"2.0",id,method,params})});
     const theme=(c)=>{if(c&&c.theme)document.documentElement.style.colorScheme=c.theme};
-    const draw=(d)=>{at("h").textContent=d.title;at("b").replaceChildren(...d.km.map((k)=>{const i=document.createElement("i");i.style.height=k*10+"%";return i}));send({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{width:document.body.offsetWidth,height:document.body.offsetHeight}})};
+    const draw=(d)=>{at("h").textContent=d.title;at("b").replaceChildren(...d.km.map((k)=>{const i=document.createElement("i");i.style.height=k*10+"%";return i}));send({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{width:document.body.offsetWidth,height:Math.ceil(document.body.getBoundingClientRect().height)}})};
     addEventListener("message",(e)=>{const m=e.data;if(m.id!==undefined&&wait[m.id]){wait[m.id](m);delete wait[m.id]}if(m.method==="ui/notifications/tool-result")draw(m.params.structuredContent);if(m.method==="ui/notifications/host-context-changed")theme(m.params)});
     at("n").onclick=async()=>{const r=await ask("tools/call",{name:"week",arguments:{at:1}});if(r.result)draw(r.result.structuredContent)};
     at("t").onclick=async()=>{const r=await ask("ui/message",{role:"user",content:[{type:"text",text:"Plan the next week like this one."}]});at("t").textContent=r.result&&!r.result.isError?"Told":"Not told"};
