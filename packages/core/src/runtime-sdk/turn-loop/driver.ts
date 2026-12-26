@@ -320,6 +320,8 @@ export interface SmallSession {
   tools: readonly string[];
   toolWords: Readonly<Record<string, ToolWords>>;
   coreTools: ReadonlySet<string>;
+  /** One of those as it is told of it. */
+  coreWords(tool: CoreToolDef): CoreToolDef;
   /** What stands in its message for a picture the person attached: the `n`th of it, the file at `path`. */
   picture(n: number, path: string): string;
   /** How full its context may get before the next turn starts it anew, in tokens. */
@@ -2463,7 +2465,7 @@ export class BotSessionDriver implements SessionDriver {
     const mcpServers: Record<string, McpServerConfig> = {};
     const ownThread = this.#ownThread = this.#takesMessages();
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).map((t) => small?.coreWords(t) ?? t).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
     const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).

@@ -15,7 +15,8 @@ import { localModel, setLocalModel } from "../../local-model/address";
 import { keptMeanwhile } from "../../local-model/meanwhile";
 import { keptConversation } from "../heard";
 import { readAgentRecord } from "../records";
-import { earlierBlock, earlierMessages, SMALL_TOOLS } from "../../local-model/profile";
+import { agentShellTools } from "../../fence/win-shell-tools";
+import { earlierBlock, earlierMessages, SMALL_TOOL_WORDS, SMALL_TOOLS } from "../../local-model/profile";
 import { cleanUp, fakeLocalModel } from "../../../test/local-model/helpers";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { waitFor, World } from "./world";
@@ -24,7 +25,7 @@ const OWN = "winter-test/calls";
 let world: World | undefined;
 afterEach(async () => { await world?.close(); world = undefined; await cleanUp(); setLocalModel(undefined); });
 
-function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; offline?: () => "local" | "wait" | undefined }): World {
+function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; offline?: () => "local" | "wait" | undefined; windowsShell?: MossCodeDeps["windowsShell"] }): World {
   let w!: World;
   const local: NonNullable<MossCodeDeps["local"]> = {
     now: localModel, withoutInternet: async () => o.offline?.(),
@@ -34,7 +35,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; of
     durableHost: true,
     bridgeServerName: "moss_testbridge",
     extraBackends: (wire, self) => [new MossCodeBackend({
-      clock: { now: () => Date.now() } as never, wire, defaultModel: o.defaultModel, sandboxReady: () => true, local, home: self.mossHome,
+      clock: { now: () => Date.now() } as never, wire, defaultModel: o.defaultModel, sandboxReady: () => true, local, home: self.mossHome, ...(o.windowsShell === undefined ? {} : { windowsShell: o.windowsShell }),
       botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       baseOptions: (x) => {
         const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", MOSS_HOME: w.mossHome };
@@ -93,6 +94,23 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     await say(w, id, `read ${file}`);
     await waitFor(() => ends(w, id).length === 2, "the second turn");
     expect(ends(w, id)[1]!.text).toContain("Ship it");
+  }, 60_000);
+
+  test("where MOSS serves the shells itself (Windows) it is given PowerShell alone of them, in a few words, and the request stays short", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const w = make(spawn, { defaultModel: () => localModel()?.model ?? "", windowsShell: (s) => agentShellTools({
+      spawner: { run: async () => ({ kind: "exited", code: 0, stdout: "", stderr: "" }) } as never, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent" } as never,
+      cwd: () => s.root, sandbox: () => s.sandbox() as never, userHome: s.root, temp: s.root, mossHome: s.root,
+    }) });
+    const id = await start(w, "hello");
+    await waitFor(() => ends(w, id).length === 1, "the first turn");
+    const ask = f.asked()[0]!;
+    expect(ask.tools!.map((t) => t.function.name).sort()).toEqual([...SMALL_TOOLS, "PowerShell"].sort());
+    const shell = ask.tools!.find((t) => t.function.name === "PowerShell")!.function as unknown as { description: string; parameters: { properties: object } };
+    expect(shell.description).toBe(SMALL_TOOL_WORDS["PowerShell"]!.description!);
+    expect(Object.keys(shell.parameters.properties)).toEqual(["command"]);
+    expect(JSON.stringify(ask).length).toBeLessThan(6_000);
   }, 60_000);
 
   test("no internet, the local model allowed: the turn is answered by it and says so; back online the session is on its own model again, in its own conversation", async () => {
