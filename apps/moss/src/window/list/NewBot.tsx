@@ -7,7 +7,7 @@ import { MaterialPicker, type Material } from "../faces/MaterialPicker";
 import { Beside } from "./Beside";
 import { modelRowText, type ModelRow } from "../../shared/view";
 
-export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: string) => void; onClose: () => void }) {
+export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: string) => void; onClose: () => void; defaultModel?: string }) {
   const [material, setMaterial] = useState<Material>("flat");
   const [name, setName] = useState("");
   /** What the new bot should do, in the person's words: its instructions, changed later on the bot's Instructions tab. */
@@ -15,7 +15,7 @@ export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: s
   const [why, setWhy] = useState<string | undefined>(undefined);
   /** The models the person has set up (signed in), for the new bot: its first turn then has a credential. */
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
-  const [model, setModel] = useState<string>("");
+  const [model, setModel] = useState(props.defaultModel ?? "");
   useEffect(() => {
     let live = true;
     void bridge().models().then((m) => {

@@ -35,19 +35,20 @@ async function end(p: ChildProcess | undefined, crash = false): Promise<void> {
 export function dayHome(app: string, electron: string, pictures: string) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Run real-day on a hosted pictures runner.");
   const root = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "day-"));
-  const home = join(root, "engine"), user = join(root, "user"), temp = join(root, "tmp");
+  const user = join(root, "user"), home = join(user, ".moss"), temp = join(root, "tmp");
   for (const dir of [home, user, temp, pictures]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const key = randomUUID();
+  const key = "sk-ant-acceptance-dummy-" + randomUUID();
   const fake = startFakeAnthropic({ key, writePath: join(user, ".notes", "plan.txt"), writeContent: "Friday" });
   writeFileSync(join(home, "settings.json"), settingsWithFake(undefined, fake.url));
   const env: NodeJS.ProcessEnv = {
     HOME: user, USERPROFILE: user, MOSS_HOME: home, MOSS_PROFILE: "dev", LANG: "en_US.UTF-8",
     TMPDIR: temp, TMP: temp, TEMP: temp, MOSS_LOGIN_SHELL_PATH: "off",
-    MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test-" + randomUUID(), MOSS_TEST_KEYCHAIN: join(root, "test.keychain-db"),
+    MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test." + randomUUID(), MOSS_TEST_KEYCHAIN: join(root, "test.keychain-db"),
+    MOSS_USAGE_SOURCES: "off", MOSS_USAGE_BACKGROUND: "off", MOSS_USAGE_CATCH_UP: "off",
     MOSS_ACCEPTANCE_SECRETS_DIR: home + "/store", MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
     MOSS_USER_DATA: join(root, "app"), MOSS_TEST_ANSWER_KEY: join(root, "answer"), MOSS_TEST_DEBUG: "1", MOSS_TEST_FRONT: "1",
   };
-  for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "WINDIR", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]) {
+  for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "WINDIR", "SystemDrive", "OS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]) {
     if (process.env[k] !== undefined) env[k] = process.env[k];
   }
   if (process.platform === "win32") Object.assign(env, { HOMEDRIVE: user.slice(0, 2), HOMEPATH: user.slice(2), APPDATA: join(user, "AppData", "Roaming"), LOCALAPPDATA: join(user, "AppData", "Local") });
@@ -69,6 +70,12 @@ export function dayHome(app: string, electron: string, pictures: string) {
   };
   return {
     key, fake, user,
+    diagnose() {
+      const log = join(home, "logs", "daemon.log");
+      const lines = existsSync(log) ? readFileSync(log, "utf8").slice(-60_000) : "";
+      const hints = ["no credential", "no provider", "not signed in", "unavailable", "unknown model", "cannot find", "refused", "ECONNREFUSED", "401", "ENOENT", "EACCES", "not found", "failed to start", "keychain is locked", "not running", "not ready"].filter(word => lines.toLowerCase().includes(word.toLowerCase()));
+      console.log("Day · provider outcomes", fake.requests.slice(-5).map(r => r.answered).join(",") || "none", "engine flags", hints.join(",") || "none");
+    },
     get client() { if (!client) throw new Error("No engine"); return client; },
     async build() { await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home }); },
     async offline() {

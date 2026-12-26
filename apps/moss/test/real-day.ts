@@ -11,7 +11,7 @@ const js = JSON.stringify;
 const has = (sel: string) => "!!document.querySelector(" + js(sel) + ")";
 const contains = (sel: string, text: string) => "[...document.querySelectorAll(" + js(sel) + ")].some(e => e.textContent.includes(" + js(text) + "))";
 const call = (tool: string, input: object) => "ACCEPTANCE-CALL " + tool + " " + js(input);
-type Event = { type: string; text?: string; seq: number; replyTo?: { thread: string }; message?: string; greeting?: boolean; files?: unknown[] };
+type Event = { type: string; text?: string; seq: number; replyTo?: { thread: string }; message?: string; greeting?: boolean; files?: unknown[]; stopReason?: string; code?: string };
 type Bot = { id: string; name: string; mainSession: string; face?: { shape?: string }; model?: string; effort?: string };
 
 export async function realDay(app: string, electron: string, pictures: string) {
@@ -40,6 +40,17 @@ export async function realDay(app: string, electron: string, pictures: string) {
       // Only our own wait descriptions, never a provider response, credential, card contents or a page dump.
       const why = e instanceof Error && e.message.startsWith("Did not see ") ? e.message.split("\n")[0] : "action failed";
       console.error("Day " + n + " · happened FAIL · " + why);
+      home.diagnose();
+      const id = await w.eval<string>("document.querySelector('[data-bot-row][aria-current=true]')?.dataset.botRow").catch(() => undefined);
+      if (id) {
+        const page = await events(id).catch(() => []);
+        console.log("Day · latest events", page.slice(-8).map(e => [e.type, e.code, e.stopReason].filter(s => s && /^[a-z_]+$/.test(s)).join("/")).join(","));
+      }
+      // The failed row stays red. Close its sheet before trying a different part of the window.
+      for (const sel of [".finder .finder__done", ".bot-look .finder__done", "[data-bot-panel-close]", ".settings-layer .cl-settings__close"]) {
+        if (await w.eval(has(sel)).catch(() => false)) await w.click(sel).catch(() => {});
+      }
+      if (await w.eval(has(".thread")).catch(() => false)) await key("Escape", 27);
       return false;
     }
   };
@@ -100,7 +111,11 @@ export async function realDay(app: string, electron: string, pictures: string) {
         await w.waitFor("a model offered", has("[data-new-bot-model] option"));
         await w.click("[data-make-bot]:enabled");
         await w.waitFor(name + " selected", has('textarea[aria-label="Message ' + name + '"]'));
-        const first = await until(name + " starting by itself", 60_000, async () => (await events(name.toLowerCase())).find(e => e.type === "assistant_message" && !e.greeting && e.text));
+        const first = await until(name + " starting by itself", 60_000, async () => {
+          const log = await events(name.toLowerCase());
+          if (log.some(e => e.type === "turn_completed" && e.stopReason === "error")) throw new Error("Did not see a successful first turn");
+          return log.find(e => e.type === "assistant_message" && !e.greeting && e.text);
+        });
         await said(first.text!);
         return name + " spoke first";
       });
@@ -139,6 +154,11 @@ export async function realDay(app: string, electron: string, pictures: string) {
       if (!root || ![follow, answer].every(t => log.some(e => e.text === t && e.replyTo?.thread === root))) throw new Error("Did not see both replies linked in the log");
       await w.waitFor("three bubbles only", "document.querySelectorAll('.thread [data-bubble]').length === 3 && !/MessagePerson|tool_use|tool_result/.test(document.querySelector('.thread').innerText)");
       await shot("thread");
+      const { nodes } = await w.cdp.send<{ nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] }>("Accessibility.getFullAXTree", {}, s);
+      const accessible = (role: string, name: string) => nodes.filter(n => !n.ignored && n.role?.value === role && n.name?.value === name).length;
+      if (accessible("dialog", "Thread") !== 1 || accessible("log", "Replies") !== 1 || accessible("StaticText", answer) !== 1 || accessible("textbox", "Message Kite") !== 1) {
+        throw new Error("Did not see one thread, reply log, answer and message field in the accessibility tree");
+      }
       await key("Escape", 27);
       await w.waitFor("thread closed", "!document.querySelector('.thread')");
       await w.click(".said-quote", reply);
@@ -190,16 +210,18 @@ export async function realDay(app: string, electron: string, pictures: string) {
     const photo = join(home.user, "Badge.png"), file = join(home.user, "Travel.txt");
     copyFileSync(join(app, "build/icons/256x256.png"), photo);
     writeFileSync(file, "Train to the coast");
-    await row("Drop a picture and a note, then send", "both arrive and the sent picture has a preview", async () => {
+    await row("Drop eight pictures and a note, then send", "all arrive and the sent pictures have previews", async () => {
       await open("fern", "Fern");
       const session = await w.main(), at = await until("the message box", 10_000, () => w.cdp.centerOf(session, "[data-composer]"));
-      for (const type of ["dragEnter", "dragOver", "drop"]) await w.cdp.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [photo, file], dragOperationsMask: 1 } }, session);
-      await w.waitFor("both attachments", "document.querySelectorAll('.staged__item').length === 2");
+      const photos = Array.from({ length: 8 }, (_, i) => { const p = join(home.user, "Badge-" + i + ".png"); copyFileSync(photo, p); return p; });
+      for (const type of ["dragEnter", "dragOver", "drop"]) await w.cdp.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [...photos, file], dragOperationsMask: 1 } }, session);
+      await w.waitFor("eight pictures and the file", "document.querySelectorAll('.staged__item').length === 9 && document.querySelectorAll('.staged img').length === 8");
       await shot("attached");
       await send("Can you check the travel note?");
-      await until("the provider given both files", 60_000, () => home.fake.requests.find(r => r.lastUserText.includes("travel note") && r.lastUserText.includes("[File #") && r.lastUserText.includes("[Image #")));
-      await w.waitFor("sent thumbnail", has(".bubble-row--user [data-attachment=image] img") + " && " + has(".bubble-row--user [data-attachment=file]"));
-      return "Both paths reached the provider, with the sent thumbnail in the conversation";
+      await until("the provider given all nine files", 60_000, () => home.fake.requests.find(r => r.lastUserText.includes("travel note") && r.lastUserText.includes("[File #") && photos.every((_, i) => r.lastUserText.includes("[Image #" + (i + 1)))));
+      await w.waitFor("all sent thumbnails", "document.querySelectorAll('.bubble-row--user [data-attachment=image] img').length === 8 && " + has(".bubble-row--user [data-attachment=file]"));
+      await shot("previews");
+      return "Eight picture paths and a note reached the provider, with eight thumbnails in the conversation";
     });
     await row("Ask for the picture and note back and open Library", "both files in the reply and the note in Library", async () => {
       await send(call("MessagePerson", { text: "Here they are.", files: [photo, file].map(p => p.replaceAll("\\", "/")), ends_turn: true }));
