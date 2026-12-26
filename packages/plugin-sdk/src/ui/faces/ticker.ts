@@ -156,6 +156,9 @@ export interface FaceTicker {
   dispose(): void;
 }
 
+/** The most pictures that wait to be drawn: after a longer standstill nothing hurries to make it up. */
+const MOST_OWED = 3;
+
 /** Small faces can share a capped cadence. Dirty faces always draw on the next frame. `steadyFps`: the cadence of a mood that just goes on (a bot
  *  thinking for minutes: slow movements); a change of mood, a poke and a look keep `activeFps`. Each picture of a face that lies over blurred glass has
  *  that glass drawn again, which costs far more than the face. */
@@ -164,6 +167,9 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   // Whole slots of the faster cadence, so both fall on the same display frames.
   const steadySlots = activeInterval > 0 && steadyFps !== undefined && steadyFps > 0 ? Math.max(1, Math.round(1000 / steadyFps / activeInterval)) : 1;
   let lastActiveSlot = -1;
+  /** Pictures whose time has come and which are not drawn yet, and when the last one was drawn. */
+  let owed = 0;
+  let lastActiveAt = Number.NEGATIVE_INFINITY;
   const mounted = new Set<FaceEntry>();
   const handleOf = new WeakMap<Element, FaceEntry>();
   let rafId = 0;
@@ -176,6 +182,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   let sharedIdleDue = 0;
 
   function stopLoop(): void {
+    forgetPace();
     if (rafId !== 0) {
       clock.cancelFrame(rafId);
       rafId = 0;
@@ -184,6 +191,12 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       clock.clearTimer(timerId);
       timerId = 0;
     }
+  }
+
+  /** Nothing moves any more: what comes next starts a pace of its own and owes nothing. */
+  function forgetPace(): void {
+    owed = 0;
+    lastActiveAt = Number.NEGATIVE_INFINITY;
   }
 
   function schedule(now: number): void {
@@ -217,6 +230,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       if (rafId === 0) rafId = clock.requestFrame(onFrame);
       return;
     }
+    forgetPace();
     if (rafId !== 0) {
       clock.cancelFrame(rafId);
       rafId = 0;
@@ -249,11 +263,19 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       const slots = steadySlots > 1 && ![...mounted].some((h) => h.seen && movesNow(h, now)) ? steadySlots : 1;
       // Use display time slots so other small indicators can paint in the same frame.
       const slot = Math.ceil(now / activeInterval / slots) * slots;
-      if (!changed && slot === lastActiveSlot) {
+      // A display that is slow, or stands still for a moment, can pass over a whole slot. Its picture isn't lost: it is drawn in a later frame, half a
+      // slot after the one before at the least. So the pace holds, and it is never above what was asked for.
+      const since = now - lastActiveAt;
+      if (slot !== lastActiveSlot) {
+        owed = Math.min(MOST_OWED, owed + (Number.isFinite(since) ? Math.max(1, Math.round((slot - lastActiveSlot) / slots)) : 1));
+        lastActiveSlot = slot;
+      }
+      if (!changed && (owed === 0 || since < slots * activeInterval / 2)) {
         schedule(now);
         return;
       }
-      lastActiveSlot = slot;
+      owed = Math.max(0, owed - 1);
+      lastActiveAt = now;
     }
     let anyBlinkHold = false;
     let sharedIdleTicked = false;
