@@ -14,7 +14,7 @@ export function typedSwap(electron: () => string): void {
   test("typed while one page takes another's place: all of it arrives, in order", async () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-typed-"));
     try {
-      const js = async (name: string) => (await (await Bun.build({ entrypoints: [join(import.meta.dir, "typed-swap", name)], target: "browser" })).outputs[0]!.text()).replaceAll("</script", "<\\/script");
+      const js = async (name: string) => (await (await Bun.build({ entrypoints: [join(import.meta.dir, "typed-swap", name)], target: "browser", ...{ macros: false } })).outputs[0]!.text()).replaceAll("</script", "<\\/script");
       const input = join(dir, "in.json"), out = join(dir, "out.json");
       writeFileSync(input, JSON.stringify({ rounds: ROUNDS, root: await js("root.ts"), page: await js("page.ts") }));
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_TYPED_IN: input, MOSS_TYPED_OUT: out };
