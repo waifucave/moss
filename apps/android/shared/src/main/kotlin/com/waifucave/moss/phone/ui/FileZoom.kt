@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -348,7 +349,7 @@ private fun FilmBar(film: Film, modifier: Modifier) {
             Icon((if (film.runs) MossIcon.Pause else MossIcon.Play).vector, null, Modifier.size(22.dp), tint = c.text)
         }
         Text(filmClock(film.at), color = c.text, style = MossType.footnote)
-        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = "Place in the film" }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
+        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = "Place in the film"; stateDescription = "${filmClock(film.at)} of ${filmClock(film.length)}" }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
             colors = SliderDefaults.colors(thumbColor = c.text, activeTrackColor = c.text, inactiveTrackColor = c.stroke))
         Text("-" + filmClock(film.length - film.at), color = c.text, style = MossType.footnote)
     }

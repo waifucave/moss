@@ -81,6 +81,7 @@ struct PlaySign: View {
 private struct ZoomedPage: View {
     let file: ZoomedFile
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var url: URL?
     @State private var whole: UIImage?
     @State private var playing: Film?
@@ -99,8 +100,11 @@ private struct ZoomedPage: View {
         .animation(.easeOut(duration: 0.2), value: alone)
         .task { await read() }
         .onDisappear { playing?.end() }
+        .accessibilityAction(.escape) { dismiss() }
         .modifier(AsksOverZoom(kept: file.kept) { dismiss() })
     }
+    /// (With the screen reader the cross and the film's bar stay: what isn't seen can't be pressed for.)
+    private func press() { if !voiceOver { alone.toggle() } }
 
     private var bar: some View {
         HStack {
@@ -116,12 +120,12 @@ private struct ZoomedPage: View {
 
     @ViewBuilder private var picture: some View {
         if let image = whole ?? file.preview {
-            PinchedPicture(image: image, name: file.name) { alone.toggle() }.ignoresSafeArea()
+            PinchedPicture(image: image, name: file.name) { press() }.ignoresSafeArea()
         } else { waiting }
     }
     @ViewBuilder private var film: some View {
         if let playing {
-            FilmPicture(player: playing.player).ignoresSafeArea().contentShape(.rect).onTapGesture { alone.toggle() }
+            FilmPicture(player: playing.player).ignoresSafeArea().contentShape(.rect).onTapGesture { press() }
                 .accessibilityElement().accessibilityLabel("Film: \(file.name)")
         }
         else if let still = file.preview {
@@ -218,10 +222,10 @@ private struct FilmBar: View {
                 .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(film.runs ? "Pause" : "Play").accessibilityIdentifier("film-play")
             Text(Self.clock(film.at))
             Slider(value: Binding(get: { min(film.at, film.length) }, set: { film.go(to: $0) }), in: 0...max(film.length, 0.1)) { film.hold($0) }
-                .tint(Color.primary).accessibilityLabel("Place in the film")
+                .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue("\(Self.clock(film.at)) of \(Self.clock(film.length))")
             Text("-" + Self.clock(max(0, film.length - film.at)))
         }
-        .font(.footnote.monospacedDigit()).foregroundStyle(Color.primary)
+        .font(.footnote.monospacedDigit()).foregroundStyle(Color.primary).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.leading, 10).padding(.trailing, 18).frame(height: 52)
         .glassEffect(.regular, in: .capsule)
         .frame(maxWidth: 560).padding(.horizontal, 16).padding(.bottom, 8)

@@ -54,7 +54,10 @@ struct LibraryView: View {
     private static let whose: [LibraryAsk.By: String] = [.bots: "From your bots", .sessions: "From sessions", .person: "Yours"]
     private static let orders: [LibraryAsk.Sort: String] = [.newest: "Newest first", .oldest: "Oldest first", .name: "By name"]
     /// So many stand beside each other in the grid; it has two full rows of the latest.
-    @State private var columns = 3
+    @State private var fits = 3
+    @Environment(\.dynamicTypeSize) private var letters
+    /// At the largest letters fewer stand beside each other, so that their names can be read.
+    private var columns: Int { letters.isAccessibilitySize ? max(2, fits * 2 / 3) : fits }
     private var gap: CGFloat { strip ? 10 : 12 }
 
     @State private var model: LibraryModel
@@ -103,7 +106,7 @@ struct LibraryView: View {
                 }
             }
             .frame(maxWidth: strip ? .infinity : ReadingColumn.width)
-            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { columns = $0 }
+            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { fits = $0 }
             .frame(maxWidth: .infinity)
             .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 6).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
@@ -229,7 +232,7 @@ struct LibraryView: View {
     /// The older ones, each a block of its own: two beside each other, one on a phone's page and in the narrow strip.
     private func blocks(_ rows: [LibraryItem]) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns > 3 ? 2 : 1), spacing: strip ? 8 : 10) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: fits > 3 && !letters.isAccessibilitySize ? 2 : 1), spacing: strip ? 8 : 10) {
             ForEach(rows) { item in
                 let away = model.away(item), coming = model.kept.coming[LibraryModel.key(item)]
                 Button { press(item) } label: {

@@ -55,7 +55,7 @@ internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind, narrowed:
     return tiles to items.drop(tiles.size)
 }
 /** So many stand beside each other. */
-internal fun libraryColumns(width: Float): Int = maxOf(3, ((width + 12) / 126).toInt())
+internal fun libraryColumns(width: Float, large: Boolean = false): Int = maxOf(3, ((width + 12) / 126).toInt()).let { if (large) maxOf(2, it * 2 / 3) else it }
 /** Where a file leads: to its session, and to the chat of the bot it is of where the app has bots. */
 internal class LibraryWays(val session: suspend (String) -> Boolean, val bot: ((String) -> Unit)? = null)
 private fun LibraryItem.whose() = if (attached) "You" else if (own) "Yours" else of
@@ -109,9 +109,11 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
         if (!model.loaded) { Loading { model.load() }; return@PlacePage }
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         BoxWithConstraints {
-            val columns = libraryColumns(maxWidth.value - 38)
+            // (With the largest letters fewer stand beside each other, so that their names can be read.)
+            val large = largeText()
+            val columns = libraryColumns(maxWidth.value - 38, large)
             val (tiles, rows) = libraryParts(model.items, kind, narrowed, columns)
-            val beside = if (columns > 3) 2 else 1
+            val beside = if (columns > 3 && !large) 2 else 1
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
                 item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, it.title, "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { kind = it; model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(it, Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
