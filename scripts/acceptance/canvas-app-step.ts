@@ -252,13 +252,26 @@ async function boxAnew(s: Ctx, old: string, line: string, field: string, remove:
   }, 400).catch((err: unknown) => s.x.fail(`${err instanceof Error ? err.message : String(err)}: the box has ${last}, not ${wanted}`));
 }
 
-/** Whether the window is really shown here (CI's Linux): somebody can type in it as a person does (types-on.ts). */
-const typesHere = (): boolean => process.platform === "linux" && process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
+/** Whether somebody can type in the window here as a person does (types-on.ts), in the box that has a selection from `from` to `to`: it is really shown on CI's
+ *  Linux. Elsewhere no run shows it, and it is given the focus through DevTools; a key to the window that the box then hears says whether that is enough. */
+async function typesHere(s: Ctx, page: Doc, field: string, from: number, to: number): Promise<boolean> {
+  if (process.platform === "linux") return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
+  if (process.env.GITHUB_ACTIONS !== "true") return false;
+  const box = `document.querySelector(${JSON.stringify(field)})`, main = s.cdp.mainPage()!;
+  await s.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, main).catch(() => undefined);
+  await page.eval(`(() => { window.__heard = false; ${box}.addEventListener("keydown", () => { window.__heard = true; }, { once: true }); ${box}.focus(); return true; })()`);
+  for (const type of ["rawKeyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, main).catch(() => undefined);
+  await sleep(500);
+  const heard = await page.eval<boolean>("window.__heard === true");
+  await page.eval(`(() => { ${box}.focus(); ${box}.setSelectionRange(${from}, ${to}); return true; })()`);
+  console.error(`acceptance: the window that isn't shown ${heard ? "hears" : "doesn't hear"} the keyboard with the focus given through DevTools`);
+  return heard;
+}
 
 /** `line` is switched on while somebody types over the selection: all of it arrives, in order and once, with the cursor behind it; the file stays. */
-async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string }> {
+async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string; slowed: boolean }> {
   const old = await page.session();
-  await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
+  if (process.platform === "linux") await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
   const typist = typesOn(s.cdp);
   // Meanwhile the status bar stays one thin row, in the window that stands and in the new one: the line that comes never lifts what is above it.
   let over = false, tallest = 0;
@@ -290,7 +303,7 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   await Promise.all([bar, slow]);
   if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
   const at = from + typed.length;
-  return { typed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
+  return { typed, slowed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
 }
 
 /** The box left empty for the rows after. */
@@ -317,12 +330,12 @@ async function startPageKeeps(s: Ctx): Promise<string> {
   const old = await page.session();
   await s.x.installFixture(s.c, s.cdp, log, "acceptance-line-start");
   let anew = await boxAnew(s, old, "acceptance-line-start", FIELD, REMOVE, JSON.stringify([WORDS, 7, 11, true, [NOTES]]), "the start page in a window that loaded anew, with its words, their selection and the file");
-  let typed = "";
-  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
+  let typed = "", slowed = false;
+  if (await typesHere(s, anew, FIELD, 7, 11)) ({ page: anew, typed, slowed } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
   await emptyBox(s, anew, FIELD, REMOVE);
   // Taking them out loads no window anew: their frames go, and the page stands.
   for (const line of ["acceptance-line-start", "acceptance-line-typed"]) { await s.x.removeFixture(s.c, s.cdp, log, line); await withoutLine(line); }
-  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order`;
+  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order${slowed ? " (its box drawn slowly on purpose)" : ""}`;
 }
 
 /** The same in a session's message box, in the tab that shows. */
@@ -331,8 +344,8 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   const page = await waitDoc(s, "the session's message box", FIELD, 30_000);
   await beginIn(s, page, FIELD, REMOVE, WORDS, 7, 14);
   const old = await page.session();
-  let anew: Doc, typed = "";
-  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
+  let anew: Doc, typed = "", slowed = false;
+  if (await typesHere(s, page, FIELD, 7, 14)) ({ page: anew, typed, slowed } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
   else {
     await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
     anew = await boxAnew(s, old, line, FIELD, REMOVE, JSON.stringify([WORDS, 7, 14, true, [NOTES]]), "the message box in a window that loaded anew, with its words, their selection and the file");
@@ -340,7 +353,7 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   await emptyBox(s, anew, FIELD, REMOVE);
   await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
   await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
-  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file`;
+  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file${slowed ? " (the new box drawn slowly on purpose)" : ""}`;
 }
 
 /** A window that is to load anew waits while somebody types, so all in it works on: the search keeps its words, a letter half put together is finished, Return
