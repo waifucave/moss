@@ -76,7 +76,7 @@ If the text needs scripts, MOSS opens the page in a temporary tab in the built-i
 
 ## Watched messages
 
-While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, usually every 15 or 5 minutes. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
+While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, usually every 15 minutes. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
 
 ## Updates come from GitHub
 

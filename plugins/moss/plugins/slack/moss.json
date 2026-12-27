@@ -74,10 +74,10 @@
               "type": "string",
               "title": "Looks every",
               "examples": [
-                "5m"
+                "30m"
               ],
               "maxLength": 20,
-              "description": "`<N>m`, `<N>h` or `<N>d`: 5m by default, 2m at the closest."
+              "description": "`<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest. Slack may slow down your sign-in, or your workspace, if MOSS reads too often."
             }
           }
         },

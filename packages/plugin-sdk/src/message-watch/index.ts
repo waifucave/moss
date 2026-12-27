@@ -33,8 +33,9 @@ export interface MessageSource<F, M> {
   /** The pause between two looks, whichever watches they are for. */
   betweenMs: number;
   summary(f: F, label: string | undefined, everyMs: number): string;
-  /** One look. Without a mark it is the first: it answers none of the messages that are there. */
-  look(f: F, mark: M | undefined, read: ReadTool, now: number): Promise<LookFound<M> | LookFailure>;
+  /** One look. Without a mark it is the first: it answers none of the messages that are there. `making`: the person or their bot makes or changes a routine
+   *  right now; false in every look a waiting one takes by itself. */
+  look(f: F, mark: M | undefined, read: ReadTool, now: number, making: boolean): Promise<LookFound<M> | LookFailure>;
   /** What the bot should know when it makes one: what is watched, and what isn't seen. */
   says(f: F, label: string | undefined, everyMs: number): string;
 }
@@ -110,7 +111,7 @@ export class MessageWatch<F, M> {
     const { source } = this.#o, f = source.fields(raw);
     this.#room();
     // (Somebody waits for it: it doesn't stand in the line of the looks.)
-    const look = await source.look(f, undefined, this.#o.read, this.#o.now());
+    const look = await source.look(f, undefined, this.#o.read, this.#o.now(), true);
     if (failed(look)) throw new Error(`${source.service} can't be watched: ${look.why}.`);
     if (look.label !== undefined) this.#labels.set(source.key(f), look.label);
     const every = source.everyMs(f, this.#watches.size + 1);
@@ -169,7 +170,7 @@ export class MessageWatch<F, M> {
   async #look(routine: string, w: Watch<F>): Promise<void> {
     const { source } = this.#o, had = this.#kept[routine];
     // (An answer nobody foresaw is one that can't be read: the watch goes on.)
-    const look = await source.look(w.fields, had?.mark, this.#o.read, this.#o.now()).catch((err: unknown): LookFailure => ({ why: `its answer couldn't be read (${err instanceof Error ? err.name : "an error"})` }));
+    const look = await source.look(w.fields, had?.mark, this.#o.read, this.#o.now(), false).catch((err: unknown): LookFailure => ({ why: `its answer couldn't be read (${err instanceof Error ? err.name : "an error"})` }));
     if (this.#watches.get(routine) !== w) return;
     const now = this.#o.now(), label = this.#labels.get(w.key), base: KeptWatch<M> = { ...(had ?? { key: w.key, ...(label === undefined ? {} : { label }) }), at: now };
     if (failed(look)) {

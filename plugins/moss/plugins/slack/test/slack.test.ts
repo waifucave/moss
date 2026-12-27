@@ -34,14 +34,14 @@ describe("a routine that waits for a Slack message", () => {
   test("nothing old starts it; new messages of one look start one run with all of them, the earliest first", async () => {
     const s = slack();
     s.say(ANNA, "from before");
-    expect((await s.watch.check({ in: CHANNEL })).summary).toBe("When a message comes in #general in Slack, looked at every 5 minutes");
+    expect((await s.watch.check({ in: CHANNEL })).summary).toBe("When a message comes in #general in Slack, looked at every 15 minutes");
     s.watch.arm("r_1", { in: CHANNEL });
-    await s.pass(20 * MINUTE);
+    await s.pass(40 * MINUTE);
     expect(s.runs).toEqual([]);
     s.say(ANNA, "the parcel is here");
     await s.pass(MINUTE);
     s.say(BEN, "thanks!");
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(1);
     expect(s.runs[0]!.text).toStartWith("2 new messages, the earliest first, in Slack.");
     expect(s.runs[0]!.text.indexOf("the parcel is here")).toBeLessThan(s.runs[0]!.text.indexOf("thanks!"));
@@ -55,6 +55,7 @@ describe("a routine that waits for a Slack message", () => {
 
   test("what the signed-in person wrote themself never starts it, sent by an app for them or not; what an app sent for another does", async () => {
     const s = slack();
+    await s.watch.check({ in: CHANNEL });
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     s.say(ME, "I wrote this");
@@ -63,7 +64,7 @@ describe("a routine that waits for a Slack message", () => {
     expect(s.runs).toEqual([]);
     expect(s.looks("slack_search_public")).toHaveLength(1);
     s.say(BEN, "Ben's app wrote this\n*Sent using* <@U0APP000009|Other>");
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(1);
     expect(s.runs[0]!.text).toContain("Ben's app wrote this");
   });
@@ -83,16 +84,51 @@ describe("a routine that waits for a Slack message", () => {
   });
   const DAY = () => 20 * HOUR;
 
+  test("Slack is searched only while a routine is made or changed: never by a look, after a restart or a new sign-in", async () => {
+    const s = slack();
+    await s.watch.check({ in: CHANNEL });
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(3 * 24 * HOUR);
+    s.start();
+    s.watch.arm("r_1", { in: CHANNEL });
+    s.state.answer = { ok: false, why: "sign-in", says: "the person isn't signed in to Slack in MOSS, or their sign-in has ended" };
+    await s.pass(HOUR);
+    s.state.answer = undefined;
+    await s.pass(HOUR);
+    s.runs.length = 0;
+    // Somebody else may be signed in now: what an app sent doesn't count until the trigger is set again.
+    s.say(BEN, "sent for Ben\n*Sent using* <@U0APP000009|MOSS>");
+    s.start();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(24 * HOUR);
+    expect(s.runs).toEqual([]);
+    expect(s.asked.filter((a) => a.tool.startsWith("slack_search"))).toHaveLength(1);
+    await s.watch.check({ in: CHANNEL });
+    expect(s.asked.filter((a) => a.tool.startsWith("slack_search"))).toHaveLength(2);
+    s.say(BEN, "sent for Ben once more\n*Sent using* <@U0APP000009|MOSS>");
+    await s.pass(HOUR);
+    expect(s.runs).toHaveLength(1);
+  });
+
+  test("a channel whose routine came here without being made here is not read: it says once to name somebody", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(24 * HOUR);
+    expect(s.asked).toEqual([]);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toContain("Name the one person to wait for in `from`, or give the routine its trigger again");
+  });
+
   test("one person's direct messages: named by them, and only what they write counts", async () => {
     const s = slack();
     s.say(ANNA, "before");
-    expect((await s.watch.check({ in: `<@${ANNA}>` })).summary).toBe("When Anna Example writes to you in Slack, looked at every 5 minutes");
+    expect((await s.watch.check({ in: `<@${ANNA}>` })).summary).toBe("When Anna Example writes to you in Slack, looked at every 15 minutes");
     s.watch.arm("r_1", { in: ANNA, words: "parcel" });
     await s.pass(MINUTE);
     s.say(ME, "where is the parcel?");
     s.say(ANNA, "good morning");
     s.say(ANNA, "The PARCEL came");
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(1);
     expect(s.runs[0]!.text).toStartWith("A new message in Slack.");
     expect(s.runs[0]!.text).toContain("The PARCEL came");
@@ -108,28 +144,29 @@ describe("a routine that waits for a Slack message", () => {
     expect(s.asked).toEqual([]);
     const { says } = await s.watch.check({ in: `https://example.slack.com/archives/${CHANNEL}/p1796000000000100` });
     expect(says).toContain("Slack only lets MOSS watch one channel");
-    await expect(s.watch.check({ in: CHANNEL, every: "1m" })).rejects.toThrow("every 2 minutes at the closest");
+    await expect(s.watch.check({ in: CHANNEL, every: "5m" })).rejects.toThrow("every 10 minutes at the closest");
   });
 
-  test("the more routines wait for Slack, the less often each looks: two reads a minute at most, all together", async () => {
+  test("the more routines wait for Slack, the less often each looks: one a minute at most, all together", async () => {
     const s = slack();
-    for (let i = 0; i < 20; i++) s.watch.arm(`r_${i}`, { in: `C0ROOM${String(i).padStart(4, "0")}`, every: "2m" });
+    for (let i = 0; i < 20; i++) s.watch.arm(`r_${i}`, { in: `C0ROOM${String(i).padStart(4, "0")}`, from: ANNA, every: "10m" });
     await s.pass(MINUTE);
     const before = s.asked.length;
     await s.pass(2 * HOUR);
-    expect(s.asked.length - before).toBeLessThanOrEqual(240);
-    expect(s.asked.length - before).toBeGreaterThan(200);
-    expect(slackSource().betweenMs).toBe(30_000);
+    expect(s.asked.length - before).toBeLessThanOrEqual(120);
+    expect(s.asked.length - before).toBeGreaterThan(100);
+    expect(slackSource().betweenMs).toBe(60_000);
   });
 
   test("a restart and a pause lose nothing and repeat nothing; a run that didn't start is tried again", async () => {
     const s = slack();
+    await s.watch.check({ in: CHANNEL });
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     s.say(ANNA, "while it was off");
     s.start();
     s.watch.arm("r_1", { in: CHANNEL });
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(1);
     s.watch.disarm("r_1");
     s.say(ANNA, "while it was paused");
@@ -139,7 +176,7 @@ describe("a routine that waits for a Slack message", () => {
     await s.pass(MINUTE);
     expect(s.runs).toHaveLength(1);
     s.o.fire = undefined;
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs.map((r) => r.text.includes("while it was paused"))).toEqual([false, true]);
     // On disk: times, ids and names, never what somebody wrote.
     expect(s.disk()).not.toContain("while it was");
@@ -147,6 +184,7 @@ describe("a routine that waits for a Slack message", () => {
 
   test("signed out: refused as it is made; later said once, and it takes up from where it stopped", async () => {
     const s = slack();
+    await s.watch.check({ in: CHANNEL });
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     s.state.answer = { ok: false, why: "sign-in", says: "the person isn't signed in to Slack in MOSS, or their sign-in has ended" };
@@ -157,25 +195,27 @@ describe("a routine that waits for a Slack message", () => {
     expect(s.runs[0]!.text).toContain("isn't signed in to Slack");
     expect(s.runs[0]!.text).not.toContain("in between");
     s.state.answer = undefined;
-    await s.pass(5 * MINUTE);
+    await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(2);
     expect(s.runs[1]!.text).toContain("in between");
   });
 
   test("Slack asks for rest: longer pauses each time, no run", async () => {
     const s = slack();
+    await s.watch.check({ in: CHANNEL });
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     const before = s.asked.length;
     s.state.answer = { ok: false, why: "later", says: "Slack couldn't be asked: the server answered 429" };
     await s.pass(3 * HOUR);
-    // After 5 minutes, then 15, 30, 60 minutes, 2 hours.
+    // After 15 minutes, then 15, 30, 60 minutes, 2 hours.
     expect(s.asked.length - before).toBe(4);
     expect(s.runs).toEqual([]);
   });
 
   test("an answer in a form nobody knows starts nothing and is said by its shape alone, once", async () => {
     const s = slack();
+    await s.watch.check({ in: CHANNEL });
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     s.state.answer = { ok: true, text: JSON.stringify({ blocks: "Anna: the secret plan\nBen: the other plan\nand a third line" }) };
