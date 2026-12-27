@@ -127,7 +127,7 @@ struct ZoomPages: UIViewControllerRepresentable {
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     /// What lies around the pages waits for it: the putting away. What is in them goes on as ever.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard gesture === sideways, other is UIPanGestureRecognizer, let pages = gesture.view, let around = other.view else { return false }
+        guard gesture === sideways, let pages = gesture.view, let around = other.view else { return false }
         return around !== pages && pages.isDescendant(of: around)
     }
 
