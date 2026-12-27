@@ -21,6 +21,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -66,7 +70,7 @@ class FileZoomTest {
             MossTheme(false) {
                 ZoomsFiles {
                     val zoom = LocalFileZoom.current!!
-                    Box(Modifier.size(80.dp).zoomPlace("p", 12.dp).clickable { zoom.shown = ZoomedFile("p", "Harbour.png", ZoomKind.Picture, small) { null } }.testTag("place"))
+                    Box(Modifier.size(80.dp).zoomPlace("p", 12.dp).clickable { zoom.show(ZoomedFile("p", "Harbour.png", ZoomKind.Picture, { small }) { null }) }.testTag("place"))
                 }
             }
         }
@@ -92,5 +96,75 @@ class FileZoomTest {
             compose.waitUntil(10_000) { !open() }
             compose.onNodeWithTag("conversation-list").assertIsDisplayed()
         }
+    }
+
+    /** Places beside each other, each opening the one it stands for; [got] says which were fetched. */
+    private fun row(names: List<String>, got: MutableList<String>, more: (suspend (Boolean) -> Unit)? = null, tall: Boolean = false, list: () -> List<String> = { names }) {
+        val small = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888)
+        val file = java.io.File(compose.activity.cacheDir, "one.png").apply { outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        fun whole(name: String) = ZoomedFile(name, name, zoomKind(name)!!, { small }) { got += name; file }
+        compose.setContent {
+            CompositionLocalProvider(LocalStill provides true) { MossTheme(false) { ZoomsFiles {
+                val zoom = LocalFileZoom.current!!
+                val at = androidx.compose.foundation.lazy.rememberLazyListState()
+                androidx.compose.foundation.lazy.LazyColumn(state = at) { items(names.size) { n ->
+                    Box(Modifier.size(80.dp, if (tall) 400.dp else 80.dp).zoomPlace(names[n], 12.dp).clickable { zoom.show(whole(names[n]), ZoomRow({ list().map(::whole) }, more, bring = { f -> names.indexOf(f.id).takeIf { it >= 0 }?.let { at.scrollToItem(it) } })) }.testTag("place-" + names[n]))
+                } }
+            } } }
+        }
+    }
+    private fun swipe(on: Boolean = true) { compose.onNodeWithTag("zoom").performTouchInput { if (on) swipeLeft() else swipeRight() }; compose.waitForIdle() }
+    private fun stands(name: String) { compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty() && compose.onAllNodesWithContentDescription(name)[0].isDisplayed() } }
+    private fun films(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    @Test fun aSwipeGoesOnAndTheLastOneShownGoesBackIntoItsPlace() {
+        val got = mutableListOf<String>()
+        row((1..8).map { "$it.png" }, got, tall = true)
+        compose.onNodeWithTag("place-1.png").performClick()
+        for (n in 2..6) { swipe(); stands("Picture: $n.png") }
+        swipe(false); stands("Picture: 5.png")
+        compose.onNodeWithTag("zoom-close").performClick()
+        compose.waitUntil(10_000) { !open() }
+        // The list went along: it was far out of sight.
+        compose.onNodeWithTag("place-5.png").assertIsDisplayed()
+    }
+
+    @Test fun aFilmSwipedToWaitsForAPressAndNothingBesideIsFetched() {
+        val got = mutableListOf<String>()
+        row(listOf("1.png", "2.mp4", "3.png"), got)
+        compose.onNodeWithTag("place-1.png").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); got.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf("1.png"), got)
+        swipe(); stands("Film: 2.mp4")
+        assertEquals(1, films("film-start"))
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        assertEquals("a film is got when it is pressed", listOf("1.png"), got)
+        compose.onNodeWithTag("film-start").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); "2.mp4" in got }
+    }
+
+    @Test fun theListIsReadOnPastWhatItBrought() {
+        val got = mutableListOf<String>(); val all = androidx.compose.runtime.mutableStateOf(listOf("3.png", "4.png"))
+        row(listOf("3.png", "4.png"), got, more = { before -> if (before && all.value.size == 2) all.value = listOf("1.png", "2.png") + all.value else if (!before && all.value.last() == "4.png") all.value = all.value + "5.png" }, list = { all.value })
+        compose.onNodeWithTag("place-3.png").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); all.value.size == 5 }
+        // What came in before it moved nothing.
+        stands("Picture: 3.png")
+        swipe(false); stands("Picture: 2.png")
+        for (n in 3..5) { swipe(); stands("Picture: $n.png") }
+    }
+
+    @Test fun aBiggerPictureIsMovedAboutFirst() {
+        row(listOf("1.png", "2.png"), mutableListOf())
+        compose.onNodeWithTag("place-1.png").performClick()
+        stands("Picture: 1.png")
+        compose.onNodeWithTag("zoom").performTouchInput { doubleClick(center) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("zoom").performTouchInput { swipeLeft(startX = centerX + 60f, endX = centerX - 60f) }
+        stands("Picture: 1.png")
+        // At its edge it goes on.
+        repeat(4) { if (!compose.onAllNodesWithContentDescription("Picture: 2.png").fetchSemanticsNodes().any { it.boundsInRoot.left < 10f && it.boundsInRoot.right > 0f }) swipe() }
+        stands("Picture: 2.png")
     }
 }

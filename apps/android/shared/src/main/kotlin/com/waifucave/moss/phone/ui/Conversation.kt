@@ -152,6 +152,13 @@ private class KeptPlace {
     }
 }
 
+/** A message's files as they stand: those of its photo rows first, in their order, then the others. */
+private fun filesAsTheyStand(m: ChatMessage): List<ChatReplyFile> {
+    if (m.files.size < 2 || m.role != MessageRole.bot || m.markdownOnly) return m.files
+    val rows = replyPieces(MarkdownParser.segments(m.text), always = true).orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }
+    return (rows.mapNotNull { n -> m.files.firstOrNull { it.n == n && it.picture } } + m.files).distinctBy { it.n }
+}
+
 /** Whether a card with live buttons is on screen. */
 private fun liveCard(list: LazyListState, cards: CardsModel): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
     (info.key as? String)?.takeIf { it.startsWith("c-") }?.removePrefix("c-")
@@ -510,12 +517,33 @@ fun ConversationScreen(
     val appCtx = LocalContext.current
     val zoom = LocalFileZoom.current
     // A picture or a film grows out of its place in the message; any other file opens in an app that shows it.
-    fun openFile(message: ChatMessage, f: ChatReplyFile) {
-        val kind = zoomKind(f.name, f.picture)
-        if (zoom == null || kind == null) { scope.launch { openAttachment(appCtx, model, message, f) }; return }
-        zoom.shown = ZoomedFile(ZoomedFile.place(f.n, message.rowId), f.name, kind, pictureOf(f, f.file?.let { model.keptFiles.small[it] }), model.keptFiles, com.waifucave.moss.phone.vm.KeptFiles.key(f, message)) {
+    fun whole(message: ChatMessage, f: ChatReplyFile): ZoomedFile? {
+        val kind = zoomKind(f.name, f.picture) ?: return null
+        val small = { pictureOf(f, f.file?.let { model.keptFiles.small[it] }) }
+        return ZoomedFile(ZoomedFile.place(f.n, message.rowId), f.name, kind, small, model.keptFiles, com.waifucave.moss.phone.vm.KeptFiles.key(f, message), look = { model.keptFiles.look(f); small() }) {
             model.fetchReplyFile(f, message, java.io.File(appCtx.cacheDir, "reply-files"))
         }
+    }
+    /** Every picture and film of the conversation, or of the thread that is open, in the order they stand on the page. One that can't be had now is left out, but for the [pressed] one. */
+    fun photos(pressed: String) = (if (model.openThread == null) model.messages else model.thread.messages).filterNot { it.takenBack }
+        .flatMap { m -> filesAsTheyStand(m).filter { !model.keptFiles.shut(it) || ZoomedFile.place(it.n, m.rowId) == pressed }.mapNotNull { whole(m, it) } }
+    val latestRows by rememberUpdatedState(rows)
+    fun openFile(message: ChatMessage, f: ChatReplyFile) {
+        val file = whole(message, f)
+        if (zoom == null || file == null) { scope.launch { openAttachment(appCtx, model, message, f) }; return }
+        // A swipe goes on to the next one: past the first the earlier messages are read, and the page goes along.
+        zoom.show(file, ZoomRow({ photos(file.id) }, more = { before ->
+            if (before && model.openThread == null) {
+                val had = photos(file.id).size
+                while (model.hasEarlier && photos(file.id).size == had) { val first = model.messages.firstOrNull()?.id; model.loadEarlier { keep.at(list) }; if (model.messages.firstOrNull()?.id == first) break }
+            }
+        }, bring = { to ->
+            val at = if (model.openThread != null) -1 else ZoomedFile.row(to.id)?.let { row -> latestRows.indexOfFirst { it is Item.Msg && it.m.rowId == row } } ?: -1
+            if (at >= 0) list.scrollToItem(at + if (model.hasEarlier) 1 else 0, -list.layoutInfo.viewportSize.height / 3)
+        }, moved = {
+            // The person went there: nothing pulls them back to the newest message.
+            if (model.openThread == null) { following = !list.canScrollForward; readsUp = !following }
+        }))
     }
     var linked by remember(model) { mutableStateOf<ConversationModel?>(null) }
     val openLinked: suspend (String) -> Boolean = { id ->
