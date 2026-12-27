@@ -86,6 +86,9 @@ export interface FakeRequest {
   toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string; images?: { mediaType: string; bytes: number; sha256: string }[] }[];
   /** The text the request carried after its tool results (a hook's added context, a reminder), the first 4000 characters. */
   afterResults?: string;
+  /** All the text the request carried that the model hadn't read before (everything after its last turn), whatever the fake acts on: a note that came
+   *  while the bot worked, or beside the answer to a load. The first 20000 characters. */
+  news?: string;
   answered: "text" | "tool_use" | "slow" | "stream" | "400" | "401" | "404" | "torn" | "failed";
   /** When the request came (ms since the epoch), and, for a `torn` one, why its body never arrived whole (the
    *  connection closed under it: Bun's 10 s idle timeout once the sender stopped sending). The fake answered nothing. */
@@ -415,6 +418,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
+      record.news = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1).map((m) => textOf(m.content)).join("\n").slice(0, 20_000);
       if (carriesMessage && lastBlocks.some((b) => b.type === "tool_result")) console.error(`acceptance fake: a user turn with ${lastBlocks.filter((b) => b.type === "tool_result").length} tool result(s) and a new message: acting on the message ${JSON.stringify(withoutNotifications(lastSaid).slice(0, 200))}`);
       const job = ownJob(textOf((body as { system?: unknown }).system));
       if (job !== undefined) record.job = job;
