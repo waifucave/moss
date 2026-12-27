@@ -1,6 +1,6 @@
 import { windowText } from "../window-text";
 import { knownSite } from "./knownSites";
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { safeLink, targetOf } from "../../../../../plugins/moss/plugins/conversation/client/links";
@@ -9,7 +9,8 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { deltaX, fitZoom, parseBasicReply, project, type Photo, type Place } from "../../shared/basic-reply";
 import type { Message } from "../../shared/view";
 import { bridge } from "../bridge";
-import { FilePreview } from "../drags";
+import { BotReplyFiles } from "./BotReplyFiles";
+import { blockRow, photoBlocks, type InRows } from "./photoRows";
 import { SessionBlock } from "./SessionBlock";
 
 function Places({ places }: { places: Place[] }) {
@@ -73,63 +74,10 @@ function Places({ places }: { places: Place[] }) {
   </div>;
 }
 
-/** Photos side by side to swipe through, each a card on a bubble's ground: the photo, and its words right under it. The row runs on to both
- *  edges of the page, so a card is only cut where the page ends. */
+/** A bot's `photos` block, as bots wrote them until 2026-12-27: its pictures under their titles, and the message's other ones after them. */
 function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; bot: string }) {
-  const [missing, setMissing] = useState(false);
-  const strip = useRef<HTMLDivElement>(null);
-  const preview = useContext(FilePreview);
-  useLayoutEffect(() => {
-    const el = strip.current, page = el?.closest<HTMLElement>(".messages, .file-talk"), at = el?.parentElement;
-    if (!el || !page || !at || typeof ResizeObserver !== "function") return;
-    const lay = (): void => {
-      const p = page.getBoundingClientRect(), a = at.getBoundingClientRect();
-      if (a.width === 0) return;
-      el.style.setProperty("--before", `${Math.max(0, a.left - p.left)}px`);
-      el.style.setProperty("--after", `${Math.max(0, p.right - a.right)}px`);
-      el.style.setProperty("--room", `${a.width}px`);
-      // The last card comes to rest at the end of the conversation's column.
-      const column = at.closest(".messages__block")?.getBoundingClientRect() ?? a;
-      el.style.setProperty("--rest", `${Math.max(0, p.right - column.right)}px`);
-    };
-    lay();
-    const seen = new ResizeObserver(lay);
-    // The page's own size: its column can stay as wide as it is while the page around it changes.
-    seen.observe(page, { box: "border-box" });
-    seen.observe(at);
-    return () => seen.disconnect();
-  }, []);
-  /** A mouse has no swipe of its own: it pulls the row. */
-  const pull = useRef<{ x: number; left: number; moved: boolean } | undefined>(undefined);
-  const open = async (item: Photo): Promise<void> => {
-    const image = message.files?.find(f => f.n === item.file && f.kind === "image");
-    if (image !== undefined && preview !== undefined) { preview({ ...image, ...(message.seq !== undefined ? { seq: message.seq } : {}) }); return; }
-    if (image?.seq === undefined) return;
-    const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
-    setMissing(result?.ok !== true);
-  };
-  return <div className="basic-photos" role="group" aria-label={windowText("moss.bots.photos")}>
-    <div className="basic-photos__track" ref={strip}
-      onPointerDown={e => { if (e.pointerType === "mouse" && e.button === 0) pull.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false }; }}
-      onPointerMove={e => {
-        const p = pull.current;
-        if (p === undefined || (!p.moved && Math.abs(e.clientX - p.x) < 5)) return;
-        if (!p.moved) { p.moved = true; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.dataset.pulled = ""; }
-        e.currentTarget.scrollLeft = p.left - (e.clientX - p.x);
-      }}
-      onPointerUp={e => { const el = e.currentTarget, p = pull.current; delete el.dataset.pulled; if (p?.moved !== true) pull.current = undefined; }}
-      onPointerCancel={e => { delete e.currentTarget.dataset.pulled; pull.current = undefined; }}
-      onClickCapture={e => { if (pull.current?.moved === true) { e.preventDefault(); e.stopPropagation(); } pull.current = undefined; }}>
-      {photos.map((item, n) => {
-        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? windowText("moss.bots.dynamic.photo");
-        return <button className="basic-photos__open" type="button" key={n} aria-label={[`Open ${label}`, item.caption].filter(Boolean).join(", ")} onClick={e => { if (e.nativeEvent.isTrusted) void open(item); }}>
-          {image?.preview ? <img alt="" src={image.preview} draggable={false} /> : <span className="basic-photos__none">{windowText("moss.bots.photoUnavailable")}</span>}
-          {item.title !== undefined || item.caption !== undefined ? <span className="basic-photos__words">{item.title}{item.caption && <small>{item.caption}</small>}</span> : null}
-        </button>;
-      })}
-    </div>
-    {missing && <small role="alert">{windowText("moss.bots.couldnTOpenThisPhoto")}</small>}
-  </div>;
+  const blocks = photoBlocks(message.text), own = JSON.stringify(photos), at = blocks.findLastIndex((b) => JSON.stringify(b) === own);
+  return <BotReplyFiles row files={blockRow(at < 0 ? [photos] : blocks, Math.max(0, at), message.files ?? [])} bot={bot} {...(message.seq !== undefined ? { seq: message.seq } : {})} />;
 }
 
 /** The messages round a started session's own block that leave it out, so that it doesn't stand twice at its start: "message session". */
@@ -153,7 +101,7 @@ export function repeatedSessions(messages: readonly Pick<Message, "id" | "from" 
   return out;
 }
 
-export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
+export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: InRows; bot: string }) {
   const accent = useContext(AccentContext), repeated = useContext(RepeatedSessions);
   const paint = accent && faceAccentPaint(accent);
   if (!fence.closed && fence.streaming) return null;
@@ -162,6 +110,8 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
   // A choice from before questions had their own card: its words.
   if (block.type === "choices") return <div className="bubble bubble--bot cl-conv-md" data-bubble="bot" data-part="choices"><ul>{block.items.map((text, i) => <li key={i}>{text}</li>)}</ul></div>;
   const live = fence.streaming;
+  // Its pictures were sent as the message's files: they stand under the words, with its titles.
+  if (block.type === "photos" && message.below === true) return <section className="basic-reply" data-part="photos" hidden />;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
     data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
     {block.type === "links" && block.items.map(({title,caption,url},i) => {

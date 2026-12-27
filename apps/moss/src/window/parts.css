@@ -303,7 +303,8 @@
 .basic-session[data-missing] .basic-session__words { color: var(--muted); }
 /* Its room is the message's, never the row's own length. */
 .bubble-row--bot:has(.basic-photos), .basic-reply[data-part="photos"] { width: 100%; }
-.basic-photos { width: 100%; contain: inline-size; }
+.basic-photos { width: 100%; contain: inline-size; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.basic-photos small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
 .basic-photos__track {
   display: flex; position: relative; gap: 8px; box-sizing: border-box; margin-inline: calc(-1 * var(--before, 0px)) calc(-1 * var(--after, 0px)); padding-inline: var(--before, 0px) var(--rest, 0px);
   overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--before, 0px) var(--rest, 0px); scrollbar-width: none; overscroll-behavior-x: contain; user-select: none;
@@ -328,6 +329,8 @@
 /* A card: the photo in its own shape, glued under it its words, on a message's ground and with its corner. */
 .basic-photos__open::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--card-rim); border-radius: inherit; corner-shape: inherit; pointer-events: none; }
 .basic-photos__open { position: relative; flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: min-content; scroll-snap-align: start; padding: 0; border: 0; border-radius: 24px; color: var(--bot-text); background: var(--bot-bg); font: inherit; text-align: start; overflow: hidden; }
+/* Cards with words are as tall as the tallest of them; a photo alone keeps no room for any. */
+.basic-photos__open:not(:has(> .basic-photos__words)) { align-self: flex-start; }
 .basic-photos__open > img { display: block; width: auto; min-width: 140px; max-width: calc(var(--room, 768px) * 0.88); height: 252px; object-fit: cover; }
 .basic-photos__none { display: grid; place-items: center; width: 252px; height: 252px; color: var(--muted); }
 .basic-photos__words { display: block; padding: 10px 16px 13px; }

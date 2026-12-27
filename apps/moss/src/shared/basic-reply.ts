@@ -62,16 +62,3 @@ export function fitZoom(places: Place[]) {
   }
   return 1;
 }
-
-/** Leave every unclaimed attachment and every malformed block available through
- * the ordinary file controls. Only hide duplicate checked gallery previews. */
-export function galleryFiles(text: string): Set<number> {
-  const claimed = new Set<number>();
-  if (text.includes("moss-bot")) {
-    for (const match of text.matchAll(/^```moss-bot[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)) {
-      const part = parseBasicReply(match[1]!);
-      if (part?.type === "photos") for (const image of part.items) claimed.add(image.file);
-    }
-  }
-  return claimed;
-}
