@@ -98,7 +98,8 @@ describe("plans", () => {
       ["Codex · Pro", "5-hour", "80% at 13:20"],
       ["Antigravity", undefined, "Not read yet"],
     ]);
-    expect(quietRows({ readings: [], last: [{ ...LAST_KNOWN.last![0]!, readAt: NOW - 16 * 3_600_000 }] }, NOW, "UTC")[0]!.status).toBe("80% on Nov 4, 23:20");
+    // The system writes the date: older ones put a comma before the time, newer ones "at".
+    expect(quietRows({ readings: [], last: [{ ...LAST_KNOWN.last![0]!, readAt: NOW - 16 * 3_600_000 }] }, NOW, "UTC")[0]!.status).toMatch(/^80% on Nov 4(,| at) 23:20$/);
     expect(quietRows({ readings: SAMPLE_PLANS }, NOW)).toEqual([]);
     // Nothing read of any app is the page's one line, not one for each.
     expect(quietRows({ readings: [], unread: ["codex", "antigravity"] }, NOW)).toEqual([]);
