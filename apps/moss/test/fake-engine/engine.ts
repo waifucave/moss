@@ -568,6 +568,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.thread !== undefined) r.thread = patch.thread;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
+        // One that runs once has a new moment: it is on again, also after it was skipped.
+        const moment = /^at (\S+Z)$/.exec(patch.schedule ?? "");
+        if (patch.schedule !== undefined) { delete r.once; delete r.pausedWhy; delete r.nextRunAt; }
+        if (moment !== null) Object.assign(r, { once: true, state: "active", nextRunAt: Date.parse(moment[1]!) });
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";

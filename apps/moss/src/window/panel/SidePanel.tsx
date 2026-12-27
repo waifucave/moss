@@ -5,7 +5,7 @@ import { windowText } from "../window-text";
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
-import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, WEEK, whenOf, zoneName, type When } from "./when";
+import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
@@ -329,23 +329,24 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   </section>;
 }
 
-/** When it runs: at a time on some days, every so often, or as the engine's own line. */
+/** When it runs: at a time on some days, every so often, once, or, for what these can't say, as the engine's own line. */
 function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => void }) {
   const [when, setWhen] = useState<When>(() => whenOf(spec));
   const set = (w: When): void => { setWhen(w); onSpec(specOf(w)); };
   const pick = (form: string): void => set(form === when.form ? when
-    : form === "at" ? { form, hour: 9, minute: 0, days: [0, 1, 2, 3, 4, 5, 6] } : form === "every" ? { form, count: 1, unit: "h" } : { form: "written", line: specOf(when) });
+    : form === "at" ? { form, hour: 9, minute: 0, days: [0, 1, 2, 3, 4, 5, 6] } : form === "every" ? { form, count: 1, unit: "h" } : form === "once" ? { form, day: tomorrow(), hour: 9, minute: 0 } : { form: "written", line: specOf(when) });
   return <div className="routine__when-field" role="group" aria-label={windowText("moss.bots.pages.whenRuns")}>
     <span>{windowText("moss.bots.pages.when")}</span>
     <div className="routine__when-row">
       <select data-routine-often aria-label={windowText("moss.bots.pages.frequency")} value={when.form} onChange={(e) => pick(e.target.value)}>
-        <option value="at">{windowText("moss.bots.pages.atTime")}</option><option value="every">{windowText("moss.bots.pages.every")}</option><option value="written">{windowText("moss.bots.pages.written")}</option>
+        <option value="at">{windowText("moss.bots.pages.atTime")}</option><option value="every">{windowText("moss.bots.pages.every")}</option><option value="once">{windowText("moss.bots.named.once")}</option><option value="written">{windowText("moss.bots.pages.written")}</option>
       </select>
-      {when.form === "at" ? <input type="time" data-routine-time aria-label={windowText("moss.bots.pages.time")} value={clockOf(when)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (h !== undefined && m !== undefined && !Number.isNaN(h + m)) set({ ...when, hour: h, minute: m }); }} />
+      {when.form === "at" || when.form === "once" ? <input type="time" data-routine-time aria-label={windowText("moss.bots.pages.time")} value={clockOf(when)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (h !== undefined && m !== undefined && !Number.isNaN(h + m)) set({ ...when, hour: h, minute: m }); }} />
         : when.form === "every" ? <><input type="number" data-routine-count aria-label={windowText("moss.bots.pages.amount")} min={1} max={999} value={when.count} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1 && n <= 999) set({ ...when, count: n }); }} />
           <select data-routine-unit aria-label={windowText("moss.bots.pages.unit")} value={when.unit} onChange={(e) => set({ ...when, unit: e.target.value as "m" | "h" | "d" })}><option value="m">{windowText("moss.bots.pages.minutes")}</option><option value="h">{windowText("moss.bots.pages.hours")}</option><option value="d">{windowText("moss.bots.pages.days")}</option></select></>
         : <input data-routine-schedule aria-label={windowText("moss.bots.schedule")} value={when.line} maxLength={200} placeholder={windowText("moss.bots.every6h0815Or")} onChange={(e) => set({ form: "written", line: e.target.value })} />}
     </div>
+    {when.form === "once" ? <input type="date" data-routine-day aria-label={windowText("moss.bots.pages.day")} value={when.day} onChange={(e) => set({ ...when, day: e.target.value })} /> : null}
     {when.form === "at" ? <div className="routine__days">{WEEK.map((d) => <button key={d} type="button" aria-pressed={when.days.includes(d)} aria-label={dayName(d, "long")} title={dayName(d, "long")}
       onClick={() => set({ ...when, days: when.days.includes(d) ? when.days.filter((x) => x !== d) : [...when.days, d].sort() })}>{dayName(d, "narrow")}</button>)}</div> : null}
   </div>;
@@ -423,7 +424,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
       <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh || r.scheduleSpec !== undefined ? <WhenField spec={schedule} onSpec={setSchedule} /> : null}
       {/* Another time is one in the person's own zone. */}
-      {r.zone !== undefined && !schedule.startsWith("every ") && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
+      {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
