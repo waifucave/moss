@@ -20,6 +20,7 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { inProcessAgentBackend } from "../../src/runtime-sdk/turn-loop/subagent-backend";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+import { createEmbeddedSessionHost, EMBEDDED_SHUTDOWN_BUDGET_MS, runtimeWorkflowWorkerCommand } from "../../src/runtime-sdk/embedded";
 import { chatTools } from "../../src/agents/moss-code/backend";
 import { keychainSandboxState } from "../../src/workflows/sandbox-guard";
 import { scriptToolFrom, Settings } from "../../src/settings";
@@ -64,8 +65,12 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
     const core = windowsShellTools({ spawner, caller: ctx.caller, kind: "bot", cwd: () => paths.scratch, sandbox: () => SANDBOX, userHome: home, temp: tmpdir(), mossHome: home });
     const asked: { name: string; input: Record<string, unknown>; agentID?: string }[] = [];
     let scripts = false;
+    // The installer check supplies each installed engine in turn. Use the same AppContainer
+    // launcher and bridge as a packaged session, with no source entry to fall back to.
+    const installed = process.env.MOSS_TEST_INSTALLED_CORE;
+    const host = installed ? createEmbeddedSessionHost({ workflowWorkerCommand: () => runtimeWorkflowWorkerCommand(true, installed) }) : undefined;
     const deps: BotDriverDeps = {
-      home, spawn,
+      home, spawn: host ? (options) => host.spawn(options) : spawn,
       execTool: () => scripts,
       canUseTool: () => async (name, input, opts) => { asked.push({ name, input: input as Record<string, unknown>, ...(opts?.agentID === undefined ? {} : { agentID: opts.agentID }) }); return { behavior: "allow", updatedInput: input as Record<string, unknown> }; },
       sandbox: () => ({ enabled: false }),
@@ -123,8 +128,10 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
       expect(script?.content).toContain("spring");
       expect(script?.content).toContain("ocean");
       expect(script?.isError).toBe(false);
+      if (host) console.log(`Installed script worker read both files from ${installed}`);
     } finally {
-      await driver.stop();
+      try { await driver.stop(); }
+      finally { await host?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS); }
     }
   }, 240_000);
 });

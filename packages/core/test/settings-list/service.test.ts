@@ -10,6 +10,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -478,6 +479,24 @@ describe("settings.set on this environment", () => {
       const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
       expect([os, row.value, row.help?.includes("MOSS uses normal tools")]).toEqual([os, "script", os === "windows" && !windows]);
     }
+  });
+
+  test("a Windows environment without the worker says what runs instead for a bot and for coding", async () => {
+    const w = world();
+    const self = w.sources.self;
+    w.sources.self = () => ({ ...self(), os: "windows" });
+    w.sources.botsHere = async () => [{ id: "alpha", name: "Alpha" } as never];
+    w.sources.toolType = () => "script";
+    w.sources.setToolType = async () => {};
+    try {
+      setRuntimeVersionForTestsOnly("0.0.160");
+      const entries = (await w.list.list(phone, "Studio"))[0]!.entries;
+      for (const id of ["coding.toolType", "bot:alpha.toolType"]) {
+        const row = entries.find((e) => e.id === id)!;
+        expect(row.value).toBe("script");
+        expect(row.help).toEndWith("This Windows environment can't start the isolated script worker, so MOSS uses normal tools.");
+      }
+    } finally { setRuntimeVersionForTestsOnly(undefined); }
   });
 
   test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {

@@ -12,7 +12,7 @@ import { refuseUnlessKeychainSandboxed, WORKER_NOT_SANDBOXED_EXIT_CODE } from ".
 /** The SDK checks the running process's token, child policy and job, never its launch arguments. */
 export function inWindowsScriptWorker(): boolean {
   if (process.platform !== "win32") return false;
-  try { return (worker as { windowsWorkerConfined?: () => boolean }).windowsWorkerConfined?.() === true; }
+  try { return worker.windowsWorkerConfined() === true; }
   catch { return false; }
 }
 

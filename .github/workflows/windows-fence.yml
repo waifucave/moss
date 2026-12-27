@@ -361,6 +361,12 @@ jobs:
           # Scripts and workflow agents use the same permission cards and held tool lists on Windows.
           bun test src/agents/tests/many-agents.test.ts test/runtime-sdk/workflow-platform.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/settings-list/service.test.ts -t "script choice|without the worker"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/fence/person-reads.test.ts -t "a Windows share is the same rule"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/settings-list/by-hand.test.ts -t "a folder typed by its path"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test src/agents/tests/moss-code.test.ts -t "many agents"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test src/agents/tests/held-tools.test.ts -t "workflow|Workflow"

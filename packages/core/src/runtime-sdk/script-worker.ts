@@ -4,14 +4,19 @@
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { runtimeAtLeast, runtimeVersionForGate } from "./versions";
 
-/** Whether the Windows host has both halves of the worker. Other systems keep
- *  their existing availability checks. Load the runtime only on Windows. */
-export function scriptWorkerAvailable(platform: NodeJS.Platform = process.platform): boolean {
+/** First release with both the AppContainer launcher and the worker's token check. */
+const WINDOWS_SCRIPT_RUNTIME_MIN = "0.0.161";
+
+function installedWindowsWorker(): boolean {
+  if (process.platform !== "win32") return false;
+  const worker = require("@waifucave/clover-agent-runtime/workflow-worker") as typeof import("@waifucave/clover-agent-runtime/workflow-worker");
+  const runtime = require("@waifucave/clover-agent-runtime") as typeof import("@waifucave/clover-agent-runtime");
+  return typeof worker.windowsWorkerConfined === "function" && runtime.execCellAvailable();
+}
+
+/** Leave other systems' existing checks alone. A missing worker keeps normal tools available. */
+export function scriptWorkerAvailable(platform: NodeJS.Platform = process.platform, probe = installedWindowsWorker): boolean {
   if (platform !== "win32") return true;
-  if (process.platform !== "win32" || !runtimeAtLeast(runtimeVersionForGate(RUNTIME_VERSION), "0.0.160")) return false;
-  try {
-    const worker = require("@waifucave/clover-agent-runtime/workflow-worker") as { windowsWorkerConfined?: () => boolean };
-    const runtime = require("@waifucave/clover-agent-runtime") as typeof import("@waifucave/clover-agent-runtime");
-    return typeof worker.windowsWorkerConfined === "function" && runtime.execCellAvailable();
-  } catch { return false; }
+  if (!runtimeAtLeast(runtimeVersionForGate(RUNTIME_VERSION), WINDOWS_SCRIPT_RUNTIME_MIN)) return false;
+  try { return probe(); } catch { return false; }
 }
