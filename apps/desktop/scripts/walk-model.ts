@@ -21,7 +21,7 @@ export const NOTE = "Closed on the first Monday of the month";
 
 export interface WalkModel { url: string; asked(): { at: number; kind: string; said: string; /** The request holds the note a session before it kept (`NOTE`). */ note: boolean }[]; /** The provider can't be reached (`true`): every connection is dropped. */ gone(v: boolean): void; stop(): void }
 
-export function startWalkModel(port: number, turns: () => Turn[], say: (line: string) => void): WalkModel {
+export function startWalkModel(port: number, turns: () => Turn[], say: (line: string) => void, summary?: string): WalkModel {
   const asked: ReturnType<WalkModel["asked"]> = [];
   const unknown = new Set<string>();
   const open = () => Bun.serve({
@@ -45,10 +45,15 @@ export function startWalkModel(port: number, turns: () => Turn[], say: (line: st
       }
       const first = messages.map(wordsOf).join("\n");
       const title = /^USER MESSAGE:/.test(first.trimStart());
+      // When the runtime summarizes over a cached prefix it still sends the tools and the newest user message.
+      // Its final instruction asks for a summary. Replaying the user's slow turn here would stall the compaction itself.
+      const last = messages.at(-1);
+      const compact = last?.role === "user" && /conversation above is being compacted|compacting a conversation/i.test(wordsOf(last));
       const tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
       let round: Round;
       let kind = "turn";
       if (title) { kind = "title"; round = { text: turn?.title ?? "A new session", pace: 0 }; }
+      else if (summary !== undefined && compact) { kind = "summary"; round = { text: summary, pace: 0 }; }
       else if (tools.length === 0) { kind = "other"; round = { text: "The person and the agent worked on the shop: the sign-out loop is fixed, the release notes are written, and the menus on three screens are still open.", pace: 0 }; }
       else if (turn === undefined) round = { text: "All right." };
       else {

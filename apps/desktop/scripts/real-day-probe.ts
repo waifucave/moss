@@ -100,7 +100,8 @@ export async function run(ctx: Day): Promise<void> {
   ];
   ctx.fake.close();
   const model = await until("provider port", async () => {
-    try { return startWalkModel(Number(new URL(ctx.fake.url).port), () => turns, console.log); }
+    try { return startWalkModel(Number(new URL(ctx.fake.url).port), () => turns, console.log,
+      part === "transcript-events" ? "The four crates have been weighed. The packing checks are running." : undefined); }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e; }
   });
   let doc = "";
@@ -467,18 +468,15 @@ export async function run(ctx: Day): Promise<void> {
     await runTasks(waiting, "I’ll keep an eye on both.");
     const { compactAt } = await rpc.request<{ compactAt: { auto: { limit: number; room: number } } }>("session.offers", { id: next });
     const count = compactAt.auto.limit - compactAt.auto.room + 50;
-    // The summary request may reuse the previous request's prefix. Only the first answer fills the window.
-    let filled = false;
     const fill = "Check how much space the crates need";
-    turns.push({ phrase: fill, rounds: () => {
-      if (filled) return { text: "The four crates have been weighed. The packing checks are running.", pace: 0 };
-      filled = true;
-      return { text: "They fit on two shelves.", inputTokens: count, pace: 0 };
-    } });
+    turns.push({ phrase: fill, rounds: [{ text: "They fit on two shelves.", inputTokens: count, pace: 0 }] });
     await ask(fill); await done("They fit on two shelves.");
     await row("compacted", "Continue after the model reaches its context limit", "One plain compaction line names the previous size above elapsed time and running tasks", async () => {
       await ask(job);
       await see(compact, "Compacted session · from ", 60_000);
+      await until("the original request after the summary", async () => model.asked().some(m => m.kind === "turn" && m.said === job));
+      const requests = model.asked().filter(m => m.kind === "summary" || m.said === job && m.kind === "turn").map(m => m.kind);
+      if (requests.join(",") !== "summary,turn") throw new Error("The new message did not follow one summary");
       const events = (await rpc.request<{ events: { warning?: string; preTokens?: number }[] }>("session.history", { id: next })).events.filter(e => e.warning === "compacted");
       const n = events[0]?.preTokens;
       if (events.length !== 1 || !n || n < count || await shown(compact + " .cl-conv-chevron")) throw new Error("Missing or repeated context size");
