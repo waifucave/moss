@@ -36,7 +36,7 @@ public struct ScreenDisplaysScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(computerName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if whole { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } } }
+            .toolbar { if whole { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { MossGlyph(.close, size: 22) }.accessibilityLabel("Done").accessibilityIdentifier("environment-screen-done") } } }
             .task { await model.load() }
             .onChange(of: model.state) { if let first = model.displays.first { watching = model.watchModel(for: first) } }
         }
@@ -51,8 +51,8 @@ public struct ScreenWatchScreen: View {
     let displays: [ComputerDisplay]
     let watch: (ComputerDisplay) -> ScreenWatchModel
     let computerName: String
-    /// What the button that ends it says.
-    let done: String
+    /// What the button that ends it says; nil: a cross.
+    let done: String?
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
     /// The buttons that lie over the picture's edge are there.
@@ -60,7 +60,7 @@ public struct ScreenWatchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false, done: String = "Done") {
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false, done: String? = nil) {
         _model = State(initialValue: model); self.computerName = computerName; self.done = done; self.displays = displays; self.watch = watch; _typing = State(initialValue: typing)
     }
 
@@ -75,7 +75,11 @@ public struct ScreenWatchScreen: View {
         }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(done) { dismiss() } } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let done { Button(done) { dismiss() } } else { Button { dismiss() } label: { MossGlyph(.close, size: 22) }.accessibilityLabel("Done") }
+            }
+        }
         .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onAppear { PhoneOrientation.mayTurn(true) }
@@ -131,7 +135,7 @@ public struct ScreenWatchScreen: View {
     /// The buttons on its side, one under the other; while he types only what the little height needs.
     private var column: some View {
         VStack(spacing: 8) {
-            control(.close, done, "screen-done") { dismiss() }
+            control(.close, done ?? "Done", "screen-done") { dismiss() }
             if model.canControl {
                 keyboardButton
                 if !typing { buttons }

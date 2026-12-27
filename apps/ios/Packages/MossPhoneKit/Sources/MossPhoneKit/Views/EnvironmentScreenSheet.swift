@@ -44,7 +44,7 @@ struct EnvironmentScreenSheet: View {
         } else {
             NavigationStack {
                 content
-                    .toolbar { if !opened { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } } }
+                    .toolbar { if !opened { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { MossGlyph(.close, size: 22) }.accessibilityLabel("Done").accessibilityIdentifier("environment-screen-done") } } }
             }
             .task { await model.start() }
         }
