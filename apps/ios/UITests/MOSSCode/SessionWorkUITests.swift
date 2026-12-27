@@ -35,6 +35,8 @@ final class SessionWorkUITests: XCTestCase {
     func testDeleteSession() throws { try deletionPictures() }
     func testDeleteSessionJapanese() throws { try deletionPictures(looks: ["ja"]) }
     func testLiveCommand() throws { try workPictures() }
+    func testAgents() throws { try agentPictures(largest: false) }
+    func testAgentsLargest() throws { try agentPictures(largest: true) }
     func testProposedSessions() throws { try proposalPictures() }
     func testFindProjectFromSearch() throws { try projectSearchPictures(look: "light") }
     func testFindProjectFromSearchDark() throws { try projectSearchPictures(look: "dark") }
@@ -199,6 +201,47 @@ extension XCTestCase {
     }
 
     /// One path through the native sheet on either device. Capture only after the actual content is on screen.
+    func agentPictures(largest: Bool) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            let suffix = (largest ? "largest-" : "") + look
+            app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-agentGroup", "-stillMotion",
+                                   "-moss.phone.language", "en"] + (look == "dark" ? ["-dark"] : [])
+            if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launch()
+            let step = app.buttons["agent-step"].firstMatch
+            XCTAssertTrue(step.waitForExistence(timeout: 40))
+            XCTAssertTrue(step.label.contains("1 running") && step.label.contains("2 finished"), step.label)
+            app.buttons["session-more"].firstMatch.tap()
+            let overview = app.buttons["Overview"].firstMatch
+            XCTAssertTrue(overview.waitForExistence(timeout: 10))
+            overview.tap()
+            let pin = app.buttons["pinned-answer-2"].firstMatch
+            XCTAssertTrue(pin.waitForExistence(timeout: 10))
+            XCTAssertTrue(pin.label.contains("remembers the last folder"))
+            try workShot("agents-pin", look: suffix)
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(step.waitForExistence(timeout: 10))
+            step.tap()
+            let agent = app.buttons["task-keyboard"].firstMatch
+            let tasks = app.collectionViews.firstMatch
+            if largest, tasks.waitForExistence(timeout: 10), !agent.exists { tasks.swipeUp() }
+            XCTAssertTrue(agent.waitForExistence(timeout: 10))
+            XCTAssertTrue(agent.label.contains("Check keyboard navigation"), agent.label)
+            if !largest {
+                XCTAssertTrue(app.buttons["task-recent"].firstMatch.label.contains("Done"))
+                XCTAssertTrue(app.buttons["task-empty"].firstMatch.label.contains("Failed"))
+            }
+            if !agent.isHittable, tasks.exists { tasks.swipeUp() }
+            try workShot("agents-group", look: suffix)
+            agent.tap()
+            let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Testing the arrow keys")).firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 10))
+            try workShot("agents-detail", look: suffix)
+        }
+    }
+
     func workPictures() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")

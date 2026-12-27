@@ -54,6 +54,40 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(sent, [row.id])
     }
 
+    func testOnlyTheActiveAgentCallStaysVisibleOutsideCompletedRuns() {
+        var call = ChatMessage(id: "c3#1", role: .note, text: "", at: 1)
+        call.step = WorkStep(call: "split", name: "Workflow")
+        XCTAssertTrue(workRows([call], agentCall: "other").isEmpty)
+        for style in ["short", "standard", "all"] {
+            XCTAssertEqual(workRows([call], style: style, agentCall: "split").first?.step?.call, "split")
+        }
+        let rows = ["earlier", "split", "later"].flatMap { id -> [ChatMessage] in
+            var start = ChatMessage(id: id, role: .note, text: "", at: 1)
+            start.step = WorkStep(call: id, name: "Workflow")
+            var end = ChatMessage(id: id + "-result", role: .note, text: "", at: 2)
+            end.step = WorkStep(call: id, name: nil, failed: false)
+            return [start, end]
+        }
+        XCTAssertEqual(workRows(rows).count, 1)
+        XCTAssertEqual(workRows(rows, agentCall: "split").map(\.id), ["earlier", "split", "later"])
+    }
+
+    func testOnlyAnUnambiguousRunningGroupOpensDirectly() {
+        let group = SessionWork.Row(id: "group", kind: "agent", title: "Check folders", state: "running",
+                                    startedAt: 1, canStop: false, many: .init(running: 1, finished: 0))
+        let child = SessionWork.Row(id: "one", kind: "agent", title: "Check keys", state: "running",
+                                    startedAt: 2, canStop: false, of: "group")
+        var list = SessionWork(tasks: [group, child], running: 2, finished: 0)
+        XCTAssertEqual(list.activeGroup, group)
+        XCTAssertEqual(list.top, [group])
+        XCTAssertEqual(list.agents(of: group.id), [child])
+        list.tasks.append(.init(id: "other", kind: "agent", title: "Check files", state: "running",
+                                startedAt: 3, canStop: false, many: .init(running: 0, finished: 0)))
+        XCTAssertNil(list.activeGroup)
+        list.tasks[0].state = "done"
+        XCTAssertEqual(list.activeGroup?.id, "other")
+    }
+
     func testStandardGroupsCompletedReadsAndKeepsFailuresDistinct() {
         let rows = (1...3).flatMap { n -> [ChatMessage] in
             var start = ChatMessage(id: "c3#\(n * 2)", role: .note, text: "", at: 2)
