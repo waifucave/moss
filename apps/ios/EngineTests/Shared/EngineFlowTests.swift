@@ -417,7 +417,7 @@ class EngineFlowTests: XCTestCase {
             XCTAssertFalse(routines.asks); XCTAssertNil(routines.notes["r_phone001"])
             XCTAssertEqual(routines.routines?.first { $0.id == "r_phone001" }?.state, "paused")
             let file = try await harness.run("routineFile", ["bot": id]) as? String ?? ""
-            XCTAssertTrue(file.contains("every 6h") && file.contains("level: ask") && file.contains("Write five lines."), file)
+            XCTAssertTrue(file.contains("every 6h") && !file.contains("level:") && file.contains("Write five lines."), file)
             XCTAssertNotNil(SettingsModel.bundleBuilt(), "the real app says when it was built")
         }
 
