@@ -91,13 +91,16 @@ struct NameContrast {
                             area: CGRect(x: best.x, y: best.y, width: w, height: h))
     }
 
-    /// What was read, enlarged, kept with the run whether it passes or not.
+    /// What was read, kept with the run and in its log, whether it passes or not (a green run keeps its log alone).
     @MainActor static func keep(_ reading: NameContrast?, _ tag: String, of image: UIImage, in test: XCTestCase) {
         guard let cut = reading.flatMap({ image.cgImage?.cropping(to: $0.area) }) else { return }
         let size = CGSize(width: cut.width * 4, height: cut.height * 4), format = UIGraphicsImageRendererFormat(); format.scale = 1
         let large = UIGraphicsImageRenderer(size: size, format: format).image { c in
             c.cgContext.interpolationQuality = .none
             UIImage(cgImage: cut).draw(in: CGRect(origin: .zero, size: size))
+        }
+        if let small = UIImage(cgImage: cut).jpegData(compressionQuality: 0.9) {
+            AuditRunner.printPicture("name-" + tag.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-"), small)
         }
         let kept = XCTAttachment(image: large)
         kept.name = "name measured \(tag)"; kept.lifetime = .keepAlways

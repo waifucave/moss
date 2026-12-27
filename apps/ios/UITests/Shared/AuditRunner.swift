@@ -117,6 +117,10 @@ enum AuditRunner {
             image.draw(in: CGRect(origin: .zero, size: size))
         }
         print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
+        printPicture(name, data)
+    }
+    /// A small picture in the log, in the picture flow's format: a green run keeps nothing else.
+    static func printPicture(_ name: String, _ data: Data) {
         print("IW @@BEGIN test audit-\(name).jpg \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
         let text = Array(data.base64EncodedString())
         for i in stride(from: 0, to: text.count, by: 300) { print("IW @@D \(String(text[i..<min(i + 300, text.count)]))") }
