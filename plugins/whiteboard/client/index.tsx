@@ -3,7 +3,7 @@ import type { ViewProps } from "../../../vendor/craft/view";
 import { board } from "../shared/board";
 import { svg } from "../shared/drawing";
 import type { PageProps } from "../shared/files";
-import { L } from "../locales/en";
+import { L } from "../locales/words";
 import { BoardEditor } from "./surface";
 import { Open, Preview } from "./page";
 export { DataPanel, DataOpen, DataEdit, DataView } from "./table";

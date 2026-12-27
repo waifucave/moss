@@ -40,51 +40,51 @@ struct CodeSessionHeader: View {
         typealias Entry = SessionMenu.Entry
         let row = session.row
         var own = [
-            Entry(title: row.pinned == true ? "Unpin" : "Pin", icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
-            Entry(title: "Rename", icon: .pencil) {
+            Entry(title: row.pinned == true ? phoneText("Unpin") : phoneText("Pin"), icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
+            Entry(title: phoneText("Rename"), icon: .pencil) {
                 title = row.title ?? ""
                 renaming = true
             },
         ]
-        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
         if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
-            own.append(Entry(title: "Move to project", icon: .folder) { choosingProject = true })
+            own.append(Entry(title: phoneText("Move to project"), icon: .folder) { choosingProject = true })
         }
-        if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
-        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
-        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
-        own.append(Entry(title: "Copy session ID", icon: .copy) { UIPasteboard.general.string = row.id })
-        if row.isProjectLead { own.append(Entry(title: "Finish project", icon: .checkCircle, off: finishing) { finish = true }) }
-        own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
+        if let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
+        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
+        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
+        own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
+        if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
+        own.append(Entry(title: phoneText("Archive"), icon: .archive, removes: true) { change(.archived(true)) })
         if sessions.offersDeletion(row) {
-            own.append(Entry(title: "Delete", icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
+            own.append(Entry(title: phoneText("Delete"), icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
         }
         var panels: [Entry] = []
         if let board, board.list != nil {
-            panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
-            panels.append(Entry(title: "Go to message", icon: .history) { board.showing = .messages })
-            if board.voiceReady { panels.append(Entry(title: "Voice conversation", icon: .voiceWave) { board.showing = .voice }) }
+            panels.append(Entry(title: phoneText("Overview"), icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: phoneText("Go to message"), icon: .history) { board.showing = .messages })
+            if board.voiceReady { panels.append(Entry(title: phoneText("Voice conversation"), icon: .voiceWave) { board.showing = .voice }) }
             if board.features.contains("simulator") {
-                panels.append(Entry(title: "Device preview", icon: .phone) { board.showing = .simulator })
+                panels.append(Entry(title: phoneText("Device preview"), icon: .phone) { board.showing = .simulator })
             }
-            panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
-            panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
-            panels.append(Entry(title: "Panels", icon: .panel) { board.showing = .panels })
-            if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }
-            if !board.features.isEmpty { panels.append(Entry(title: "Browser", icon: .globe) { board.showing = .browser }) }
+            panels.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export })
+            panels.append(Entry(title: phoneText("Background tasks"), icon: .terminal) { board.showing = .tasks })
+            panels.append(Entry(title: phoneText("Panels"), icon: .panel) { board.showing = .panels })
+            if board.features.contains("terminals") { panels.append(Entry(title: phoneText("Terminal"), icon: .terminal) { board.showing = .terminal }) }
+            if !board.features.isEmpty { panels.append(Entry(title: phoneText("Browser"), icon: .globe) { board.showing = .browser }) }
             if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
-                panels.append(Entry(title: "Session controls", icon: .list) { board.showing = .controls })
+                panels.append(Entry(title: phoneText("Session controls"), icon: .list) { board.showing = .controls })
             }
         }
         // A chat has files of its own, and no changes to a project.
-        if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
-        panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
-        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
-        panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
-        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
-        var navigation = [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]
-        if let back = session.back { navigation.append(Entry(title: "Back", icon: .arrowLeft, act: back)) }
-        if let forward = session.forward { navigation.append(Entry(title: "Forward", icon: .arrowRight, act: forward)) }
+        if !row.chat { panels.append(Entry(title: phoneText("Changes"), icon: .fileDiff) { panel = .changes }) }
+        panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
+        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
+        panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
+        var navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
+        if let back = session.back { navigation.append(Entry(title: phoneText("Back"), icon: .arrowLeft, act: back)) }
+        if let forward = session.forward { navigation.append(Entry(title: phoneText("Forward"), icon: .arrowRight, act: forward)) }
         return [
             .init(id: 0, entries: navigation),
             .init(id: 1, title: name, entries: own),
@@ -100,12 +100,12 @@ struct CodeSessionHeader: View {
     var asksBeside = false
 
     var body: some View {
-        let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
+        let row = session.row, name = row.title ?? (row.chat ? phoneText(row.untitled) : phoneText("Session"))
         VStack(spacing: 8) {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
-            RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
+            RoundButton(icon: .sidebar, label: phoneText("Sessions"), action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
@@ -156,9 +156,9 @@ struct CodeSessionHeader: View {
         }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
-                let count = ["\(many.running) running", "\(many.finished) finished", board?.list?.commandCount]
+                let count = [phoneText("{0} running · {1} finished", many.running, many.finished), board?.list?.commandCount]
                     .compactMap { $0 }.joined(separator: " · ")
-                Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
+                Text(many.tokens.map { count + phoneText(" · {0} tokens", $0) } ?? count)
                     .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
         }
@@ -262,19 +262,19 @@ struct CodeAnswerActions: View {
                 Button { model.branch(from: message) } label: {
                     MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
-                }.accessibilityLabel(Branches.title).accessibilityIdentifier("branch-answer")
+                }.accessibilityLabel(phoneText(Branches.title)).accessibilityIdentifier("branch-answer")
             }
             if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
                 let pinned = pins.contains { $0.seq == seq }
                 Button { board.pin(seq, on: !pinned) } label: {
                     MossGlyph(pinned ? .unpin : .pin, size: 19).frame(width: 44, height: 44).contentShape(.rect)
-                }.accessibilityLabel(pinned ? "Unpin answer" : "Pin answer").disabled(board.busy)
+                }.accessibilityLabel(pinned ? phoneText("Unpin answer") : phoneText("Pin answer")).disabled(board.busy)
             }
             if let board, !message.coming {
                 let reading = board.reader.reading == message.id
                 Button { board.reader.toggle(message) } label: {
                     MossGlyph(reading ? .stop : .volume, size: 19).frame(width: 44, height: 44).contentShape(.rect)
-                }.accessibilityLabel(reading ? "Stop reading" : "Read answer aloud")
+                }.accessibilityLabel(reading ? phoneText("Stop reading") : phoneText("Read answer aloud"))
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

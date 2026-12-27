@@ -1513,10 +1513,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
       if (links) {
         br.service.serveStreams({ transport: live!.transport, devices: links.registry });
-        // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
-        // Only a phone that serves its browser (the iPhone app; Android has none) is a place, and an environment agents can attach to.
-        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined && d.os !== "android").map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" ? { os: "ios" as const } : {}) })), log: (line) => log(line) });
+        // Keep the place even when asleep: a new tab must never fall back to this computer.
+        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list()
+          .filter((d) => d.kind === "phone" && d.revokedAt === undefined)
+          .map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" || d.os === "android" ? { os: d.os } : {}) })), log: (line) => log(line) });
         phoneBrowsers = () => br.service.phoneEnvironments();
+        phoneBrowsers(); // Start the app check for links that came up before the browser service.
         const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));

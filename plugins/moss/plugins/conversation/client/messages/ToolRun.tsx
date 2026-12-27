@@ -74,8 +74,9 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
   return names.size === 1 ? [...names][0]! : "tools";
 }
 
-/** The picture of the one connector these calls are of, if it has one. */
+/** The picture of the one connector these calls are of, if it has one. Computer use keeps its sign, which moves while it works. */
 function pictureOf(calls: readonly ToolCall[], ctx: MessageContext): string | undefined {
+  if (calls.some((c) => computerUse(c.name, {}) !== undefined)) return undefined;
   const names = new Set(calls.map((c) => splitPluginTool(c.name)?.namespace));
   const only = names.size === 1 ? [...names][0] : undefined;
   return only === undefined || ctx.connectors === undefined || !Object.hasOwn(ctx.connectors, only) ? undefined : ctx.connectors[only];

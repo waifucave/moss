@@ -1,6 +1,6 @@
 // A coding routine made or changed: its name, when it runs, what it should do, the folder it works in, and the agent. One that exists stays on
 // its environment, since that one runs it; everything else can be changed. The press on Create or Save is the person's own.
-import { HelpMark, MossIcon, specOf, timeOf, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, MossIcon, specOf, timeOf, weekday, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
 import { Over } from "./Over";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
 import { useCallback, useState } from "react";
@@ -77,7 +77,7 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
             <span className="cv-routine__pick"><select value={time.every} aria-label={S.routineEvery} disabled={busy} onChange={(e) => choice(e.target.value as RoutineEvery)}>
               {(Object.keys(S.every) as RoutineEvery[]).map((k) => <option key={k} value={k}>{S.every[k]}</option>)}
             </select><MossIcon name="chevron-down" size={14} /></span>
-            {time.every === "week" && <span className="cv-routine__pick"><select value={time.day} aria-label={S.routineDay} disabled={busy} onChange={(e) => setTime({ ...time, day: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select><MossIcon name="chevron-down" size={14} /></span>}
+            {time.every === "week" && <span className="cv-routine__pick"><select value={time.day} aria-label={S.routineDay} disabled={busy} onChange={(e) => setTime({ ...time, day: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{weekday(i)}</option>)}</select><MossIcon name="chevron-down" size={14} /></span>}
             {(time.every === "day" || time.every === "weekdays" || time.every === "week") && <input type="time" value={time.time} aria-label={S.routineTime} required disabled={busy} onChange={(e) => { if (e.target.value !== "") setTime({ ...time, time: e.target.value }); }} />}
             {time.every === "own" && <><input type="text" value={time.own} aria-label={S.routineOwn} placeholder="0 9 * * 1-5" spellCheck={false} maxLength={200} disabled={busy} onChange={(e) => setTime({ ...time, own: e.target.value })} /><HelpMark text={S.routineOwnHelp} /></>}
           </div>

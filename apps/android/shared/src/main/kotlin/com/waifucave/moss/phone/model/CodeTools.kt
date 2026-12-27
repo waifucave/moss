@@ -172,7 +172,6 @@ interface CodeTools {
     suspend fun closePrivate(id: String)
     suspend fun panelOrder(): String?
     suspend fun setPanelOrder(order: String)
-    suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage
     suspend fun compare(id: String, base: String?, target: String?): SessionChanges
     suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long): List<String>
     suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean)

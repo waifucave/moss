@@ -1,12 +1,5 @@
 import Foundation
 
-public struct LibraryScope: Hashable, Sendable {
-    public var session, computer, kind, origin, sort: String?
-    public init(session: String? = nil, computer: String? = nil, kind: String? = nil, origin: String? = nil, sort: String? = nil) {
-        self.session = session; self.computer = computer; self.kind = kind; self.origin = origin; self.sort = sort
-    }
-}
-
 /// One file of the library's list (`library.list`): what the person's bots, sessions and agents made and what was sent, over all their environments.
 public struct LibraryItem: Identifiable, Hashable, Sendable {
     public var id: String
@@ -50,10 +43,6 @@ public struct LibraryAsk: Hashable, Sendable {
                 session: String? = nil, computer: String? = nil, origin: String? = nil) {
         self.words = words; self.kinds = kinds; self.by = by; self.bot = bot; self.sort = sort
         self.session = session; self.computer = computer; self.origin = origin
-    }
-    public init(_ words: String, scope: LibraryScope) {
-        self.init(words, kinds: scope.kind.map { [$0] } ?? [], sort: scope.sort.flatMap(Sort.init(rawValue:)) ?? .newest,
-                  session: scope.session, computer: scope.computer, origin: scope.origin)
     }
 }
 public struct LibraryPage: Hashable, Sendable {

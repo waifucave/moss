@@ -9,6 +9,7 @@ import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.LibrarySpace
 import com.waifucave.moss.phone.model.byteCount
+import com.waifucave.moss.phone.ui.phoneText
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -81,7 +82,7 @@ class LibraryModel(private val client: EngineClient) {
     var previews by mutableStateOf(emptyMap<String, ByteArray>()); private set
     private val previewed = mutableSetOf<String>()
     suspend fun preview(item: LibraryItem) {
-        if (item.kind != "picture" || item.off || !previewed.add(item.id)) return
+        if (item.kind != "picture" && item.kind != "video" || item.off || !previewed.add(item.id)) return
         try { client.libraryPreview(item.id)?.let { previews = previews + (item.id to it) } }
         catch (e: CancellationException) { previewed -= item.id; throw e } catch (_: Exception) { previewed -= item.id }
     }
@@ -106,11 +107,20 @@ class LibraryModel(private val client: EngineClient) {
         if (key in kept.coming || key in kept.refused) kept.line(key, item.kept.isNotEmpty(), item.size)?.let { return it }
         // The main environment's name stands once, under the list.
         val main = space?.on.equals(item.on, ignoreCase = true)
-        val place = if (here(item)) "On this phone" else if (item.off) "On ${item.on}, which is off" else if (main) null else "On ${item.on}"
-        return listOfNotNull(if (item.attached) "Sent by you" else if (item.own) "Yours" else item.of, place, item.size?.let(::byteCount)).joinToString(" · ")
+        val place = when {
+            here(item) -> phoneText("On this phone")
+            item.off -> phoneText("On {0}, which is off", item.on)
+            main -> null
+            else -> phoneText("On {0}", item.on)
+        }
+        return listOfNotNull(if (item.attached) phoneText("Sent by you") else if (item.own) phoneText("Yours") else item.of, place, item.size?.let(::byteCount)).joinToString(" · ")
     }
     val foot: String? get() = space?.let { s ->
-        "${byteCount(s.bytes)} kept on ${s.on}." + when (s.waiting) { 0 -> ""; 1 -> " 1 file is still being copied there."; else -> " ${s.waiting} files are still being copied there." }
+        phoneText("{0} kept on {1}.", byteCount(s.bytes), s.on) + when (s.waiting) {
+            0 -> ""
+            1 -> phoneText(" 1 file is still being copied there.")
+            else -> phoneText(" {0} files are still being copied there.", s.waiting)
+        }
     }
 
     companion object {

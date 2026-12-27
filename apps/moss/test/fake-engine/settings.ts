@@ -65,6 +65,8 @@ export class FakeSettings {
       { id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [{ value: "wait", title: "Wait until the internet is back" }, { value: "local", title: "Run on the local model" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", change: "yes" },
       ...own("Studio", "ask-risky"),
       { id: "bots.agentsPerBot", section: "levels", title: "Agents at once", help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number", min: 1, max: 20, value: 6, belongs: "computer", change: "yes" },
+      toggle("computer.smallWindow", "opensky", "Small window while an agent uses your screen", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
+      toggle("computer.attachedPointer", "opensky", "Show a pointer in attached apps", true),
       app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"),
       app("com.example.notebook", "Notebook", "always"), app("com.example.reminders", "Reminders", "ask"), app("com.example.shell", "Shell", "refuse"),
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },

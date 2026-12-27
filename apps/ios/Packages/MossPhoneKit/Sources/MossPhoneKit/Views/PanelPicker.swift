@@ -74,7 +74,7 @@ struct PanelPicker: View {
                 Section("Open a panel") { ForEach(choices) { page in link(page) } }
             }
             if FoldersModel.can(controls.row) {
-                Button("Working folders", moss: .folderOpen) { board.showing = .folders }
+                Button(phoneText("Working folders"), moss: .folderOpen) { board.showing = .folders }
             }
             if !recent.isEmpty {
                 Section("Recent files") {

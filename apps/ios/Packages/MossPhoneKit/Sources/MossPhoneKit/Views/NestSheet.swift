@@ -13,7 +13,7 @@ struct NestSheet: View {
     private var found: [SessionRow] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         return places.filter { row in
-            let own = ((row.title ?? row.untitled) + " " + row.project).lowercased()
+            let own = ((row.title ?? phoneText(row.untitled)) + " " + row.project).lowercased()
             return words.allSatisfy { own.contains($0) }
         }
     }
@@ -23,7 +23,7 @@ struct NestSheet: View {
         let line = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         NavigationStack {
             List(found) { row in
-                let name = row.title ?? row.untitled, folder = row.project.isEmpty ? "No folder" : row.project
+                let name = row.title ?? phoneText(row.untitled), folder = row.project.isEmpty ? phoneText("No folder") : row.project
                 Button {
                     dismiss()
                     pick(row.id)
@@ -45,7 +45,7 @@ struct NestSheet: View {
             }
             .listStyle(.plain)
             .overlay { if found.isEmpty { ContentUnavailableView.search(text: query) } }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Search sessions"))
             .navigationTitle("Nest under").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

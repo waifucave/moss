@@ -2,10 +2,13 @@
 // engine's most. Its document is on an address of its own (main/page-frames.ts) in a sandboxed frame with no origin: nothing of this window is the
 // page's, and it reaches only the hosts its server declared. What it says goes to the engine, which judges it; a link or a message of its counts only
 // after the person's own press in that frame, which main saw. Its height is kept while the window is open, so scrolling back doesn't jump.
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { bridge } from "../bridge";
+import { windowText } from "../window-text";
 
 const MIN_HEIGHT = 72;
+/** What a page stands in hears by how much it grew or shrank: its height comes a moment after it is drawn, on a slow computer long after the turn that sent it. */
+export const PageGrew = createContext<(place: HTMLElement, by: number) => void>(() => undefined);
 /** How high each page was last, by its call. */
 const heights = new Map<string, number>();
 
@@ -28,6 +31,14 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
   const frame = useRef<HTMLIFrameElement>(null);
   const [doc, setDoc] = useState<{ src: string; maxHeight: number } | "gone">();
   const [height, setHeight] = useState(() => heights.get(callId) ?? MIN_HEIGHT);
+  // As drawn, not as said: a page that can't be shown gives its place to a line, which is lower.
+  const page = useRef<HTMLElement>(null), was = useRef<number | undefined>(undefined), grew = useContext(PageGrew);
+  useLayoutEffect(() => {
+    if (page.current === null) return;
+    const high = page.current.offsetHeight, by = high - (was.current ?? high);
+    was.current = high;
+    if (by !== 0) grew(page.current, by);
+  }, [height, doc, grew]);
   const live = useRef(true);
   const ready = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -72,11 +83,11 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
     try { frame.current?.contentWindow?.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: hostContext(dark, doc.maxHeight) }, "*"); } catch { /* the frame went */ }
   }, [dark, doc]);
 
-  if (doc === "gone") return <GonePage bot={bot} from={from} message={message} />;
+  if (doc === "gone") return <GonePage page={page} bot={bot} from={from} message={message} />;
   return (
-    <figure className="mcp-page">
+    <figure className="mcp-page" ref={page}>
       <div className="mcp-page__place" style={{ height }}>
-        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={`Page from ${from}`} src={doc.src} />}
+        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={windowText("moss.bots.connector.page", { from })} src={doc.src} />}
       </div>
       <figcaption className="mcp-page__from">{from}</figcaption>
     </figure>
@@ -84,13 +95,13 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
 }
 
 /** Its connector is gone, or nothing is left to draw it from: the message's words stand, and the bot can be asked for it again. */
-function GonePage({ bot, from, message }: { bot: string; from: string; message: string }) {
+function GonePage({ page, bot, from, message }: { page: RefObject<HTMLElement | null>; bot: string; from: string; message: string }) {
   const [asked, setAsked] = useState(false);
   const ask = () => { setAsked(true); void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) setAsked(false); }, () => setAsked(false)); };
   return (
-    <div className="mcp-page mcp-page--gone" data-gone>
-      <span>{`The page from ${from} can’t be shown now.`}</span>
-      {!asked && <button type="button" onClick={ask}>Ask for it again</button>}
+    <div className="mcp-page mcp-page--gone" ref={page as RefObject<HTMLDivElement | null>} data-gone>
+      <span>{windowText("moss.bots.connector.gone", { from })}</span>
+      {!asked && <button type="button" onClick={ask}>{windowText("moss.bots.connector.ask")}</button>}
     </div>
   );
 }

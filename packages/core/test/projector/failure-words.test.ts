@@ -2,6 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_ERROR_CODES, classifyResult } from "../../src/projector/errors";
 import { setAccountProvidersSource } from "../../src/runtime-sdk/account-use";
+import { accept, beginTurn, makeProjector, result } from "./harness";
+import { failureDiagnostic } from "../../src/projector/errors";
 import { agentFailureWords, failureWords, providerSaid, PROVIDER_SAID_MAX, reportWords } from "../../src/projector/failure-words";
 
 const body = (message: string, type = "invalid_request_error") => JSON.stringify({ type: "error", error: { type, message } });
@@ -13,16 +15,64 @@ const words = (cls: string, status: number | null, text: string, provider = "ant
 };
 
 describe("the usual failures", () => {
+  test("the picture rejection belongs only in Details, with no free text following it", () => {
+    const technical = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true.";
+    for (const suffix of ["", " private words"]) {
+      const { projector, warnings } = makeProjector();
+      beginTurn(projector, "private words");
+      const raw = "provider request failed (bad_request): HTTP 400 — " + body(technical + suffix);
+      const [event] = accept(projector, result({ is_error: true, terminal_reason: "api_error", api_error_status: 400, result: raw }));
+      expect(event).toMatchObject({ type: "agent_error", code: "malformed_request", message: "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue." });
+      if (event?.type !== "agent_error") throw new Error("no error");
+      expect(event.detail).toBe(suffix ? undefined : technical);
+      expect(JSON.stringify(warnings)).not.toMatch(/private words|tool_result|is_error/);
+    }
+  });
+  for (const [cls, status, message, code, wordsToFind] of [
+    ["bad_request", 400, "messages.3.content.0: unexpected tool_use_id found in tool_result blocks. Each tool_result must match a tool_use.", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "No tool output found for function call call_2", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 422, "An assistant message with tool_calls must be followed by tool messages", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "The number of function response parts must match the number of function call parts", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "The number of toolResult blocks exceeds the number of toolUse blocks", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "Too many images in the request", "image_limit", "fewer or smaller"],
+    ["bad_request", 400, "The prompt is too long", "context_overflow", "too long"],
+    ["bad_request", 409, "conflict", "request_conflict", "in a moment"],
+    ["bad_request", 400, "Something went wrong", "bad_request", "model settings"],
+    ["auth", 403, "permission denied", "access_denied", "denied access"],
+    ["auth", 400, "Incorrect API key provided", "auth", "sign-in"],
+    ["billing", 429, "insufficient quota", "billing", "credit"],
+    ["rate_limit", 402, "retry later", "rate_limit", "Wait a moment"],
+    ["timeout", 408, "timeout", "network", "stopped answering"],
+    ["server", 503, "busy", "server", "busy"],
+    ["capability", null, "unsupported setting", "bad_request", "as it is set"],
+  ] as const) test(cls + " " + status + " " + message, () => {
+    const raw = "provider request failed (" + cls + "): " + (status ? "HTTP " + status + " — " + body(message) : message);
+    const frame = { type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status, result: raw } as const;
+    expect(classifyResult(frame).code).toBe(code);
+    expect(agentFailureWords(raw)).toContain(wordsToFind);
+  });
+
+  test("a malformed tool history has one safe diagnostic and no provider echo in the event or report", () => {
+    const { projector, warnings } = makeProjector();
+    beginTurn(projector, "private prompt");
+    const raw = "provider request failed (bad_request): HTTP 400 — " + body("messages.4: tool_use ids were found without tool_result blocks immediately after. private prompt");
+    const frames = accept(projector, result({ is_error: true, terminal_reason: "api_error", api_error_status: 400, result: raw }));
+    expect(frames[0]).toMatchObject({ type: "agent_error", code: "malformed_request", message: agentFailureWords(raw) });
+    expect(warnings).toContain("turn failed kind=malformed_request provider_code=invalid_request_error status=400");
+    expect(JSON.stringify([frames, warnings, reportWords(raw)])).not.toMatch(/private prompt|tool_use|Try again/i);
+    const hostile = { type: "result", subtype: "success", result: body("example", "private_prompt"), api_error_status: 400 } as const;
+    expect(failureDiagnostic("bad_request", hostile)).toBe("turn failed kind=bad_request provider_code=400 status=400");
+  });
   test("each says what happened and what to do", () => {
     expect(words("network", null, "fetch failed")).toBe("Anthropic can't be reached. Check your internet connection, then try again.");
     expect(words("stall", null, "no bytes for 90s")).toBe("Anthropic stopped answering. Try again.");
     expect(words("rate_limit", 429, body("Too many", "rate_limit_error"))).toBe("You have reached Anthropic's limit for now. Wait a moment, then try again.");
     expect(words("server", 529, body("Overloaded", "overloaded_error"))).toBe("Anthropic is busy or not working right now. Try again in a moment.");
     expect(words("auth", 401, body("invalid x-api-key", "authentication_error"))).toBe("Anthropic didn't accept your key or sign-in. Check it in Settings, then try again.");
-    expect(words("bad_request", 404, body("model: old-model", "not_found_error"))).toBe("This model isn't available to your account with Anthropic any more. Choose another model.");
-    expect(words("bad_request", 400, "")).toBe("Anthropic refused this message. Try again, or choose another model.");
+    expect(words("bad_request", 404, body("model: old-model", "not_found_error"))).toBe("Anthropic couldn't find this model. Choose an available model.");
+    expect(words("bad_request", 400, "")).toBe("Anthropic couldn't accept the request from MOSS. Check the model settings.");
     expect(failureWords("context_overflow", "The conversation no longer fits the model's context window: prompt is too long.", "anthropic"))
-      .toBe("This is too long for the model. Send a shorter message, or choose a model that can read more.");
+      .toBe("This chat is too long for the model. Shorten it to make room.");
   });
 
   test("no credit is said as such also where it comes as a 400, by the runtime's own class", () => {
@@ -46,7 +96,7 @@ describe("the usual failures", () => {
   });
 
   test("a provider the catalog doesn't have is still a sentence", () => {
-    expect(words("bad_request", 400, body("The value is out of range here."), "nobody")).toBe("The provider refused this message. Try again, or choose another model. It said: The value is out of range here.");
+    expect(words("bad_request", 400, body("The value is out of range here."), "nobody")).toBe("The provider couldn't accept the request from MOSS. Check the model settings.");
     expect(failureWords("network")).toBe("The provider can't be reached. Check your internet connection, then try again.");
   });
 });
@@ -67,6 +117,7 @@ describe("the provider's own message", () => {
     for (const b of [body("Overloaded"), "<html><body>Bad gateway for you</body></html>", body('the field {"a":1} is wrong here'), "", "{}"]) expect(providerSaid(`HTTP 502 — ${b}`)).toBeUndefined();
     expect(providerSaid(`HTTP 401 — ${body("The key sk-abcdefghijklmnop1234 is not valid.")}`)).toBe("The key [redacted] is not valid.");
     expect(providerSaid("fetch failed for some reason")).toBeUndefined();
+    expect(providerSaid("HTTP 500 — " + body("messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true."))).toBeUndefined();
   });
 
   test("a long one ends with a sentence", () => {
@@ -126,7 +177,7 @@ describe("a failed report that came as text alone", () => {
   const raw = (cls: string, rest: string) => `provider request failed (${cls}): ${rest}`;
 
   test("a provider's failure becomes the sentence, a run's after how it ended", () => {
-    expect(reportWords(raw("bad_request", `HTTP 400 — ${body("The value is out of range here.")}`))).toBe("The provider refused this message. Try again, or choose another model. It said: The value is out of range here.");
+    expect(reportWords(raw("bad_request", `HTTP 400 — ${body("The value is out of range here.")}`))).toBe("The provider couldn't accept the request from MOSS. Check the model settings.");
     expect(reportWords(raw("billing", "HTTP 400 — {}"))).toStartWith("Your account with the provider has no credit left");
     expect(reportWords(raw("network", "fetch failed"))).toBe("The provider can't be reached. Check your internet connection, then try again.");
     expect(reportWords(`After its last turn it said:\nAll good.\n\nThis turn:\n${raw("server", "HTTP 529 — {}")}`)).toBe("The provider is busy or not working right now. Try again in a moment.");

@@ -13,7 +13,7 @@ struct CommandChoices: View {
                 }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Label("Run", moss: .terminal)
+                    Label(phoneText("Run"), moss: .terminal)
                     Text(verbatim: command.line).font(.footnote.monospaced()).fixedSize(horizontal: false, vertical: true)
                 }.frame(minHeight: 44)
             }.disabled(board.busy).buttonStyle(.plain)
@@ -59,14 +59,14 @@ struct SessionTerminal: View {
                             }.disabled(tab.away)
                         }
                     } label: {
-                        Label(Sealed.visible(board.selectedTab?.title ?? "Choose terminal"), moss: .chevronsVertical)
+                        Label(Sealed.visible(board.selectedTab?.title ?? phoneText("Choose terminal")), moss: .chevronsVertical)
                             .fadesWhenLong().frame(minHeight: 44)
                     }
                 }
                 Spacer()
-                Button("New terminal", moss: .plus, action: open).labelStyle(.iconOnly).frame(width: 44, height: 44)
+                Button(phoneText("New terminal"), moss: .plus, action: open).labelStyle(.iconOnly).frame(width: 44, height: 44)
                 if board.selectedTab != nil {
-                    Button("Close terminal", moss: .close, role: .destructive) { confirmClose = true }
+                    Button(phoneText("Close terminal"), moss: .close, role: .destructive) { confirmClose = true }
                         .labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
             }.disabled(busy)
@@ -78,7 +78,7 @@ struct SessionTerminal: View {
                     Text("The terminal connection ended. Open the tab again to read its latest output.").font(.footnote)
                     Button("Back to terminals") { select(nil) }
                 } else if let end = display.end {
-                    Text(end.code.map { "Exited with code \($0)" } ?? "Terminal ended").font(.footnote)
+                    Text(end.code.map { phoneText("Exited with code {0}", $0) } ?? phoneText("Terminal ended")).font(.footnote)
                 } else if watching {
                     keys
                 } else { ProgressView("Opening terminal") }
@@ -88,11 +88,11 @@ struct SessionTerminal: View {
                         Button { select(tab) } label: {
                             VStack(alignment: .leading) {
                                 Text(Sealed.visible(tab.title))
-                                Text(tab.away ? "Offline" : tab.running ? "Running" : "Ended").font(.footnote).foregroundStyle(Theme.subtle)
+                                Text(tab.away ? phoneText("Offline") : tab.running ? phoneText("Running") : phoneText("Ended")).font(.footnote).foregroundStyle(Theme.subtle)
                             }.frame(minHeight: 44)
                         }.disabled(tab.away)
                     }
-                    Button("New terminal", moss: .plus, action: open).disabled(busy)
+                    Button(phoneText("New terminal"), moss: .plus, action: open).disabled(busy)
                 }.listStyle(.plain)
             }
         }
@@ -144,8 +144,8 @@ struct SessionTerminal: View {
                     key("Esc", "\u{1b}"); key("Tab", "\t"); key("Ctrl-C", "\u{3}"); key("Ctrl-D", "\u{4}")
                     key("↑", prefix + "A"); key("↓", prefix + "B"); key("←", prefix + "D"); key("→", prefix + "C")
                     key("Return", "\r"); key("Backspace", "\u{7f}"); key("Delete", "\u{1b}[3~")
-                    key("Home", prefix + "H"); key("End", prefix + "F")
-                    key("Page up", "\u{1b}[5~"); key("Page down", "\u{1b}[6~")
+                    key(phoneText("Home"), prefix + "H"); key(phoneText("End"), prefix + "F")
+                    key(phoneText("Page up"), "\u{1b}[5~"); key("Page down", "\u{1b}[6~")
                     Menu("Ctrl") {
                         ForEach(1...26, id: \.self) { n in
                             if let letter = Unicode.Scalar(n + 64), let value = Unicode.Scalar(n) {
@@ -167,7 +167,7 @@ struct SessionTerminal: View {
                     else { TextField("Terminal input", text: $input, axis: .vertical).lineLimit(1...4) }
                 }.textFieldStyle(.roundedBorder).font(.callout.monospaced())
                     .autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()
-                Button("Send", moss: .send) {
+                Button(phoneText("Send"), moss: .send) {
                     let multiline = input.contains(where: \.isNewline)
                     let line = multiline || !enterAfterSend ? input : input + "\r"
                     send(.write(line, paste: multiline), clearing: hideEntry ? nil : input)
@@ -209,7 +209,7 @@ struct SessionTerminal: View {
             defer { busy = false }
             do {
                 let key = try await board.client.openTerminal(row.id, on: row.computer, cols: size.cols, rows: size.rows)
-                let tab = SessionTab(id: key, title: "Terminal \(board.ownTabs.count + 1)", running: true, away: false)
+                let tab = SessionTab(id: key, title: phoneText("Terminal {0}", board.ownTabs.count + 1), running: true, away: false)
                 board.ownTabs.append(tab); select(tab)
             } catch { board.failed = true }
         }

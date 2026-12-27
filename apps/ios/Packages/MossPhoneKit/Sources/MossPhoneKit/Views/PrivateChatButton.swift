@@ -19,7 +19,7 @@ struct PrivateChatButton: View {
     @State private var resumed: String?
 
     private func open(_ id: String) {
-        let row = SessionRow(id: id, computer: computer, title: "Private chat", status: .idle, startedAt: 0, updatedAt: 0, backend: AgentLook.mossCode, chat: true)
+        let row = SessionRow(id: id, computer: computer, title: phoneText("Private chat"), status: .idle, startedAt: 0, updatedAt: 0, backend: AgentLook.mossCode, chat: true)
         active = Open(id: id, model: ConversationModel(source: .session(row), client: client))
     }
 
@@ -35,7 +35,7 @@ struct PrivateChatButton: View {
                         catch { failure = true }
                     }
                 } label: { MossGlyph(.lock, size: 20).frame(minWidth: 44, minHeight: 44) }
-                .accessibilityLabel(resumed == nil ? "New private chat" : "Resume private chat")
+                .accessibilityLabel(resumed == nil ? phoneText("New private chat") : phoneText("Resume private chat"))
                 .disabled(busy || !connected)
             } else { Color.clear.frame(width: 0, height: 0).accessibilityHidden(true) }
         }

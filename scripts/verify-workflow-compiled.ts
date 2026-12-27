@@ -75,8 +75,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** Windows: the engine has no workflow sandbox there (`sandboxAvailable()` is macOS-only; the worker's guard allows the macOS sandbox
- *  or the Linux confinement), so what a compiled Windows engine can show is the ROUTE: each workflow worker subcommand starts from
+/** Windows: without the runtime's AppContainer, each bare workflow worker subcommand starts from
  *  inside the compiled binary and reaches its own guard, which refuses with its own line. The failure this catches is the one from
  *  before `isCompiledBinary` knew `B:\~BUN\root`: a module that cannot be resolved. */
 function verifyWindowsRoute(): never {
@@ -91,12 +90,12 @@ function verifyWindowsRoute(): never {
     const err = r.stderr ?? "";
     log(`  ${label}: exit=${r.status} signal=${r.signal ?? "none"} stdout=${JSON.stringify((r.stdout ?? "").slice(0, 120))} stderr=${JSON.stringify(err.trim().slice(0, 300))}${r.error ? ` spawn-error=${r.error.message}` : ""}`);
     checks.push([`${label} starts from the compiled engine and reaches its own guard (no module error)`, !/ModuleNotFound|Cannot find module|resolving/i.test(err) && err.includes("refuses to run")]);
-    checks.push([`${label} refuses with exit ${77} and writes nothing to stdout (no workflow sandbox on Windows)`, r.status === 77 && (r.stdout ?? "") === ""]);
+    checks.push([`${label} refuses with exit ${77} and writes nothing to stdout outside its sandbox`, r.status === 77 && (r.stdout ?? "") === ""]);
   }
   log("\n--- Assertions ---");
   for (const [name, ok] of checks) log(`  [${ok ? "PASS" : "FAIL"}] ${name}`);
   if (!checks.every(([, ok]) => ok)) fail("a workflow worker route of the compiled Windows engine did not behave as above");
-  log("\nRESULT: PASS — the compiled Windows engine starts both workflow worker subcommands and each reaches its guard (a workflow run itself is macOS/Linux only).");
+  log("\nRESULT: PASS — both bare Windows worker routes reach their guards and refuse to run.");
   process.exit(0);
 }
 

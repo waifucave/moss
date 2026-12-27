@@ -17,6 +17,21 @@ let seq = 0;
 const ev = (type: string, extra: Record<string, unknown> = {}): CoreEvent => ({ type, seq: ++seq, ts: 1_000 + seq, ...extra });
 
 describe("project", () => {
+  test("the latest history failure offers shortening instead of sending again", () => {
+    const round = (code: string) => [ev("turn_started"), ev("agent_error", { code, message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    for (const code of ["malformed_request", "context_overflow"]) {
+      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", shorten: true }]);
+      expect(project(round(code)).items[0]).not.toHaveProperty("retry");
+    }
+    for (const note of project([...round("malformed_request"), ...round("history_still_invalid")]).items) {
+      expect(note).not.toHaveProperty("retry");
+      expect(note).not.toHaveProperty("shorten");
+    }
+    expect(project(round("network")).items[0]).toMatchObject({ retry: true });
+    expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
+    const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
+    expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
+  });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
     expect(lines([ev("user_message", { text: "go" }), ev("turn_started"), ev("hook_notice", { text: "The provider said: credit balance too low", level: "notice" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The provider said: credit balance too low"]);
@@ -356,6 +371,17 @@ describe("the conversation entry", () => {
     const plain = mount({ kind: "coding", calls, props: { sessionKind: "coding" } });
     await act(() => settle());
     expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
+  });
+
+  test("a computer use step keeps its moving sign, though OpenSky has a picture among the session's connectors", async () => {
+    const { tried, stop } = picturesTried();
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c1", name: "mcp__opensky__js", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "ok" }), ev("assistant_message", { text: "One." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "moss/opensky", name: "OpenSky computer use", needSignIn: false, icon: true, servers: ["opensky"] }] }) } as never;
+    mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    expect(tried).toEqual([]);
+    expect(document.querySelector(".cl-conv-tools__summary .cl-conv-tools__icon[data-icon='computer-use'] svg")).not.toBeNull();
   });
 
   test("a question at the end shows the pill, a press finds it further back and a dismissal names only that reply", async () => {

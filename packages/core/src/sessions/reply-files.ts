@@ -19,6 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPLY_FILE_SEND_MAX, REPLY_FILES_MAX, REPLY_PREVIEWS_MAX, REPLY_PREVIEW_MAX_BYTES, type ReplyFile } from "@waifucave/moss-protocol";
+import { filmStill, isFilmName } from "./film-still";
 import { shrinkPicture } from "./picture-shrink";
 
 /** How long a reply with pictures is held while its files are checked; an entry not finished by then is `unchecked`. */
@@ -245,13 +246,23 @@ function execFileAsync(file: string, args: string[]): Promise<boolean> {
  * A JPEG already within both caps rides as it is (on every platform). Anything else is shrunk through macOS's own
  * `sips` on a Mac and the runtime's own decoder elsewhere (`picture-shrink.ts`). The file is only
  * read (by `sips` or here), never written; the shrink's output is a fresh temp file, removed after. `undefined`
- * when no preview could be made within the caps (the entry then draws as a card). Never throws. `limits`: a smaller
- * picture than a reply's (`picture-previews.ts`).
+ * when no preview could be made within the caps, or of a film where the system can't make a still (the entry then draws as a card). Never throws. `limits`: a smaller
+ * picture than a reply's (`picture-previews.ts`). `name`: what the file is called, where its path doesn't say it (the library's copies).
  */
-export async function makePreview(realPath: string, limits: { side: number; maxBytes: number } = { side: 640, maxBytes: REPLY_PREVIEW_MAX_BYTES }): Promise<string | undefined> {
+export async function makePreview(realPath: string, limits: { side: number; maxBytes: number } = { side: 640, maxBytes: REPLY_PREVIEW_MAX_BYTES }, name = realPath): Promise<string | undefined> {
   try {
     const st = await stat(realPath);
     if (!st.isFile()) return undefined;
+    // A film: a still of it, made as small as any picture.
+    if (isFilmName(name)) {
+      const dir = await mkdtemp(join(tmpdir(), "moss-film-still-"));
+      try {
+        const still = await filmStill(realPath, name, dir, limits.side);
+        return still === undefined ? undefined : await makePreview(still, limits);
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
     // A JPEG already within the caps rides as it is, on every platform: header first for the pixel check.
     let head: Buffer | undefined;
     {
@@ -335,10 +346,20 @@ export type Checked =
   /** No entry: the reason the door answers with (a tool line, or silence for the scan). */
   | { drop: string };
 
+/** What `made` brings within so long, else nothing. */
+async function within<T>(made: Promise<T>, ms: number, deps: ReplyFilesDeps): Promise<T | undefined> {
+  const set = deps.setTimeout ?? ((fn, wait) => setTimeout(fn, wait)), clear = deps.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  let timer: unknown;
+  try {
+    return await Promise.race([made, new Promise<undefined>((done) => { timer = set(() => done(undefined), ms); })]);
+  } finally { clear(timer); }
+}
+
 async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPreview: boolean): Promise<Checked> {
   const name = nameOf(c.written, c.place);
   const kind: ReplyFile["kind"] = c.picture && c.attach !== true && isPictureName(name) ? "picture" : "file";
   const base = { n, written: c.written.slice(0, 1024), name: name === "" ? "file" : name, kind };
+  const film = c.attach !== true && isFilmName(name);
   try {
     if (c.place === undefined) return { drop: REASONS.unnamed };
     let real: string | undefined;
@@ -377,9 +398,11 @@ async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPrev
     };
     if (st.size > sendMax) return await kept({ ...base, state: "too_large", size: st.size, reason: REASONS.tooLarge, ...common });
     const entry: ReplyFile = { ...base, state: "ok", size: st.size, ...common };
-    // 4. A preview for a picture drawn inline, here on this computer only (its bytes are read, never the original's).
-    if (kind === "picture" && wantPreview && real !== undefined) {
-      const preview = await (deps.preview ?? makePreview)(real).catch(() => undefined);
+    // 4. A preview for a picture drawn inline, here on this computer only (its bytes are read, never the original's), and a still for a
+    // film: it isn't waited for longer than the check may take, and whoever shows the film later asks the library for it (`library.preview`).
+    if ((kind === "picture" || film) && wantPreview && real !== undefined) {
+      const making = (deps.preview ?? makePreview)(real).catch(() => undefined);
+      const preview = film ? await within(making, (deps.timeoutMs ?? REPLY_FILES_CHECK_MS) * 0.7, deps) : await making;
       if (preview !== undefined && preview !== "") entry.preview = preview;
     }
     return await kept(entry);
@@ -391,11 +414,11 @@ async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPrev
 
 /** Checks a group of files together, bounded by `timeoutMs` (an entry not finished by then is `unchecked`), and
  *  numbers the entries that remain from 1 in order. Previews are made for at most the first `REPLY_PREVIEWS_MAX`
- *  pictures drawn inline. Never throws. */
+ *  pictures drawn inline and films. Never throws. */
 async function checkGroup(checks: ReplyCheck[], deps: ReplyFilesDeps): Promise<Checked[]> {
   let previews = 0;
   const runs = checks.map((c, i) => {
-    const picture = c.picture && c.attach !== true && isPictureName(nameOf(c.written, c.place));
+    const name = nameOf(c.written, c.place), picture = c.attach !== true && ((c.picture && isPictureName(name)) || isFilmName(name));
     const want = picture && previews < REPLY_PREVIEWS_MAX;
     if (want) previews++;
     return checkOne(i + 1, c, deps, want);

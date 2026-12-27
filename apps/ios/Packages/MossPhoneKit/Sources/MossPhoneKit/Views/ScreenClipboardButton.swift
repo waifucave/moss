@@ -19,7 +19,7 @@ struct ScreenClipboardButton<Face: View>: View {
                 let sides = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
                 sides {
                     Button { open = false; copy() } label: {
-                        Label("Copy", moss: .copy).font(.body).lineLimit(1).frame(width: width, height: height)
+                        Label(phoneText("Copy"), moss: .copy).font(.body).lineLimit(1).frame(width: width, height: height)
                             .background(Theme.quietButtonFill, in: Capsule()).contentShape(Capsule())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("screen-copy")

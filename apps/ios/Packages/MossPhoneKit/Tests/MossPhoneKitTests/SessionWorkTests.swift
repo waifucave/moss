@@ -59,6 +59,35 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(chat.turnClock)
     }
 
+    func testOneCodingFailureKeepsTheDetailsAndOnlyTheCompletionCanRetry() async {
+        let client = FakeEngineClient(scenario: .work)
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let chat = ConversationModel(source: .session(row), client: client)
+        let board = WorkBoard("c3", client)
+        board.conversation = chat
+        board.features = ["worktree"]
+        var reason = ChatMessage.turnError(id: "c3#11", text: "Offline", at: 1)
+        reason.failureDetails = "Details of this failure"
+        chat.apply(.message(subject: "c3", reason))
+        XCTAssertFalse(board.canRetry(reason))
+        let acts = await client.acts
+        XCTAssertTrue(acts.isEmpty)
+        var end = ChatMessage(id: "c3#12", role: .note, text: "Error", at: 2)
+        end.failedTurn = true
+        chat.apply(.message(subject: "c3", end))
+        XCTAssertEqual(chat.messages.map(\.id), [end.id])
+        guard let failure = chat.messages.first else { return XCTFail("Missing failure") }
+        XCTAssertEqual(failure.text, "Offline")
+        XCTAssertEqual(failure.failureDetails, reason.failureDetails)
+        XCTAssertTrue(board.canRetry(failure))
+        await board.retry(failure)
+        await board.retry(failure)
+        let ids = await client.retries
+        XCTAssertEqual(ids, ["c3"])
+        reason.shortenChat = true
+        XCTAssertFalse(board.canRetry(workRows([reason, end]).last!))
+    }
+
     func testRetryNamesOnlyTheLatestIdleFailedSessionOnce() async {
         let client = FakeEngineClient(scenario: .work)
         let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
@@ -212,14 +241,14 @@ final class SessionWorkTests: XCTestCase {
         }
         await client.setLibrary(files + [.init(id: "other", name: "A", kind: "document", at: 1, on: "Studio", session: "s2")])
         let model = LibraryModel(client: client, session: "s1")
-        model.scope.sort = "oldest"
+        model.ask.sort = .oldest
         await model.load()
         XCTAssertEqual(model.items.first?.id, "f65")
         XCTAssertEqual(model.items.count, 60)
         await model.more()
         XCTAssertEqual(model.items.last?.id, "f1")
         XCTAssertEqual(model.items.count, 65)
-        model.scope.kind = "picture"
+        model.ask.kinds = ["picture"]
         await model.load()
         XCTAssertTrue(model.items.isEmpty)
         XCTAssertFalse(model.hasMore)

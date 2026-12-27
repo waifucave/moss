@@ -237,7 +237,12 @@ enum Records {
             return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at, session: session))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
-        case .fromPlugin(let text), .turnError(let text): return m(.note, text)
+        case .fromPlugin(let text): return m(.note, text)
+        case .turnError(let text, let shorten, let details):
+            var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
+            note.shortenChat = shorten
+            note.failureDetails = details
+            return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }
@@ -249,7 +254,7 @@ enum Records {
                 return .turnFailed(note)
             }
             // Ended by the person's Stop: the "Interrupted" note.
-            return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
+            return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
@@ -513,16 +518,6 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             case .library(let id): p = try await c.libraryPiece(id: id, offset: from)
             }
             return MossPhoneKit.FilePiece(size: Int64(clamping: p.size), bytes: p.bytes, next: p.next.map { Int64(clamping: $0) })
-        }
-    }
-    func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
-        try await library(query, cursor: cursor, scope: .init())
-    }
-    func library(_ query: String, cursor: String?, scope: MossPhoneKit.LibraryScope) async throws -> MossPhoneKit.LibraryPage {
-        try await mapped {
-            let filter = MossPhoneCore.LibraryFilter(session: scope.session, computer: scope.computer, kind: scope.kind, origin: scope.origin, sort: scope.sort)
-            let page = try await c.libraryFiltered(query: query, cursor: cursor, filter: filter)
-            return Self.libraryPage(page)
         }
     }
     func library(_ ask: MossPhoneKit.LibraryAsk, cursor: String?) async throws -> MossPhoneKit.LibraryPage {

@@ -29,7 +29,7 @@ struct DirectorySheet: View {
                 case .usage: UsageList(client: client, sessions: sessions)
                 }
             }
-            .navigationTitle(place.rawValue).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(phoneText(place.rawValue)).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }.tint(.primary)
     }
@@ -61,8 +61,8 @@ struct MessageMatches: View {
                 }
                 ForEach(found.old, id: \.id) { old in
                     NavigationLink {
-                        EarlierMessages(client: client, id: old.id).navigationTitle(Sealed.visible(old.title ?? "Earlier conversation"))
-                    } label: { Label(Sealed.visible(old.title ?? "Earlier conversation"), moss: .archive).frame(minHeight: 44) }
+                        EarlierMessages(client: client, id: old.id).navigationTitle(Sealed.visible(old.title ?? phoneText("Earlier conversation")))
+                    } label: { Label(Sealed.visible(old.title ?? phoneText("Earlier conversation")), moss: .archive).frame(minHeight: 44) }
                 }
                 if found.reading { ProgressView("Searching conversations") }
                 if found.cut { Text("Some earlier conversations weren’t searched.").font(.footnote) }
@@ -99,11 +99,11 @@ private struct EarlierSessions: View {
         List {
             ForEach(items) { row in
                 NavigationLink {
-                    EarlierMessages(client: client, id: row.id).navigationTitle(Sealed.visible(row.title ?? "Earlier conversation"))
+                    EarlierMessages(client: client, id: row.id).navigationTitle(Sealed.visible(row.title ?? phoneText("Earlier conversation")))
                 } label: {
                     VStack(alignment: .leading) {
-                        Text(Sealed.visible(row.title ?? "Untitled")).fadesWhenLong()
-                        Text("\(row.messages) messages").font(.caption).foregroundStyle(Theme.subtle)
+                        Text(Sealed.visible(row.title ?? phoneText("Untitled"))).fadesWhenLong()
+                        Text(phoneText("{0} messages", row.messages)).font(.caption).foregroundStyle(Theme.subtle)
                     }
                 }
             }
@@ -112,7 +112,7 @@ private struct EarlierSessions: View {
             else if let cursor { Button("Show more") { next = cursor } }
             else if items.isEmpty { Text("No earlier conversations") }
         }
-        .searchable(text: $query, prompt: "Search the archive")
+        .searchable(text: $query, prompt: phoneText("Search the archive"))
         .onChange(of: query) { _, _ in next = nil; items = [] }
         .task(id: [query, next ?? ""]) {
             failed = false; loading = true
@@ -140,7 +140,7 @@ private struct EarlierMessages: View {
         List {
             ForEach(messages, id: \.seq) { m in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(m.type == "user_message" ? "You" : m.type == "assistant_message" ? "Agent" : "Message omitted")
+                    Text(m.type == "user_message" ? phoneText("You") : m.type == "assistant_message" ? phoneText("Agent") : phoneText("Message omitted"))
                         .font(.subheadline.weight(.medium)).foregroundStyle(Theme.subtle)
                     if let words = m.text { Text(verbatim: Sealed.visible(words)).textSelection(.enabled) }
                 }
@@ -190,7 +190,7 @@ private struct OutsideList: View {
             if failed { Text("Couldn’t open the saved session. Check its environment.") }
         }
         .disabled(busy)
-        .searchable(text: $query, prompt: "Find a saved session")
+        .searchable(text: $query, prompt: phoneText("Find a saved session"))
         .task {
             do { result = try await client.outsideSessions() } catch { failed = !Task.isCancelled }
             busy = false
@@ -236,11 +236,11 @@ private struct UsageList: View {
                     ForEach(Set(sessions.rows.map(\.computer)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 Picker("Period", selection: $days) {
-                    ForEach([1, 7, 30], id: \.self) { Text($0 == 1 ? "24 hours" : "\($0) days").tag($0) }
+                    ForEach([1, 7, 30], id: \.self) { Text($0 == 1 ? phoneText("24 hours") : phoneText("{0} days", $0)).tag($0) }
                 }
                 Picker("Group by", selection: $group) {
                     ForEach(["model", "day", "source", "computer", "session"], id: \.self) { key in
-                        Text(key == "computer" ? "Environment" : key.capitalized).tag(key)
+                        Text(key == "computer" ? phoneText("Environment") : phoneText(key.capitalized)).tag(key)
                     }
                 }
             }
@@ -251,7 +251,7 @@ private struct UsageList: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(verbatim: Sealed.visible([plan.source, plan.plan, plan.window].filter { !$0.isEmpty }.joined(separator: " · ")))
                             ProgressView(value: min(100, plan.usedPercent), total: 100)
-                            Text("\(Int(plan.usedPercent))% used").font(.footnote)
+                            Text(phoneText("{0}% used", Int(plan.usedPercent))).font(.footnote)
                             if let reset = plan.resetsAt { Text(Date(timeIntervalSince1970: Double(reset) / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote) }
                             if let note = plan.note { Text(Sealed.visible(note)).font(.footnote) }
                         }
@@ -304,7 +304,7 @@ private struct UsageList: View {
     private func amount(_ name: String, _ input: Int64, _ output: Int64, _ cost: Double?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: Sealed.visible(name)).fadesWhenLong()
-            Text("\(input) in · \(output) out").font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
+            Text(phoneText("{0} in · {1} out", input, output)).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
             if let cost { Text(cost, format: .currency(code: "USD")).font(.footnote) }
         }
     }

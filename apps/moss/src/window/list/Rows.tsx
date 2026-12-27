@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The bots of the strip in the person's order, one face under the other, and the short bar at the window's edge that marks the chosen
 // one and glides to the next. The arrow keys go from face to face (Home and End to the ends), Return opens the one the keyboard stands
 // on. A face is dragged to its place with the mouse, or moved with Alt and the arrow keys. The pinned ones stand on top, a short line
@@ -188,7 +189,7 @@ export function Rows(props: {
         return i === pinned && lined
           ? [<li key=" line" role="presentation" className="rows__line" data-bot-line style={lineShift === 0 ? undefined : { transform: `translateY(${lineShift}px)` }} />, face] : [face];
       })}
-      {props.more === true ? <li role="presentation" className="rows__more" title="Loading your other bots…" /> : null}
+      {props.more === true ? <li role="presentation" className="rows__more" title={windowText("moss.bots.loadingYourOtherBots")} /> : null}
     </ul>
   );
 }

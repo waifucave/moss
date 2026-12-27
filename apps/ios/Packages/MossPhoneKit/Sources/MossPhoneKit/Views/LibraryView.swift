@@ -41,7 +41,7 @@ struct LibraryScreen: View {
     var body: some View {
         LibraryView(client: client, code: true, session: session, search: search,
                     computer: computer, places: Set(sessions.map(\.computer)))
-            .navigationTitle(session == nil ? "Library" : "Session files").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(session == nil ? phoneText("Library") : phoneText("Session files")).navigationBarTitleDisplayMode(.inline)
             .environment(\.libraryWays, ways)
     }
 
@@ -80,7 +80,10 @@ struct LibraryView: View {
     private static let whose: [LibraryAsk.By: String] = [.bots: "From your bots", .sessions: "From sessions", .person: "Yours"]
     private static let orders: [LibraryAsk.Sort: String] = [.newest: "Newest first", .oldest: "Oldest first", .name: "By name"]
     /// So many stand beside each other in the grid; it has two full rows of the latest.
-    @State private var columns = 3
+    @State private var fits = 3
+    @Environment(\.dynamicTypeSize) private var letters
+    /// At the largest letters fewer stand beside each other, so that their names can be read.
+    private var columns: Int { letters.isAccessibilitySize ? max(2, fits * 2 / 3) : fits }
     private var gap: CGFloat { strip ? 10 : 12 }
 
     private let code: Bool
@@ -93,7 +96,6 @@ struct LibraryView: View {
     @State private var creates = false
     @State private var newFile = false
     @State private var made: CreatedFile?
-    @Environment(\.dynamicTypeSize) private var size
     @State private var model: LibraryModel
     @State private var words = ""
     @State private var kind: Kind?
@@ -102,6 +104,7 @@ struct LibraryView: View {
     @State private var sort = LibraryAsk.Sort.newest
     @State private var bots: [Bot] = []
     @State private var shown: URL?
+    @State private var zoom = FileZoom()
     @State private var lost: String?
     @FocusState private var typing: Bool
     @Environment(\.libraryWays) private var ways
@@ -131,14 +134,14 @@ struct LibraryView: View {
     var body: some View {
         // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
         let found = model.items
-        let mode = code && size.isAccessibilitySize ? false : grid
+        let mode = letters.isAccessibilitySize ? nil : grid
         let tiles = mode == true || (mode == nil && kind == .pictures) ? found : mode == false || narrowed ? [] : Array(found.prefix(2 * columns))
         let rows = Array(found.dropFirst(tiles.count))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTabs(items: [(nil, "All")] + Kind.allCases.map { ($0, $0.rawValue) }, picked: tab, small: strip).padding(.bottom, 14)
-                if filters { ScrollView(.horizontal) { chips }.scrollIndicators(.hidden).padding(.bottom, 14) }
-                if let said = model.errorText { Text(said).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
+                PageTabs(items: [(nil, phoneText("All"))] + Kind.allCases.map { ($0, phoneText($0.rawValue)) }, picked: tab, small: strip).padding(.bottom, 14)
+                if filters { chips.padding(.bottom, 14) }
+                if let said = model.errorText { Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
                 if !tiles.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }
@@ -148,7 +151,7 @@ struct LibraryView: View {
                     blocks(rows)
                 }
                 if !model.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots and agents make, and what you send them, shows up here.").padding(.top, 40) }
+                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? phoneText("Your environment can’t be reached right now.") : narrowed ? phoneText("Nothing found.") : phoneText("What your bots and agents make, and what you send them, shows up here.")).padding(.top, 40) }
                 // What it is narrowed to may lie further back: the list is read on until something is there, and as its end comes into view.
                 if model.hasMore { ProgressView().frame(maxWidth: .infinity).padding(.top, 20).id(model.items.count).onScrollVisibilityChange(threshold: 0.01) { if $0 { Task { await model.more() } } } }
                 if let foot = model.foot, !model.items.isEmpty, !narrowed, !model.hasMore {
@@ -156,7 +159,7 @@ struct LibraryView: View {
                 }
             }
             .frame(maxWidth: strip ? .infinity : ReadingColumn.width)
-            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { columns = $0 }
+            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { fits = $0 }
             .frame(maxWidth: .infinity)
             .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 6).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
@@ -173,7 +176,7 @@ struct LibraryView: View {
         .toolbar {
             if creates {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New file", moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
+                    Button(phoneText("New file"), moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
                 }
             }
         }
@@ -189,12 +192,13 @@ struct LibraryView: View {
                 newFile = false
             }
         }
-        .modifier(AsksBeforeLarge(kept: model.kept))
+        .modifier(AsksBeforeLarge(kept: model.kept, here: zoom.shown == nil))
+        .zoomsFiles(zoom)
         .alert("Couldn’t open it", isPresented: Binding(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost) { _ in Button("OK") {} } message: { Text($0) }
-        .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
+        .alert(model.deleting.map { phoneText("Delete {0}?", $0.name) } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
             Button("Keep it", role: .cancel) {}
-        } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
+        } message: { item in Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?? item.on)) }
         .task { if ways.bot != nil { bots = (try? await client.bots()) ?? [] } }
         .task(id: ask) {
             // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
@@ -211,26 +215,26 @@ struct LibraryView: View {
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
+                PageSearch(words: $words, prompt: phoneText("Search files"), id: "library-search", typing: $typing)
                 Menu {
                     Picker("Whose", selection: $by) {
                         Text("All files").tag(LibraryAsk.By?.none)
-                        ForEach(ways.bot == nil ? [.sessions, .person] : LibraryAsk.By.allCases, id: \.self) { Text(Self.whose[$0]!).tag(LibraryAsk.By?.some($0)) }
+                        ForEach(ways.bot == nil ? [.sessions, .person] : LibraryAsk.By.allCases, id: \.self) { Text(phoneText(Self.whose[$0]!)).tag(LibraryAsk.By?.some($0)) }
                     }.pickerStyle(.inline)
                     if bots.count > 1 {
-                        Picker(from.flatMap { id in bots.first { $0.id == id }?.name } ?? "All bots", selection: $from) {
+                        Picker(from.flatMap { id in bots.first { $0.id == id }?.name } ?? phoneText("All bots"), selection: $from) {
                             Text("All bots").tag(String?.none)
                             ForEach(bots) { Text($0.name).tag(String?.some($0.id)) }
                         }.pickerStyle(.menu)
                     }
-                    Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(Self.orders[$0]!).tag($0) } }.pickerStyle(.inline)
+                    Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(phoneText(Self.orders[$0]!)).tag($0) } }.pickerStyle(.inline)
                     if code { codeOptions }
                 } label: {
                     let on = filters
                     MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                         .frame(width: 46, height: 46).background(on ? Theme.inverse : Color.clear, in: .circle).contentShape(.circle)
                 }
-                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle)
+                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle).dynamicTypeSize(...ComposerMetrics.iconCap)
                 .accessibilityLabel("Whose and order").accessibilityIdentifier("library-filter")
             }
         }
@@ -253,14 +257,14 @@ struct LibraryView: View {
         Picker("File type", selection: Binding(get: { fileType }, set: { fileType = $0; kind = nil })) {
             Text("All types").tag(String?.none)
             ForEach(["page", "document", "sheet", "slides", "picture", "video", "sound", "file"], id: \.self) { value in
-                Label(value == "file" ? "Other files" : value.capitalized, moss: LibraryModel.icon(value)).tag(String?.some(value))
+                Label(value == "file" ? phoneText("Other files") : phoneText(value.capitalized), moss: LibraryModel.icon(value)).tag(String?.some(value))
             }
         }.pickerStyle(.menu)
-        if !size.isAccessibilitySize {
+        if !letters.isAccessibilitySize {
             Picker("View", selection: $grid) {
                 Text("Automatic").tag(Bool?.none)
-                Label("List", moss: .list).tag(Bool?.some(false))
-                Label("Grid", moss: .grid).tag(Bool?.some(true))
+                Label(phoneText("List"), moss: .list).tag(Bool?.some(false))
+                Label(phoneText("Grid"), moss: .grid).tag(Bool?.some(true))
             }.pickerStyle(.menu)
         }
         if filters || kind != nil { Button("Clear filters") { clearFilters() } }
@@ -268,21 +272,22 @@ struct LibraryView: View {
 
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
-        HStack(spacing: 8) {
+        ScrollView(.horizontal) { HStack(spacing: 8) {
             if let computer { chip(Sealed.visible(computer)) { self.computer = nil } }
-            if let origin { chip(origin == "own" ? "My files" : "Sessions") { self.origin = nil } }
-            if let fileType { chip(fileType == "file" ? "Other files" : fileType.capitalized) { self.fileType = nil } }
-            if let by { chip(Self.whose[by]!) { self.by = nil } }
+            if let origin { chip(origin == "own" ? phoneText("My files") : phoneText("Sessions")) { self.origin = nil } }
+            if let fileType { chip(fileType == "file" ? phoneText("Other files") : phoneText(fileType.capitalized)) { self.fileType = nil } }
+            if let by { chip(phoneText(Self.whose[by]!)) { self.by = nil } }
             if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
-            if sort != .newest { chip(Self.orders[sort]!) { sort = .newest } }
-        }
+            if sort != .newest { chip(phoneText(Self.orders[sort]!)) { sort = .newest } }
+        } }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled()
     }
     private func chip(_ name: String, off: @escaping () -> Void) -> some View {
         Button(action: off) {
             HStack(spacing: 6) { Text(name).font(.subheadline); MossGlyph(.close, size: 14).foregroundStyle(Theme.subtle) }
-                .padding(.leading, 14).padding(.trailing, 10).frame(height: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
+                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4).frame(minHeight: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
         }
-        .buttonStyle(.plain).accessibilityLabel("\(name), remove")
+        .buttonStyle(.plain).accessibilityLabel(phoneText("{0}, remove", name))
     }
 
     // MARK: The files
@@ -293,17 +298,23 @@ struct LibraryView: View {
         let key = LibraryModel.key(item)
         if model.kept.coming[key] != nil { return model.stop(item) }
         guard !model.away(item) else { return }
+        // A picture or a film grows out of its place, also in the strip.
+        if let kind = opensAs(item) {
+            zoom.shown = ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: LibraryPreviews.had(item), kept: model.kept, key: key) { await model.open(item) }
+            return
+        }
         if let onFile { return onFile(item) }
         Task {
             if let url = await model.open(item) { shown = url }
             // (Why it didn't come stands on it; stopped, it says nothing.)
-            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = "It may have been moved, or your environment can’t be reached." }
+            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = phoneText("It may have been moved, or your environment can’t be reached.") }
         }
     }
+    private func opensAs(_ item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
     @ViewBuilder private func more(_ item: LibraryItem) -> some View {
         if let id = item.session, let open = ways.session {
-            Button(item.chat ? "Go to chat" : "Go to session") { typing = false; Task { if !(await open(id)) { lost = "Its session can’t be reached right now." } } }
+            Button(item.chat ? phoneText("Go to chat") : phoneText("Go to session")) { typing = false; Task { if !(await open(id)) { lost = phoneText("Its session can’t be reached right now.") } } }
         } else if let id = item.bot, let open = ways.bot { Button("Go to chat") { typing = false; open(id) } }
         if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } }
     }
@@ -314,32 +325,32 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 let shape = RoundedRectangle(cornerRadius: strip ? 16 : 20, style: .continuous)
                 Color.clear.aspectRatio(1, contentMode: .fit)
-                    .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34) }
+                    .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34, plays: true) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
-                    .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
-                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
-                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                    .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
+                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 3)
+                Text(verbatim: away ? phoneText("{0} is off", item.on) : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
         }
         .buttonStyle(.plain).hoverEffect(.lift).contextMenu { more(item) }
-        .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
+        .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
     }
 
     /// The older ones, each a block of its own: two beside each other, one on a phone's page and in the narrow strip.
     private func blocks(_ rows: [LibraryItem]) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns > 3 ? 2 : 1), spacing: strip ? 8 : 10) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: fits > 3 && !letters.isAccessibilitySize ? 2 : 1), spacing: strip ? 8 : 10) {
             ForEach(rows) { item in
                 let away = model.away(item), coming = model.kept.coming[LibraryModel.key(item)]
                 Button { press(item) } label: {
                     HStack(spacing: strip ? 10 : 12) {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
-                            .clipShape(.rect(cornerRadius: 11, style: .continuous))
+                            .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 1)
-                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 3)
+                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
                         }
                         Spacer(minLength: 0)
                         if let coming { FetchRing(coming: coming) }
@@ -350,11 +361,11 @@ struct LibraryView: View {
                     .contentShape(.hoverEffect, shape).hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain).contextMenu { more(item) }
-                .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
+                .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
             }
         }
     }
-    private func whose(_ item: LibraryItem) -> String { item.attached ? "Sent by you" : item.own ? "Yours" : item.of ?? item.on }
+    private func whose(_ item: LibraryItem) -> String { item.attached ? phoneText("Sent by you") : item.own ? phoneText("Yours") : item.of ?? item.on }
     /// "Juniper · PDF · 310 KB · 22 Nov"; what stands in its way in its place: how far it has come, where it lies, why it isn't here.
     private func line(_ item: LibraryItem) -> String {
         let key = LibraryModel.key(item)
@@ -368,10 +379,12 @@ struct LibraryView: View {
         let item: LibraryItem
         let client: any EngineClient
         let sign: CGFloat
+        /// On a film's picture the sign that it plays.
+        var plays = false
         @State private var image: UIImage?
         var body: some View {
             ZStack {
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
+                if let image { Image(uiImage: image).resizable().scaledToFill().overlay { if plays, item.kind == "video" { PlaySign(side: 36) } } }
                 else { Theme.fileGround; MossGlyph(AttachmentSymbol.forName(item.name), size: sign).foregroundStyle(Theme.fileInk) }
             }
             .task(id: item.id) { image = await LibraryPreviews.of(item, client: client) }
@@ -379,20 +392,22 @@ struct LibraryView: View {
     }
 }
 
-/// A picture's small preview: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
+/// A picture's small preview, or a still of a film: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
 @MainActor enum LibraryPreviews {
-    private static let had = NSCache<NSString, UIImage>()
+    private static let kept = NSCache<NSString, UIImage>()
+    /// The one that stands in the list already.
+    static func had(_ item: LibraryItem) -> UIImage? { kept.object(forKey: item.id as NSString) }
     static func of(_ item: LibraryItem, client: any EngineClient) async -> UIImage? {
-        guard item.kind == "picture" else { return nil }
-        if let image = had.object(forKey: item.id as NSString) { return image }
+        guard item.kind == "picture" || item.kind == "video" else { return nil }
+        if let image = had(item) { return image }
         guard let data = await bytes(item, client), let whole = UIImage(data: data), whole.size.width > 0, whole.size.height > 0 else { return nil }
         let by = min(1, 400 / min(whole.size.width, whole.size.height))
         guard let small = await whole.byPreparingThumbnail(ofSize: CGSize(width: whole.size.width * by, height: whole.size.height * by)) else { return nil }
-        had.setObject(small, forKey: item.id as NSString)
+        kept.setObject(small, forKey: item.id as NSString)
         return small
     }
     private static func bytes(_ item: LibraryItem, _ client: any EngineClient) async -> Data? {
-        if let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
+        if item.kind == "picture", let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
         return item.off ? nil : try? await client.libraryPreview(item.id)
     }
 }

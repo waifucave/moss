@@ -140,9 +140,6 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
-    /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage
-    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage
     /// The library's list (`library.list`): `ask`, what of it and in which order; `cursor`: where the last page ended.
     func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage
     /// What the kept files take, and where.
@@ -390,11 +387,6 @@ public extension EngineClient {
     func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
-    func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
-        guard scope == LibraryScope() else { throw NoEngineClient.NoEngine() }
-        return try await library(query, cursor: cursor)
-    }
     func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }

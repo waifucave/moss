@@ -355,7 +355,7 @@ public struct SidebarButton: View {
     public var body: some View {
         if !docked {
             Button(action: action) { if rail { RailChevrons() } else { MossGlyph(.sidebar, size: 22) } }
-                .accessibilityLabel(label)
+                .accessibilityLabel(phoneText(label))
                 .accessibilityIdentifier("sidebar-open")
         }
     }

@@ -142,6 +142,11 @@ final class KeychainMappingTests: XCTestCase {
 // MARK: The client over a fake link
 
 final class FakeConnection: ConnectionLink, @unchecked Sendable {
+    var libraryRequest: (LibraryAsk, String?)?
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
+        libraryRequest = (ask, cursor)
+        return LibraryPage(items: [], next: "next")
+    }
     var answers: [String: String] = [:]
     var calls: [(String, String)] = []
     var answered: [(ShownCard, String)] = []
@@ -657,6 +662,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(saved?["id"] as? String, "moss/panel")
     }
 
+    func testLibraryAskReachesTheLinkWithItsFiltersAndCursor() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let engine: any EngineClient = c
+        let query = LibraryAsk("notes", kinds: ["document"], by: .bots, bot: "alpha", sort: .oldest, computer: "Studio")
+        let page = try await engine.library(query, cursor: "here")
+        XCTAssertEqual(conn.libraryRequest?.0, query)
+        XCTAssertEqual(conn.libraryRequest?.1, "here")
+        XCTAssertEqual(page.next, "next")
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()
@@ -672,6 +688,12 @@ final class ClientTests: XCTestCase {
         try await c.act(session: "c1", .compact)
         XCTAssertEqual([words, chat, none], ["then this", "c9", nil])
         XCTAssertEqual(conn.calls.map(\.0), ["session.offers", "session.context", "session.takeBack", "session.sideChat", "session.sendWaiting", "session.compact"])
+        conn.answers["session.resend"] = #"{"seq":42}"#
+        let retried = try await c.retryFailedTurn("c1")
+        XCTAssertEqual(retried, 42)
+        XCTAssertEqual(conn.calls.last?.0, "session.resend")
+        let payload = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: payload), ["session": "c1"])
         try await c.sendWaiting(session: "c1", text: "later", clientMessageId: "m1", images: [], files: [])
         try await c.send(session: "c1", text: "now", clientMessageId: "m2", images: [], files: [])
         XCTAssertEqual(conn.sent.map(\.1), ["later", "now"]); XCTAssertEqual(conn.waits, ["later"])

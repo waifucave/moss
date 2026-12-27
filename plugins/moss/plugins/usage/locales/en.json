@@ -89,6 +89,8 @@
     "moss.usage.totalOut": "{count} out",
     "moss.usage.openSettings": "Details",
     "moss.usage.loading": "Reading usage…",
-    "moss.usage.failed": "Usage could not be read"
+    "moss.usage.failed": "Usage could not be read",
+    "moss.usage.entry.tab.title": "Usage",
+    "moss.usage.entry.settings.title": "Usage"
   }
 }

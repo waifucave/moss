@@ -244,18 +244,6 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun setPanelOrder(order: String) {
         check(call("plugin.settings.set", p("id" to "moss/panel", "key" to "sections", "value" to order, "noSecret" to true))["applied"].bool() == true)
     }
-    override suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage {
-        val o = call("library.list", p("session" to session, "query" to query, "sort" to sort, "computer" to computer, "cursor" to cursor, "limit" to 50))
-        return LibraryPage(requireNotNull(o["items"] as? JsonArray).mapNotNull { item ->
-            LibraryItem(item["id"].str() ?: return@mapNotNull null, clean(item["name"].str() ?: return@mapNotNull null),
-                item["kind"].str().orEmpty(), item["at"].long() ?: 0, item["size"].long(), clean(item["computer"].str().orEmpty()),
-                item["off"].bool() == true, item["title"].str()?.let(clean),
-                session = item["session"].str(), chat = item["chat"].bool() == true, bot = item["bot"]["id"].str(),
-                attached = item["kept"]["attached"].bool() == true, own = item["own"] != null,
-                kept = item["kept"]["files"].arr().mapNotNull { it.str() })
-        }, o["cursor"].str(), o["asking"].bool() == true)
-    }
-
     private fun projectOf(o: JsonElement?) = ProjectInfo(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())),
         clean(o["computer"].str().orEmpty()), clean(o["root"].str().orEmpty()), o["pinned"].bool() == true,
         o["finishedAt"].long() != null, o["offline"].bool() == true, clean(o["goal"].str().orEmpty()), clean(o["instructions"].str().orEmpty()),

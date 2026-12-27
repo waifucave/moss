@@ -68,7 +68,8 @@ public final class KeptFiles {
     /// It is on screen: its small picture is brought, once, and stays on this phone. While the link is gone it is waited for; one there is none
     /// of now keeps the sign of a file.
     func look(_ file: ChatReplyFile) async {
-        guard file.picture, let id = file.file, file.shown != nil, small[id] == nil else { return }
+        // (A film that came without its still: made late, or lying on another environment. An older engine has none, and it stays a card.)
+        guard let id = file.file, small[id] == nil, ZoomedFile.kind(file) == .film ? file.preview == nil : file.picture && file.shown != nil else { return }
         if let had = FetchedFiles.small(id).flatMap(UIImage.init(data:)) { small[id] = had; return }
         while !Task.isCancelled {
             do {

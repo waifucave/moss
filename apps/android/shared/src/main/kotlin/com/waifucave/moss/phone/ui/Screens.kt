@@ -77,7 +77,7 @@ fun PairingScreen(
             return
         }
         PairingModel.Step.Checking -> {
-            DaybreakPage(model.app, Daybreak.Reaching, "Checking the code", "Waiting for your environment.")
+            DaybreakPage(model.app, Daybreak.Reaching, phoneText("Checking the code"), phoneText("Waiting for your environment."))
             return
         }
         is PairingModel.Step.Paired -> {
@@ -92,10 +92,10 @@ fun PairingScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (onCancel != null) "Add an environment" else "Pair with your environment", style = MossType.title) },
+                title = { Text(if (onCancel != null) phoneText("Add an environment") else phoneText("Pair with your environment"), style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
-                        RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel)
+                        RoundButton(MossIcon.Close.vector, phoneText("Cancel"), onClick = onCancel)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -105,11 +105,11 @@ fun PairingScreen(
             when (val step = model.step) {
                 is PairingModel.Step.Confirming -> Unit
                 PairingModel.Step.AskingLink -> BottomButtons {
-                    PrimaryButton("Go on") { scope.launch { model.goOn() } }
-                    OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
+                    PrimaryButton(phoneText("Go on")) { scope.launch { model.goOn() } }
+                    OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(phoneText("Cancel"), color = c.text) }
                 }
                 is PairingModel.Step.Paired -> Unit
-                is PairingModel.Step.Failed -> BottomButtons { PrimaryButton("Try again") { model.retry() } }
+                is PairingModel.Step.Failed -> BottomButtons { PrimaryButton(phoneText("Try again")) { model.retry() } }
                 else -> {}
             }
         },
@@ -121,7 +121,7 @@ fun PairingScreen(
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> Unit
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(MossIcon.Scan.vector, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
+                PairingModel.Step.AskingLink -> Done(MossIcon.Scan.vector, phoneText("Pair this phone with an environment?"), phoneText("Go on only if this code is on your own environment's screen."))
                 is PairingModel.Step.Paired -> Unit
                 is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, step.error.message)
             }
@@ -145,11 +145,11 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
 @Composable
 private fun Words(p: PairingProposal) {
     val c = MossTheme.colors
-    Text("Waiting for ${p.computer}", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
+    Text(phoneText("Waiting for {0}", p.computer), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
         textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() })
     Spacer(Modifier.height(14.dp))
     Column(
-        Modifier.padding(horizontal = 32.dp).clearAndSetSemantics { contentDescription = "The four words: ${p.words.joinToString(", ")}" },
+        Modifier.padding(horizontal = 32.dp).clearAndSetSemantics { contentDescription = phoneText("The four words: {0}", p.words.joinToString(", ")) },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         p.words.forEachIndexed { i, w ->
@@ -161,7 +161,7 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Check these words and confirm on your environment.", style = MossType.footnote, color = c.secondary)
+    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary)
 }
 
 @Composable
@@ -186,11 +186,11 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text("New project", style = MossType.title) },
-                navigationIcon = { RoundButton(MossIcon.Close.vector, if (model.note == null) "Cancel" else "Close", onClick = onCancel) },
+                title = { Text(phoneText("New project"), style = MossType.title) },
+                navigationIcon = { RoundButton(MossIcon.Close.vector, if (model.note == null) phoneText("Cancel") else phoneText("Close"), onClick = onCancel) },
                 actions = {
                     if (model.note == null) TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text("Create", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text(phoneText("Create"), fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -200,16 +200,16 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).imePadding().padding(bottom = 24.dp)) {
             val note = model.note
             when {
-                note != null -> Text(note, style = MossType.body, color = c.text, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp).testTag("start-note"))
+                note != null -> Text(phoneText(note), style = MossType.body, color = c.text, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp).testTag("start-note"))
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
                     ProjectFields(model)
                     val o = model.options
-                    if (o != null && !o.known) Text("This agent shows its models once the session starts.", style = MossType.footnote, color = c.secondary,
+                    if (o != null && !o.known) Text(phoneText("This agent shows its models once the session starts."), style = MossType.footnote, color = c.secondary,
                         modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     if (model.modelChoices.isNotEmpty()) {
-                        SectionTitle("Model")
+                        SectionTitle(phoneText("Model"))
                         Group {
                             val groups = model.modelGroups
                             groups.forEachIndexed { i, g ->
@@ -219,7 +219,7 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         }
                         val group = ModelGroup.groupOf(model.model, model.modelGroups)
                         if (group != null && group.hasModes) {
-                            SectionTitle("Speed")
+                            SectionTitle(phoneText("Speed"))
                             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 group.speeds.forEach { sp ->
                                     FilterChip(selected = sp.choice.id == model.model, onClick = { model.chooseModel(sp.choice.id) }, label = { Text(sp.label) })
@@ -227,7 +227,7 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             }
                         }
                         if (model.efforts.isNotEmpty()) {
-                            SectionTitle("Effort")
+                            SectionTitle(phoneText("Effort"))
                             SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                                 model.efforts.forEachIndexed { i, e ->
                                     SegmentedButton(
@@ -240,10 +240,10 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             }
                         }
                     }
-                    SectionTitle("Folder")
+                    SectionTitle(phoneText("Folder"))
                     var browse by remember { mutableStateOf(false) }
                     if (browse) StartFolders(model) { browse = false }
-                    SheetRow("Browse folders and repositories", model.worktree?.let { "New worktree from " + (it.base ?: "current commit") },
+                    SheetRow(phoneText("Browse folders and repositories"), model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) },
                         false, "project-browse") { browse = true }
                     Group {
                         model.folders.forEach { f ->
@@ -253,19 +253,19 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             Spacer(Modifier.height(2.dp))
                         }
                         OutlinedTextField(
-                            model.typedFolder, { model.typeFolder(it) }, placeholder = { Text("Another folder: type or paste a path", fontFamily = FontFamily.Monospace) },
+                            model.typedFolder, { model.typeFolder(it) }, placeholder = { Text(phoneText("Another folder: type or paste a path"), fontFamily = FontFamily.Monospace) },
                             textStyle = MossType.body.copy(fontFamily = FontFamily.Monospace, color = c.text),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text("Choose a recent folder or enter a path relative to your home folder.", style = MossType.footnote,
+                    Text(phoneText("Choose a recent folder or enter a path relative to your home folder."), style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(e, style = MossType.line, color = c.secondary)
+                            Text(phoneText(e), style = MossType.line, color = c.secondary)
                         }
                     }
                 }
@@ -297,24 +297,24 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
     LaunchedEffect(model) { model.load(); runCatching { focus.requestFocus() } }
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text("New bot", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })
+            Text(phoneText("New bot"), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
-                model.name, { model.name = it }, label = { Text("Name") }, singleLine = true,
+                model.name, { model.name = it }, label = { Text(phoneText("Name")) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
-            Text("The bot is made on ${computer ?: "your environment"} and its conversation opens here.", style = MossType.footnote, color = c.secondary,
+            Text(phoneText("The bot is made on {0} and its conversation opens here.", computer ?: phoneText("your environment")), style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
-                model.task, { model.task = it }, label = { Text("What should it do?") }, minLines = 3, maxLines = 8,
+                model.task, { model.task = it }, label = { Text(phoneText("What should it do?")) }, minLines = 3, maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().testTag("new-bot-task"),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
-            Text("Optional. You can change it later in its settings.", style = MossType.footnote, color = c.secondary,
+            Text(phoneText("Optional. You can change it later in its settings."), style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             Spacer(Modifier.height(16.dp))
             val o = model.options
@@ -325,7 +325,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 val group = ModelGroup.groupOf(model.model, groups)
                 ExposedDropdownMenuBox(menu, { menu = it }) {
                     OutlinedTextField(
-                        group?.title ?: "", {}, readOnly = true, label = { Text("Model") },
+                        group?.title ?: "", {}, readOnly = true, label = { Text(phoneText("Model")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) },
                         modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, focusedLabelColor = c.text),
@@ -335,7 +335,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                     }
                 }
                 if (group != null && group.hasModes) {
-                    Text("Speed", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+                    Text(phoneText("Speed"), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         group.speeds.forEach { sp ->
                             FilterChip(selected = sp.choice.id == model.model, onClick = { model.model = sp.choice.id }, label = { Text(sp.label) })
@@ -347,17 +347,17 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(e, style = MossType.footnote, color = c.secondary)
+                    Text(phoneText(e), style = MossType.footnote, color = c.secondary)
                 }
             }
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel", color = c.text) }
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) { Text(phoneText("Cancel"), color = c.text) }
                 Button(
                     onClick = { scope.launch { model.create()?.let(onCreated) } }, enabled = model.canCreate, modifier = Modifier.weight(1f).height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.inverse, contentColor = c.onInverse,
                         disabledContainerColor = c.text.copy(alpha = 0.12f), disabledContentColor = c.secondary),
-                ) { Text("Create", fontWeight = FontWeight.SemiBold) }
+                ) { Text(phoneText("Create"), fontWeight = FontWeight.SemiBold) }
             }
         }
     }

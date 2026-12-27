@@ -35,10 +35,10 @@ internal fun TurnProgress(info: TurnInfo, board: WorkBoard?, at: Long?) {
     val commands = tasks.count { it.kind == "command" }
     val agents = info.running ?: tasks.count { it.kind == "agent" || it.kind == "session" }.toLong()
     val details = listOfNotNull(
-        info.tokens?.let { "$it tokens" },
-        if (agents > 0 || info.finished != null) "$agents agents running" else null,
-        info.finished?.let { "$it finished" }, info.agentTokens?.let { "$it agent tokens" },
-        if (commands > 0) "$commands commands" else null)
+        info.tokens?.let { phoneText("{0} tokens", it) },
+        if (agents == 1L) phoneText("1 agent running") else if (agents > 0 || info.finished != null) phoneText("{0} agents running", agents) else null,
+        info.finished?.let { phoneText("{0} finished", it) }, info.agentTokens?.let { phoneText("{0} agent tokens", it) },
+        if (commands == 1) phoneText("1 command") else if (commands > 1) phoneText("{0} commands", commands) else null)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (at != null) ElapsedStep(at)
         if (details.isNotEmpty()) TextButton({ board?.open() }, enabled = board != null) { Text(details.joinToString(" · ")) }
@@ -55,11 +55,11 @@ internal fun QuestionReminder(row: SessionRow, model: ConversationModel) {
     val sentence = text?.takeIf { q.start >= 0 && q.end > q.start && q.end <= it.length }?.substring(q.start.toInt(), q.end.toInt())
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ model.targetSeq = q.seq }, Modifier.weight(1f).testTag("question-jump")) {
-            FadingText(sentence ?: "Go to the agent’s question", MossType.line, MossTheme.colors.text, maxLines = 2)
+            FadingText(sentence ?: phoneText("Go to the agent’s question"), MossType.line, MossTheme.colors.text, maxLines = 2)
         }
         TextButton(enabled = !op.busy, onClick = {
-            op.run("Couldn’t dismiss that reminder.") { model.engine.code.dismissQuestion(row.id, q.seq); dismissed = true }
-        }) { Text("Dismiss") }
+            op.run(phoneText("Couldn’t dismiss that reminder.")) { model.engine.code.dismissQuestion(row.id, q.seq); dismissed = true }
+        }) { Text(phoneText("Dismiss")) }
     }
     op.Status()
 }
@@ -70,7 +70,7 @@ internal fun ReadAnswer(text: String, ink: Color) {
     val context = LocalContext.current
     var reading by remember(text) { mutableStateOf(false) }
     IconButton({ reading = !reading }) {
-        Icon(MossIcon.Volume.vector, if (reading) "Stop reading" else "Read aloud", tint = ink, modifier = Modifier.size(20.dp))
+        Icon(MossIcon.Volume.vector, if (reading) phoneText("Stop reading") else phoneText("Read aloud"), tint = ink, modifier = Modifier.size(20.dp))
     }
     if (!reading) return
     DisposableEffect(text) {
@@ -80,7 +80,7 @@ internal fun ReadAnswer(text: String, ink: Color) {
         fun end(failed: Boolean) { main.post {
             if (live) {
                 reading = false
-                if (failed) Toast.makeText(context, "Read aloud isn’t available.", Toast.LENGTH_SHORT).show()
+                if (failed) Toast.makeText(context, phoneText("Read aloud isn’t available."), Toast.LENGTH_SHORT).show()
             }
         } }
         engine = TextToSpeech(context.applicationContext) { status ->

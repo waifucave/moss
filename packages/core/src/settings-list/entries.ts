@@ -14,12 +14,16 @@ import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
+import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
+
+/** The row of the browser extension itself, which says whether it is connected: it wears OpenSky's logo, on every device. */
+export const EXTENSION_ROW = "opensky:connect.state";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -112,6 +116,8 @@ export interface SettingsSources {
   /** Whether MOSS's window goes small while an agent works with this environment's screen (undefined: no agent can here), and the switch. */
   smallWindow?(): boolean | undefined;
   setSmallWindow?(on: boolean): Promise<void>;
+  attachedPointer?(): boolean | undefined;
+  setAttachedPointer?(on: boolean): Promise<void>;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -265,14 +271,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -338,6 +344,7 @@ export async function buildOwnSettings(s: SettingsSources, state: SettingsState,
 export function settingsEntries(s: SettingsSetters, state: SettingsState, parts: SettingsParts): OwnSetting[] {
   const { self, main, relay, screen, sandbox } = state;
   const { ui, pluginUi, model, bots } = parts;
+  const normalOnly = self.os === "windows" && !scriptWorkerAvailable("win32");
   const out: OwnSetting[] = [];
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
     out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
@@ -361,7 +368,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
       section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
       help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn."
-        + (self.os === "windows" ? " On Windows the script tool isn't available yet because scripts need their own sandbox, so MOSS uses normal tools at every level." : ""),
+        + (normalOnly ? " This Windows environment can't start the isolated script worker, so MOSS uses normal tools." : ""),
       apps: bot === undefined ? CODE : MOSS, kind: "choice",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
       value: toolType, belongs: bot === undefined ? "person" : { bot }, rule: "open",
@@ -518,7 +525,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
-  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: CODE, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
+  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { language: value } });
   });
 
@@ -592,6 +599,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       apps: BOTH, kind: "toggle", value: state.smallWindow, belongs: "computer", rule: "open",
     }, async (value) => { await s.setSmallWindow!(value as boolean); });
   }
+  if (state.attachedPointer !== undefined && s.setAttachedPointer !== undefined) {
+    put({
+      id: "computer.attachedPointer", section: APP_ACCESS_SECTION, title: "Show a pointer in attached apps",
+      apps: BOTH, kind: "toggle", value: state.attachedPointer, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setAttachedPointer!(value as boolean); });
+  }
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
@@ -599,7 +612,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
     if (browser.on) put({
-      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      id: EXTENSION_ROW, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
       value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }

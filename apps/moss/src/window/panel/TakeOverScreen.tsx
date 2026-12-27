@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The bot's browser tab in the side panel, which the person can take over (the owner's ruling of 2026-12-10): the picture
 // of the page is the same inert frame, and now a press, the wheel, a key or typed text on it goes to the tab as the person's own
 // input (`takeover.ts` maps it, main checks it and sends it to the engine). Taking holds the tab, so the bot's commands on
@@ -81,13 +82,13 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
       setHeld(false);
       setSaid(undefined);
       keys.current?.blur();
-    } else setSaid(`${name}'s tab wasn't given back. Try again.`);
+    } else setSaid(windowText("moss.bots.dynamic.returnFailed", { name }));
   };
 
   return (
     <>
       <div
-        ref={view} className={`screen__view ma2-takeover${held ? " is-held" : ""}`} role="group" aria-label={`${name}'s browser tab${held ? ", you have it" : ", click to take it over"}`}
+        ref={view} className={`screen__view ma2-takeover${held ? " is-held" : ""}`} role="group" aria-label={(held ? windowText("moss.bots.named.heldTab", { name }) : windowText("moss.bots.named.takeTab", { name }))}
         data-take-over data-held={held ? "true" : "false"} data-tab={id} style={{ aspectRatio: `${picture.width} / ${picture.height}`, position: "relative", cursor: "pointer" }}
         onPointerDown={(e) => {
           e.preventDefault();
@@ -117,10 +118,10 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {props.frame !== undefined ? <img src={props.frame} alt="" draggable={false} style={{ pointerEvents: "none" }} /> : <span className="screen__wait">Connecting…</span>}
-        <span className="screen__live" aria-hidden="true">{held ? "You" : "Live"}</span>
+        {props.frame !== undefined ? <img src={props.frame} alt="" draggable={false} style={{ pointerEvents: "none" }} /> : <span className="screen__wait">{windowText("moss.bots.connecting")}</span>}
+        <span className="screen__live" aria-hidden="true">{held ? windowText("moss.bots.you") : windowText("moss.bots.live")}</span>
         <textarea
-          ref={keys} aria-label={`The keyboard for ${name}'s browser tab`} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-take-over-keys style={HIDDEN_KEYS}
+          ref={keys} aria-label={windowText("moss.bots.named.tabKeyboard", { name })} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-take-over-keys style={HIDDEN_KEYS}
           onKeyDown={(e) => {
             if (!holding.current) return;
             const cmd = e.ctrlKey || e.metaKey;
@@ -147,9 +148,9 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
       </div>
       <div className="ma2-takeover__bar" data-take-over-bar style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
         <span role="status" data-take-over-state>
-          {said ?? (held ? `You have ${name}'s browser tab. ${name} waits until you give it back.` : `Click the page to take it over; ${name} waits while you have it.`)}
+          {said ?? (held ? windowText("moss.bots.named.holdingTab", { name }) : windowText("moss.bots.named.takeOver", { name }))}
         </span>
-        {held ? <button type="button" className="text-button" data-give-back onClick={() => void giveBack()}>Give back</button> : null}
+        {held ? <button type="button" className="text-button" data-give-back onClick={() => void giveBack()}>{windowText("moss.bots.giveBack")}</button> : null}
       </div>
     </>
   );

@@ -281,7 +281,7 @@ public enum SampleData {
             ChatMessage(id: "d3", role: .user, text: "Also bump the version after that.", at: ago(300), delivery: .queued),
             ChatMessage(id: "d4", role: .user, text: "And post the notes in the team channel.", at: ago(240), delivery: .notDelivered(why: "its turn failed")),
             ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
-            ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
+            ChatMessage.interrupted(id: "d6", at: ago(100)),
             ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
         ]
     }
@@ -854,6 +854,11 @@ public enum SampleData {
                         belongs: .computer, change: .yes, asOf: studioAt),
                     SettingsEntry(id: "tools:moss/web", section: "tools", title: "Web", kind: "choice",
                                   choices: ToolPermission.allCases.map { SettingChoice(value: .text($0.rawValue), title: $0.title) }, value: .null, belongs: .person, asOf: studioAt),
+                    SettingsEntry(id: "computer.smallWindow", section: "opensky", title: "Small window while an agent uses your screen",
+                        help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "computer.attachedPointer", section: "opensky", title: "Show a pointer in attached apps",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
                     accessEntry("foreground", "Your mouse and keyboard", "ask", studioAt),
                     accessEntry("browser-extension", "Your own browser", "ask", studioAt),
                     accessEntry("com.example.notebook", "Notebook", "always", studioAt),

@@ -23,6 +23,15 @@ import org.junit.Test
 
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
 class DeliveryMappingTest {
+    @Test fun onlyAHistoryFailureOffersShortening() {
+        for (shorten in listOf(true, false)) {
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, "Network")))!!
+            assertTrue(m.turnError)
+            assertEquals("Network", m.failureDetails)
+            assertEquals(MessageRole.note, m.role)
+            assertEquals(shorten, m.shortenChat)
+        }
+    }
     private fun item(seq: Int, kind: ItemKind) = SessionItem("s1#$seq", "s1", seq.toULong(), 1L, false, kind)
     private fun user(seq: Int, d: Disposition?) = item(seq, ItemKind.User("hi", null, null, d, emptyList()))
     private fun delivery(seq: Int, named: Int, state: DeliveryState, why: String? = null) =
@@ -119,6 +128,7 @@ class DeliveryMappingTest {
     }
 
     @Test fun anAbortedTurnIsInterruptedAndAnotherEndIsNothing() {
+        assertNull(Typed.message(item(3, ItemKind.TurnEnded("aborted")), true) { null })
         val m = message(item(4, ItemKind.TurnEnded("aborted")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Interrupted", m.text)

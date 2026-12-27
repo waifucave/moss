@@ -52,7 +52,7 @@ internal object AppShortcuts {
 
     private fun shortcut(context: Context, host: String, p: ShortcutPlace, rank: Int): ShortcutInfoCompat {
         val key = key(host, p.id)
-        val name = p.name.trim().take(40).ifEmpty { if (p.bot) "Bot" else "Session" }
+        val name = p.name.trim().take(40).ifEmpty { if (p.bot) phoneText("Bot") else phoneText("Session") }
         val icon = if (p.bot) IconCompat.createWithAdaptiveBitmap(faceIcon(p.name, p.face)) else IconCompat.createWithResource(context, R.drawable.ic_shortcut_session)
         val b = ShortcutInfoCompat.Builder(context, key).setShortLabel(name).setRank(rank).setIcon(icon)
             .setIntent(door(context, DoorActivity.OPEN).putExtra(DoorActivity.PLACE, key))

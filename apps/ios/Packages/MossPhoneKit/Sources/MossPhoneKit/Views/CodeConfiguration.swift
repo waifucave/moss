@@ -38,8 +38,8 @@ struct CodeConfigurationView: View {
         List {
             if let document {
                 Section {
-                    Button("Save to Files", moss: .save) { saving = true }
-                    ShareLink(item: document, preview: SharePreview("MOSS Code settings.json")) { Label("Share", moss: .share) }
+                    Button(phoneText("Save to Files"), moss: .save) { saving = true }
+                    ShareLink(item: document, preview: SharePreview("MOSS Code settings.json")) { Label(phoneText("Share"), moss: .share) }
                 } footer: {
                     Text("Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings.")
                 }

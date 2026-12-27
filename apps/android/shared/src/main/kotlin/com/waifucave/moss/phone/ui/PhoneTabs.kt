@@ -73,9 +73,9 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                         icon = {
                             Box(Modifier.alpha(if (active) 1f else .5f)) {
                                 when {
-                                    tab == PhoneTab.Home -> TabShard(tab.title)
-                                    active -> SolidTabSign(tab.icon, tab.title, Modifier.testTag("tab-solid"))
-                                    else -> Icon(tab.icon.vector, tab.title, modifier = Modifier.size(24.dp))
+                                    tab == PhoneTab.Home -> TabShard(phoneText(tab.title))
+                                    active -> SolidTabSign(tab.icon, phoneText(tab.title), Modifier.testTag("tab-solid"))
+                                    else -> Icon(tab.icon.vector, phoneText(tab.title), modifier = Modifier.size(24.dp))
                                 }
                             }
                         },
@@ -99,5 +99,5 @@ internal val LocalTabSpace = compositionLocalOf { 0.dp }
 @Composable
 internal fun PanelButton(open: () -> Unit, rail: Boolean = false) {
     // MOSS's thin rail of bots is chevrons; MOSS Code's sessions list keeps the panel's sign.
-    RoundButton((if (rail) MossIcon.ChevronsRight else MossIcon.Sidebar).vector, "Open the side panel", onClick = open)
+    RoundButton((if (rail) MossIcon.ChevronsRight else MossIcon.Sidebar).vector, phoneText("Open the side panel"), onClick = open)
 }

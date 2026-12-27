@@ -108,7 +108,7 @@ function deps(home: string, spawn: SpawnClaudeCodeProcess, over: Partial<BotDriv
 }
 
 /** The SDK's `query`, with every frame the runtime sends recorded and timed. */
-function tappedQuery(over: Record<string, (target: never) => unknown> = {}): { frames: { at: number; msg: Record<string, unknown> }[]; query: typeof sdkQuery; inject(frame: Record<string, unknown>): void } {
+function tappedQuery(over: Record<string, (target: never) => unknown> = {}, change?: (m: Record<string, unknown>) => Record<string, unknown>): { frames: { at: number; msg: Record<string, unknown> }[]; query: typeof sdkQuery; inject(frame: Record<string, unknown>): void } {
   const frames: { at: number; msg: Record<string, unknown> }[] = [];
   // Frames a test adds to the runtime's stream (the runtime's own `next` is kept across them, never lost).
   const injected: Record<string, unknown>[] = [];
@@ -129,8 +129,11 @@ function tappedQuery(over: Record<string, (target: never) => unknown> = {}): { f
           const r = await Promise.race([pending.then((v) => ({ v })), new Promise<null>((res) => { wake = () => res(null); })]);
           if (r === null) continue;
           pending = undefined;
-          if (r.v.done !== true) frames.push({ at: Date.now(), msg: r.v.value as Record<string, unknown> });
-          return r.v;
+          if (r.v.done === true) return r.v;
+          const value = r.v.value as Record<string, unknown>;
+          const msg = change?.(value) ?? value;
+          frames.push({ at: Date.now(), msg });
+          return { done: false, value: msg };
         }
       },
       return: (v?: unknown) => it.return?.(v as never) ?? Promise.resolve({ done: true, value: undefined }),
@@ -153,6 +156,28 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 // A bot's commands always run sandboxed (`BOT_SANDBOX`), and the runtime's sandbox is Seatbelt today: elsewhere it
 // refuses every command, so the tests that run one are macOS only (darwinTest) until lane C's fence.
 describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) => {
+  test("a bot reads two files through the script worker on its next turn", async () => {
+    const home = tempHome();
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    writeFileSync(join(ctx.paths.scratch, "first.txt"), "spring");
+    writeFileSync(join(ctx.paths.scratch, "second.txt"), "ocean");
+    let script = false;
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { execTool: () => script }));
+    try {
+      expect((await driver.turn(user('CALL Read {"file_path":"first.txt"}'), control())).reason).toBe("end_turn");
+      script = true;
+      const code = 'text(await tools.read_file({path: "first.txt"})); text(await tools.read_file({path: "second.txt"}));';
+      const ctl = control();
+      const end = await driver.turn(user(`CALL functions__exec ${JSON.stringify({ code })}`), ctl);
+      expect(end.reason).toBe("end_turn");
+      expect(results(end)).toEqual([{ name: "functions__exec", isError: false, content: expect.stringMatching(/spring[\s\S]*ocean/) }]);
+      const calls = ctl.records.filter((row) => row.type === "tool_call");
+      expect(calls.map((row) => row["name"])).toEqual(["exec", "read", "read"]);
+      expect(calls.slice(1).map((row) => row["parentCallId"])).toEqual([calls[0]!["callId"], calls[0]!["callId"]]);
+    } finally { await driver.stop(); }
+  }, 60_000);
+
   test("a tool type change reaches the next turn once and leaves the attachment mode alone", async () => {
     const home = tempHome();
     let script = false;
@@ -2349,6 +2374,41 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     } finally {
       await calls.stop();
     }
+  }, 60_000);
+
+  test("a rejected chat reopens before shortening, without replaying the failed turn", async () => {
+    const home = tempHome();
+    const log: string[] = [];
+    let reject = false, opens = 0;
+    // Replace one terminal frame with the provider's refusal. The transcript,
+    // the reopen, compaction and the next turn all use the embedded runtime.
+    const tap = tappedQuery({}, (frame) => {
+      if (!reject || frame.type !== "result") return frame;
+      reject = false;
+      const error = { type: "invalid_request_error", message: "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." };
+      return { ...frame, is_error: true, terminal_reason: "api_error", api_error_status: 400, error: "invalid_request", result: "provider request failed (bad_request): HTTP 400 — " + JSON.stringify({ error }) };
+    });
+    const driver = new BotSessionDriver(context(home, "winter-test/echo"), deps(home, spawn, {
+      query: (args) => { opens++; return tap.query(args); }, log: (line) => log.push(line),
+    }));
+    try {
+      for (let i = 0; i < 5; i++) expect((await driver.turn(user("Earlier " + i), control())).reason).toBe("end_turn");
+      const ctl = control();
+      reject = true;
+      const end = await driver.turn(user("Private prompt"), ctl);
+      expect(end.reason).toBe("failed");
+      expect(end.said).toContain("Nothing was lost");
+      expect(ctl.records.filter((r) => r.type === "agent_error")).toMatchObject([{ code: "malformed_request", detail: "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." }]);
+      const diagnostics = log.filter((l) => l.includes("turn failed kind="));
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toContain("kind=malformed_request provider_code=invalid_request_error status=400");
+      expect(log.join("\n")).not.toMatch(/Private prompt|tool_result|is_error/);
+      expect(opens).toBe(1);
+      expect(await driver.compact({ reason: "user", signal: new AbortController().signal })).toEqual({ compacted: true });
+      expect(opens).toBe(2);
+      expect((await driver.turn(user("Next"), control())).reason).toBe("end_turn");
+      expect(tap.frames.filter(({ msg }) => msg.type === "result" && msg.is_error === true)).toHaveLength(1);
+    } finally { await driver.stop(); }
   }, 60_000);
 
   test("compaction on the host's word: nothing to compact before a transcript; after one, it compacts and the next turn rebuilds", async () => {

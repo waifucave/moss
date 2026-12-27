@@ -41,6 +41,7 @@
       "one": "Seen 1 day ago",
       "other": "Seen {count} days ago"
     },
-    "moss.devices.seenOn": "Seen {date}"
+    "moss.devices.seenOn": "Seen {date}",
+    "moss.devices.entry.devices.title": "Devices"
   }
 }

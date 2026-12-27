@@ -10,6 +10,7 @@ import PackageDescription
 // and Package.resolved pins swift-syntax, which builds OpenUI's macros (nothing of it ships in the app).
 let package = Package(
     name: "MossPhoneKit",
+    defaultLocalization: "en",
     platforms: [.iOS("27.0")],
     products: [.library(name: "MossPhoneKit", targets: ["MossPhoneKit"])],
     dependencies: [
@@ -22,7 +23,7 @@ let package = Package(
                 .product(name: "OpenUI", package: "openui"),
                 .product(name: "OpenUILang", package: "openui"),
             ],
-            resources: [.process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/tab-page-script.js")],
+            resources: [.process("Resources/Words"), .process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/tab-page-script.js")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

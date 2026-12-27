@@ -10,7 +10,7 @@ struct CodeRoutines: View {
     @State private var query = ""
     var body: some View {
         List {
-            Button("New routine", moss: .plus) { creating = true }
+            Button(phoneText("New routine"), moss: .plus) { creating = true }
             if let found {
                 if let away = found.away, !away.isEmpty { Text("Offline · \(Sealed.visible(away.joined(separator: ", ")))").font(.footnote) }
                 if found.routines.isEmpty { Text("No coding routines") }
@@ -21,8 +21,8 @@ struct CodeRoutines: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(Sealed.visible(row.name)).font(.headline)
                             Text(Sealed.visible(row.computer + " · " + RoutineSchedule(row.schedule).words())).font(.subheadline)
-                            Text(row.offline == true ? "Offline" : row.needsYou == true ? "Needs you" :
-                                    row.running != nil ? "Running" : row.paused ? "Paused" : "Active")
+                            Text(row.offline == true ? phoneText("Offline") : row.needsYou == true ? phoneText("Needs you") :
+                                    row.running != nil ? phoneText("Running") : row.paused ? phoneText("Paused") : phoneText("Active"))
                                 .font(.footnote).foregroundStyle(Theme.subtle)
                             if let next = row.nextRunAt { Text(Date(timeIntervalSince1970: Double(next) / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote) }
                         }.frame(minHeight: 44)
@@ -31,7 +31,7 @@ struct CodeRoutines: View {
             } else if failed { Text("Couldn’t load routines.") }
             else { ProgressView() }
         }
-        .searchable(text: $query, prompt: "Find a routine")
+        .searchable(text: $query, prompt: phoneText("Find a routine"))
         .task { await load() }.refreshable { await load() }
         .sheet(isPresented: $creating, onDismiss: { Task { await load() } }) {
             ScheduleEditor(client: client, sessions: sessions, original: nil)
@@ -68,10 +68,10 @@ struct ScheduleDetail: View {
                 }
                 Section {
                     if let running = row.running {
-                        Button(row.needsYou == true ? "Needs you · Open run" : "Open current run") { act(row, .open(running)) }
+                        Button(row.needsYou == true ? phoneText("Needs you · Open run") : phoneText("Open current run")) { act(row, .open(running)) }
                         Button("Stop run", role: .destructive) { act(row, .stop) }
                     } else { Button("Run now") { act(row, .run) } }
-                    Button(row.paused ? "Resume schedule" : "Pause schedule") { act(row, .pause(!row.paused)) }
+                    Button(row.paused ? phoneText("Resume schedule") : phoneText("Pause schedule")) { act(row, .pause(!row.paused)) }
                 }
                 if !page.runs.isEmpty {
                     Section("Recent runs") {
@@ -81,7 +81,7 @@ struct ScheduleDetail: View {
                                     Text(Sealed.visible(run.outcome.capitalized)).font(.body.weight(.medium))
                                     Text(Date(timeIntervalSince1970: Double(run.startedAt) / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote)
                                     if let text = run.summary { Text(Sealed.visible(text)).font(.subheadline) }
-                                    if let count = run.passedOver { Text("\(count) scheduled runs skipped while busy").font(.footnote) }
+                                    if let count = run.passedOver { Text(phoneText("{0} scheduled runs skipped while busy", count)).font(.footnote) }
                                 }.frame(minHeight: 44)
                             }
                         }
@@ -113,18 +113,18 @@ struct ScheduleDetail: View {
                     if case .run = action { _ = try await client.scheduleAction(row, .open(answer)) }
                     await sessions.load()
                     guard let session = sessions.rows.first(where: { $0.id == answer }) else {
-                        problem = "The run isn’t available in the session list yet."
+                        problem = phoneText("The run isn’t available in the session list yet.")
                         page = try await client.codeSchedule(row)
                         return
                     }
                     pick(session)
                 } else { await load() }
-            } catch { problem = "Check the routine on its environment before trying again." }
+            } catch { problem = phoneText("Check the routine on its environment before trying again.") }
         }
     }
     private func load() async {
         do { page = try await client.codeSchedule(initial); problem = nil }
-        catch { if !Task.isCancelled { problem = "Couldn’t load this routine." } }
+        catch { if !Task.isCancelled { problem = phoneText("Couldn’t load this routine.") } }
     }
 }
 
@@ -184,7 +184,7 @@ private struct ScheduleEditor: View {
                 if failed { Text("Couldn’t save. Check the environment, folder, agent and schedule.") }
             }
             .disabled(busy)
-            .navigationTitle(original == nil ? "New routine" : "Edit routine").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

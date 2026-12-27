@@ -20,24 +20,24 @@ internal fun PluginCatalogue(code: CodeTools, close: () -> Unit, installed: (Str
     var revision by remember { mutableIntStateOf(0) }
     val op = rememberSheetOperation()
     fun change(f: suspend () -> PluginResult) = op.run {
-        op.notice = f().words
+        op.notice = phoneText(f().words)
         query = ""
         revision++
     }
-    BottomSheet("Catalogue", "code-catalogue", close) {
+    BottomSheet(phoneText("Catalogue"), "code-catalogue", close) {
         op.Status()
-        AdvancedChoice("Browse", listOf("Connectors", "Plugins", "Updates", "Indexes", "Add by address or package"), page) {
+        AdvancedChoice(phoneText("Browse"), listOf(phoneText("Connectors"), phoneText("Plugins"), phoneText("Updates"), phoneText("Indexes"), phoneText("Add by address or package")), page) {
             page = it; query = ""; op.notice = null
         }
         key(page) {
             when (page) {
                 0, 1 -> {
-                    CodeField("Find", query, "catalogue-query") { query = it }
+                    CodeField(phoneText("Find"), query, "catalogue-query") { query = it }
                     CodeRead(query to revision, {
                         if (page == 0) code.connectors().filter { it.title.contains(query, true) || it.about.contains(query, true) }
                         else { delay(300); code.catalog(query.take(256)) }
                     }) { choices ->
-                        if (choices.isEmpty()) CodeNote("No results.")
+                        if (choices.isEmpty()) CodeNote(phoneText("No results."))
                         choices.sortedBy { it.installed == null }.forEach { item ->
                             SheetRow(item.title, item.about, item.installed != null, "catalogue-item", enabled = !op.busy) {
                                 if (item.installed != null) installed(item.installed)
@@ -47,36 +47,36 @@ internal fun PluginCatalogue(code: CodeTools, close: () -> Unit, installed: (Str
                     }
                 }
                 2 -> CodeRead(revision, { code.upgrades() }) { updates ->
-                    if (updates.isEmpty()) CodeNote("No updates offered.")
+                    if (updates.isEmpty()) CodeNote(phoneText("No updates offered."))
                     updates.forEach { item ->
-                        SheetRow("Update ${item.id} to ${item.version}", item.note, false, "plugin-update", enabled = !op.busy) {
+                        SheetRow(phoneText("Update {0} to {1}", item.id, item.version), item.note, false, "plugin-update", enabled = !op.busy) {
                             change { code.updatePlugin(item.id) }
                         }
                     }
                 }
                 3 -> {
                     if ("indexApproval" in code.controls.collectAsState().value.features) {
-                        CodeField("HTTPS index address", query, "index-address") { query = it }
+                        CodeField(phoneText("HTTPS index address"), query, "index-address") { query = it }
                         val address = query.trim()
-                        if (address.isNotEmpty() && !validIndexAddress(address)) CodeNote("Use an HTTPS address without credentials.")
-                        TextButton(enabled = !op.busy && validIndexAddress(address), onClick = { change { code.addIndex(address) } }) { Text("Add index") }
+                        if (address.isNotEmpty() && !validIndexAddress(address)) CodeNote(phoneText("Use an HTTPS address without credentials."))
+                        TextButton(enabled = !op.busy && validIndexAddress(address), onClick = { change { code.addIndex(address) } }) { Text(phoneText("Add index")) }
                     }
                     CodeRead(revision, { code.indexes() }) { indexes ->
                         indexes.forEach { index ->
                             CodeNote(index.name)
                             index.error?.let { CodeNote(it) }
-                            TextButton(enabled = !op.busy, onClick = { change { code.removeIndex(index.url) } }) { Text("Remove index") }
+                            TextButton(enabled = !op.busy, onClick = { change { code.removeIndex(index.url) } }) { Text(phoneText("Remove index")) }
                         }
                     }
                 }
                 else -> {
                     var kind by remember { mutableIntStateOf(0) }
-                    AdvancedChoice("Type", listOf("Connector", "npm package"), kind) { kind = it; query = "" }
-                    CodeField(if (kind == 0) "Connector address" else "Package name", query, "add-plugin") { query = it }
+                    AdvancedChoice(phoneText("Type"), listOf(phoneText("Connector"), phoneText("npm package")), kind) { kind = it; query = "" }
+                    CodeField(if (kind == 0) phoneText("Connector address") else phoneText("Package name"), query, "add-plugin") { query = it }
                     TextButton(enabled = !op.busy && query.isNotBlank(), onClick = {
                         val source = if (kind == 0) PluginSourceChoice.Connector(query.trim()) else PluginSourceChoice.Package(query.trim())
                         change { code.install(source) }
-                    }) { Text("Install") }
+                    }) { Text(phoneText("Install")) }
                 }
             }
         }
@@ -89,19 +89,19 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
     val id = plugin.id
     val op = rememberSheetOperation()
     var revision by remember { mutableIntStateOf(0) }
-    fun apply(f: suspend () -> PluginResult) = op.run { op.notice = f().words; revision++ }
+    fun apply(f: suspend () -> PluginResult) = op.run { op.notice = phoneText(f().words); revision++ }
     BottomSheet(plugin.name, "plugin-access", close) {
         op.Status()
         CodeRead(revision, { code.plugin(id) }) { detail ->
             CodeNote("${detail.version} · ${detail.description}")
-            if (plugin.source in listOf("index", "npm") && '/' !in id) SheetRow("Keep this version", null, detail.pinned, "pin-version", enabled = !op.busy) {
+            if (plugin.source in listOf("index", "npm") && '/' !in id) SheetRow(phoneText("Keep this version"), null, detail.pinned, "pin-version", enabled = !op.busy) {
                 apply { code.pinPlugin(id, !detail.pinned) }
             }
             if (detail.scope != "own-bot") {
                 val scopes = listOf("default", "bots", "agents", "both")
-                AdvancedChoice("Available to", scopes, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
+                AdvancedChoice(phoneText("Available to"), scopes, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
             }
-            if (detail.tools.isNotEmpty()) SheetSection("Capabilities") { detail.tools.forEach { CodeNote(it) } }
+            if (detail.tools.isNotEmpty()) SheetSection(phoneText("Capabilities")) { detail.tools.forEach { CodeNote(it) } }
             CodeRead(id, { model.client.codeDirectory().environments }) { hosts ->
                 detail.computers.forEach { (target, enabled) ->
                     SheetSection(target) {
@@ -115,11 +115,11 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
                 }
                 if (hosts.isNotEmpty()) {
                     var index by remember { mutableIntStateOf(0) }
-                    AdvancedChoice("Environment", hosts.map { it.name }, index) { index = it }
+                    AdvancedChoice(phoneText("Environment"), hosts.map { it.name }, index) { index = it }
                     val host = hosts.getOrNull(index)
                     if (host != null) {
-                        TextButton({ apply { code.optOut(id, host.name, true) } }, enabled = !op.busy) { Text("Opt out on ${host.name}") }
-                        TextButton({ apply { code.optOut(id, host.name, false) } }, enabled = !op.busy) { Text("Opt back in on ${host.name}") }
+                        TextButton({ apply { code.optOut(id, host.name, true) } }, enabled = !op.busy) { Text(phoneText("Opt out on {0}", host.name)) }
+                        TextButton({ apply { code.optOut(id, host.name, false) } }, enabled = !op.busy) { Text(phoneText("Opt back in on {0}", host.name)) }
                     }
                 }
             }

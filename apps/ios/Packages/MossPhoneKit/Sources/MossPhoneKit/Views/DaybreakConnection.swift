@@ -42,18 +42,18 @@ struct DaybreakConnecting: View {
     private var notPaired: Bool { phase == .unavailable && (saysNotPaired || previewGone) }
     private var line: String {
         switch phase {
-        case .offline: return "No network connection"
-        case .unavailable: return notPaired ? "\(name) isn’t paired with this phone" : "Can’t reach \(name)"
-        case .waiting: return loading ?? "Reaching \(name)"
-        default: return loading ?? "Connecting"
+        case .offline: return phoneText("No network connection")
+        case .unavailable: return notPaired ? phoneText("{0} isn’t paired with this phone", name) : phoneText("Can’t reach {0}", name)
+        case .waiting: return loading ?? phoneText("Reaching {0}", name)
+        default: return loading ?? phoneText("Connecting")
         }
     }
 
     private var detail: String {
         switch phase {
-        case .offline: return "Check Wi-Fi or mobile data."
-        case .unavailable: return notPaired ? "Show its pairing code and pair it again." : "Open MOSS on \(name) and check that it’s online."
-        default: return "Taking a little longer"
+        case .offline: return phoneText("Check Wi-Fi or mobile data.")
+        case .unavailable: return notPaired ? phoneText("Show its pairing code and pair it again.") : phoneText("Open MOSS on {0} and check that it’s online.", name)
+        default: return phoneText("Taking a little longer")
         }
     }
 
@@ -193,7 +193,7 @@ struct DaybreakArrival: ViewModifier {
             } else {
                 content.safeAreaInset(edge: .top, spacing: 0) {
                     if noProvider, let host = destination.host {
-                        Text("Add a model provider in MOSS on \(host.name).")
+                        Text(phoneText("Add a model provider in MOSS on {0}.", host.name))
                             .font(.footnote).foregroundStyle(Theme.subtle).padding(.horizontal).padding(.vertical, 6)
                             .frame(maxWidth: .infinity).background(.bar)
                     }

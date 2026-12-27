@@ -5,7 +5,34 @@ import { useEffect, useRef, useState } from "react";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
 import { IconCheck, IconSearch } from "./icons";
 import { S } from "./strings";
-import type { LanguageChooserProps } from "./types";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import type { Language, LanguageChooserProps } from "./types";
+
+/** The languages Settings offers: English, built in, and every installed pack's. */
+const LANGUAGE_NAMES: Record<string, { native: string; name: string }> = {
+  en: { native: "English", name: "English" },
+  "en-US": { native: "English (United States)", name: "English (United States)" },
+  de: { native: "Deutsch", name: "German" },
+  es: { native: "Español", name: "Spanish" },
+  fr: { native: "Français", name: "French" },
+  ja: { native: "日本語", name: "Japanese" },
+  "pt-BR": { native: "Português (Brasil)", name: "Portuguese (Brazil)" },
+};
+export function languageOf(id: string): Language {
+  const known = LANGUAGE_NAMES[id];
+  const display = (locale: string, fallback: string) => {
+    try {
+      return new Intl.DisplayNames(locale, { type: "language", languageDisplay: "standard" }).of(id) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    id,
+    native: known?.native ?? display(id, id),
+    name: windowLanguage().split("-")[0] === "en" && known ? known.name : display(windowLanguage(), known?.name ?? id),
+  };
+}
 
 export function LanguageChooser({ languages, current, onPick, onClose }: LanguageChooserProps) {
   const [query, setQuery] = useState("");

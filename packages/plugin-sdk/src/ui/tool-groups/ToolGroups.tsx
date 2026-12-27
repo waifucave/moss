@@ -1,3 +1,5 @@
+import { kitText } from "../kit-text";
+import { windowList } from "../strings";
 // A connector's or a plugin's tools in two groups, "Read only" and "Can change things", each tool with Always allow, Ask and Always block, and one
 // control for a whole group (the owner, 2026-12-25). One part for every page that shows them, in both apps: the connector's own page, its page in
 // Settings, and Settings' Tools tab. Which group a tool stands in, and what it may do, is the engine's word (`tool.permissions`); nothing is worked
@@ -19,24 +21,25 @@ export interface GroupedTool {
 export interface ToolRule { bot?: string; botName: string; computers: readonly string[] }
 
 export const TOOL_WORDS = {
-  title: "Tools",
-  readOnly: "Read only",
-  changes: "Can change things",
-  allow: "Always allow", ask: "Ask", deny: "Always block",
-  isNew: "New",
-  codingSessions: "coding sessions",
+  get title() { return kitText("moss.kit.tool_words.title"); },
+  get readOnly() { return kitText("moss.kit.tool_words.readOnly"); },
+  get changes() { return kitText("moss.kit.tool_words.changes"); },
+  get allow() { return kitText("moss.kit.tool_words.allow"); }, get ask() { return kitText("moss.kit.tool_words.ask"); }, get deny() { return kitText("moss.kit.tool_words.deny"); },
+  get isNew() { return kitText("moss.kit.tool_words.isNew"); },
+  get codingSessions() { return kitText("moss.kit.tool_words.codingSessions"); },
   /** A connector's page before it is connected. */
-  unconnected: "Its tools show here once it's connected.",
+  get unconnected() { return kitText("moss.kit.tool_words.unconnected"); },
   /** Under the heading of a connector whose server marks none of its tools. */
-  unmarked: (name: string) => `${name} doesn't say which of its tools only read, so all of them start at Ask.`,
-  help: "Ask shows you a card each time, unless this environment is set to Fully automatic. Always block refuses the tool, and whoever tried is told. New tools that only read start at Always allow, the others at Ask.",
+  unmarked: (name: string) => kitText("moss.kit.tool_words.unmarked", { name }),
+  get help() { return kitText("moss.kit.tool_words.help"); },
   /** A plugin that brings its own program: the level decides Ask, and no tool starts allowed. */
-  ownHelp: "Ask follows this environment's level. Always block refuses the tool, and whoever tried is told. New tools start at Ask.",
-  groupFor: (group: string, name: string) => `${group}: what every tool of ${name} here may do`,
-  toolFor: (tool: string) => `What ${tool} may do`,
-  rule: (who: string, computers: readonly string[]) => `Always allowed for ${who}${computers.length > 0 ? `, on ${computers.join(", ")} only` : ""}`,
-  takeBack: "Take back",
-  takeBackFor: (who: string, tool: string) => `Take back ${who}${who.endsWith("s") ? "'" : "'s"} Always allow for ${tool}`,
+  get ownHelp() { return kitText("moss.kit.tool_words.ownHelp"); },
+  groupFor: (group: string, name: string) => kitText("moss.kit.tool_words.groupFor", { group, name }),
+  toolFor: (tool: string) => kitText("moss.kit.tool_words.toolFor", { tool }),
+  rule: (who: string, computers: readonly string[]) => computers.length === 0 ? kitText("moss.kit.tool_words.rule", { who })
+    : kitText("moss.kit.tool_words.ruleOn", { who, places: windowList(computers, computers.join(", ")) }),
+  get takeBack() { return kitText("moss.kit.tool_words.takeBack"); },
+  takeBackFor: (who: string, tool: string) => kitText(who.endsWith("s") ? "moss.kit.tool_words.revokePlural" : "moss.kit.tool_words.revoke", { who, tool }),
 } as const;
 
 const VALUES = ["allow", "ask", "deny"] as const;

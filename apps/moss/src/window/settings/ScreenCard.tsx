@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Where macOS's two permissions (or, on a Wayland desktop, whether it kept the person's choice in its own dialog) for sharing this computer's screen with the person's phone and other computers stand, with one button.
 // They belong to MOSS Screen, the small program that shares the screen. The engine reads them (`screen.permissions`: never a prompt) and asks
 // macOS for them only when the person presses Allow… (`screen.ask`, right after their own click). Opening Settings asks nothing. An engine
@@ -29,23 +30,22 @@ export function screenOffersAllow(g: ScreenGrantsRow): boolean {
 
 /** What the card is for (and, on a Mac, macOS's two permissions): behind the question mark beside its title. */
 export function screenDetailLine(g: ScreenGrantsRow): string {
-  if (g.os === undefined) return "Lets your phone and your other environments watch and control this environment's screen. macOS asks for two permissions, both for MOSS Screen.";
-  return "Lets your phone and your other environments watch and control this environment's screen.";
+  return g.os === undefined ? S.screenDetail : S.screenDetailPlain;
 }
 
 /** The state line for what is allowed. */
 export function screenStateLine(g: ScreenGrantsRow): string {
-  if (g.os === "windows" && g.available) return SCREEN_LINE_WINDOWS;
-  if (g.os === "linux" && g.available && g.session === "x11") return SCREEN_LINE_X11;
+  if (g.os === "windows" && g.available) return S.screenWindows;
+  if (g.os === "linux" && g.available && g.session === "x11") return S.screenX11;
   if (g.os === "linux" && g.session === "wayland" && g.available) {
-    if (!g.screenRecording) return SCREEN_LINE_WAYLAND_ASK;
-    return g.accessibility ? SCREEN_LINE_WAYLAND_ALLOWED : SCREEN_LINE_WAYLAND_WATCH_ONLY;
+    if (!g.screenRecording) return S.screenWaylandAsk;
+    return g.accessibility ? S.screenWaylandAllowed : S.screenWaylandWatchOnly;
   }
-  if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${g.reason}`;
+  if (!g.available) return S.screenUnavailable(g.reason);
   if (!g.screenRecording) return S.screenRecordingOff;
   if (!g.accessibility) return S.screenAccessibilityOff;
   if (g.limited === true) return S.screenLimited;
-  return "Allowed";
+  return S.screenAllowed;
 }
 
 export function ScreenCard() {
@@ -82,13 +82,13 @@ export function ScreenCard() {
     setNote(undefined);
     setPolls(1);
     try {
-      if (!take(await bridge().askScreenGrants())) setNote("MOSS didn't answer. Try again in a moment.");
-    } catch { setNote("MOSS didn't answer. Try again in a moment."); }
+      if (!take(await bridge().askScreenGrants())) setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn"));
+    } catch { setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn")); }
   };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={following ? S.screenFollow : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
-        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+      <Row label={windowText("moss.bots.screenViewing")} help={screenDetailLine(grants)} detail={following ? S.screenFollow : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>{windowText("moss.bots.allow")}</button> : null}
       </Row>
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>

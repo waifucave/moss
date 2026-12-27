@@ -65,7 +65,7 @@ private struct ProjectOpening: View {
     var body: some View {
         Group {
             if ready && !choices.isEmpty {
-                Button("Suggestions for this project", moss: .chat) { showing = true }
+                Button(phoneText("Suggestions for this project"), moss: .chat) { showing = true }
                     .frame(minHeight: 44).buttonStyle(.plain)
             } else if ready && looking {
                 ProgressView("Looking for suggestions").font(.footnote)

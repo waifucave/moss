@@ -27,7 +27,13 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
     return new PanelController({
       api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
       // The editor's own title row, File tab and ribbon never show: the strip names the file, and the bar's More has the rest.
-      ...(find !== undefined ? { bundle: find, beforeStart: async () => ed.setChrome?.("none") } : {}),
+      ...(find !== undefined ? { bundle: find, beforeStart: async () => {
+        ed.setChrome?.("none");
+        if (app.id !== "wordcraft" || !ed.canvas) return;
+        const author = (await api.settings.get<string>("commentAuthor"))?.trim();
+        if (author) ed.canvas.setAttribute("data-author", author);
+        else ed.canvas.removeAttribute("data-author");
+      } } : {}),
     });
   }, [api, app, ed]);
   // MOSS's look, live: every change of the tokens (a theme, light and dark) reaches the editor.

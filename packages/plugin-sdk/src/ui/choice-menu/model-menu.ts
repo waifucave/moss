@@ -1,3 +1,4 @@
+import { kitText } from "../kit-text";
 // What the model menu lists, for MOSS Code's composer and its new session page: the newest of each model, the effort of the one in use, its
 // faster modes, and the others one row further with a field to find them. Pure.
 import { modelEnds } from "../../session-words";
@@ -56,26 +57,26 @@ const FOUND_MODELS = 60;
 
 /** The effort levels providers name; the menu's one sentence says what they are for. */
 export const EFFORT_WORDS: Readonly<Record<string, { name: string; tag?: string }>> = {
-  none: { name: "None" },
-  minimal: { name: "Minimal" },
-  low: { name: "Low" },
-  medium: { name: "Medium" },
-  high: { name: "High" },
-  xhigh: { name: "Extra high" },
-  max: { name: "Max", tag: "Uses the most" },
+  none: { get name() { return kitText("moss.kit.effort_words.none.name"); } },
+  minimal: { get name() { return kitText("moss.kit.effort_words.minimal.name"); } },
+  low: { get name() { return kitText("moss.kit.effort_words.low.name"); } },
+  medium: { get name() { return kitText("moss.kit.effort_words.medium.name"); } },
+  high: { get name() { return kitText("moss.kit.effort_words.high.name"); } },
+  xhigh: { get name() { return kitText("moss.kit.effort_words.xhigh.name"); } },
+  max: { get name() { return kitText("moss.kit.effort_words.max.name"); }, get tag() { return kitText("moss.kit.effort_words.max.tag"); } },
 };
 /** An effort level's name: ours for the ones known, the provider's own word with a capital for any other. */
 export const effortName = (effort: string): string => EFFORT_WORDS[effort]?.name ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;
 
 const W = {
-  effort: "Effort",
-  effortIntro: "More effort thinks longer and answers better; it also takes longer and uses more of your plan.",
-  effortDefault: "Default",
-  speed: "Speed",
-  standardSpeed: "Standard",
-  moreModels: "More models",
-  findModel: "Find a model",
-  allModels: (n: number) => `Show all models (${n} more)`,
+  get effort() { return kitText("moss.kit.menu.effort"); },
+  get effortIntro() { return kitText("moss.kit.menu.effortIntro"); },
+  get effortDefault() { return kitText("moss.kit.menu.effortDefault"); },
+  get speed() { return kitText("moss.kit.menu.speed"); },
+  get standardSpeed() { return kitText("moss.kit.menu.standardSpeed"); },
+  get moreModels() { return kitText("moss.kit.menu.moreModels"); },
+  get findModel() { return kitText("moss.kit.menu.findModel"); },
+  allModels: (n: number) => kitText("moss.kit.menu.allModels", { n }),
 };
 
 export interface ModelMenuInput {

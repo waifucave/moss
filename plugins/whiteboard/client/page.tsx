@@ -7,7 +7,7 @@ import { FileView, type ViewProps } from "../../../vendor/craft/view";
 import { QuietTop, type QuietItem } from "../../creative/client/quiet";
 import { heldBy, readFromPage, writeFromPage } from "../../creative/client/large";
 import { base, bytesOf, CHANNEL, decode, extension, why, type PageProps } from "../shared/files";
-import { L } from "../locales/en";
+import { displayedError, L } from "../locales/words";
 
 export interface Props extends PageProps { edit?: EditProps }
 interface File { path: string; name: string; readOnly?: boolean; hash?: string }
@@ -61,7 +61,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
     publish({ ...s, value, version: s.version + 1, [redo ? "future" : "past"]: take.slice(0, -1), [redo ? "past" : "future"]: [...other, s.value] });
     say(undefined);
   };
-  const fail = (error: unknown) => say({ text: why(error), error: true });
+  const fail = (error: unknown) => say({ text: displayedError(why(error)), error: true });
   const run = async (label: string, work: () => Promise<boolean>) => {
     if (working.current) return false;
     working.current = true;
@@ -177,7 +177,7 @@ export function Open({ path, kind, title }: { path: string; kind: string; title:
       if (!api.shell?.openPanel) throw new Error(L.picker);
       const documentId = crypto.randomUUID();
       await Promise.all([api.shell.openPanel(kind, { documentId }), api.host.call("open", { documentId, path })]);
-    } catch (e) { fail(why(e)); }
+    } catch (e) { fail(displayedError(why(e))); }
   };
   return <><button type="button" className="work-open" onClick={press}>{L.openIn(title)}</button>{error && <p role="alert">{error}</p>}</>;
 }
@@ -188,7 +188,7 @@ export function Preview({ props, children }: { props: ViewProps; children(value:
     status: "ready", dirty: false, onChange: () => () => {},
     async open(_, bytes) {
       try { set(children(decode(bytes))); }
-      catch (e) { set(<p role="alert">{why(e)}</p>); }
+      catch (e) { set(<p role="alert">{displayedError(why(e))}</p>); }
       return { opened: true };
     },
   }, () => {}), [props.id]);

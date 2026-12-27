@@ -59,7 +59,7 @@ internal fun FetchRing(coming: com.waifucave.moss.phone.vm.Fetches.Coming) {
 internal fun AsksBeforeLarge(kept: KeptFiles) {
     val ask = kept.asks ?: return
     val c = MossTheme.colors
-    AlertDialog(onDismissRequest = { kept.decide(false) }, containerColor = c.card, title = { Text("Get it on mobile data?") }, text = { Text("${ask.name} is ${byteCount(ask.size)}.") },
-        confirmButton = { TextButton(onClick = { kept.decide(true) }) { Text("Get it", color = c.text) } },
-        dismissButton = { TextButton(onClick = { kept.decide(false) }) { Text("Not now", color = c.text) } })
+    AlertDialog(onDismissRequest = { kept.decide(false) }, containerColor = c.card, title = { Text(phoneText("Get it on mobile data?")) }, text = { Text(phoneText("{0} is {1}.", ask.name, byteCount(ask.size))) },
+        confirmButton = { TextButton(onClick = { kept.decide(true) }) { Text(phoneText("Get it"), color = c.text) } },
+        dismissButton = { TextButton(onClick = { kept.decide(false) }) { Text(phoneText("Not now"), color = c.text) } })
 }

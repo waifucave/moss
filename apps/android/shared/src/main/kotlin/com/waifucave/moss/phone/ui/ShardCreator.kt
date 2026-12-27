@@ -52,9 +52,9 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
     LaunchedEffect(current, saving) { if (!dirty && !saving) reset() }
     BackHandler { if (!saving) close() }
     Scaffold(containerColor = c.background, topBar = {
-        CenterAlignedTopAppBar(title = { Text("Shard", style = MossType.title) },
+        CenterAlignedTopAppBar(title = { Text(phoneText("Shard"), style = MossType.title) },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
-            navigationIcon = { TextButton(enabled = !saving, onClick = close) { Text("Cancel") } },
+            navigationIcon = { TextButton(enabled = !saving, onClick = close) { Text(phoneText("Cancel")) } },
             actions = {
                 TextButton(modifier = Modifier.testTag("shard-save"), enabled = enabled && (!dirty || (model.canSaveShard && !conflict)), onClick = {
                     if (!dirty) close() else {
@@ -65,7 +65,7 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
                             if (accepted) close() else failed = true
                         }
                     }
-                }) { Text(if (dirty) "Save" else "Done") }
+                }) { Text(if (dirty) phoneText("Save") else phoneText("Done")) }
             })
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).testTag("shard-creator").verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -73,45 +73,45 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
             val pieces = remember(draft) { draft.pieces ?: ShardGeometry(draft.seed, "full", draft).parts.size }
             CompositionLocalProvider(LocalShard provides draft) {
                 Box(Modifier.fillMaxWidth().height(146.dp).testTag("shard-preview").semantics {
-                    contentDescription = "Your shard"
-                    stateDescription = "${draft.actualShape()}, $pieces pieces, ${mood.name}"
+                    contentDescription = phoneText("Your shard")
+                    stateDescription = phoneText("{0}, {1} pieces, {2}", draft.actualShape(), pieces, mood.name)
                 }, contentAlignment = Alignment.Center) {
                     key(mood, draft) { PersonalShard(null, 116.dp, working = mood == ShardMood.Working, preview = mood) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
                     Box {
                         TextButton(onClick = { menu = true }, modifier = Modifier.testTag("shard-mood")) {
-                            Text(mood.name)
-                            Icon(MossIcon.ChevronDown.vector, "Mood")
+                            Text(phoneText(mood.name))
+                            Icon(MossIcon.ChevronDown.vector, phoneText("Mood"))
                         }
                         DropdownMenu(menu, { menu = false }) {
                             ShardMood.entries.forEach { state ->
-                                DropdownMenuItem({ Text(state.name) }, { menu = false; mood = state },
+                                DropdownMenuItem({ Text(phoneText(state.name)) }, { menu = false; mood = state },
                                     trailingIcon = { if (mood == state) Icon(MossIcon.Check.vector, null) })
                             }
                         }
                     }
                     OutlinedButton(enabled = enabled, onClick = { choose(ShardDesign(UUID.randomUUID().toString())) },
-                        modifier = Modifier.testTag("shard-shuffle")) { Icon(MossIcon.Shuffle.vector, null); Spacer(Modifier.width(6.dp)); Text("Shuffle") }
+                        modifier = Modifier.testTag("shard-shuffle")) { Icon(MossIcon.Shuffle.vector, null); Spacer(Modifier.width(6.dp)); Text(phoneText("Shuffle")) }
                 }
                 when {
                     !model.loadedSettings || saving -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    !model.canSaveShard -> Text("Connect to an environment that allows shard changes.", color = c.secondary)
-                    conflict -> OutlinedButton(onClick = { reset() }) { Text("Load the newer shard") }
-                    failed -> Text("Couldn’t save the shard. Try again.", color = c.destructive, modifier = Modifier.testTag("shard-error"))
+                    !model.canSaveShard -> Text(phoneText("Connect to an environment that allows shard changes."), color = c.secondary)
+                    conflict -> OutlinedButton(onClick = { reset() }) { Text(phoneText("Load the newer shard")) }
+                    failed -> Text(phoneText("Couldn’t save the shard. Try again."), color = c.destructive, modifier = Modifier.testTag("shard-error"))
                 }
                 CompositionLocalProvider(LocalStill provides true) {
                     if (recent.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         recent.forEachIndexed { index, prior ->
                             CompositionLocalProvider(LocalShard provides prior) {
                                 FilledTonalIconButton(enabled = enabled, onClick = { choose(prior) },
-                                    modifier = Modifier.semantics { contentDescription = "Restore design ${index + 1}" }) {
+                                    modifier = Modifier.semantics { contentDescription = phoneText("Restore design {0}", index + 1) }) {
                                     PersonalShard(null, 30.dp)
                                 }
                             }
                         }
                     }
-                    Text("Shape", style = MossType.name)
+                    Text(phoneText("Shape"), style = MossType.name)
                     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
                         val count = (maxWidth.value / (96 * scale)).toInt().coerceIn(1, 3)
@@ -126,45 +126,45 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
                                             .testTag("shard-shape-" + shape).selectable(active, enabled, Role.RadioButton) { draft = draft.copy(shape = shape) }
                                             .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                             CompositionLocalProvider(LocalShard provides draft.copy(shape = shape)) { PersonalShard(null, 32.dp) }
-                                            Text(shape.replaceFirstChar { it.uppercase() }, style = MossType.footnote)
+                                            Text(phoneText(shape.replaceFirstChar { it.uppercase() }), style = MossType.footnote)
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    Text("Pieces", style = MossType.name)
+                    Text(phoneText("Pieces"), style = MossType.name)
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().testTag("shard-pieces")) {
                         for (n in 3..5) SegmentedButton(selected = n == pieces, enabled = enabled,
                             shape = SegmentedButtonDefaults.itemShape(n - 3, 3), onClick = { draft = draft.copy(pieces = n) }) { Text(n.toString()) }
                     }
-                    Text("Seam colour", style = MossType.name)
+                    Text(phoneText("Seam colour"), style = MossType.name)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         swatches.forEach { (name, value) ->
                             val active = draft.seam.equals(value, true)
                             Box(Modifier.size(48.dp).clip(CircleShape).testTag("shard-seam-" + name.lowercase())
                                 .selectable(active, enabled, Role.RadioButton) { draft = draft.copy(seam = value) }
-                                .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+                                .semantics { contentDescription = phoneText(name) }, contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(34.dp).background(hex(value), CircleShape))
                                 if (active) Icon(MossIcon.Check.vector, null, tint = androidx.compose.ui.graphics.Color.Black)
                             }
                         }
                     }
-                    Text("Preview in the app", style = MossType.name)
+                    Text(phoneText("Preview in the app"), style = MossType.name)
                     for (dark in listOf(false, true)) MossTheme(dark) {
                         val palette = MossTheme.colors
                         Column(Modifier.fillMaxWidth().background(palette.background, RoundedCornerShape(18.dp))
                             .border(1.dp, palette.stroke, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(if (dark) "Dark" else "Light", color = palette.text, style = MossType.name)
+                            Text(if (dark) phoneText("Dark") else phoneText("Light"), color = palette.text, style = MossType.name)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 PersonalShard(null, 48.dp)
-                                Text("New session", color = palette.text)
+                                Text(phoneText("New session"), color = palette.text)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 PersonalShard(null, 28.dp)
-                                Text("Shard", color = palette.text, modifier = Modifier.weight(1f))
+                                Text(phoneText("Shard"), color = palette.text, modifier = Modifier.weight(1f))
                                 Box(Modifier.size(10.dp).background(codeAccent(), CircleShape))
-                                Text("Working", style = MossType.footnote, color = palette.secondary)
+                                Text(phoneText("Working"), style = MossType.footnote, color = palette.secondary)
                             }
                         }
                     }

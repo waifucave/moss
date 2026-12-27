@@ -19,7 +19,8 @@ export interface BrowserAttachGateDeps {
   setting: () => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
   /** The session's level, when the daemon knows it (its broker derives the computer's otherwise). */
   levelOf: (session: string) => Level | undefined;
-  computer: string;
+  /** The current registered name, including a rename after the daemon started. */
+  computer(): string;
   /** A folder for the request's paths (the card names no paths; the session made none). */
   scratch: string;
 }
@@ -32,10 +33,11 @@ export function makeBrowserAttachGate(deps: BrowserAttachGateDeps): BrowserAttac
     const broker = deps.broker();
     if (broker === undefined) return undefined;
     const level = deps.levelOf(session);
+    const computer = deps.computer();
     const ctx = {
-      botId: bot, sessionId: session, computer: deps.computer, level, paths: { scratch: deps.scratch },
+      botId: bot, sessionId: session, computer, level, paths: { scratch: deps.scratch },
     } as unknown as Pick<BotSessionContext, "botId" | "sessionId" | "computer" | "level" | "paths">;
-    const req = botToolRequest(ctx, bot === undefined ? "user" : "bot", "mcp__browser__Browser", {}, { effect: "screen", localComputer: deps.computer });
+    const req = botToolRequest(ctx, bot === undefined ? "user" : "bot", "mcp__browser__Browser", {}, { effect: "screen", localComputer: computer });
     req.fields.what = { type: "code", code: (host === undefined ? "Click and type in its browser tab" : `Click and type on ${host}`).toWellFormed() };
     req.words = { title: "Use a website?", does: `click and type ${host === undefined ? "in its browser tab" : `on ${host}`}`.toWellFormed() };
     if (act !== undefined) req.fields.command = { type: "code", code: act.toWellFormed() };

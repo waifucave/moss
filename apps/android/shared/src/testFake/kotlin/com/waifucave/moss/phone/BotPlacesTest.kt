@@ -163,7 +163,8 @@ class BotPlacesTest {
         assertEquals(8 to 1, libraryParts(files, LibraryKind.All, false, 4).let { it.first.size to it.second.size })
         assertEquals("pictures alone are all squares", 9 to 0, libraryParts(files, LibraryKind.Pictures, true, 3).let { it.first.size to it.second.size })
         assertEquals(0 to 9, libraryParts(files, LibraryKind.Documents, true, 3).let { it.first.size to it.second.size })
-        assertEquals(listOf(3, 3, 5), listOf(320f, 373f, 650f).map(::libraryColumns))
+        assertEquals(listOf(3, 3, 5), listOf(320f, 373f, 650f).map { libraryColumns(it) })
+        assertEquals("with the largest letters", listOf(2, 2, 3), listOf(320f, 373f, 650f).map { libraryColumns(it, true) })
     }
 
     @Test fun picturesFilesAndLinksOfWhatWasSaid() {

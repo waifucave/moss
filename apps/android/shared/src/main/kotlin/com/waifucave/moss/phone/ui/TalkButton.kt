@@ -36,7 +36,7 @@ internal fun TalkButton(client: EngineClient, session: String) {
     var conversation by remember(client, session) { mutableStateOf<VoiceConversation?>(null) }
     var notice by remember(client, session) { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) requested = true else notice = "Allow microphone access to talk."
+        if (allowed) requested = true else notice = phoneText("Allow microphone access to talk.")
     }
     LaunchedEffect(front, session) {
         if (!front) {
@@ -59,16 +59,16 @@ internal fun TalkButton(client: EngineClient, session: String) {
             }
         }
     }
-    if (ready?.available == true) RoundButton(MossIcon.Waveform.vector, "Voice conversation") {
+    if (ready?.available == true) RoundButton(MossIcon.Waveform.vector, phoneText("Voice conversation")) {
         when {
-            ready?.on != true -> notice = "Turn on voice conversations in Settings on this environment."
+            ready?.on != true -> notice = phoneText("Turn on voice conversations in Settings on this environment.")
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 permission.launch(Manifest.permission.RECORD_AUDIO)
             else -> requested = true
         }
     }
     notice?.let { words ->
-        AlertDialog(onDismissRequest = { notice = null }, title = { Text("Voice conversation") }, text = { Text(words) },
+        AlertDialog(onDismissRequest = { notice = null }, title = { Text(phoneText("Voice conversation")) }, text = { Text(words) },
             confirmButton = { TextButton({ notice = null }) { Text("OK") } })
     }
     if (front) conversation?.let { call ->
@@ -78,7 +78,7 @@ internal fun TalkButton(client: EngineClient, session: String) {
             val job = scope.launch {
                 try { call.run(session) }
                 catch (e: CancellationException) { throw e }
-                catch (_: Exception) { notice = "The voice conversation ended. Check your connection and audio settings." }
+                catch (_: Exception) { notice = phoneText("The voice conversation ended. Check your connection and audio settings.") }
                 finally { if (conversation === call) conversation = null }
             }
             val watch = LifecycleEventObserver { _, event ->
@@ -89,17 +89,17 @@ internal fun TalkButton(client: EngineClient, session: String) {
         }
         val connected by call.connected.collectAsState()
         val muted by call.muted.collectAsState()
-        AlertDialog(onDismissRequest = { conversation = null }, title = { Text("Voice conversation") },
+        AlertDialog(onDismissRequest = { conversation = null }, title = { Text(phoneText("Voice conversation")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!connected) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon((if (muted) MossIcon.MicrophoneOff else MossIcon.Microphone).vector, null)
-                        Text(when { !connected -> "Connecting"; muted -> "Microphone off"; else -> "Microphone on" })
+                        Text(when { !connected -> phoneText("Connecting"); muted -> phoneText("Microphone off"); else -> phoneText("Microphone on") })
                     }
                 }
             },
-            dismissButton = { TextButton({ call.muted.value = !muted }, enabled = connected) { Text(if (muted) "Unmute" else "Mute") } },
-            confirmButton = { Button({ conversation = null }) { Text("End") } })
+            dismissButton = { TextButton({ call.muted.value = !muted }, enabled = connected) { Text(if (muted) phoneText("Unmute") else phoneText("Mute")) } },
+            confirmButton = { Button({ conversation = null }) { Text(phoneText("End")) } })
     }
 }

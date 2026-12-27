@@ -36,7 +36,7 @@ const HTML = `<!doctype html>
 `;
 
 /** `[<plugin id as the story names it>, <file, from the plugins folder>, <path after the plugin id>]`. */
-const PLUGIN_ASSETS: readonly [string, string, string][] = [["moss-voice", "voice/assets/speak.svg", "assets/speak.svg"]];
+const PLUGIN_ASSETS: readonly [string, string, string][] = [["moss-voice", "voice/assets/speak.svg", "assets/speak.svg"], ["moss-opensky", "opensky/assets/icon.png", "assets/icon.png"]];
 
 export interface GalleryBuild {
   outdir: string;
@@ -102,6 +102,8 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
     if (p.icon === undefined || !existsSync(join(p.folder, p.icon))) continue;
     icons[`${p.pluginId}/${p.icon}`] = `data:image/svg+xml;base64,${readFileSync(join(p.folder, p.icon)).toString("base64")}`;
   }
+  // OpenSky's picture as `settings.icon` answers it, for its row in Settings.
+  icons["moss/opensky/assets/icon.png"] = `data:image/png;base64,${readFileSync(join(shell, "../opensky/assets/icon.png")).toString("base64")}`;
   writeFileSync(join(outdir, "plugin-icons.js"), `window.__mossPluginIcons=${JSON.stringify(icons)};\n`);
   return { outdir, files: [...result.outputs.map((o) => o.path), join(outdir, "index.html")] };
 }

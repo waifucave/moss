@@ -5,9 +5,12 @@ import Foundation
 /// Android's `RoutineSchedule` reads and writes the same lines.
 public enum RoutineSchedule: Hashable, Sendable {
     public enum Unit: String, CaseIterable, Sendable { case minutes = "m", hours = "h", days = "d"
-        func words(_ n: Int) -> String {
-            let one = switch self { case .minutes: "minute"; case .hours: "hour"; case .days: "day" }
-            return n == 1 ? one : "\(n) \(one)s"
+        func interval(_ n: Int) -> String {
+            switch self {
+            case .minutes: return n == 1 ? phoneText("Every minute") : phoneText("Every {0} minutes", n)
+            case .hours: return n == 1 ? phoneText("Every hour") : phoneText("Every {0} hours", n)
+            case .days: return n == 1 ? phoneText("Every day") : phoneText("Every {0} days", n)
+            }
         }
     }
     case every(Int, Unit)
@@ -81,18 +84,18 @@ public enum RoutineSchedule: Hashable, Sendable {
     /// The same in words; a line of any other form is shown as it is written.
     public func words(locale: Locale = .current) -> String {
         switch self {
-        case .every(let n, let unit): return "Every \(unit.words(n))"
+        case .every(let n, let unit): return unit.interval(n)
         case .at(let hour, let minute, let days):
             var calendar = Calendar(identifier: .gregorian); calendar.locale = locale
             let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? Date()
             var style = Date.FormatStyle(date: .omitted, time: .shortened); style.locale = locale; style.timeZone = calendar.timeZone
             let names = calendar.shortStandaloneWeekdaySymbols
-            let which = days == Self.everyDay ? "Every day" : days == Self.weekdays ? "Weekdays" : days == [0, 6] ? "Weekends"
-                : ((days.sorted { ($0 + 6) % 7 < ($1 + 6) % 7 }).map { names[$0] }).joined(separator: ", ")
-            return "\(which) at \(date.formatted(style))"
+            let which = days == Self.everyDay ? phoneText("Every day") : days == Self.weekdays ? phoneText("Weekdays") : days == [0, 6] ? phoneText("Weekends")
+                : ((days.sorted { ($0 + 6) % 7 < ($1 + 6) % 7 }).map { names[$0] }).joined(separator: PhoneWords.current.language == "ja" ? "、" : ", ")
+            return phoneText("{0} at {1}", which, date.formatted(style))
         case .once(let date):
             var style = Date.FormatStyle(date: .abbreviated, time: .shortened); style.locale = locale
-            return "Once, \(date.formatted(style))"
+            return phoneText("Once, {0}", date.formatted(style))
         case .written(let line): return line
         }
     }

@@ -74,7 +74,7 @@ extension SessionRow {
         guard let pulls, let first = pulls.first else { return nil }
         let more = pulls.count > 1 ? " +\(pulls.count - 1)" : ""
         let checks = pulls.contains { $0.checks == "failed" } ? "failed" : first.checks
-        return Sealed.visible(["PR #\(first.number)" + more, first.state.capitalized, checks.map { "Checks " + $0 }].compactMap { $0 }.joined(separator: " · "))
+        return Sealed.visible(["PR #\(first.number)" + more, first.state.capitalized, checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
     }
 }
 
@@ -128,9 +128,9 @@ struct TurnChangesView: View {
                     try Task.checkCancellation()
                     edits += result.edits
                     if let notice = result.notice { warning = notice; break }
-                    if result.dropped { warning = "The oldest changes are no longer available." }
+                    if result.dropped { warning = phoneText("The oldest changes are no longer available.") }
                 }
-            } catch { if !Task.isCancelled { warning = "Couldn’t load the recorded changes." } }
+            } catch { if !Task.isCancelled { warning = phoneText("Couldn’t load the recorded changes.") } }
             loading = false
         }
     }
@@ -146,19 +146,19 @@ struct SessionActivity: View {
         if let model = board.conversation, model.isRunning, !model.reconnecting, let start = model.turnClock {
             TimelineView(.periodic(from: .now, by: 1)) { time in
                 let elapsed = ThinkingBlock.duration(max(0, Int64(time.date.timeIntervalSince1970 * 1000) - start))
-                let count = row.turnTokens.map { "\($0) tokens" }
-                Text(["Working", elapsed, count].compactMap { $0 }.joined(separator: " · "))
+                let count = row.turnTokens.map { phoneText("{0} tokens", $0) }
+                Text([phoneText("Working"), elapsed, count].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
             }
         }
         if row.many == nil, let list = board.list, list.running > 0 {
             let commands = list.activeCommands
             Button { board.showing = .tasks } label: {
-                let words = commands == list.running ? (commands == 1 ? "1 background command" : "\(commands) background commands") :
-                    (list.running == 1 ? "1 running task" : "\(list.running) running tasks")
+                let words = commands == list.running ? (commands == 1 ? phoneText("1 background command") : phoneText("{0} background commands", commands)) :
+                    (list.running == 1 ? phoneText("1 running task") : phoneText("{0} running tasks", list.running))
                 let summary = [words, commands == list.running ? nil : list.commandCount].compactMap { $0 }.joined(separator: " · ")
                 let total = board.conversation?.turnClock == nil ? row.turnTokens : nil
-                Text(total.map { summary + " · \($0) tokens" } ?? summary).font(.footnote.monospacedDigit())
+                Text(total.map { summary + phoneText(" · {0} tokens", $0) } ?? summary).font(.footnote.monospacedDigit())
                     .frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
         }
@@ -167,16 +167,16 @@ struct SessionActivity: View {
             case "tasks": link("View background tasks", request) { board.showing = .tasks }
             case "terminal":
                 if board.features.contains("terminals"), let tab = row.terminals?.first(where: { $0.id == request.tab }) {
-                    link("View terminal", request) { board.selectedTab = tab; board.showing = .terminal }
+                    link(phoneText("View terminal"), request) { board.selectedTab = tab; board.showing = .terminal }
                 }
             case "changes": link("View changes", request, action: changes)
             case "page":
                 if let url = request.url, let address = SessionBrowser.webAddress(url) {
-                    link("Review web page", request) { board.suggestedPage = address; board.showing = .browser }
+                    link(phoneText("Review web page"), request) { board.suggestedPage = address; board.showing = .browser }
                 }
             case "file":
                 if let file = request.file(in: row.root) {
-                    link("View " + Sealed.visible(file.target.file ?? file.path), request) { board.showing = .file(file) }
+                    link(phoneText("View ") + Sealed.visible(file.target.file ?? file.path), request) { board.showing = .file(file) }
                 }
             default: EmptyView()
             }
@@ -190,7 +190,7 @@ struct SessionActivity: View {
                     Text(Sealed.visible(finished.status + " · " + finished.title)).fadesWhenLong().frame(minHeight: 44)
                 }.buttonStyle(.plain)
                 Spacer(minLength: 4)
-                Button("Dismiss", moss: .close) { board.finished = nil }.labelStyle(.iconOnly).frame(width: 44, height: 44)
+                Button(phoneText("Dismiss"), moss: .close) { board.finished = nil }.labelStyle(.iconOnly).frame(width: 44, height: 44)
             }.font(.subheadline)
         }
     }

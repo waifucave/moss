@@ -45,10 +45,9 @@ them in place once the patches are applied.
 - `0004-moss-control-names.patch` uses MOSS drawings for shared editor controls in Design, Sheets and PDF.
 - `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
 - `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
-- `0014-spot-plates-name.patch` (Photo): the name under which a written PDF lists a picture's spot colours is MOSS's own.
-
-**To decide before the first release in which Photo offers PDF:** that name (`urn:moss:photo:spot-plates:1.0/`) is written into people's files
-and can't be changed afterwards without old files losing the list. Photo's panel offers no PDF today, so nothing depends on it yet.
+- `0014-spot-plates-name.patch` and `0020-photo-pdf-name.patch` (Photo) name the PDF's Unicode map `MOSSPhoto` and
+  the list of spot colours `urn:MOSSPhoto:spot-plates:1.0/`. The native importer reads editable paths independently of
+  either name. The web panel still has no PDF import.
 
 `vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. `0007-quiet.patch` draws it in MOSS's Quiet style: the canvas fills the panel, with one bar of tools, a bubble beside what is selected, and cards that show when asked for. See the file-by-file record in `vendor/craft/README.md`.
 
@@ -63,6 +62,8 @@ and can't be changed afterwards without old files losing the list. Photo's panel
   (Carlito, SIL Open Font License 1.1, fetched at build time from a pinned commit of
   [google/fonts](https://github.com/google/fonts/tree/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/carlito) and checked
   by its git blob hash); the freeze handles show only near the pointer.
+- `0008-pdf-cell-faces.patch` measures and embeds the panel's Carlito and Inter faces in Sheets PDF exports.
+  The web and command-line builds carry both font licences.
 
 Design and Sheets use the UI kit through their respective `0005-moss-icons.patch` files.
 Photo library's `0014-moss-icons.patch` connects its drawing commands and preserves rotation.
@@ -88,6 +89,9 @@ Only by `.github/workflows/release.yml`, from a tag:
 
 No secret is used and nothing is signed here; MOSS signs the macOS programs when it packages them.
 A dispatch of the workflow (no tag) builds and packs the same files as a run artifact and publishes nothing.
+For a focused dry run, name individual web targets such as `photocraft-web,wordcraft-web,gridcraft-web` and
+select `checks`. The selected editors run their panel and file tests. The browser pictures are kept separately
+from the packages. The ordinary `web` target still builds every editor.
 
 To check a file: `gh attestation verify <file> --repo waifucave/moss-craft`, and `sha256sum --check SHA256SUMS`.
 

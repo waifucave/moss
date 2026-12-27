@@ -22,6 +22,11 @@ public struct WorkStep: Hashable, Sendable {
         return command ? "commands" : name
     }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
+    /// Only the app's own step titles use the language table. Tool names come from the session.
+    var displayWords: String {
+        if command || name == nil || (mark != nil && mark != .longLabel) { return phoneText(words) }
+        return words
+    }
     var words: String {
         switch mark {
         case .starting: return failed == nil ? "Starting a session" : failed == true ? "Couldn't start a session" : "Tried to start a session"
@@ -65,7 +70,7 @@ struct FinishedStep: Hashable, Sendable, Identifiable {
 
 /// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
 func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
-    guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
+    guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil || $0.failedTurn }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
     let completed = Set(messages.compactMap { m -> String? in
         guard let step = m.step, step.name == nil, let failed = step.failed, style == "standard" || failed else { return nil }
@@ -77,7 +82,15 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
         edits.removeAll(keepingCapacity: true)
         turnStart = rows.count
     }
-    for m in messages {
+    for (index, m) in messages.enumerated() {
+        // A failure and its completion describe one turn. Keep the error detail and the completion's retry identity.
+        if m.failedTurn, index > 0, messages[index - 1].error,
+           var failure = rows.last, failure.id == messages[index - 1].id, !failure.failedTurn {
+            failure.failedTurn = true
+            failure.id = m.id
+            rows[rows.count - 1] = failure
+            continue
+        }
         if m.role == .user { finishTurn() }
         if let step = m.step {
             if step.name == nil {
@@ -161,7 +174,7 @@ public struct SessionWork: Decodable, Equatable, Sendable {
     var commandCount: String? {
         let count = activeCommands
         guard count > 0 else { return nil }
-        return count == 1 ? "1 command" : "\(count) commands"
+        return count == 1 ? phoneText("1 command") : phoneText("{0} commands", count)
     }
     var ended: [Row] {
         let rows = top.filter { !$0.running }

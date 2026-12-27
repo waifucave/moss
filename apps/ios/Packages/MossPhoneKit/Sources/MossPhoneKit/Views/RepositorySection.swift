@@ -34,7 +34,7 @@ struct RepositorySection: View {
                             BranchPicker(session: session, list: branches, revision: $revision)
                         } label: { LabeledContent("Branch", value: Sealed.visible(branches.current ?? summary.label)) }
                     } else { Text(verbatim: Sealed.visible(summary.label)) }
-                    LabeledContent("\(summary.files) files", value: "+\(summary.added)  −\(summary.removed)")
+                    LabeledContent(phoneText("{0} files", summary.files), value: "+\(summary.added)  −\(summary.removed)")
                         .monospacedDigit()
                 }
                 if !summary.prs.isEmpty || summary.canCreatePr {
@@ -44,10 +44,10 @@ struct RepositorySection: View {
                                 if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
                                     Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
                                 } else { Text(Sealed.visible(pull.title)) }
-                                Text([pull.state.capitalized, pull.checks.map { "Checks " + $0 }].compactMap { $0 }.joined(separator: " · "))
+                                Text([pull.state.capitalized, pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Theme.subtle)
                                 if let counts = pull.counts {
-                                    Text("\(counts.done) of \(counts.total) checks finished · \(counts.failed) failed").font(.footnote)
+                                    Text(phoneText("{0} of {1} checks finished · {2} failed", counts.done, counts.total, counts.failed)).font(.footnote)
                                 }
                                 if let added = pull.added, let removed = pull.removed { Text("+\(added)  −\(removed)").font(.caption.monospacedDigit()) }
                                 if pull.linked == true { Button("Unlink") { unlink = pull }.buttonStyle(.borderless) }
@@ -190,20 +190,20 @@ private struct RestoreFiles: View {
     @State private var count: Int?
     var body: some View {
         List {
-            if let count { Text("Restored \(count) files") }
+            if let count { Text(phoneText("Restored {0} files", count)) }
             else if let preview {
                 Text(Sealed.visible(point.text)).font(.headline)
-                if preview.after > 0 { Text("\(preview.after) files also changed outside an agent turn.") }
-                if preview.largeTotal > 0 { Text("\(preview.largeTotal) large files will stay as they are.") }
+                if preview.after > 0 { Text(phoneText("{0} files also changed outside an agent turn.", preview.after)) }
+                if preview.largeTotal > 0 { Text(phoneText("{0} large files will stay as they are.", preview.largeTotal)) }
                 ForEach(preview.files, id: \.path) { file in
                     VStack(alignment: .leading) {
                         Text(verbatim: Sealed.visible(file.path))
-                        Text(file.what == "goes" ? "Remove" : file.what == "comes-back" ? "Bring back" : "Change")
+                        Text(file.what == "goes" ? phoneText("Remove") : file.what == "comes-back" ? phoneText("Bring back") : phoneText("Change"))
                             .foregroundStyle(Theme.subtle).font(.footnote)
                     }
                 }
-                if preview.total > preview.files.count { Text("\(preview.total - preview.files.count) more files") }
-                Button("Restore \(preview.total) files", role: .destructive) { confirm = true }.disabled(busy || preview.total == 0)
+                if preview.total > preview.files.count { Text(phoneText("{0} more files", preview.total - preview.files.count)) }
+                Button(phoneText("Restore {0} files", preview.total), role: .destructive) { confirm = true }.disabled(busy || preview.total == 0)
                     .confirmationDialog("Restore files to before this message?", isPresented: $confirm, titleVisibility: .visible) {
                         Button("Restore files", role: .destructive) {
                             busy = true
@@ -239,7 +239,7 @@ struct PatchGap: View {
         ForEach(lines.indices, id: \.self) { i in Text(verbatim: "  " + Sealed.visible(lines[i])) }
         let from = start + lines.count
         if from <= end {
-            Button(failed ? "Try again" : "Show \(min(100, end - from + 1)) unchanged lines") {
+            Button(failed ? phoneText("Try again") : phoneText("Show {0} unchanged lines", min(100, end - from + 1))) {
                 loading = true
                 Task {
                     defer { loading = false }

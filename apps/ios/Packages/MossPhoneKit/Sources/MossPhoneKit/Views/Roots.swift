@@ -406,11 +406,11 @@ public struct MossRoot: View {
         case .bot(let id, let host):
             guard var on = paired else { return false }
             if let host, host != on.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
                 switchToHost(other)
                 on = other
             } else if bots.loaded, !bots.loadFailed, !bots.rows.contains(where: { $0.id == id }) {
-                doors.note = "That bot isn't there any more."
+                doors.note = phoneText("That bot isn't there any more.")
                 return true
             }
             clearTheWay()
@@ -503,7 +503,7 @@ public struct MossRoot: View {
                             notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
                             showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
-                    DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
+                    DaybreakConnecting(loading: phoneText("Opening your bots"), retry: { await bots.load() })
                 } else {
                     NavigationStack {
                         Group {
@@ -511,7 +511,7 @@ public struct MossRoot: View {
                                 DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
-                                    Label("No bots yet", moss: .smile)
+                                    Label(phoneText("No bots yet"), moss: .smile)
                                 } actions: {
                                     Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
                                 }
@@ -613,7 +613,7 @@ public struct MossRoot: View {
                     }, onCancel: { showNewBot = false })
                 }
             } else if !checked || pairing.restoring {
-                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                DaybreakConnecting(loading: phoneText("Connecting to your environments"), retry: {
                     guard !pairing.restoring else { return }
                     if let active = await pairing.restore(), paired == nil { switchToHost(active) }
                     checked = true
@@ -992,13 +992,13 @@ public struct MossCodeRoot: View {
         switch door {
         case .session(let id, let host):
             if let host, host != paired.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
                 // Its sessions are read first; then this is asked again.
                 switchToHost(other)
                 return false
             }
             clearTheWay()
-            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = "That session isn't there any more." }
+            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = phoneText("That session isn't there any more.") }
         case .newSession(let words):
             clearTheWay()
             sidebarOpen = false
@@ -1011,7 +1011,7 @@ public struct MossCodeRoot: View {
             let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
             guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
                 doors.stop(file)
-                doors.note = "Start a session first, then open the file again."
+                doors.note = phoneText("Start a session first, then open the file again.")
                 return true
             }
             openRow(row)
@@ -1047,7 +1047,7 @@ public struct MossCodeRoot: View {
                                 PrivateChatButton(client: client, computer: paired.name, cards: cards, connected: sessions.connection == .connected)
                             }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("New project", moss: .peopleAdd) { showNewProject = true }
+                                Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
                                     .accessibilityIdentifier("new-project")
                             }
                         }
@@ -1170,7 +1170,7 @@ public struct MossCodeRoot: View {
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? phoneText("A session") }, onDone: { showCards = false })
                         .environment(\.openCardSession, openCardSession)
                 }
                 .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
@@ -1204,7 +1204,7 @@ public struct MossCodeRoot: View {
                     }, onCancel: { showNew = false })
                 }
             } else if !checked || pairing.restoring {
-                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                DaybreakConnecting(loading: phoneText("Connecting to your environments"), retry: {
                     guard !pairing.restoring else { return }
                     if let active = await pairing.restore(), paired == nil { switchToHost(active) }
                     checked = true

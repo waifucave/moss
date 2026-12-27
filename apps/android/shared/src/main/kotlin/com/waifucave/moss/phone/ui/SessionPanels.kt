@@ -47,7 +47,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
     var failed by remember { mutableStateOf(false) }
     val change = edit
     when {
-        failed -> AlertDialog(onDismissRequest = close, title = { Text("Couldn’t update the session") },
+        failed -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t update the session")) },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         change != null -> LaunchedEffect(change) {
             try {
@@ -56,11 +56,11 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
                 if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
             } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
         }
-        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text("Rename session") },
-            text = { OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") }, modifier = Modifier.testTag("session-rename")) },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Rename session")) },
+            text = { OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(phoneText("Title")) }, modifier = Modifier.testTag("session-rename")) },
+            dismissButton = { TextButton(onClick = close) { Text(phoneText("Cancel")) } },
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
-                onClick = { edit = SessionEdit.Title(title.trim()) }) { Text("Save") } })
+                onClick = { edit = SessionEdit.Title(title.trim()) }) { Text(phoneText("Save")) } })
         action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
         else -> ReadPanel(row.id, sessions, action, initialPath, close)
     }
@@ -99,19 +99,19 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
         BackHandler(search || path.isNotEmpty() || patch != null) { back() }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, "Back") }
-                NameText(hit?.path ?: (if (search) "Search all files" else null) ?: preview ?: patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
+                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
+                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { phoneText(action.name) }, MossType.title, c.text, Modifier.weight(1f))
                 if (action == CodeAction.Files && !search && canSearch) {
-                    TextButton({ search = true }, Modifier.testTag("find-files")) { Text("Search all") }
+                    TextButton({ search = true }, Modifier.testTag("find-files")) { Text(phoneText("Search all")) }
                 }
-                TextButton(onClick = close) { Text("Done") }
+                TextButton(onClick = close) { Text(phoneText("Done")) }
             }
             val shown = patch
             when {
                 search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
                     if (picked.folder) { search = false; path = picked.path; file = false }
                     else hit = picked
-                } else CodeNote("Search is unavailable on this connection.")
+                } else CodeNote(phoneText("Search is unavailable on this connection."))
                 search -> hit?.let { FilePreview(id, it.path, sessions, it.line) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
@@ -135,9 +135,9 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                                     patch = shown.copy(seen = !shown.seen)
                                     retry++
                                 }
-                            }) { Text(if (shown.seen) "Mark unseen" else "Mark seen") }
+                            }) { Text(if (shown.seen) phoneText("Mark unseen") else phoneText("Mark seen")) }
                         }
-                        if (shown.status != "deleted") TextButton({ preview = shown.sourcePath }) { Text("Open file") }
+                        if (shown.status != "deleted") TextButton({ preview = shown.sourcePath }) { Text(phoneText("Open file")) }
                     }
                     PatchView(shown, code, id, base, target)
                 }
@@ -153,16 +153,16 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     else if (result == null) CircularProgressIndicator()
                     else LazyColumn {
                         item {
-                            if (result.bases.isNotEmpty()) AdvancedChoice("Compare with", result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
-                            if (result.targets.isNotEmpty()) AdvancedChoice("Compare", result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
-                            Text("${result.files.size} files   +${result.files.sumOf { it.added }}   −${result.files.sumOf { it.removed }}", style = MossType.name)
+                            if (result.bases.isNotEmpty()) AdvancedChoice(phoneText("Compare with"), result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
+                            if (result.targets.isNotEmpty()) AdvancedChoice(phoneText("Compare"), result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
+                            Text(phoneText("{0} files   +{1}   −{2}", result.files.size, result.files.sumOf { it.added }, result.files.sumOf { it.removed }), style = MossType.name)
                             PullRequests(id, code)
                         }
                         result.notice?.let { item { Text(it, color = c.secondary) } }
-                        if (result.files.isEmpty() && result.notice == null) item { Text("No changes") }
+                        if (result.files.isEmpty() && result.notice == null) item { Text(phoneText("No changes")) }
                         items(result.files) { change ->
                             ListItem(headlineContent = { FadingText(change.path, MossType.body, c.text, maxLines = 2) },
-                                supportingContent = { Text("${change.status}   +${change.added}   −${change.removed}" + if (change.seen) " · Seen" else "") },
+                                supportingContent = { Text("${phoneText(change.status)}   +${change.added}   −${change.removed}" + if (change.seen) phoneText(" · Seen") else "") },
                                 modifier = Modifier.clickable { patch = change }.testTag("changed-file"))
                         }
                     }
@@ -198,13 +198,13 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     val shown = options
     if (shown == null) { if (error) RetryPanel { retry++ } else CircularProgressIndicator() }
     else LazyColumn {
-        if (refused) item { Text("Couldn’t change this.", color = c.destructive) }
+        if (refused) item { Text(phoneText("Couldn’t change this."), color = c.destructive) }
         item {
-            ListItem(headlineContent = { Text("Keep awake") },
-                supportingContent = { Text("The environment doesn’t go to sleep until you archive this session or turn this off.") },
+            ListItem(headlineContent = { Text(phoneText("Keep awake")) },
+                supportingContent = { Text(phoneText("The environment doesn’t go to sleep until you archive this session or turn this off.")) },
                 trailingContent = { SettingsSwitch(shown.awake, true, Modifier.testTag("session-awake")) { set(SessionOption.Awake(it)) } })
         }
-        if (shown.connectors.isNotEmpty()) item { Text("Connectors", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(16.dp)) }
+        if (shown.connectors.isNotEmpty()) item { Text(phoneText("Connectors"), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(16.dp)) }
         items(shown.connectors) { item ->
             ListItem(headlineContent = { FadingText(item.name, MossType.body, c.text) },
                 trailingContent = { SettingsSwitch(item.on, true, Modifier.testTag("connector-" + item.id)) { set(SessionOption.Connector(item.id, it)) } })
@@ -217,11 +217,11 @@ internal fun PatchView(change: FileChange, code: CodeTools? = null, id: String =
     val c = MossTheme.colors
     var split by remember { mutableStateOf(false) }
     val gaps = remember(change.lines) { patchGaps(change.lines) }
-    if (change.lines.isNotEmpty()) TextButton({ split = !split }) { Text(if (split) "Unified" else "Side by side") }
+    if (change.lines.isNotEmpty()) TextButton({ split = !split }) { Text(if (split) phoneText("Unified") else phoneText("Side by side")) }
     LazyColumn(Modifier.fillMaxSize().testTag("file-patch")) {
-        change.from?.let { item { Text("From $it", color = c.secondary) } }
+        change.from?.let { item { Text(phoneText("From {0}", it), color = c.secondary) } }
         if (change.lines.isEmpty()) item {
-            Text(when { change.binary -> "Binary file"; change.tooLarge -> "Too large to compare"; else -> "No line changes" })
+            Text(when { change.binary -> phoneText("Binary file"); change.tooLarge -> phoneText("Too large to compare"); else -> phoneText("No line changes") })
         }
         items(change.lines.size) { i ->
             val line = change.lines[i]
@@ -250,8 +250,8 @@ internal fun PatchView(change: FileChange, code: CodeTools? = null, id: String =
 
 @Composable
 private fun RetryPanel(retry: () -> Unit) {
-    Text("Couldn’t open this item.")
-    TextButton(onClick = retry) { Text("Retry") }
+    Text(phoneText("Couldn’t open this item."))
+    TextButton(onClick = retry) { Text(phoneText("Retry")) }
 }
 
 @Composable
@@ -274,12 +274,12 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
         finally { loading = false }
     }
     var filter by remember { mutableStateOf("") }
-    CodeField("Find in this folder", filter, "file-search") { filter = it }
+    CodeField(phoneText("Find in this folder"), filter, "file-search") { filter = it }
     LazyColumn {
         if (path.isEmpty() && sessions.recentFiles(id).isNotEmpty() && filter.isEmpty()) {
-            item { WorkHeading("Recent files") }
+            item { WorkHeading(phoneText("Recent files")) }
             items(sessions.recentFiles(id)) { recent -> TextButton({ open(recent, true) }) { Text(recent) } }
-            item { WorkHeading("Folder") }
+            item { WorkHeading(phoneText("Folder")) }
         }
         items(entries.filter { it.name.contains(filter, true) }, key = { it.name }) { entry ->
             ListItem(headlineContent = { FadingText(entry.name, MossType.body, MossTheme.colors.text, maxLines = 2) },
@@ -290,8 +290,8 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
             when {
                 error -> RetryPanel { attempt++ }
                 loading -> CircularProgressIndicator()
-                next != null -> TextButton(onClick = { next?.let { offset = it } }) { Text("Load more") }
-                entries.isEmpty() -> Text("Empty folder")
+                next != null -> TextButton(onClick = { next?.let { offset = it } }) { Text(phoneText("Load more")) }
+                entries.isEmpty() -> Text(phoneText("Empty folder"))
             }
         }
     }
@@ -359,21 +359,21 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
     }
     bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }
     when (val preview = result) {
-        null -> if (tooLarge) Text("Preview is limited to 32 MB") else if (error) RetryPanel { retry++ } else CircularProgressIndicator()
-        Preview.Unsupported -> Text("Use Open with to choose a compatible viewer.")
+        null -> if (tooLarge) Text(phoneText("Preview is limited to 32 MB")) else if (error) RetryPanel { retry++ } else CircularProgressIndicator()
+        Preview.Unsupported -> Text(phoneText("Use Open with to choose a compatible viewer."))
         is Preview.TextFile -> {
             var query by remember { mutableStateOf("") }
-            CodeField("Find in file", query, "content-search") { query = it }
+            CodeField(phoneText("Find in file"), query, "content-search") { query = it }
             val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
             val state = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(query, preview) {
                 val at = if (query.isEmpty()) preview.selected ?: 0 else 0
                 if (at in lines.indices) state.scrollToItem(at)
             }
-            if (line != null && preview.selected == null) CodeNote("The matching line is no longer in this file.")
+            if (line != null && preview.selected == null) CodeNote(phoneText("The matching line is no longer in this file."))
             SelectionContainer {
                 LazyColumn(state = state) {
-                    if (lines.isEmpty()) item { Text(if (query.isBlank()) "Empty file" else "No matches") }
+                    if (lines.isEmpty()) item { Text(if (query.isBlank()) phoneText("Empty file") else phoneText("No matches")) }
                     items(lines) { chunk ->
                         val target = chunk.index == preview.selected
                         Text((if (target) "$line  " else "") + chunk.value, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace),
@@ -385,9 +385,9 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
         is Preview.Picture -> Column {
             Image(preview.bitmap.asImageBitmap(), path, modifier = Modifier.fillMaxWidth().weight(1f))
             if (preview.pages > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = page > 0, onClick = { page-- }) { Text("Previous") }
+                TextButton(enabled = page > 0, onClick = { page-- }) { Text(phoneText("Previous")) }
                 Text("${page + 1} / ${preview.pages}")
-                TextButton(enabled = page + 1 < preview.pages, onClick = { page++ }) { Text("Next") }
+                TextButton(enabled = page + 1 < preview.pages, onClick = { page++ }) { Text(phoneText("Next")) }
             }
         }
     }
