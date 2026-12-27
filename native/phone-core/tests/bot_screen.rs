@@ -48,7 +48,8 @@ fn the_engines_own_event_is_read_and_a_pointer_outside_the_picture_is_none() {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/protocol/generated/moss/fixtures/screen_bot_changed.json");
     let v: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let (bot, now) = engine::bot_screen_change(&v).unwrap();
-    assert_eq!((bot.as_str(), now.as_ref().and_then(|n| n.app.as_deref()), now.and_then(|n| n.pointer_x)), ("alpha", Some("Notes"), Some(0.4)));
+    let now = now.unwrap();
+    assert_eq!((bot.as_str(), now.app.as_deref(), now.pointer_x), ("alpha", Some("Notes"), Some(0.4)));
     assert_eq!(engine::bot_screen_change(&json!({ "bot": "alpha", "now": null })), Some(("alpha".into(), None)));
     let off = engine::bot_screen(&json!({ "bot": "alpha", "on": "app", "pointer": { "x": 1.5, "y": 0.5 } })).unwrap();
     assert_eq!(off, BotScreen { bot: "alpha".into(), whole: false, app: None, doing: None, picture: None, pointer_x: None, pointer_y: None, taken: false });

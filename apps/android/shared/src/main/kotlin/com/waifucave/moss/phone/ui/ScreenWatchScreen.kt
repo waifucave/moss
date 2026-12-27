@@ -165,7 +165,7 @@ internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, lea
 private fun ScreenOpening(computerName: String, words: String?, leave: String?, onAgain: () -> Unit, onDone: () -> Unit) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-        ScreenHeader(computerName, leave, onDone)
+        ScreenHeader(computerName, onDone, leave)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (words == null) Connecting(compact = true, loading = phoneText("Opening the screen"), retry = { onAgain() })
             else ScreenNotHad(words, phoneText("Try again"), "screen-again", onAgain)
@@ -185,7 +185,7 @@ internal fun ScreenNotHad(words: String, button: String, tag: String, press: () 
 
 /** The page's name, and the cross that leaves it at its right, or the words that do. */
 @Composable
-internal fun ScreenHeader(title: String, leave: String? = null, onDone: () -> Unit) {
+internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = null) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
         Box(Modifier.align(Alignment.Center).padding(horizontal = if (leave == null) 56.dp else 112.dp).semantics { heading() }) { NameText(title, MossType.title, c.text) }
@@ -303,7 +303,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 }
             }
         } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            ScreenHeader(computerName, leave, onDone)
+            ScreenHeader(computerName, onDone, leave)
             // As it fits, what stands under the picture may be longer than the page; made larger, the picture takes what height there is.
             val fits = !typing && scale.doubleValue <= 1.0
             Column(Modifier.weight(1f).fillMaxWidth().then(if (fits) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -419,7 +419,7 @@ import UIKit
             if case .found(let words) = page {
                 say("Search", r.minX + 40, y + 28, 30, .bold, 0xFFFFFF)
                 say("Results for “\(words)”", r.minX + 40, y + 126, 20, .semibold)
-                for (i, hit) in [("Coast Railway: timetable and tickets", "coastrailway.example"), ("The coast in January", "seaside.example/winter"), ("Ten rooms with a view", "rooms.example/coast")].enumerated() {
+                for (i, hit) in [("Coast Railway: timetable and tickets", "coastrailway.example"), ("The coast in January", "seaside.example/january"), ("Ten rooms with a view", "rooms.example/coast")].enumerated() {
                     let at = y + 176 + CGFloat(i) * 78
                     say(hit.0, r.minX + 40, at, 18, .semibold, 0x1B62B8); say(hit.1, r.minX + 40, at + 27, 14, .regular, 0x6B6B73); spot(CGRect(x: r.minX + 30, y: at - 6, width: 500, height: 56), .result, "hand")
                 }
