@@ -240,7 +240,7 @@ class ConversationModel(
         private set
     suspend fun retryTurn(after: String) {
         val last = messages.lastOrNull() ?: return
-        if (!canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
+        if (source is Source.OfBot || !canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
         pressInFlight = true
         try {
             client.act(sessionID, BoxAct.Resend)

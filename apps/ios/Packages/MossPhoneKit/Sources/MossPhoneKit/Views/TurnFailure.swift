@@ -36,7 +36,8 @@ struct TurnFailure: View {
                 if message.shortenChat {
                     Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
                         .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
-                } else if message.retryTurn, model.retriedAfter != message.id {
+                } else if !card, message.retryTurn, // In a bot's chat the person writes again.
+                          model.retriedAfter != message.id {
                     Button("Try again") { Task { await model.retryTurn(after: message.id) } }
                         .disabled(!model.canPress).accessibilityIdentifier("retry-turn")
                 }

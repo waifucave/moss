@@ -212,7 +212,7 @@ public final class ConversationModel {
     public private(set) var shortenedAfter: String?
     public private(set) var retriedAfter: String?
     public func retryTurn(after id: String) async {
-        guard canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
+        guard kind != .bot, canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
         pressInFlight = true
         defer { pressInFlight = false }
         do {

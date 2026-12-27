@@ -37,7 +37,8 @@ internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: B
             if (!done && model.messages.lastOrNull()?.id == message.id && !model.isRunning && !model.gone) {
                 if (message.shortenChat) Text(phoneText("Shorten chat"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("shorten-chat").clickable(enabled = model.canPress, role = Role.Button) { scope.launch { model.shortenChat(message.id) } })
-                else if (message.retryTurn && model.retriedAfter != message.id) Text(phoneText("Try again"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
+                // (In a bot's chat the person writes again.)
+                else if (!card && message.retryTurn && model.retriedAfter != message.id) Text(phoneText("Try again"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("retry-turn").clickable(enabled = model.canPress, role = Role.Button) { scope.launch { model.retryTurn(message.id) } })
             }
             message.failureDetails?.let {
