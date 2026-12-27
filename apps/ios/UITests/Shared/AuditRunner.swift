@@ -19,7 +19,7 @@ enum AuditRunner {
             // complete in time"), whatever the conversation holds (visualReply below is one).
             ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
             ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]),
-            ("warnings", ["-screen", "conversation", "-scenario", "warnings"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
+            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
             ("routineEdit", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routine-edit"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
             ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
