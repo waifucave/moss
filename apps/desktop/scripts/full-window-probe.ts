@@ -386,6 +386,31 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await shoot("step-command", top);
     await measure("an opened command", ".cl-conv-call__body, .cl-conv-shell, .cl-conv-shell *");
   });
+  // One session writes to two others: its steps, one with a line for the person and one without, and the message where it arrived.
+  await scene("between-sessions", 240_000, async () => {
+    const from = ids.get("Bee boxes drawn where they stand")!, gates = ids.get("Numbers for the five gates")!, trees = ids.get("Plum trees along the brook")!;
+    turns.push(
+      { phrase: "tell the others where the bees are", rounds: [
+        { text: "I look at the drawing once more, then both of them hear it.", calls: [bash("ls", "See the drawing"),
+          { tool: "SendMessage", input: { to: gates, summary: "Gate 3 stays shut until the bees have swarmed", message: "Four of the nine bee boxes stand right behind gate 3, and they swarm in May. Please mark that gate as shut on your sheet until then, and send everybody through gate 4." } },
+          { tool: "SendMessage", input: { to: trees, message: "The bee boxes are drawn now: five of them stand between the plum trees at the brook, so leave two steps of room around each." } }], pace: 0 },
+        { text: "Both know it now. Gate 3 is marked as shut, and around the boxes at the brook there are two steps of room.", pace: 0 },
+      ] },
+      { phrase: "Please mark that gate as shut on your sheet", rounds: [{ text: "**Gate 3 is marked as shut until the end of May.** The arrow at the fork points to gate 4 now, and the number on the sheet has a small bee beside it.", pace: 0 }] },
+      { phrase: "leave two steps of room around each", rounds: [{ text: "There are two steps of room around all five.", pace: 0 }] },
+    );
+    await rpc.request("session.setLevel", { id: from, level: "automatic", confirmed: true });
+    await send(from, "Please tell the others where the bees are.");
+    await ended(from, 2); await ended(gates, 2);
+    await open(from);
+    await page("(() => { [...document.querySelectorAll('.cl-conv-tools__summary')].pop().click(); return true; })()"); await sleep(600);
+    await until("its step", 15_000, () => doc(".cl-conv-call", "Gate 3 stays shut until the bees have swarmed"));
+    await until("the step without a line", 15_000, () => doc(".cl-conv-call", "The bee boxes are drawn now"));
+    await shoot("message-sent", end);
+    await open(gates);
+    await until("the message's row", 15_000, () => doc(".cl-conv-folded__row", "Gate 3 stays shut until the bees have swarmed"));
+    await shoot("message-received", end);
+  });
   await scene("panel-changes", 120_000, async () => { await press("Changes", "button.cl-panel-toggle[aria-label=Changes]"); await point(".cl-composer__box"); await sleep(3_000); await shoot("panel-changes", end); await press("the panel", `${panel}[aria-pressed=true]`); });
   // As many pictures as one message takes, sent as the person sends them: they stand over its words, and the agent answers.
   await scene("pictures-sent", 120_000, async () => {
