@@ -108,7 +108,7 @@ class FileZoomTest {
                 val zoom = LocalFileZoom.current!!
                 val at = androidx.compose.foundation.lazy.rememberLazyListState()
                 androidx.compose.foundation.lazy.LazyColumn(state = at) { items(names.size) { n ->
-                    Box(Modifier.size(80.dp, if (tall) 400.dp else 80.dp).zoomPlace(names[n], 12.dp).clickable { zoom.show(whole(names[n]), ZoomRow({ list().map(::whole) }, more, bring = { at.scrollToItem(names.indexOf(it.id)) })) }.testTag("place-" + names[n]))
+                    Box(Modifier.size(80.dp, if (tall) 400.dp else 80.dp).zoomPlace(names[n], 12.dp).clickable { zoom.show(whole(names[n]), ZoomRow({ list().map(::whole) }, more, bring = { f -> names.indexOf(f.id).takeIf { it >= 0 }?.let { at.scrollToItem(it) } })) }.testTag("place-" + names[n]))
                 } }
             } } }
         }
