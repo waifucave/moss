@@ -245,9 +245,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          # (Without its own video decoder, which goes through to the runner's machine and took the emulator down with it when the computer's screen came:
-          # the phone's pictures are decoded by Android's own.)
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -HardwareDecoder
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           # (What the phone says is also kept as it comes, and nothing waits for an emulator that has gone.)
           script: (adb logcat -s MossE2E:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status

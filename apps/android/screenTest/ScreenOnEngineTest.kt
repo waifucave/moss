@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -62,7 +63,10 @@ class ScreenOnEngineTest {
         if (body.startsWith("{")) JSONObject(body) else JSONObject().put("text", body)
     }
 
-    private fun there(what: SemanticsMatcher, ms: Long = 60_000) = compose.waitUntil(ms) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+    private fun there(what: SemanticsMatcher, ms: Long = 60_000) = try { compose.waitUntil(ms) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } } catch (e: ComposeTimeoutException) {
+        keep("screen-on-engine-stopped")
+        throw AssertionError("not there: ${what.description}", e)
+    }
     private fun isThere(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
     private fun press(what: SemanticsMatcher) { there(what); compose.onAllNodes(what)[0].performClick(); compose.waitForIdle() }
 
@@ -147,7 +151,10 @@ class ScreenOnEngineTest {
         compose.waitUntil(60_000) { isThere(settings) || isThere(panel) }
         if (isThere(panel)) press(panel)
         press(settings)
-        press(hasTestTag("settings-tab-phone"))
+        // (This phone's own page has no name in its tag.)
+        val phone = hasTestTag("settings-tab-")
+        there(phone)
+        compose.onNode(phone).performScrollTo().performClick()
         val row = hasTestTag("settings-screen-watch")
         there(row)
         compose.onNode(row).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
