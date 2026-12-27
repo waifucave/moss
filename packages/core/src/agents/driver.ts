@@ -281,10 +281,9 @@ export class AgentDriver implements SessionDriver {
   async #ensure(warm = false): Promise<AgentSession> {
     // An agent on its way out takes its bridge token, its setup folder and its cards along (`released`): one started before that is done
     // would lose its own to it, and run without MOSS's tools from then on.
-    while (this.#lettingGo) {
-      await this.#lettingGo;
-      if (this.#stopping) throw new ContractError("closed", "this agent's session has ended");
-    }
+    while (this.#lettingGo) await this.#lettingGo;
+    // (A stop that came meanwhile finds nothing to end: nothing is started after it.)
+    if (this.#stopping) throw new ContractError("closed", "this agent's session has ended");
     if (this.#session) {
       // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
       // session, so the message that finds it dead runs instead of failing the turn and being used up.
@@ -441,6 +440,7 @@ export class AgentDriver implements SessionDriver {
     } catch (err) {
       this.#origin = undefined;
       this.#signal = undefined;
+      if (this.#stopping) return { reason: "stopped", unread: true };
       const end = await this.#fail(err);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
