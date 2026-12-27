@@ -564,9 +564,6 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    /// The model its runs go on and its effort; none: its bot's own.
-    public let model: String?
-    public let effort: String?
     /// Its bot made it by itself: why, in the bot's words.
     public let own: String?
     /// Its runs of the last 30 days, and how many brought something.
@@ -577,8 +574,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                model: String? = nil, effort: String? = nil, own: String? = nil, lately: Lately? = nil) {
-        self.model = model; self.effort = effort; self.own = own; self.lately = lately
+                own: String? = nil, lately: Lately? = nil) {
+        self.own = own; self.lately = lately
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }

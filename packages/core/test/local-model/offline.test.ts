@@ -201,7 +201,7 @@ describe("no internet: routines", () => {
     const engine = new RoutineEngine({
       home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC",
       bots: { has: () => true, runSideThread: async (_b, run): Promise<RoutineRunView> => { runs.push(run); return { routine: run.routine, session: "s_1", startedAt: 1, endedAt: 2, outcome: "done", summary: "Done." }; } },
-      internet: { rule: () => o.rule, local: () => o.local !== false, none: async () => !s.online, whenBack: (_b, _m, fn) => { back.push(fn); } },
+      internet: { rule: () => o.rule, local: () => o.local !== false, none: async () => !s.online, whenBack: (_b, fn) => { back.push(fn); } },
     });
     await engine.start();
     cleanUpWith(() => engine.stop());

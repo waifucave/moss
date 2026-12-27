@@ -150,9 +150,9 @@ describe("routine.create: one the person makes by hand", () => {
     const home = tempHome(), clock = new FakeClock(), { engine, bots } = engineOn(home, clock);
     await engine.start();
     const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" });
-    const made = (await methods[M.routineCreate.name]!({ bot: "alpha", name: " Water the plants ", schedule: "every 6h", instructions: "Remind me.\n", model: "pack/model", effort: "high", offline: "skip" }, { caller: theWindow })) as { routine: { id: string } };
+    const made = (await methods[M.routineCreate.name]!({ bot: "alpha", name: " Water the plants ", schedule: "every 6h", instructions: "Remind me.\n", offline: "skip" }, { caller: theWindow })) as { routine: { id: string } };
     const view = engine.get(made.routine.id)!;
-    expect(view).toMatchObject({ bot: "alpha", name: "Water the plants", state: "active", triggers: [{ type: "schedule", summary: "every 6h" }], model: "pack/model", effort: "high", offline: "skip" });
+    expect(view).toMatchObject({ bot: "alpha", name: "Water the plants", state: "active", triggers: [{ type: "schedule", summary: "every 6h" }], offline: "skip" });
     expect(view.own).toBeUndefined();
     const read = parseRoutine(readFileSync(routineFilePath(home, "alpha", "water-the-plants"), "utf8"), "x");
     expect(read).toMatchObject({ ok: true, routine: { id: made.routine.id, chat: true, missed: "run-once", body: "Remind me.\n" } });
@@ -199,33 +199,43 @@ describe("routine.edit: the file", () => {
     engine.stop();
   });
 
-  test("model and effort are set in its file, changed, and taken out again; the rest of the file stays as it was", async () => {
+  test("a model and an effort an older app sends are passed over, in a new routine and in a change; nothing is refused and nothing written", async () => {
     const home = tempHome();
-    const path = write(home, "brief", "id: r_brief001\nname: Brief # kept\nlevel: ask\ntriggers:\n  - schedule: \"0 8 * * *\"");
+    const path = write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: \"0 8 * * *\"");
     const { engine } = engineOn(home, new FakeClock());
     await engine.start();
-    const view = await engine.edit("r_brief001", "alpha", { model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    expect(view).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    let text = readFileSync(path, "utf8");
-    expect(text).toContain('model: "anthropic/claude-sonnet-5-5"');
-    expect(text).toContain('effort: "high"');
-    expect(text).toContain("level: ask");
-    const changed = await engine.edit("r_brief001", "alpha", { model: "openai/gpt-5" });
-    expect(changed).toMatchObject({ model: "openai/gpt-5", effort: "high" });
-    expect(readFileSync(path, "utf8")).toContain('model: "openai/gpt-5"');
-    const cleared = await engine.edit("r_brief001", "alpha", { model: null, effort: null });
-    expect(cleared.model).toBeUndefined();
-    expect(cleared.effort).toBeUndefined();
-    text = readFileSync(path, "utf8");
-    expect(text).not.toContain("model:");
-    expect(text).not.toContain("effort:");
-    // An empty model is refused and the file is untouched.
-    const before = readFileSync(path, "utf8");
-    expect(code(await engine.edit("r_brief001", "alpha", { model: "  " }).catch((e: unknown) => e))).toBe("invalid");
-    expect(readFileSync(path, "utf8")).toBe(before);
-    // A file whose model is not text doesn't read as a routine at all.
-    expect(parseRoutine("---\nid: r_brief001\nname: Brief\nmodel: 5\ntriggers: []\n---\nx\n", "brief").ok).toBe(false);
+    const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" }), phone = { kind: "user", client: "ios", device: "dev_phone" } as Caller, before = readFileSync(path, "utf8");
+    for (const patch of [{ model: "openai/gpt-6.2-sol", effort: "high" }, { model: null, effort: null }]) {
+      const { routine } = (await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch }, { caller: phone })) as { routine: Record<string, unknown> };
+      expect([routine["name"], "model" in routine, "effort" in routine, readFileSync(path, "utf8")]).toEqual(["Brief", false, false, before]);
+    }
+    await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch: { schedule: "every 2h", model: "openai/gpt-6.2-sol" } }, { caller: phone });
+    expect(readFileSync(path, "utf8")).toBe(before.replace("0 8 * * *", "every 2h"));
+    await methods[M.routineCreate.name]!({ bot: "alpha", name: "Evening", schedule: "0 18 * * *", instructions: "Go.", model: "openai/gpt-6.2-sol", effort: "high" }, { caller: phone });
+    expect(readFileSync(routineFilePath(home, "alpha", "evening"), "utf8")).not.toMatch(/model|effort/);
     engine.stop();
+  });
+
+  test("a file that names a model and an effort, whatever stands there, loads and runs as any other, and an edit leaves those lines as they are", async () => {
+    for (const old of ["model: anthropic/claude-sonnet-5-5\neffort: high", "model: 5\neffort: []", "model: \"\""]) {
+      const home = tempHome(), clock = new FakeClock(), path = write(home, "brief", `id: r_brief001\nname: Brief\n${old}\ntriggers:\n  - schedule: every 1h`), { engine, bots } = engineOn(home, clock);
+      await engine.start();
+      const view = engine.get("r_brief001")!;
+      expect([view.state, view.pausedWhy, "model" in view, "effort" in view]).toEqual(["active", undefined, false, false]);
+      clock.advance(3_600_000);
+      await flush();
+      expect(bots.runs).toHaveLength(1);
+      expect(["model" in bots.runs[0]!, "effort" in bots.runs[0]!, "light" in bots.runs[0]!]).toEqual([false, false, false]);
+      await engine.edit("r_brief001", "alpha", { schedule: "every 2h" });
+      expect(readFileSync(path, "utf8")).toContain(old);
+      engine.stop();
+    }
+  });
+
+  test("a coding routine's file keeps its model and effort, and one that isn't text doesn't read", () => {
+    const file = (model: string) => `---\nid: r_code0001\nname: Shop\nagent: claude\nfolder: home/Studio/shop\nmodel: ${model}\neffort: high\ntriggers: []\n---\nx\n`;
+    expect(parseRoutine(file("opus"), "shop")).toMatchObject({ ok: true, routine: { model: "opus", effort: "high" } });
+    expect(parseRoutine(file("5"), "shop").ok).toBe(false);
   });
 
   test("a schedule that doesn't read, or empty instructions, are refused as the tool refuses them; the file is untouched", async () => {
