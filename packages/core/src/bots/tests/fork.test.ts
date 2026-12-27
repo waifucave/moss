@@ -103,7 +103,7 @@ describe("a task given to a copy", () => {
     await b.shutdown();
   });
 
-  test("the bot sees it in its list, and can tell it something more; the copy itself can't write to the conversation", async () => {
+  test("the bot sees it in its list, and can tell it something more; the copy asks the conversation what only the person knows", async () => {
     const b = await talking();
     const one = await task(b, "Compare the insurers");
     const [send, list] = botToolDefs({ host: b.host, bots: b.bots }, MAIN);
@@ -111,8 +111,10 @@ describe("a task given to a copy", () => {
     for (const part of ["prompting", "a task given to Fork", "Compare the insurers"]) expect(line).toContain(part);
     expect(await send!.run({ to: one.session, message: "Leave out the third." })).toMatchObject({ isError: false });
     expect(one.driver.turns[0]!.folded).toMatchObject([{ from: "bot", session: MAIN, text: "Leave out the third." }]);
-    const back = await botToolDefs({ host: b.host, bots: b.bots }, one.session)[0]!.run({ to: "alpha", message: "Half done." });
-    expect([back.isError, back.text.includes("your report is what reaches your conversation")]).toEqual([true, true]);
+    const back = await botToolDefs({ host: b.host, bots: b.bots }, one.session)[0]!.run({ to: "alpha", message: "Which of the two is theirs?" });
+    expect(back).toMatchObject({ isError: false });
+    await flush();
+    expect(b.host.history(MAIN).flatMap((r) => (r.type === "input" && r.input.from === "bot" ? [r.input] : []))).toMatchObject([{ session: one.session, text: "Which of the two is theirs?" }]);
     one.driver.end({ text: "REPORT: Two are left." });
     await flush();
     expect((await list!.run({})).text).not.toContain(one.session);
