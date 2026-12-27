@@ -57,6 +57,8 @@ interface Row {
   doing?: string;
   pointer?: { x: number; y: number };
   picture?: Picture & { number: number };
+  /** What the picture is of, where OpenSky said it: an app, or a display. */
+  of?: string;
   sessions: Set<string>;
 }
 interface Holder { device: string; stream: string; timer?: ReturnType<typeof setTimeout> }
@@ -67,7 +69,7 @@ export class BotScreens {
   /** What a session's running call is called, until it reaches the screen. */
   readonly #doing = new Map<string, string>();
   /** The picture that waits its turn, by bot. */
-  readonly #next = new Map<string, { bytes: Uint8Array; pointer?: { x: number; y: number } }>();
+  readonly #next = new Map<string, { bytes: Uint8Array; pointer?: { x: number; y: number }; of?: string }>();
   readonly #busy = new Set<string>();
   readonly #told = new Map<string, number>();
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
@@ -102,9 +104,9 @@ export class BotScreens {
   }
 
   /** The bot took a picture there. `pointer`: where its own pointer was in it, where that is known. */
-  pictured(bot: string, bytes: Uint8Array, pointer?: { x: number; y: number }): void {
+  pictured(bot: string, bytes: Uint8Array, pointer?: { x: number; y: number }, of?: string): void {
     if (this.#blind || this.#closed || !this.#rows.has(bot)) return;
-    this.#next.set(bot, { bytes, ...(pointer === undefined ? {} : { pointer }) });
+    this.#next.set(bot, { bytes, ...(pointer === undefined ? {} : { pointer }), ...(of === undefined ? {} : { of }) });
     void this.#take(bot);
   }
 
@@ -115,13 +117,16 @@ export class BotScreens {
   }
 
   /** OpenSky's word on one look or act (`LookNotice`). */
-  looked(session: string, look: { app?: string; pointer?: { x: number; y: number }; image?: string }): void {
+  looked(session: string, look: { app?: string; display?: number; pointer?: { x: number; y: number }; image?: string }): void {
     const bot = this.#botOf(session), row = bot === undefined ? undefined : this.#rows.get(bot);
     if (bot === undefined || row === undefined || this.#blind) return;
     this.#tells.add(session);
-    if (look.image !== undefined) return this.pictured(bot, Buffer.from(look.image, "base64"), look.pointer);
+    const of = look.app ?? (look.display === undefined ? undefined : `display ${look.display}`);
+    if (look.image !== undefined) return this.pictured(bot, Buffer.from(look.image, "base64"), look.pointer, of);
     const waits = this.#next.get(bot);
-    if (waits !== undefined) this.#next.set(bot, { bytes: waits.bytes, ...(look.pointer === undefined ? {} : { pointer: look.pointer }) });
+    // Its pointer in another app has no place in this one's picture.
+    if (of !== (waits ?? row).of) return;
+    if (waits !== undefined) this.#next.set(bot, { bytes: waits.bytes, ...(of === undefined ? {} : { of }), ...(look.pointer === undefined ? {} : { pointer: look.pointer }) });
     else if (!Bun.deepEquals(row.pointer, look.pointer)) {
       if (look.pointer === undefined) delete row.pointer; else row.pointer = look.pointer;
       this.#tell(bot);
@@ -260,6 +265,7 @@ export class BotScreens {
         if (small === undefined || row === undefined || this.#blind || this.#closed) continue;
         row.picture = { ...small, number: ++this.#number };
         if (next.pointer === undefined) delete row.pointer; else row.pointer = next.pointer;
+        if (next.of === undefined) delete row.of; else row.of = next.of;
         this.#told.set(bot, now());
         this.#tell(bot);
       }

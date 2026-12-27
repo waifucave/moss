@@ -74,7 +74,7 @@ describe("what a bot does on the screen", () => {
     s.screens.looked("s_1", { app: "Notes", image: Buffer.from(shot).toString("base64"), pointer: { x: 0.25, y: 0.5 } });
     await until(() => s.changes.at(-1)?.picture === 1);
     expect(s.changes.at(-1)?.pointer).toEqual({ x: 0.25, y: 0.5 });
-    s.screens.looked("s_1", { pointer: { x: 0.75, y: 0.5 } });
+    s.screens.looked("s_1", { app: "Notes", pointer: { x: 0.75, y: 0.5 } });
     expect([s.changes.at(-1)?.pointer, s.changes.at(-1)?.picture]).toEqual([{ x: 0.75, y: 0.5 }, 1]);
     s.screens.answered("s_1", [image(shot)]);
     await Bun.sleep(30);
@@ -177,4 +177,18 @@ test("a title is shown when it says what is being done; code, a file or a bare n
   screens.began("s_1", "Run the script");
   screens.acted("alpha", "s_1", { on: "app", app: "Notes" });
   expect(screens.view("alpha")).toEqual({ bot: "alpha", on: "app", app: "Notes" });
+});
+
+test("a pointer stands only in a picture of the app it is in", async () => {
+  const s = setup();
+  s.works();
+  s.screens.looked("s_1", { app: "Notes", image: Buffer.from(await png(40, 20)).toString("base64"), pointer: { x: 0.25, y: 0.5 } });
+  await until(() => s.changes.at(-1)?.picture === 1);
+  s.screens.looked("s_1", { app: "Mail", pointer: { x: 0.9, y: 0.9 } });
+  expect(s.screens.view("alpha")?.pointer).toEqual({ x: 0.25, y: 0.5 });
+  s.screens.looked("s_1", { display: 0, image: Buffer.from(await png(40, 20)).toString("base64") });
+  await until(() => s.changes.at(-1)?.picture === 2);
+  expect(s.screens.view("alpha")?.pointer).toBeUndefined();
+  s.screens.looked("s_1", { display: 0, pointer: { x: 0.5, y: 0.5 } });
+  expect(s.screens.view("alpha")?.pointer).toEqual({ x: 0.5, y: 0.5 });
 });

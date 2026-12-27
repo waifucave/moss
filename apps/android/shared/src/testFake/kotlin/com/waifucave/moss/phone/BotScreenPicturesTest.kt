@@ -53,6 +53,8 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
         val still = (FakeScreenSamples.pieces()[1] as TabPiece.Frame).data
         val doing = if (kind == "long") "Choosing two seats beside each other on the train to the coast" else "Writing in Notes"
         if (kind != "nothing") client.setBotScreen(bot.id, BotScreenNow(whole = true, app = "Notes", doing = doing, number = 1, picture = still, pointer = Pt(0.42, 0.55)))
+        // At work where there is no screen to take over: the button isn't there.
+        if (kind == "noscreen") client.screens.displays = emptyList()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, if (largest) 2f else 1f) {
@@ -66,7 +68,10 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
         else {
             for (tag in listOf("tab-More", "place-Screen")) { thereIs(tag); compose.onNodeWithTag(tag).performClick() }
             if (kind == "nothing") compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithText("uses a tool that shows its work", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            else {
+            else if (kind == "noscreen") {
+                thereIs("bot-screen-line")
+                assertTrue(compose.onAllNodesWithTag("screen-take-over").fetchSemanticsNodes().isEmpty())
+            } else {
                 thereIs("screen-take-over")
                 val foot = compose.onNodeWithTag("screen-take-over").getUnclippedBoundsInRoot().top
                 if (!largest) assertTrue("the button covers neither the picture nor the line", compose.onNodeWithTag("bot-screen-line").getUnclippedBoundsInRoot().bottom <= foot)
@@ -84,7 +89,7 @@ private fun all(kinds: List<String>): List<Array<Any>> = kinds.flatMap { k -> li
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class BotScreenPicturesUprightTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "upright") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "nothing", "taken")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "noscreen", "nothing", "taken")) }
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
