@@ -530,7 +530,6 @@
 "Coding" = "Coding";
 "Coding agent" = "Coding agent";
 "Coding agents" = "Coding agents";
-"Coding routines" = "Coding routines";
 "Coding sessions" = "Coding sessions";
 "Collapse" = "Collapse";
 "Collapse actions" = "Collapse actions";
@@ -1144,7 +1143,6 @@
 "Image" = "Image";
 "Images" = "Images";
 "Import" = "Import";
-"Import conversation" = "Import conversation";
 "Import wasn’t confirmed. Check your sessions." = "Import wasn’t confirmed. Check your sessions.";
 "Import {0}?" = "Import {0}?";
 "Import %@?" = "Import %1$@?";
@@ -1716,7 +1714,6 @@
 "Offline · %@" = "Offline · %1$@";
 "Offline · %lld" = "Offline · %1$lld";
 "Old version" = "Old version";
-"Older conversations" = "Older conversations";
 "Oldest" = "Oldest";
 "Oldest first" = "Oldest first";
 "On" = "On";

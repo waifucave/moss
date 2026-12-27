@@ -74,6 +74,9 @@ shoot() { # appearance, prefix, bundle, name, args...
     case "$name" in
       layout-rest|layout-open|layout-session-menu) test=testSession ;;
       layout-projects|layout-list-menu) test=testProjects ;;
+      list-menu) test=testListMenu ;;
+      list-menu-largest) test=testListMenuLargest ;;
+      list-menu-view|list-menu-more|list-menu-account) test=testListMenuPlaces ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
@@ -330,6 +333,16 @@ for AP in light dark; do
     for part in menu first held about begun list; do shoot $AP code $CODE side-ask-$part; done
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
+  # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
+  if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE list-menu
+    shoot $AP code $CODE list-menu-largest
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testListMenuPlaces(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in view more account; do shoot $AP code $CODE list-menu-$n; done
+  fi
+  shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
+  shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE nest-menu
@@ -867,6 +880,16 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
     grep -E "Test Case|error:|IW " "$DD/code-block.log" | cut -c1-300 | tail -20
     container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-code-block*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code block copy"; }
   done
+fi
+
+# A film that was swiped to from a photo of the library: that needs a finger.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testSwipe > "$DD/swipe.log" 2>&1 || { picture_failure=1; echo "@@FAIL swipe pictures"; tail -40 "$DD/swipe.log" | cut -c1-400; }
+  grep -E "Test Case|error:" "$DD/swipe.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
 fi
 
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.

@@ -25,8 +25,11 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         XCTAssertTrue(enter.waitForExistence(timeout: 20), "the way to type the code")
         enter.tap()
         let field = app.secureTextFields["pair-entry"]
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "the code's field")
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 20), "the code's field")
         field.tap()
+        // A person types once the cursor stands in the field. On a busy Mac it comes late, and what is typed before is lost or refused.
+        let writes = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
+        await fulfillment(of: [writes], timeout: 30)
         field.typeText(begun["qr"] as! String)
         app.buttons["Join"].firstMatch.tap()
         let words = try await harness.run("words", ["pairingId": pairing]) as! [String]

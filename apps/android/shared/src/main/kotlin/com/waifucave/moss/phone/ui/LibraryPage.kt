@@ -85,18 +85,31 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
     var words by remember { mutableStateOf("") }
     if (inFront()) LaunchedEffect(model, ask) { if (model.loaded && ask.words != words) delay(250); words = ask.words; model.follow() }
     val zoom = LocalFileZoom.current
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Which line of the list a file stands in.
+    val lineOf = remember { arrayOf<(String) -> Int?>({ null }) }
+    fun kindOf(item: LibraryItem) = if (item.kind == "video") ZoomKind.Film else zoomKind(item.name, item.kind == "picture")
+    /** What a press shows whole; one that lies only on an environment that is off can't be opened now. */
+    fun whole(item: LibraryItem): ZoomedFile? {
+        val kind = kindOf(item) ?: return null
+        if (model.away(item)) return null
+        val small = { model.previews[item.id]?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() } }
+        return ZoomedFile(item.id, item.name, kind, small, model.kept, model.key(item), look = { model.preview(item); withContext(Dispatchers.Default) { small() } }) { model.open(item) }
+    }
     fun press(item: LibraryItem) {
         val key = model.key(item)
         if (model.kept.coming[key] != null) return model.kept.stop(key)
         if (model.away(item)) return
-        // A picture or a film grows out of its place; any other file opens in an app that shows it.
-        val kind = if (item.kind == "video") ZoomKind.Film else zoomKind(item.name, item.kind == "picture")
-        if (zoom != null && kind != null) {
-            val small = model.previews[item.id]?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
-            zoom.shown = ZoomedFile(item.id, item.name, kind, small, model.kept, key) { model.open(item) }
-        } else scope.launch {
-            model.open(item)?.let { if (code && renderablePage(item.name)) page = it else view(context, it, item.kind == "picture") }
-        }
+        // A picture or a film grows out of its place, and a swipe goes on to the next one of the list; any other file opens in an app that shows it.
+        val file = whole(item)
+        if (zoom != null && file != null) zoom.show(file, ZoomRow({ model.items.mapNotNull(::whole) }, more = { before ->
+            // (The list begins with its first one; further back it goes on.)
+            if (!before) {
+                val had = model.items.count { kindOf(it) != null }
+                while (model.items.count { kindOf(it) != null } == had) { val all = model.items.size; model.items.lastOrNull()?.let { model.more(it) }; if (model.items.size == all) break }
+            }
+        }, bring = { f -> lineOf[0](f.id)?.let { list.scrollToItem(it, -list.layoutInfo.viewportSize.height / 3) } }))
+        else scope.launch { model.open(item)?.let { if (code && renderablePage(item.name)) page = it else view(context, it, item.kind == "picture") } }
     }
     var lost by remember { mutableStateOf(false) }
     fun leads(item: LibraryItem): Pair<String, () -> Unit>? {
@@ -117,7 +130,6 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
         }
     }) { pad ->
         if (!model.loaded) { Loading { model.load() }; return@PlacePage }
-        val list = androidx.compose.foundation.lazy.rememberLazyListState()
         BoxWithConstraints {
             // (With the largest letters fewer stand beside each other, so that their names can be read.)
             val large = largeText()
@@ -128,6 +140,12 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
                 LibraryLayout.List -> emptyList<LibraryItem>() to model.items
             }
             val beside = if (columns > 3 && !large) 2 else 1
+            val head = 1 + (if (model.error != null) 1 else 0) + (if (ask.by != null || ask.bot != null || ask.computer != null || ask.sort != LibraryAsk.Sort.newest) 1 else 0)
+            SideEffect { lineOf[0] = { id ->
+                val lines = (tiles.size + columns - 1) / columns
+                tiles.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { head + it / columns }
+                    ?: rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { head + lines + (if (tiles.isNotEmpty()) 1 else 0) + it / beside }
+            } }
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
                 item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(phoneText(it), Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }

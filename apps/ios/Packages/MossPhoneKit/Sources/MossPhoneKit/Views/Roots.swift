@@ -896,11 +896,12 @@ public struct MossCodeRoot: View {
                             tab = .home
                         }
                         .safeAreaBar(edge: .bottom, spacing: 0) {
-                            PhoneBar {
+                            PhoneBar(fadesInto: Theme.panel) {
                                 CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true, compact: true)
                             }
                         }
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .endsAtTabs()
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                     }
                 }

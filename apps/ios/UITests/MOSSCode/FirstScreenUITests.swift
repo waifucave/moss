@@ -76,7 +76,8 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sessions-more"].waitForExistence(timeout: 10))
         XCTAssertFalse(row(app, name).exists)
         app.buttons["sessions-more"].tap()
-        app.buttons["Archived"].tap()
+        app.buttons["View"].firstMatch.tap()
+        app.buttons["Archived"].firstMatch.tap()
         let old = row(app, name)
         XCTAssertTrue(old.waitForExistence(timeout: 10))
         XCTAssertTrue(old.label.contains("Restore"))
@@ -137,6 +138,66 @@ final class FirstScreenCodeUITests: XCTestCase {
         openHostMenu()
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    /// The rows of the menu that `path` opens, with three environments and every place there is: all in sight as it opens, each once.
+    @MainActor
+    private func menuHolds(_ rows: [String], at path: [String] = [], file: StaticString = #filePath, line: UInt = #line) throws {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
+        app.buttons["sessions-more"].tap()
+        for step in path {
+            let way = app.buttons[step].firstMatch
+            XCTAssertTrue(way.wait(for: \.isHittable, toEqual: true, timeout: 20), step, file: file, line: line)
+            way.tap()
+        }
+        // It scrolls when it is too long, and its last row then isn't there.
+        let last = app.buttons[rows.last!].firstMatch
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 20), "\(rows.last!) is out of sight", file: file, line: line)
+        let place = last.frame
+        // Its rows stand under each other, all as wide; what lies behind the menu doesn't.
+        let said = AuditRunner.descendants(try app.snapshot()).filter { $0.elementType == .button && abs($0.frame.minX - place.minX) < 1 && abs($0.frame.width - place.width) < 1 }
+        for name in rows { XCTAssertEqual(Set(said.filter { $0.label == name }.map(\.frame.minY)).count, 1, name, file: file, line: line) }
+    }
+    @MainActor
+    func testTheListMenuShowsAllItHoldsAtOnce() throws {
+        try menuHolds(["New session", "New project", "Search", "Needs you (1)", "Studio", "Workstation", "Laptop", "View", "More", "Settings"])
+    }
+    @MainActor
+    func testTheListMenusViewHoldsTheOrders() throws {
+        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived"], at: ["View"])
+    }
+    @MainActor
+    func testTheListMenusMoreHoldsThePlaces() throws {
+        try menuHolds(["Library", "Projects", "Routines", "Plugins", "Instructions and memory", "Earlier conversations", "From other agents", "Actions", "Account"], at: ["More"])
+    }
+    @MainActor
+    func testTheListMenusAccountHoldsTheRest() throws {
+        try menuHolds(["Usage", "Add environment", "Settings as JSON", "Help", "Feedback", "Phone apps"], at: ["More", "Account"])
+    }
+
+    /// The Library opens from this list too, and a swipe goes on from an open photo to the next one there.
+    @MainActor
+    func testTheLibrarysPhotosAreSwipedThrough() {
+        let app = launch(["-screen", "sessions", "-scenario", "keptFiles", "-libraryPhotos"])
+        let library = app.buttons["open-library"].firstMatch
+        XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        library.tap()
+        let first = app.buttons["library-Photo 1.jpg"].firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        first.tap()
+        func whole(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch }
+        XCTAssertTrue(whole("Picture: Photo 1.jpg").waitForExistence(timeout: 10))
+        for name in ["Picture: Photo 2.jpg", "Film: Film 3.mp4", "Picture: Photo 4.jpg"] {
+            app.swipeLeft(velocity: .fast)
+            XCTAssertTrue(whole(name).wait(for: \.isHittable, toEqual: true, timeout: 10), name)
+        }
+        app.swipeRight(velocity: .fast)
+        XCTAssertTrue(whole("Film: Film 3.mp4").wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let close = app.buttons["zoom-close"].firstMatch
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(first.isHittable, "back in the Library")
     }
 
     func testPanelSearchFiltersProjectsFromTheMenu() {

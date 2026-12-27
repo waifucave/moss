@@ -32,7 +32,7 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     private func launch(_ screen: String, session: String = "c1", scenario: String = "codeLayout") throws {
-        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-open", session, "-stillMotion"]
+        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-open", session, "-stillMotion"] + (scenario == "threeHosts" ? ["-everyPlace"] : [])
         app.launch()
         if screen == "session" {
             try ready(identified("session-title"))
@@ -356,7 +356,38 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("sessions")
         try capture("layout-projects", when: app.buttons["New session in moss"])
         app.buttons["sessions-more"].tap()
-        try capture("layout-list-menu", when: item("By folder"))
+        try capture("layout-list-menu", when: app.buttons["View"].firstMatch)
+    }
+
+    /// The list's menu with three environments, as an ordinary iPhone shows it when it opens.
+    func testListMenu() throws {
+        try launch("sessions", scenario: "threeHosts")
+        app.buttons["sessions-more"].tap()
+        try capture("list-menu", when: item("New session"))
+    }
+
+    /// What stands behind its rows.
+    func testListMenuPlaces() throws {
+        for (name, path, last) in [("view", ["View"], "Archived"), ("more", ["More"], "Account"), ("account", ["More", "Account"], "Phone apps")] {
+            try launch("sessions", scenario: "threeHosts")
+            app.buttons["sessions-more"].tap()
+            for step in path {
+                try ready(app.buttons[step].firstMatch)
+                Thread.sleep(forTimeInterval: 0.8)
+                app.buttons[step].firstMatch.tap()
+            }
+            try capture("list-menu-" + name, when: item(last))
+        }
+    }
+
+    func testListMenuLargest() throws {
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try ready(app.buttons["sessions-more"])
+        try ready(identified("list-row"))
+        app.buttons["sessions-more"].tap()
+        try capture("list-menu-largest", when: item("New session"))
     }
 
     func testEffort() throws {

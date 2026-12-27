@@ -105,6 +105,7 @@ struct LibraryView: View {
     @State private var bots: [Bot] = []
     @State private var shown: URL?
     @State private var zoom = FileZoom()
+    @State private var reach: ScrollViewProxy?
     @State private var lost: String?
     @FocusState private var typing: Bool
     @Environment(\.libraryWays) private var ways
@@ -137,7 +138,7 @@ struct LibraryView: View {
         let mode = letters.isAccessibilitySize ? nil : grid
         let tiles = mode == true || (mode == nil && kind == .pictures) ? found : mode == false || narrowed ? [] : Array(found.prefix(2 * columns))
         let rows = Array(found.dropFirst(tiles.count))
-        ScrollView {
+        ScrollViewReader { page in ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTabs(items: [(nil, phoneText("All"))] + Kind.allCases.map { ($0, phoneText($0.rawValue)) }, picked: tab, small: strip).padding(.bottom, 14)
                 if filters { chips.padding(.bottom, 14) }
@@ -164,11 +165,13 @@ struct LibraryView: View {
             .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 6).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
         }
+        .onAppear { reach = page }
         #if DEBUG
         .launchScroll()
         #endif
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
+        }
         .background(strip ? Color.clear : Color.cardsPage)
         .safeAreaBar(edge: .bottom, spacing: 0) { if strip { bar.padding(.trailing, 8).padding(.bottom, 16) } else { PhoneBar { bar.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } } }
         .modifier(MadeFilePreview(file: $shown, enabled: code))
@@ -299,9 +302,17 @@ struct LibraryView: View {
         if model.kept.coming[key] != nil { return model.stop(item) }
         guard !model.away(item) else { return }
         // A picture or a film grows out of its place, also in the strip.
-        if let kind = opensAs(item) {
-            zoom.shown = ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: LibraryPreviews.had(item), kept: model.kept, key: key) { await model.open(item) }
-            return
+        if let file = whole(item) {
+            return zoom.show(file, in: ZoomRow(files: { model.items.compactMap(whole) }, more: { before in
+                // (The list begins with its first one; further back it goes on.)
+                guard !before else { return }
+                let had = model.items.count { opensAs($0) != nil }
+                while model.hasMore, model.items.count(where: { opensAs($0) != nil }) == had {
+                    let all = model.items.count
+                    await model.more()
+                    if model.items.count == all { return }
+                }
+            }, bring: { file in reach?.scrollTo(file.id, anchor: .center) }))
         }
         if let onFile { return onFile(item) }
         Task {
@@ -309,6 +320,12 @@ struct LibraryView: View {
             // (Why it didn't come stands on it; stopped, it says nothing.)
             else if model.kept.refused[key] == nil, !model.stopped(item) { lost = phoneText("It may have been moved, or your environment can’t be reached.") }
         }
+    }
+    /// What a press shows whole; one that lies only on an environment that is off can't be opened now.
+    private func whole(_ item: LibraryItem) -> ZoomedFile? {
+        guard let kind = opensAs(item), !model.away(item) else { return nil }
+        return ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: { LibraryPreviews.had(item) }, look: { await LibraryPreviews.of(item, client: client) },
+                          kept: model.kept, key: LibraryModel.key(item)) { await model.open(item) }
     }
     private func opensAs(_ item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.

@@ -67,7 +67,7 @@ internal fun OlderConversations(code: CodeTools) {
     var selected by remember { mutableStateOf<OlderRow?>(null) }
     val row = selected
     if (row == null) CodeField(phoneText("Find conversation"), query, "archive-query") { query = it }
-    else TextButton({ selected = null }) { Text(phoneText("Older conversations")) }
+    else TextButton({ selected = null }) { Text(phoneText("Earlier conversations")) }
     key(query, row) {
         var cursor by remember { mutableStateOf<String?>(null) }
         var previous by remember { mutableStateOf(emptyList<OlderRow>()) }
