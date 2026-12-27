@@ -62,6 +62,9 @@ export interface NoticeRow {
   where?: string;
   /** How many more of the same kind from the same computer were folded into this one. */
   more?: number;
+  /** A warning that stands in a chat too: `text` is its few words, `said` the sentence under them. */
+  warning?: Warning;
+  said?: string;
   at: number;
   count: number;
   seen: boolean;

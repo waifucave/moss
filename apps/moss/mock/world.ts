@@ -127,7 +127,13 @@ const busy = new Set(["luna"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
-  const fake = await startFakeEngine({ home, world: "strip", noCards: true, notices: [{ id: "n1", text: "A new version of MOSS is ready. It is put in when you restart.", at: Date.now() - 20 * 60_000 }], peerPid: () => process.pid });
+  const fake = await startFakeEngine({ home, world: "strip", noCards: true, notices: [
+    { id: "w1", warning: "waiting_for_internet", text: "No internet", said: "What you write is sent when the connection is back.", at: Date.now() - 60_000 },
+    { id: "w2", warning: "waiting_for_allowance", text: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: Date.now() - 200_000 },
+    { id: "w3", warning: "plan", text: "95 % of your Claude plan is used", said: "Your bots start nothing on their own until it is new (18:00). They answer you as always.", at: Date.now() - 400_000 },
+    { id: "w4", warning: "local_model", text: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: Date.now() - 580_000 },
+    { id: "w5", warning: "model_ended", text: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: Date.now() - 590_000 },
+    { id: "n1", text: "A new version of MOSS is ready. It is put in when you restart.", at: Date.now() - 20 * 60_000 }], peerPid: () => process.pid });
   for (const [bot, sent] of Object.entries(FOUND)) {
     for (const [hours, text, files] of sent) {
       const entries = await Promise.all(files.map(async ([name, picture, page], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...((picture ?? page) !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture ?? page}.jpg`).arrayBuffer()).toString("base64") } : {}) })));
@@ -165,9 +171,9 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   // Every warning there is, in the engine's words.
   const warn = (warning: string, text: string): void => fake.say(WARNS, { type: "continuity_warning", warning, text });
   fake.say(WARNS, { type: "user_message", text: "Is the 9:40 still on time?", clientName: "MOSS" });
+  fake.say(WARNS, { type: "assistant_message", text: "I can't look it up without internet. When I last looked, it was on time." });
   warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
   warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
-  fake.say(WARNS, { type: "assistant_message", text: "I can't look it up without internet. When I last looked, it was on time." });
   fake.say(WARNS, { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
   warn("waiting_for_allowance", "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.");
   warn("waiting_for_internet", "No internet. This is sent when the connection is back.");

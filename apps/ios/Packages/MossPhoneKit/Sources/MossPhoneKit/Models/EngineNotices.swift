@@ -32,6 +32,14 @@ public struct EngineNotice: Identifiable, Hashable, Sendable {
     /// How many times it was said (1 for once).
     public var count: Int
     public var seen: Bool
+    /// What a warning's card says in the chat, behind the bell too: `text` is its few words, `said` the sentence under them.
+    public var warning: ChatMessage.Warning?
+    public var said: String?
+    public static func warning(_ warning: ChatMessage.Warning, id: String, title: String, said: String, at: Int64) -> EngineNotice {
+        var n = EngineNotice(id: id, text: title, first: at, at: at)
+        n.warning = warning; n.said = said
+        return n
+    }
     public init(id: String, text: String, names: String? = nil, more: Int? = nil, first: Int64 = 0, at: Int64 = 0, count: Int = 1, seen: Bool = false) {
         self.id = id; self.text = text; self.names = names; self.more = more; self.first = first; self.at = at; self.count = count; self.seen = seen
     }
@@ -47,6 +55,8 @@ public struct EngineNotice: Identifiable, Hashable, Sendable {
 }
 
 public extension Array where Element == EngineNotice {
+    /// Warnings before what MOSS has to say otherwise.
+    var warningsFirst: [EngineNotice] { filter { $0.warning != nil } + filter { $0.warning == nil } }
     /// The list after a `notice_changed`: `gone` removes them by id; otherwise each replaces its own or is added. Newest first.
     func applying(_ changed: [EngineNotice], gone: Bool) -> [EngineNotice] {
         let ids = Set(changed.map(\.id))

@@ -518,11 +518,10 @@ function Beside({ since, messages, asker, askerName, accent, line }: { since: st
 export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
-/** A warning that waits stays until the bot answers, any other until the person's next message; of each kind only the newest. */
+/** A warning stays only while nothing was said after it, by the person or the bot; of each kind only the newest. */
 function withStandingWarnings(all: Shown[]): Shown[] {
   if (!all.some((m) => m.warning !== undefined)) return all;
-  return all.filter((m, i) => m.warning === undefined || !all.slice(i + 1).some((n) => n.warning === m.warning
-    || n.from === (m.warning === "waiting_for_internet" || m.warning === "waiting_for_allowance" ? "bot" : "user")));
+  return all.filter((m, i) => m.warning === undefined || !all.slice(i + 1).some((n) => n.warning === m.warning || n.from === "user" || n.from === "bot"));
 }
 
 /** An error stays only while nothing was said after it, and only the newest: the engine's own words before the plain "ended with an error". */

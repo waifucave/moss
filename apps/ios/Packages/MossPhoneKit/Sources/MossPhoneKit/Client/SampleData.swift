@@ -306,14 +306,23 @@ public enum SampleData {
     public static func warningConversation() -> [ChatMessage] {
         [
             ChatMessage(id: "w1", role: .user, text: "Is the 9:40 still on time?", at: ago(600)),
+            ChatMessage(id: "w4", role: .bot, text: "I can't look it up without internet. When I last looked, it was on time.", at: ago(570)),
             .warning(.modelEnded, id: "w2", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
             .warning(.localModel, id: "w3", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
-            ChatMessage(id: "w4", role: .bot, text: "I can't look it up without internet. When I last looked, it was on time.", at: ago(570)),
             .note(id: "w5", label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
             .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
             .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
         ]
     }
+
+    /// The same behind the bell, one for each kind however many bots it stops.
+    public static let warningNotices: [EngineNotice] = [
+        .warning(.internet, id: "nw1", title: "No internet", said: "What you write is sent when the connection is back.", at: ago(100)),
+        .warning(.allowance, id: "nw2", title: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "Your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+        .warning(.localModel, id: "nw4", title: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: ago(580)),
+        .warning(.modelEnded, id: "nw5", title: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: ago(590)),
+    ]
 
     // MARK: Commands that waited for the person (`-scenario approvals`)
 

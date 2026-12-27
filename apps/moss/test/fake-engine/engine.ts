@@ -91,7 +91,7 @@ export interface FakeEngineOptions {
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
   /** What `notices.list` answers; left out, the engine knows no notices, as an older one. */
-  notices?: readonly { id: string; text: string; at: number; seen?: boolean }[];
+  notices?: readonly { id: string; text: string; at: number; seen?: boolean; warning?: string; said?: string }[];
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
   thirdCard?: boolean;
   /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */

@@ -815,6 +815,12 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .bell__list ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* A line for each, that opens in place. */
 .notification { overflow: hidden; border: 1px solid var(--card-rim); border-radius: 27.5px; corner-shape: superellipse(1.65); background: var(--surface); } /* 18, continuous */
+/* A warning: the colours of its card in the chat. */
+.notification[data-tint] { --ink: var(--warning-text); border-color: var(--warning-rim); background: var(--warning-bg); }
+.notification[data-tint="red"] { --ink: var(--error-text); border-color: var(--error-rim); background: var(--error-bg); }
+.notification[data-tint] :is(.notification__line, .notification__line > [data-moss-icon], .notification__sign, .notification__dismiss, p) { color: var(--ink); }
+.notification[data-tint] :is(.notification__sign, .notification__dismiss) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.notification .notification__said { font-size: 15px; line-height: 1.4; }
 .notification__line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.35; text-align: start; cursor: pointer; }
 .notification:not([data-open]) > .notification__line:hover { background: var(--hover); }
 .notification__line > [data-moss-icon] { flex: none; color: var(--muted); transition: rotate 0.25s; }

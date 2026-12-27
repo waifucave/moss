@@ -232,10 +232,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return m
     }
     /// Something about the connection, a plan or the model that the bot can't say itself: a card like a failed turn's, orange, or red when the
-    /// model is gone for good. One that waits goes when the bot answers, any other with the person's next message.
+    /// model is gone for good. Whatever the person or the bot says next takes it away; it stands behind the bell too (`EngineNotice.warning`).
     public enum Warning: String, Sendable { case internet = "waiting_for_internet", localModel = "local_model", allowance = "waiting_for_allowance", plan, modelEnded = "model_ended"
         var isRed: Bool { self == .modelEnded }
-        var waits: Bool { self == .internet || self == .allowance }
     }
     public var warning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
@@ -249,7 +248,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     static func settled(_ messages: [ChatMessage]) -> [ChatMessage] {
         let all = messages.contains { $0.warning != nil } ? messages.enumerated().filter { i, m in
             guard let w = m.warning else { return true }
-            return !messages[(i + 1)...].contains { $0.warning == w || $0.role == (w.waits ? .bot : .user) }
+            return !messages[(i + 1)...].contains { $0.warning == w || $0.role == .user || $0.role == .bot }
         }.map(\.element) : messages
         guard all.contains(where: \.error) else { return all }
         let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }

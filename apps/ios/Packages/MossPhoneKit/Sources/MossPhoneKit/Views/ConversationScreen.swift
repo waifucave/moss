@@ -997,6 +997,13 @@ struct FileSign: View {
     }
 }
 
+/// The colours of a failed turn's card and of a warning's, in the chat and behind the bell.
+struct CardTint {
+    let ink: Color, rim: Color, ground: Color
+    init(red: Bool) { (ink, rim, ground) = red ? (Theme.errorInk, Theme.errorRim, Theme.errorGround) : (Theme.warningInk, Theme.warningRim, Theme.warningGround) }
+    init(_ warning: ChatMessage.Warning) { self.init(red: warning.isRed) }
+}
+
 /// A turn that failed: the bubble's shape in a thin red with a red rim, its words at the size of a message. As wide as the conversation on an
 /// iPhone; on an iPad as wide as a session's card. In orange a warning: nothing is lost, it waits or goes on another way.
 struct ErrorCard: View {
@@ -1008,11 +1015,11 @@ struct ErrorCard: View {
             MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
             Text(verbatim: words).font(.body).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(orange ? Theme.warningInk : Theme.errorInk)
+        .foregroundStyle(CardTint(red: !orange).ink)
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(maxWidth: wide)
-        .background(orange ? Theme.warningGround : Theme.errorGround, in: BubbleRim.shape)
-        .overlay { BubbleRim.shape.strokeBorder(orange ? Theme.warningRim : Theme.errorRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+        .background(CardTint(red: !orange).ground, in: BubbleRim.shape)
+        .overlay { BubbleRim.shape.strokeBorder(CardTint(red: !orange).rim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(orange ? "Warning" : "Error"): \(words)")
         .accessibilityIdentifier("turn-error")
