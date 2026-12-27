@@ -30,7 +30,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -473,6 +473,7 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   };
 }
 
+const WARNINGS: ReadonlySet<Warning> = new Set<Warning>(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]);
 /** The pieces read at connect that are read again until they answer. */
 const LIST_KEYS = ["bots", "summaries", "activity", "cards", "talk", "host", "setup", "notices"] as const;
 type ListKey = (typeof LIST_KEYS)[number];
@@ -971,14 +972,15 @@ export class MossEngine {
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
   private noticeHeard(raw: unknown, gone: boolean): void {
-    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown };
+    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown };
     if (typeof n.id !== "string") return;
     if (gone) { this.notices.delete(n.id); return; }
     if (typeof n.text !== "string" || typeof n.at !== "number") return;
     // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
     const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
     const review = process.platform === "win32" && n.kind === "peer-folder-unchecked" && typeof n.where?.folder === "string" && n.where.folder !== "";
-    this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}), seen: n.seen === true });
+    this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}),
+      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), seen: n.seen === true });
   }
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */

@@ -35,12 +35,18 @@ data class EngineNotice(
     /** How many times it was said (1 for once). */
     val count: Int = 1,
     val seen: Boolean = false,
+    /** What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them. */
+    val warning: Warning? = null,
+    val said: String? = null,
 ) {
     /** The small line under the sentence: the names, "said N times" when more than once, "and N more" when folded; null for none. */
     val detail: String?
         get() = listOfNotNull(names, if (count > 1) NoticeWords.repeats(count) else null, more?.takeIf { it > 0 }?.let { NoticeWords.more(it) })
             .joinToString(" · ").ifEmpty { null }
 }
+
+/** Warnings before what MOSS has to say otherwise. */
+internal val List<EngineNotice>.warningsFirst: List<EngineNotice> get() = filter { it.warning != null } + filter { it.warning == null }
 
 /** The list after a `notice_changed`: `gone` removes them by id; otherwise each replaces its own or is added. Newest first. */
 fun List<EngineNotice>.applying(changed: List<EngineNotice>, gone: Boolean): List<EngineNotice> {

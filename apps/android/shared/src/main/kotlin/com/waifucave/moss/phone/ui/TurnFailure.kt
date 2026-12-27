@@ -26,17 +26,21 @@ import kotlinx.coroutines.launch
 private fun Modifier.alertCard(ground: Color, rim: Color) = background(ground, BUBBLE_SHAPE).border(1.dp, rim, BUBBLE_SHAPE)
     .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
 
+/** The colours of a failed turn's card and of a warning's, in the chat and behind the bell. */
+internal class CardTint(val ink: Color, val rim: Color, val ground: Color)
+@Composable
+internal fun Warning.tint(): CardTint = MossTheme.colors.let { if (this == Warning.modelEnded) CardTint(it.errorInk, it.errorRim, it.errorGround) else CardTint(it.warningInk, it.warningRim, it.warningGround) }
+
 /** What the bot can't say itself: no internet, an allowance or a plan used up, and in red a model that has ended. */
 @Composable
 internal fun WarningCard(warning: Warning, words: String, modifier: Modifier) {
-    val c = MossTheme.colors
+    val tint = warning.tint()
     val red = warning == Warning.modelEnded
-    val ink = if (red) c.errorInk else c.warningInk
     val said = phoneText("Warning. ") + words
-    Row(modifier.fillMaxWidth().alertCard(if (red) c.errorGround else c.warningGround, if (red) c.errorRim else c.warningRim).testTag(if (red) "warning-red" else "warning-orange"),
+    Row(modifier.fillMaxWidth().alertCard(tint.ground, tint.rim).testTag(if (red) "warning-red" else "warning-orange"),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(MossIcon.Alert.vector, null, tint = ink, modifier = Modifier.size(20.dp))
-        Text(words, style = MossType.chat, color = ink, modifier = Modifier.weight(1f).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite })
+        Icon(MossIcon.Alert.vector, null, tint = tint.ink, modifier = Modifier.size(20.dp))
+        Text(words, style = MossType.chat, color = tint.ink, modifier = Modifier.weight(1f).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite })
     }
 }
 

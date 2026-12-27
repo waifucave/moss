@@ -141,8 +141,19 @@ await prove(async () => {
   await until(async () => ((await request("routine.list", { bot: botId })).routines as { id: string }[]).some((r) => r.id === R), 90_000);
   await Bun.sleep(45_000);
   check("Skip: it doesn't run, and asks nobody", (await runs()).every((r) => r.outcome !== "done" && r.outcome !== "running") && (await cards()).length === 0, [await runs(), await cards()]);
+  // (Its runs are followed as they come, so that one that doesn't end says what it was at.)
+  const followed = new Set<string>();
+  const follow = async (): Promise<void> => {
+    for (const s of (await request("session.list", { bot: botId, kinds: ["side-thread"] })).sessions as { id: string }[]) if (!followed.has(s.id)) { followed.add(s.id); await request("session.attach", { id: s.id }).catch(() => undefined); }
+  };
+  const wrote = (): string => [...followed].map((id) => {
+    const its = events.filter((e) => e.event?.sessionId === id), text = its.filter((e) => e.event.type === "assistant_delta").map((e) => e.event.delta as string).join("");
+    return `${id}: ${its.filter((e) => e.event.type !== "assistant_delta").map((e) => e.event.type).join(" ")}; wrote ${text.length} characters: ${text.slice(0, 1_500)} ... ${text.slice(-500)}`;
+  }).join("\n");
   await set("model.routinesOffline", "local");
-  check("Run on the local model: it runs there", await until(() => done(false)) === true, await runs());
+  const ran = await until(async () => (await follow(), done(false))) === true;
+  check("Run on the local model: it runs there", ran, await runs());
+  if (!ran) console.log(wrote());
   await set("model.routinesOffline", "skip");
   check("the setting is kept", await setting("model.routinesOffline") === "skip", await setting("model.routinesOffline"));
   await network(true);

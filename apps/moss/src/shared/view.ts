@@ -71,6 +71,9 @@ export interface NoticeRow {
   at: number;
   count: number;
   seen: boolean;
+  /** What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them. */
+  warning?: Warning;
+  said?: string;
 }
 
 export interface MossView {

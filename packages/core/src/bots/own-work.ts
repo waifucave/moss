@@ -19,6 +19,7 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { timeOf } from "./messages/lines";
+import type { SayWarning } from "./warnings";
 import { messageOf } from "./messages/ledger";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -100,6 +101,8 @@ export interface OwnWorkDeps {
   };
   /** Whether this environment runs the bots now, and they aren't paused. */
   mayRun(): boolean;
+  /** Puts what a bot's conversation says of the person's plan behind the bell too (`warnings.ts`). */
+  tell?: SayWarning;
   /** Whether its model can be reached now, and is one that can work by itself (never the small local one). */
   canReach(id: string): Promise<boolean>;
   /** The light model of a model's family, where its provider serves one. */
@@ -475,9 +478,11 @@ export class OwnWork {
     if ((this.#state.told[key] ?? 0) > now) return true;
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
-    const main = this.#main(id);
+    const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
+    const rest = `start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.`;
+    this.#d.tell?.({ warning: "plan", title, said: `Your bots ${rest}`, of: key, until: this.#state.told[key]! });
     if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
-      text: `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used, so your bots start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.` } as DeliveredInput)
+      text: `${title}, so your bots ${rest}` } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;
   }
