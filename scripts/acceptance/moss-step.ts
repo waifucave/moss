@@ -322,22 +322,24 @@ export class MossWindow {
     let on: { x: number; y: number } | undefined;
     let moved = 0;
     let loading = false;
+    /** What stood in the way at the last look, for a press that never could be made. */
+    let seen = "";
     const at = await this.x.until(`the window's ${selector}${text !== undefined ? ` "${text}"` : ""}, holding still with nothing loading`, 20_000, async () => {
       loading = await this.eval<boolean>("!!document.querySelector('[data-loading]')").catch(() => false);
-      if (loading) { last = undefined; return undefined; }
+      if (loading) { last = undefined; seen = "something is loading"; return undefined; }
       const p = await this.cdp.centerOf(s, selector, text);
-      if (p === undefined) { last = undefined; return undefined; }
+      if (p === undefined) { last = undefined; seen = "it isn't drawn in a place a press can land"; return undefined; }
       const steady = last !== undefined && Math.abs(last.x - p.x) < 1 && Math.abs(last.y - p.y) < 1;
       if (last !== undefined && !steady) moved++;
       last = p;
-      if (!steady) return undefined;
+      if (!steady) { seen = `it moved to ${Math.round(p.x)}, ${Math.round(p.y)}`; return undefined; }
       const hit = await this.eval<boolean>(`((x, y, sel, text) => { const t = document.elementFromPoint(x, y); const el = t && t.closest(sel); return !!el && (text === null || (el.innerText || el.getAttribute('aria-label') || '').includes(text)); })(${p.x}, ${p.y}, ${JSON.stringify(selector)}, ${JSON.stringify(text ?? null)})`).catch(() => false);
-      if (!hit) return undefined;
+      if (!hit) { seen = `at ${Math.round(p.x)}, ${Math.round(p.y)} of ${await this.eval<string>(`((x, y) => { const t = document.elementFromPoint(x, y); return innerWidth + " x " + innerHeight + " stands " + (t ? t.tagName.toLowerCase() + "." + String(t.className.baseVal ?? t.className).slice(0, 80) : "nothing"); })(${p.x}, ${p.y})`).catch(() => "?")}`; return undefined; }
       if (on !== undefined && Math.abs(on.x - p.x) < 1 && Math.abs(on.y - p.y) < 1) return p;
       on = p;
       await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
       return undefined;
-    }, 150);
+    }, 150).catch((err: unknown) => { throw seen === "" || !(err instanceof Error) ? err : Object.assign(err, { message: `${err.message}; ${seen}` }); });
     if (moved > 0) console.error(`acceptance: MOSS click: ${selector}${text !== undefined ? ` "${text}"` : ""} moved ${moved} time(s) before it held still; pressed where it settled`);
     const what = `${selector}${text !== undefined ? ` "${text}"` : ""}`;
     await this.eval(LISTEN(selector, text)).catch(() => undefined);

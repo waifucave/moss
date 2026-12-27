@@ -149,7 +149,7 @@ describe("a bot's routine lives on the main environment", () => {
     await g.passes(3_000);
     const { home } = g.env("Laptop");
     g.env("Laptop").stop();
-    await g.env("Studio").engine.remove(ID, "alpha");
+    await g.env("Studio").engine.remove(ID);
     await g.start("Laptop", home);
     await g.passes(ASIDE_AGAIN_MS);
     expect([g.at(), g.env("Laptop").engine.aside()]).toEqual([[], []]);

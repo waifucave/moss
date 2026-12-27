@@ -19,7 +19,7 @@ async function world(o: { home?: string; clock?: FakeClock; online?: boolean; us
   let woke: (() => void) | undefined;
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, hasKeyFor: () => true, modelOffer: () => "offered" as never,
-    routines: { watchFiles: false, userTimeZone: () => "UTC", watchSleep: (on) => { woke = on; return () => {}; },
+    routines: { watchFiles: false, userTimeZone: () => "UTC", watchSleep: (on: () => void) => { woke = on; return () => {}; },
       triggers: { entries: (point: string) => (point === "triggers" ? [{ pluginId: "moss/trigger-page", entryId: "page", state: "active", value: { type: "page" } }] : []) } },
     offline: { mayStart: () => true, routines: { local: () => false, none: async () => !now.online } },
     ownWork: { random: () => 0.5, lightOf: () => undefined, usedUp: () => now.usedUp, plans: async () => [] },
