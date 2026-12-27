@@ -56,7 +56,7 @@ import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
 import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
-import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
+import { codeSessionSandbox, MOSS_CODE_ID, MossCodeBackend } from "./moss-code/backend";
 import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -2074,7 +2074,13 @@ export class AgentManager {
       promptOf: async (input) => {
         // The files as they are before the person's message is worked on: what they can go back to (`session.points`).
         const root = this.#rootOfPoints(entry, input);
-        if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
+        if (root !== undefined && this.points !== undefined) {
+          // Only the built-in backend waits in its first hook for every tool.
+          // Commands, steering an ongoing turn, and other backends still wait here.
+          if (entry.backend instanceof MossCodeBackend && input === entry.began && input.from === "user" && !input.text.trimStart().startsWith("/")) {
+            this.points.begin(id, root, input.text);
+          } else await this.points.keep(id, root, this.#personText(entry, input) ?? "");
+        }
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
         const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path.startsWith("agents/") ? thereIn(this.#o.computer, path) : path), line, (s) => aboutSession(this.#o.host.get(s), this.#o.environments));
@@ -2723,6 +2729,7 @@ export class AgentManager {
       ...(e.backend.id === MOSS_CODE_ID ? { sessionRouting: this.#routingOf(e) } : {}),
       // A backend that holds its own tool calls (the in-process ones, which ask nothing for a read) holds on this.
       ...(this.#gateFor(e) === undefined ? {} : { pause: this.#gateFor(e)! }),
+      ...(e.backend instanceof MossCodeBackend && e.bot === undefined && this.points ? { readingPoint: () => this.points?.reading(e.id) } : {}),
       admitted,
       // A backend inside the daemon (MOSS's coding agent) gets the bridge in-process: its calls check the session's
       // token is still live, as the socket's do.
@@ -3785,6 +3792,7 @@ export class AgentManager {
       await this.#o.group?.exec?.close(e.id);
       await e.driver.detach();
     }));
+    await this.points?.finishReadings();
   }
 
   // ---------------------------------------------------------------------------------------------
