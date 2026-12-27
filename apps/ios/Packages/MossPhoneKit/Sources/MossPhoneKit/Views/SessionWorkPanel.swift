@@ -307,7 +307,7 @@ struct WorkLine: View {
                 } else { Text(verbatim: Sealed.visible(step.displayWords)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
                 if step.failed == true && !step.command && step.mark == nil {
-                    Label("Failed", moss: .warning).font(.footnote)
+                    Label(phoneText("Failed"), moss: .warning).font(.footnote)
                 }
                 if step.failed == nil, let at, board.conversation?.isRunning == true {
                     TimelineView(.periodic(from: .now, by: 1)) { clock in

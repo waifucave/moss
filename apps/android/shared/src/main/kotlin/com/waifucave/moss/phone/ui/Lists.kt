@@ -702,7 +702,7 @@ fun SessionsScreen(
                     onOpen(it)
                     true
                 } ?: false
-            }), nav = { RoundButton(MossIcon.ArrowLeft.vector, "Back") { library = false } },
+            }), nav = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { library = false } },
                 computers = (hosts.map { it.name } + model.sessions.map { it.computer }).distinct())
         }
     }

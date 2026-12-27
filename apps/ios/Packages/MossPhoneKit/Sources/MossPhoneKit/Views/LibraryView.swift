@@ -263,8 +263,8 @@ struct LibraryView: View {
         if !letters.isAccessibilitySize {
             Picker("View", selection: $grid) {
                 Text("Automatic").tag(Bool?.none)
-                Label("List", moss: .list).tag(Bool?.some(false))
-                Label("Grid", moss: .grid).tag(Bool?.some(true))
+                Label(phoneText("List"), moss: .list).tag(Bool?.some(false))
+                Label(phoneText("Grid"), moss: .grid).tag(Bool?.some(true))
             }.pickerStyle(.menu)
         }
         if filters || kind != nil { Button("Clear filters") { clearFilters() } }

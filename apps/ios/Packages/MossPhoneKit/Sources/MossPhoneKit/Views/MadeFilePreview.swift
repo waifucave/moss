@@ -54,7 +54,7 @@ private struct NativeFilePage: View {
                     }.defaultScrollAnchor(.topLeading).id(offsets.count)
                 } else if read {
                     ContentUnavailableView {
-                        Label("No preview available", moss: .file, size: 44)
+                        Label(phoneText("No preview available"), moss: .file, size: 44)
                     } description: { Text("Save the file or open it with an app that supports this format.") }
                 } else { ProgressView("Opening file") }
             }

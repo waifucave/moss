@@ -326,7 +326,7 @@ struct SessionsSidebar: View {
                     if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
                 } else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
-                    else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
+                    else { ContentUnavailableView { Label(phoneText("No sessions"), moss: .terminal, size: 48) } }
                 } else if order == .label {
                     let unpinned = rows.filter { $0.pinned != true }
                     ForEach(rows.filter { $0.pinned == true }) { row in

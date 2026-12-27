@@ -175,7 +175,7 @@ private struct RepositoryPicker: View {
             }
         }
         .navigationTitle("GitHub repositories")
-        .searchable(text: $query, prompt: "owner/repository")
+        .searchable(text: $query, prompt: Text(phoneText("owner/repository")))
         .refreshable { if pending == nil { fresh = try? await client.repositories(on: computer, refresh: true) } }
         .navigationDestination(isPresented: Binding(get: { start != nil }, set: { if !$0 { start = nil } })) {
             if let start { StartFolderBrowser(model: model, client: client, computer: computer, first: start, close: close) }

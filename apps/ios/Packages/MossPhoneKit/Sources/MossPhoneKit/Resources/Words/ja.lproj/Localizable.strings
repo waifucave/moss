@@ -3163,6 +3163,7 @@
 "on %lld" = "%1$lld上";
 "online" = "オンライン";
 "orange" = "オレンジ";
+"owner/repository" = "所有者名/リポジトリ名";
 "paused" = "一時停止中";
 "pink" = "ピンク";
 "prompting" = "作業中";

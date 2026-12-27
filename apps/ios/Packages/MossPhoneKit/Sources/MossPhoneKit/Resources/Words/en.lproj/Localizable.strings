@@ -3163,6 +3163,7 @@
 "on %lld" = "on %1$lld";
 "online" = "online";
 "orange" = "orange";
+"owner/repository" = "owner/repository";
 "paused" = "paused";
 "pink" = "pink";
 "prompting" = "prompting";
