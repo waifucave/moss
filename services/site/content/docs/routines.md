@@ -11,7 +11,7 @@ A routine runs a bot with saved instructions when something happens: a time come
 
 Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* It writes the routine for itself and tells you.
 
-*"Remind me in 20 minutes"* or *"Look on Monday at 9 whether it's in stock"* makes one that runs once. It's gone from the list when it has run. If the environment was off or asleep at that moment, it runs as soon as it's back, and says that it's late.
+*"Remind me in 20 minutes"* or *"Look on Monday at 9 whether it's in stock"* makes one that runs once. It's gone from the list when it has run.
 
 ## Ones your bot makes by itself
 
@@ -41,7 +41,7 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
+- **Edit** changes its name, its schedule and what it does. **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
 
 ## A routine is a file
 
@@ -110,9 +110,11 @@ Calls that come while a run is still going aren't lost: one more run starts when
 
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
 
-## With no internet
+## When a run can't happen
 
-A run that can't reach its model because the environment has no connection never asks you. It waits, and runs once when the connection is back. You can choose otherwise for all of them in MOSS's **Settings**, **Models**, **Routines with no internet**, or for one routine under **Edit**: run on the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings), or skip the run.
+A routine is due, but the environment was off or asleep, MOSS wasn't running, there was no internet, or the plan was used up. That run is skipped. Once the bot can work again it hears in one go which routines didn't run, how often and why. It then decides what still matters: it does it now, leaves it, or tells you. A few minutes' delay skips nothing.
+
+With the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings) your routines can go on without internet: in MOSS's **Settings**, **Models**, **Routines with no internet**, choose **Run on the local model**.
 
 ## Its approval level
 

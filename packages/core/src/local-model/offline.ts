@@ -16,7 +16,8 @@ import { needsInternet, onAnyNetwork, noConnectionTo, type LinkDeps } from "./li
 
 export const WHEN_OFFLINE = ["ask", "always", "never"] as const;
 export type WhenOffline = (typeof WHEN_OFFLINE)[number];
-export const ROUTINES_OFFLINE = ["wait", "local", "skip"] as const;
+/** What a routine does then: it is skipped, and its bot told once the connection is back (`routines/not-run.ts`), or it runs on the local model. */
+export const ROUTINES_OFFLINE = ["skip", "local"] as const;
 export type RoutineOffline = (typeof ROUTINES_OFFLINE)[number];
 
 /** The record that says a message waits for the connection (`continuity_warning`'s `warning`). */
@@ -55,7 +56,6 @@ export class Offline {
   #outage: Outage | undefined;
   /** The sessions whose message waits, and where each one's model is reached now (the person may pick another meanwhile). */
   readonly #held = new Map<string, () => string | undefined>();
-  readonly #whenBack = new Set<() => void>();
   #looking = false;
   #closed = false;
 
@@ -84,12 +84,6 @@ export class Offline {
 
   /** The host's start gate. */
   mayStart(session: string): boolean { return !this.#held.has(session); }
-
-  /** Calls `fn` once, when the connection is back. */
-  whenBack(endpoint: string | undefined, fn: () => void): void {
-    this.#begin(endpoint);
-    this.#whenBack.add(fn);
-  }
 
   close(): void {
     this.#closed = true;
@@ -144,10 +138,7 @@ export class Offline {
         this.#outage = undefined;
         rmSync(this.#file(), { force: true });
         if (at.card !== undefined) this.#d.withdraw(at.card.id);
-        const back = [...this.#whenBack];
-        this.#whenBack.clear();
         this.#release();
-        for (const fn of back) fn();
         return;
       }
       let gone = false;

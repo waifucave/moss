@@ -68,7 +68,7 @@ The download is 1.2 GB, serves both apps and needs 3 GB of room on the disk. **S
 
 You can also pick it yourself as a bot's model. **Settings**, **Models**, **Local model** turns it on or off.
 
-**With no internet,** a card asks *“No internet. Use the local model instead?”* **Allow** lets it answer until the connection is back. **Wait** keeps your messages and sends them then. One answer counts for all your chats on that environment, and your own model carries on afterwards. **Settings**, **Models**, **When there is no internet** decides it once: **Ask**, **Always use the local model** or **Never**. Agents of other makers, such as Claude Code and Codex, can't use it. For routines, see [With no internet](/docs/routines/#with-no-internet).
+**With no internet,** a card asks *“No internet. Use the local model instead?”* **Allow** lets it answer until the connection is back. **Wait** keeps your messages and sends them then. One answer counts for all your chats on that environment, and your own model carries on afterwards. **Settings**, **Models**, **When there is no internet** decides it once: **Ask**, **Always use the local model** or **Never**. Agents of other makers, such as Claude Code and Codex, can't use it. For routines, see [When a run can't happen](/docs/routines/#when-a-run-cant-happen).
 
 ## A provider MOSS doesn't list
 

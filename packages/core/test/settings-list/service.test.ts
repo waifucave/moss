@@ -416,9 +416,9 @@ describe("settings.set on this environment", () => {
     expect(await line()).toBeUndefined();
   });
 
-  test("no internet: two choices in Models, changed like any other; without the local model only the routines' one, without it", async () => {
+  test("no internet: two choices in Models, changed like any other; without the local model there is nothing to choose", async () => {
     const w = world();
-    const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
+    const chosen = { when: "ask", routines: "skip" } as ReturnType<NonNullable<typeof w.sources.offline>>;
     w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
     w.sources.setLocalModel = async () => {};
     w.sources.offline = () => chosen;
@@ -427,14 +427,14 @@ describe("settings.set on this environment", () => {
     const values = (e: Awaited<ReturnType<typeof entry>>) => (e as { choices?: { value: string }[] }).choices!.map((c) => c.value);
     expect(await entry("model.offline")).toMatchObject({ section: "models", kind: "choice", value: "ask", change: "yes" });
     expect(values(await entry("model.offline"))).toEqual(["ask", "always", "never"]);
-    expect(values(await entry("model.routinesOffline"))).toEqual(["wait", "local", "skip"]);
+    expect(values(await entry("model.routinesOffline"))).toEqual(["skip", "local"]);
     await w.list.set(phone, { computer: "Studio", id: "model.offline", value: "never" });
     await w.list.set(phone, { computer: "Studio", id: "model.routinesOffline", value: "local" });
     expect([(await entry("model.offline"))!.value, (await entry("model.routinesOffline"))!.value]).toEqual(["never", "local"]);
     await expect(w.list.set(phone, { computer: "Studio", id: "model.offline", value: "sometimes" })).rejects.toThrow();
     w.sources.localModel = () => ({ state: "off", name: "Small", model: "local/small" });
     expect(await entry("model.offline")).toBeUndefined();
-    expect([values(await entry("model.routinesOffline")), (await entry("model.routinesOffline"))!.value]).toEqual([["wait", "skip"], "wait"]);
+    expect(await entry("model.routinesOffline")).toBeUndefined();
   });
 
   test("phone and desktop share independent choices for two bots and coding sessions", async () => {
@@ -838,15 +838,15 @@ describe("Settings from the conversation", () => {
   });
   test("what happens with no internet is MOSS's to change when asked: both settings, each read back, with no card", async () => {
     const { w, set, call, cards } = conversation("ask");
-    const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
+    const chosen = { when: "ask", routines: "skip" } as ReturnType<NonNullable<typeof w.sources.offline>>;
     w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
     w.sources.offline = () => chosen;
     w.sources.setOffline = async (p) => { if (p.whenOffline) chosen.when = p.whenOffline; if (p.routines) chosen.routines = p.routines; };
     await w.list.refresh();
     expect((await call("SettingsSearch", { query: "no internet" })).text).toContain("model.offline");
     expect((await set("model.offline", "always")).isError).toBe(false);
-    expect((await set("model.routinesOffline", "skip")).isError).toBe(false);
-    expect(chosen).toEqual({ when: "always", routines: "skip" });
+    expect((await set("model.routinesOffline", "local")).isError).toBe(false);
+    expect(chosen).toEqual({ when: "always", routines: "local" });
     expect(JSON.parse((await call("SettingsGet", { id: "model.offline" })).text).value).toBe("always");
     expect(cards).toHaveLength(0);
   });

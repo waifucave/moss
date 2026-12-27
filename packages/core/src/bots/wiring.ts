@@ -175,8 +175,9 @@ export interface BotSideOptions {
   /** Lane M's update gate (`RunningDaemon.updateGate`, #198): its turns are a busy source, and none starts while an
    *  update closes it (update-gate.ts). */
   updateGate?: UpdateGateLike;
-  /** What holds a session's messages while there is no internet (`local-model/offline.ts`), and the routines' part in it. */
-  offline?: Pick<Offline, "mayStart"> & { routines: RoutineEngineOptions["internet"] };
+  /** What holds a session's messages while there is no internet (`local-model/offline.ts`). `routines`: whether they run on the local model then, and whether a
+   *  bot's own model can't be reached now. */
+  offline?: Pick<Offline, "mayStart"> & { routines: { local(): boolean; none(bot: string): Promise<boolean> } };
   userHome?: string;
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
@@ -541,12 +542,16 @@ export function createBotSide(o: BotSideOptions): BotSide {
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
     home: o.home, computer: o.computer, clock: o.clock, computerLevel,
-    // A routine MOSS paused gets one note of MOSS's in its bot's conversation (it starts no turn).
     bots: {
       has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), wake: (id, w) => bots.wake(id, w), onEvent: (fn) => bots.onEvent(fn),
-      note: async (id, label, text) => { await bots.deliverTo(id, { from: "note", label, text, by: { kind: "core" } }); },
     },
-    ...(o.offline?.routines === undefined ? {} : { internet: o.offline.routines }),
+    // Every reason that holds for all of a bot's routines alike; a new one goes here, and has its words in `routines/not-run.ts`.
+    cannot: async (id) => {
+      if (gate.paused) return "bots";
+      const { model } = bots.effective(id), net = o.offline?.routines;
+      if (o.ownWork?.usedUp?.(model) === true || await ownWork?.planUsedUp(model) === true) return "plan";
+      return net !== undefined && !net.local() && await net.none(id) ? "internet" : undefined;
+    },
     mayRunOwn: async (id) => (await ownWork?.mayRunOwn(id)) ?? ownWorkOn(records?.get(id)),
     ownOff: (id) => (records?.get(id) === undefined || ownWorkOn(records.get(id)) ? undefined : "\"Starts things by itself\" is off for this bot"),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),

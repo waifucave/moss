@@ -1,0 +1,67 @@
+// Runs that didn't happen (spec §7; the owner, 2026-12-27: "missed gets skipped and when online bot gets a notification with routines that were skipped for whatever
+// reasons and decides what to do himself"). A bot's routine whose run couldn't happen is skipped, never made up for, and its bot is told once it can work again: one
+// notification in its conversation, with each routine once.
+//
+// * **Every reason stands in `WHY_NOT`,** and the engine's one door for a run that doesn't happen takes only those (`RoutineEngine.#notRun`): a new reason has its
+//   words and is told like the rest by being written there.
+// * **What is owed stands on disk** with the engine's state before anything else of the run is settled, and until the conversation has it. A one-time routine's
+//   instructions stand with it, since its file is gone by then.
+// * Nothing is owed for a routine that is paused or gone when the bot could be told, but for one MOSS paused itself, which is told with why.
+import { timeWords } from "../clock/time-words";
+
+/** Why a run didn't happen, as its bot reads it. */
+export const WHY_NOT = {
+  off: "MOSS wasn't running, or its environment was off",
+  asleep: "its environment was asleep",
+  internet: "there was no internet",
+  bots: "all bots were paused",
+  plan: "what your model runs on was used up",
+  going: "its run before was still going",
+  began: "it couldn't begin",
+  often: "MOSS paused it",
+} as const;
+export type WhyNot = keyof typeof WHY_NOT;
+
+export interface Owed {
+  name: string;
+  /** How many runs, the last one's time, and why, in the order they came. */
+  runs: number;
+  last: number;
+  why: WhyNot[];
+  /** The engine's own words with it: why it couldn't begin, or was paused. */
+  said?: string;
+  /** What a one-time routine was to do. */
+  once?: string;
+}
+/** By bot and routine. `telling`: on its way to the conversation, under an id of its own, so a stop in between tells it once. */
+export interface OwedRuns {
+  due: Record<string, Record<string, Owed>>;
+  telling?: Record<string, { id: string; runs: Record<string, Owed> }>;
+}
+
+export const MOST_COUNTED = 1_000;
+const SAID_MOST = 300, ONCE_MOST = 2_000, TOLD_MOST = 30;
+
+export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; runs: number; last: number; why: WhyNot; said?: string; once?: string }): void {
+  const of = (to.due[bot] ??= {}), had = of[id];
+  of[id] = {
+    name: o.name, runs: Math.min((had?.runs ?? 0) + o.runs, MOST_COUNTED), last: Math.max(had?.last ?? 0, o.last), why: [...new Set([...(had?.why ?? []), o.why])],
+    ...(o.said === undefined ? had?.said === undefined ? {} : { said: had.said } : { said: o.said.slice(0, SAID_MOST) }), ...(o.once === undefined ? {} : { once: o.once.slice(0, ONCE_MOST) }),
+  };
+}
+
+const runsOf = (o: Owed): string => (o.runs >= MOST_COUNTED ? `${MOST_COUNTED} runs or more` : o.runs === 1 ? "1 run" : `${o.runs} runs`);
+const line = (id: string, o: Owed): string => [
+  `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last)}`]),
+  o.why.map((w) => WHY_NOT[w]).join("; ") + (o.said === undefined ? "" : ` (${o.said})`),
+  ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : [`it was to run once and is gone from your list; it was to do this: ${JSON.stringify(o.once)}`]),
+].join(" · ");
+
+/** What the bot is told, once. */
+export function notRunText(runs: Readonly<Record<string, Owed>>): string {
+  const all = Object.entries(runs).sort((a, b) => a[1].last - b[1].last), more = all.length - TOLD_MOST;
+  return [
+    "[Routines of yours didn't run when it was time. None of it is made up for by itself. Look at each and decide: do now what still matters, leave the rest, and write to the person only when there is something they should know.]",
+    ...all.slice(-TOLD_MOST).map(([id, o]) => line(id, o)), ...(more > 0 ? [`(And ${more} more, longer ago.)`] : []),
+  ].join("\n");
+}

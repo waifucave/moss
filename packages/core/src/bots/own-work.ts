@@ -215,6 +215,9 @@ export class OwnWork {
     return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
 
+  /** Whether nothing is left of the plan a model runs on, as the plan itself says. */
+  async planUsedUp(model: string): Promise<boolean> { return (await this.#plans()).some((w) => spendsPlan(model, w.source) && !w.window.startsWith("other:") && w.usedPercent >= 100); }
+
   // ---- the beginning ----
 
   /** An empty conversation opened. `began`: it begins by itself, so nothing is to be said for it; `owed`: its greeting stands until a model can be reached;

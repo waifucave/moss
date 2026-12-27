@@ -431,11 +431,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         await s.setOffline!({ whenOffline: when });
       });
     }
-    put({ id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [
-      { value: "wait", title: "Wait until the internet is back" }, ...(here ? [{ value: "local", title: "Run on the local model" }] : []), { value: "skip", title: "Skip" },
-    ], value: without.routines === "local" && !here ? "wait" : without.routines, belongs: "computer", rule: "open" }, async (value) => {
+    // (Without the local model there is nothing to choose: a run is skipped, and the bot hears of it.)
+    if (here) put({ id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A skipped run isn't made up for. The bot hears of it once the internet is back and decides what still matters.", apps: MOSS, kind: "choice", choices: [
+      { value: "skip", title: "Skip" }, { value: "local", title: "Run on the local model" },
+    ], value: without.routines, belongs: "computer", rule: "open" }, async (value) => {
       const routines = ROUTINES_OFFLINE.find((v) => v === value);
-      if (routines === undefined) throw new ContractError("invalid", "Choose wait, local or skip.");
+      if (routines === undefined) throw new ContractError("invalid", "Choose skip or local.");
       await s.setOffline!({ routines });
     });
   }

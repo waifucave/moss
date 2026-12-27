@@ -296,14 +296,13 @@ describe("the routine engine", () => {
     engine.stop();
   });
 
-  test("a plugin's trigger starts at most 30 runs of a routine in an hour; the next pauses it, says why once, and the user's resume clears it", async () => {
+  test("a plugin's trigger starts at most 30 runs of a routine in an hour; the next pauses it, with why, and the user's resume clears it", async () => {
     const home = tempHome();
     const clock = new FakeClock();
     const path = write(home, "slack", "id: r_slack002\nname: Ops\ntriggers:\n  - type: slack\n    channel: \"#ops\"");
     const bots = fakeBots();
-    const notes: string[] = [];
     const engine = new RoutineEngine({
-      home, computer: "Studio", clock, bots: { ...bots.bots, note: async (id, label, text) => { notes.push(`${id} ${label}: ${text}`); } },
+      home, computer: "Studio", clock, bots: bots.bots,
       computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC", triggerOwners: () => ["pack/slack"],
     });
     await engine.start();
@@ -316,11 +315,10 @@ describe("the routine engine", () => {
     await expect(engine.fire("r_slack002", "slack", from)).rejects.toThrow("is paused: Slack started it 30 times in an hour");
     expect(engine.get("r_slack002")).toMatchObject({ state: "paused", pausedWhy: "Paused: Slack started it 30 times in an hour" });
     expect(readFileSync(path, "utf8")).toMatch(/^paused: true$/m);
-    // Paused, the next fires are refused plainly, start nothing and tell no one again.
+    // Paused, the next fires are refused plainly, start nothing.
     await expect(engine.fire("r_slack002", "slack", from)).rejects.toThrow("is paused (Paused: Slack started it 30 times in an hour)");
     await engine.rescan();
     expect(bots.runs).toHaveLength(PLUGIN_FIRES_PER_HOUR);
-    expect(notes).toEqual([`alpha Routine paused: Paused: Slack started it 30 times in an hour: the routine "Ops" won't run until you resume it (take \`paused: true\` out of its file).`]);
     // The user resumes it (their ordinary resume: the file without `paused`): the why goes, and it fires again.
     writeFileSync(path, readFileSync(path, "utf8").replace(/^paused: true\n/m, ""));
     await engine.rescan();
