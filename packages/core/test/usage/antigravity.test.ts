@@ -7,7 +7,7 @@ import { AGY_USAGE_ARGS, agyGroupScope, judgeAgyUsage, windowsFromAgyUsage } fro
 import { UsageDb } from "../../src/usage/db";
 import { UsagePricer } from "../../src/usage/pricing";
 import { UsageService, type LegacyServiceDeps } from "./sources-harness";
-import { AGY_USAGE, SECRETS, fakeAgy, tempDir, type FakeAgyMode } from "./fixtures";
+import { AGY_USAGE, SECRETS, fakeAgy, fakeCodex, tempDir, type FakeAgyMode } from "./fixtures";
 
 const pricer = new UsagePricer();
 const NOW = Date.parse("2026-10-18T19:15:04Z");
@@ -133,7 +133,7 @@ describe("the Antigravity plan", () => {
     });
   }
 
-  test("a hung agy (it ignored its own --print-timeout) is killed at MOSS's deadline and not asked again for hours", async () => {
+  test("a hung agy (it ignored its own --print-timeout) is killed at MOSS's deadline and not asked again for an hour", async () => {
     const fake = fakeAgy(tempDir("bin"), "hang");
     let now = NOW;
     const { svc, db } = service({ agyExecutable: () => fake.path, agyCliTimeoutMs: 2_000, now: () => now });
@@ -141,12 +141,27 @@ describe("the Antigravity plan", () => {
     expect(planState(db).latched).toBeUndefined();
     const ran = () => marks(fake.markerPath).length;
     const first = ran();
-    now += 60 * 60_000;
+    now += 55 * 60_000;
     await svc.sourcePlan("antigravity");
     expect(ran()).toBe(first);
-    now += 5 * 3_600_000 + 60_000;
+    now += 6 * 60_000;
     await svc.sourcePlan("antigravity");
     expect(ran()).toBe(first + 1);
+  }, 30_000);
+
+  test("the network is back (or the computer woke): asked once more before the hour ends, at its own pace; one that wasn't paused is asked no sooner", async () => {
+    const slow = fakeAgy(tempDir("bin"), "hang"), codex = fakeCodex(tempDir("bin2"), "ok");
+    let now = NOW;
+    const { svc } = service({ agyExecutable: () => slow.path, agyCliTimeoutMs: 2_000, codexExecutable: () => codex.path, now: () => now });
+    const read = async () => { await svc.sourcePlan("antigravity"); await svc.sourcePlan("codex"); return [marks(slow.markerPath).length, marks(codex.markerPath).length]; };
+    const [first] = await read();
+    svc.networkBack();
+    now += 30_000;
+    expect(await read()).toEqual([first!, 1]);
+    now += 5 * 60_000;
+    expect(await read()).toEqual([first! + 1, 2]);
+    now += 6 * 60_000; // out of time again, and nothing changed since: paused
+    expect(await read()).toEqual([first! + 1, 3]);
   }, 30_000);
 
   test("the timeout back-off survives a restart (kept with its time in the source's state)", async () => {
@@ -160,14 +175,14 @@ describe("the Antigravity plan", () => {
     first.db.close();
     const ran = () => marks(fake.markerPath).length;
     const before = ran();
-    // Restarted an hour later: still backing off.
-    now += 3_600_000;
+    // Restarted within the hour: still backing off.
+    now += 30 * 60_000;
     const second = service({ home, db: new UsageDb(join(home, "usage", "usage.db")), agyExecutable: () => fake.path, agyCliTimeoutMs: 2_000, now: () => now });
     expect((await second.svc.sourcePlan("antigravity")).source).toBe("none");
     expect(ran()).toBe(before);
     second.db.close();
-    // Restarted past the six hours: asked again.
-    now += 5 * 3_600_000 + 60_000;
+    // Restarted past the hour: asked again.
+    now += 31 * 60_000;
     const third = service({ home, db: new UsageDb(join(home, "usage", "usage.db")), agyExecutable: () => fake.path, agyCliTimeoutMs: 2_000, now: () => now });
     await third.svc.sourcePlan("antigravity");
     expect(ran()).toBe(before + 1);

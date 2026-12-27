@@ -45,6 +45,7 @@ import { looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
+import { readSendMessage } from "../sessions/send-message";
 
 const hostOsOf = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -87,8 +88,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["Fork", "read"],
   ["ListAgents", "read"], ["SendMessage", "contained"], ["TaskStop", "contained"], ["Agent", "contained"],
   // A bot's talk with its own person (bots/messages/tools.ts): sending a message, correcting it, reacting, and looking up their own conversation. It was
-  // never on a card when a bot's words were shown as it wrote them, and isn't now.
-  ["MessagePerson", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
+  // never on a card when a bot's words were shown as it wrote them, and isn't now. Putting a file into the library is the first half of sending it: checked
+  // as the sending always was, and shown to nobody.
+  ["MessagePerson", "read"], ["UploadFiles", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
   // What an agent backend offers (its model list): nothing is started.
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).
@@ -1412,6 +1414,9 @@ function messageKnown(
   ctx: BotSessionContext, input: Record<string, unknown>,
   opts: { messageTarget?: (ctx: BotSessionContext, to: string) => MessageTarget | undefined; levelOf?: (computer: string) => Level | undefined },
 ): Known {
+  // (Only the notice asked for: nothing goes there, and what it tells stands in ListAgents.)
+  const read = readSendMessage(input);
+  if (!("refused" in read) && read.message === undefined) return { effect: "read" };
   const to = typeof input.to === "string" ? input.to.trim() : "";
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);

@@ -67,7 +67,7 @@ data class AppLaunch(
     /** The fake build's sample computer; `null` on the real build. */
     val sample: Sample? = null,
 ) {
-    enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenDisplays, screenWatch, notices, barIcons, barEdit }
+    enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenWatch, notices, barIcons, barEdit }
 }
 
 /** The fake build's sample computer, as the screens' pictures show it. The real build has none. */
@@ -304,7 +304,7 @@ fun MossApp(
                             when (launch.screen) {
                                 AppLaunch.Screen.conversation -> sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                                 AppLaunch.Screen.settings -> s.add(MossDest.Settings)
-                                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
+                                AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
                                 AppLaunch.Screen.browser -> {
                                     sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                                     sample?.browserTab?.let { s.add(MossDest.Browser(TabWatchModel(it, client))) }
@@ -479,7 +479,7 @@ fun MossApp(
                                 sampleCode = sample?.pairCode,
                             )
                             is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.place.plugin)
-                            MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
+                            MossDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
                         }
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
@@ -679,7 +679,7 @@ fun MossCodeApp(
                                 AppLaunch.Screen.cards -> s.add(CodeDest.NeedsYou)
                                 AppLaunch.Screen.notices -> s.add(CodeDest.Notices)
                                 AppLaunch.Screen.settings -> s.add(CodeDest.Settings)
-                                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
+                                AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
                                 else -> {}
                             }
                         }
@@ -924,7 +924,7 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
-                                    CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
+                                    CodeDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
                                             if (stack.lastOrNull() == CodeDest.NewProject) {

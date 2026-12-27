@@ -3,6 +3,7 @@
 // messages. So it reads the conversation out of the cache the conversation left, and leaves it warm for the report that comes back. What makes it a run or a task
 // is therefore never a tool that is missing or a changed instruction: it is said after the conversation, and what a copy may not do is refused when it is called.
 import type { CoreToolDef } from "./servers";
+import { ASK_FROM_BESIDE } from "./prompt";
 
 /** The conversation as its own runtime has it open: what a copy of it begins with. */
 export interface CopiedChat {
@@ -39,7 +40,7 @@ export function notInACopy(kind: CopyKind): Readonly<Record<string, string>> {
   return {
     MessagePerson: nobody, EditMessage: nobody, ReactToMessage: nobody,
     Suggest: `Not proposed: ${HERE[kind]}, and the person isn't here. ${REPORT}`,
-    AskUserQuestion: `Not asked: ${HERE[kind]}, and nobody is here to answer. ${REPORT}`,
+    AskUserQuestion: `Not asked: ${HERE[kind]}, and nobody is here to answer. ${ASK_FROM_BESIDE}`,
     [FORK_NAME]: `Not started: ${HERE[kind]}, and a copy isn't copied again. Do the work here yourself.`,
     // Its report would outlive the task and come to the conversation, which is to hear of the task alone.
     ...(kind === "run" ? {} : { Agent: `Not started: ${HERE[kind]}, which starts no agent. Do the work here yourself, or say in your report what an agent should do.` }),
@@ -56,7 +57,8 @@ export function inACopy(kind: CopyKind): (t: CoreToolDef) => CoreToolDef {
 export const copyWords = (name: string): string => [
   `[This is a run of your routine ${JSON.stringify(name)}. You are a copy of yourself as you are at this moment: everything above is your conversation with the person, so you know what it says, and`,
   "nothing you do from here on is seen there. The person isn't here and reads nothing of this: no message and no question goes out. Don't go on with what was being talked about; do what the routine",
-  "says, and end with your report, short and complete. That last text is all that reaches your conversation, where you decide what to tell them.]",
+  `says until it is done or really can't be. ${ASK_FROM_BESIDE}`,
+  "End with your report, short and complete. That last text is all that reaches your conversation, where you decide what to tell them.]",
 ].join(" ");
 /** What a run is told that was to know the conversation, where this environment doesn't have it. */
 export const NO_CHAT_HERE = "[This run was to know your conversation with the person, but this environment doesn't have it. Do what the routine's instructions alone let you do, and say in your report what you would have needed.]";
@@ -65,8 +67,9 @@ export const NO_CHAT_HERE = "[This run was to know your conversation with the pe
 export const taskWords = (title: string): string => [
   `[You are the copy of yourself that you just started with ${FORK_NAME}, for the task ${JSON.stringify(title)}. Everything above is your conversation with the person up to that moment, so you know what it says; nothing you do`,
   "from here on is seen there, and it goes on without you. The person isn't here and reads nothing of this: no message and no question goes out. Don't go on with what was being talked about and answer nothing",
-  "of it. Do the task yourself, to its end. Your last message is your report, beginning with REPORT:, and all that reaches your conversation, where you decide what to tell them: what you found or did, what is",
-  "still open, and the full path of each file you made. Keep it under 800 words; what is longer goes into a file you name.]",
+  `of it. Do the task yourself, until it is done or really can't be. ${ASK_FROM_BESIDE}`,
+  "Your last message is your report, beginning with REPORT:, and all that reaches your conversation, where you decide what to tell them: what you found or did, what is",
+  "still open, and each file you made: its id where you uploaded it with UploadFiles, else its full path. Keep it under 800 words; what is longer goes into a file you name.]",
 ].join(" ");
 /** The same where no copy could be made. */
 export const TASK_WITHOUT_CHAT = "[This task was to know your conversation with the person, but it couldn't be read here. Do what the task's own words let you do, and say in your report what you would have needed. Begin your last message with REPORT:, it is all that reaches your conversation.]";

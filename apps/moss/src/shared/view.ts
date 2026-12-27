@@ -303,12 +303,12 @@ export interface Message {
   recovery?: "shorten" | "none";
   failureCode?: string;
   failureDetail?: string;
+  /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
+  warning?: Warning;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
-  /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */
-  command?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */
   seq?: number;
   /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
@@ -341,6 +341,8 @@ export interface Message {
 /** One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece, and what it says, its own name first where it isn't words. */
 export interface HeldBubble { piece: string; words?: string }
 
+/** No internet (it waits, or the local model answered), an allowance or a plan used up, a model that has ended. */
+export type Warning = "waiting_for_internet" | "local_model" | "waiting_for_allowance" | "plan" | "model_ended";
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
 
 export interface ConversationPage {
@@ -370,9 +372,6 @@ export interface RoutineRow {
   lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
-  /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
-  model?: string;
-  effort?: string;
   /** What a run does with no internet; absent: as Settings says. */
   offline?: "wait" | "local" | "skip";
   /** A run of it waits for the internet now. */
@@ -387,20 +386,15 @@ export interface RoutineNew {
   name: string;
   schedule: string;
   instructions: string;
-  model?: string;
-  effort?: string;
   offline?: "wait" | "local" | "skip";
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
- *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `offline: null`: as Settings says. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
   instructions?: string;
   paused?: boolean;
-  model?: string | null;
-  effort?: string | null;
   offline?: "wait" | "local" | "skip" | null;
 }
 

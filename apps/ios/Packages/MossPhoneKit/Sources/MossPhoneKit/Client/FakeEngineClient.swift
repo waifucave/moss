@@ -123,6 +123,8 @@ public actor FakeEngineClient: EngineClient {
         case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation.
+        case warnings
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
@@ -612,6 +614,10 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .warnings:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.warningConversation()
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -2018,6 +2024,9 @@ public actor FakeEngineClient: EngineClient {
     /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
     private var offersScreen = true
     public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The displays the computer lists, in its order; nil: the sample's.
+    private var screenDisplays: [ComputerDisplay]?
+    public func setScreenDisplays(_ all: [ComputerDisplay]) { screenDisplays = all }
     /// The computer refuses the next watches in these words (empty: with none).
     private var screenRefusal: String?
     public func setScreenRefusal(_ words: String?) { screenRefusal = words }
@@ -2029,15 +2038,15 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
-        return ComputerDisplays(displays: FakeScreenSamples.displays, away: FakeScreenSamples.away)
+        return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
     public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if let words = screenRefusal { throw ScreenRefused(words: words) }
-        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
-        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
+        if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
                                 copies: ProcessInfo.processInfo.arguments.contains("-screen") ? "The numbers from the sheet" : nil)
         screenWatches.append(w)

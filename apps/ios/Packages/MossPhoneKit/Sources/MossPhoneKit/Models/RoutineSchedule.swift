@@ -103,23 +103,17 @@ public enum RoutineSchedule: Hashable, Sendable {
 
 /// What the person changed on a routine; only that is sent (`routine.edit`).
 public struct RoutinePatch: Hashable, Sendable {
-    public enum Pick: Hashable, Sendable { case bots, set(String) }
     public var name: String?
     public var schedule: String?
     public var instructions: String?
     public var paused: Bool?
-    public var model: Pick?
-    public var effort: Pick?
-    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil, model: Pick? = nil, effort: Pick? = nil) {
-        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused; self.model = model; self.effort = effort
+    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil) {
+        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused
     }
     public var isEmpty: Bool { self == RoutinePatch() }
     var json: [String: Any] {
         var o: [String: Any] = [:]
         o["name"] = name; o["schedule"] = schedule; o["instructions"] = instructions; o["paused"] = paused
-        for (key, pick) in [("model", model), ("effort", effort)] {
-            switch pick { case .set(let v): o[key] = v; case .bots: o[key] = NSNull(); case nil: break }
-        }
         return o
     }
 }
@@ -140,7 +134,7 @@ extension HostRequest where Answer == PhoneRoutine {
     public static func editRoutine(_ id: String, bot: String, _ patch: RoutinePatch) -> Self {
         make("routine.edit", ["bot": bot, "id": id, "patch": patch.json]) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
     }
-    /// A routine the person makes: its name, when it runs and what it does, and a model and an effort where they aren't its bot's own.
+    /// A routine the person makes: its name, when it runs and what it does.
     public static func createRoutine(bot: String, _ routine: RoutinePatch) -> Self {
         make("routine.create", routine.json.merging(["bot": bot]) { _, new in new }) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
     }

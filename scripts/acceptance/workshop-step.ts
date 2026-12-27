@@ -327,7 +327,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       const s = await ok(ctx, session, "AppScreenshot", { target: "plugins", size });
       const head = `plugins drawn at ${w}x${h} (${size})`;
       if (!s.result.text.startsWith(head)) fail(`AppScreenshot ${size} answered "${s.result.text.slice(0, 200)}"`);
-      const file = /^Saved: (.+\.png)$/m.exec(s.result.text)?.[1];
+      const file = /^Saved: (.+\.png)(?: \(file_[0-9a-f]{32}\))?$/m.exec(s.result.text)?.[1];
       if (file === undefined || !underFolder(file, join(scratch, "shots"))) fail(`AppScreenshot ${size} saved nothing under her scratch's shots/ ("${s.result.text.slice(0, 300)}")`);
       const png = (() => { try { return readFileSync(file!); } catch { return undefined; } })();
       if (png === undefined || png.length < 1000 || png.readUInt32BE(0) !== 0x89504e47) fail(`${file} isn't a PNG (${png?.length ?? 0} bytes)`);

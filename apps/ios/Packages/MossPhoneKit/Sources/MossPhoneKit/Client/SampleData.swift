@@ -21,8 +21,14 @@ public enum SampleData {
     public static let computerName = "Studio"
     public static let phoneName = "Phone"
 
+    /// Alpha's look; a test can ask for another (`-alphaLook color[,material[,shape]]`).
+    static let alphaFace: BotFaceSpec = {
+        let args = ProcessInfo.processInfo.arguments
+        let own = args.firstIndex(of: "-alphaLook").flatMap { $0 + 1 < args.count ? args[$0 + 1].split(separator: ",").map(String.init) : nil } ?? []
+        return BotFaceSpec(shape: own.count > 2 ? own[2] : "drop", color: own.first ?? "coral", eyes: "round", temper: "steady", seed: 777, material: own.count > 1 ? own[1] : nil)
+    }()
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: alphaFace, state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),
@@ -317,6 +323,21 @@ public enum SampleData {
                                                      "The towns, north to south: Saint-Malo, Dinard, Erquy."].joined(separator: "\n"), at: ago(490)),
             ChatMessage(id: "v7", role: .user, text: "Which one should I book?", at: ago(120)),
             ChatMessage(id: "v8", role: role, text: ["Pick a weekend, or fill in the booking:", "", fenced(visualChoice)].joined(separator: "\n"), at: ago(110)),
+        ]
+    }
+
+    // MARK: Warnings (`-scenario warnings`)
+
+    /// Every warning there is, in the engine's words.
+    public static func warningConversation() -> [ChatMessage] {
+        [
+            ChatMessage(id: "w1", role: .bot, text: "The 9:40 leaves from platform 3.", at: ago(900)),
+            ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
+            .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
+            .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+            .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+            .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
         ]
     }
 

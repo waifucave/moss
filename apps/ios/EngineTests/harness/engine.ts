@@ -47,6 +47,8 @@ const { ConnectorPageHarness } = await import(join(import.meta.dir, "connector-p
 const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
 const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
+const { ScreenHarness } = await import(join(import.meta.dir, "screen"));
+const screen = new ScreenHarness();
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -135,6 +137,7 @@ async function boot(): Promise<void> {
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
     },
     parts: {
+      ...(await screen.part()),
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones, attachments }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown; attachments: unknown }) => (phoneFolder.use({ node, phones }), browser.use({ phones, attachments }),
@@ -271,6 +274,14 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       const d = await ok<{ devices: { id: string; kind?: string; isThis: boolean }[] }>("device.list", {});
       return d.devices.filter((x) => !x.isThis && x.kind === "phone").map((x) => x.id);
     }
+    case "screenShow":
+      return screen.show();
+    case "screenStill":
+      return screen.still(cmd.on === true);
+    case "screenNow":
+      return await screen.now();
+    case "screenCame":
+      return screen.take();
     case "phoneBrowser":
       return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere, ok);
     case "browserPicture": {
@@ -421,6 +432,7 @@ async function stop(): Promise<void> {
   stopping = true;
   await laptop?.stop();
   connectorPage.stop();
+  screen.stop();
   try { app.close(); await daemon.stop(); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 process.on("SIGTERM", () => void stop().then(() => process.exit(0)));

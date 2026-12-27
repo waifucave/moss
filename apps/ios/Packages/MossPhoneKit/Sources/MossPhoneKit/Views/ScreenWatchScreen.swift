@@ -5,50 +5,66 @@ extension ScreenWatchModel: Identifiable {
     nonisolated public var id: ObjectIdentifier { ObjectIdentifier(self) }
 }
 
-/// The computer's displays; choosing one opens its live view.
+/// The cross that leaves a computer's screen, at the page's top right.
+struct ScreenClose: ToolbarContent {
+    let leave: () -> Void
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(action: leave) { MossGlyph(.close, size: 22) }.accessibilityLabel(phoneText("Done")).accessibilityIdentifier("screen-done")
+        }
+    }
+}
+
+/// The screen can't be had: why, in one line, and the way to ask again.
+struct ScreenNotHad: View {
+    let words: String
+    let again: () async -> Void
+    var body: some View {
+        ContentUnavailableView {
+            Label(phoneText(words), moss: .monitor, size: 48)
+        } actions: {
+            Button("Try again") { Task { await again() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12).accessibilityIdentifier("screen-again")
+        }
+    }
+}
+
+/// A computer's screen, a page of its own: the main display at once. Another one is chosen there.
 public struct ScreenDisplaysScreen: View {
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
-    /// With one display, its live view opens by itself, once.
-    @State private var opensOnly: Bool
+    @Environment(\.dismiss) private var dismiss
     let computerName: String
 
-    public init(model: ScreenDisplaysModel, computerName: String, opensOnlyDisplay: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; _opensOnly = State(initialValue: opensOnlyDisplay)
+    public init(model: ScreenDisplaysModel, computerName: String) {
+        _model = State(initialValue: model); self.computerName = computerName
     }
 
     public var body: some View {
-        CardList {
-            switch model.state {
-            case .loading:
-                DaybreakConnecting(loading: phoneText("Opening displays"), compact: true, retry: { await model.load() })
-            case .loaded(let displays):
-                Section {
-                    ForEach(displays) { d in
-                        Button { watching = model.watchModel(for: d) } label: {
-                            LabeledContent(d.name, value: d.sizeText).foregroundStyle(.primary)
-                        }
-                        .accessibilityIdentifier("screen-display-\(d.id)")
-                    }
-                } footer: {
-                    Text(phoneText("You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do.", computerName))
-                        .foregroundStyle(Theme.subtle).cardNote()
+        if let watching {
+            ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
+                              // The displays may be others by now: it begins again from the start.
+                              again: { self.watching = nil })
+        } else {
+            Group {
+                switch model.state {
+                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await open() })
+                case .empty(let words), .failed(let words): ScreenNotHad(words: words) { await open() }
                 }
-            case .empty(let words), .failed(let words):
-                Text(words).foregroundStyle(Theme.subtle)
-                Button("Try again") { Task { await model.load() } }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle(computerName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ScreenClose { dismiss() } }
+            .task { await open() }
         }
-        .navigationTitle("Screen")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load() }
-        .onChange(of: model.state) { _, state in
-            guard opensOnly, case .loaded(let displays) = state else { return }
-            opensOnly = false
-            if displays.count == 1 { watching = model.watchModel(for: displays[0]) }
-        }
-        .fullScreenCover(item: $watching) { m in
-            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) }) }
+    }
+
+    private func open() async {
+        await model.load()
+        if !Task.isCancelled, watching == nil, let main = model.displays.first {
+            let next = model.watchModel(for: main)
+            if let chosen = ScreenWatchModel.chosenTouch { next.directTouch = chosen }
+            watching = next
         }
     }
 }
@@ -62,7 +78,11 @@ public struct ScreenWatchScreen: View {
     /// What can't be done from here while no one is there.
     let away: [String]
     let watch: (ComputerDisplay) -> ScreenWatchModel
+    /// Begins again from the computer's displays, when no picture ever came.
+    let again: () -> Void
     let computerName: String
+    /// A picture came: until then the page is only opening.
+    @State private var shown = false
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
     /// The buttons that lie over the picture's edge are there.
@@ -70,29 +90,46 @@ public struct ScreenWatchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.away = away; self.watch = watch; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
         GeometryReader { page in
-            let wide = page.size.width > page.size.height + 80
+            let wide = (shown || model.seen) && page.size.width > page.size.height + 80
             Group {
-                if wide { lying(page) } else { upright(page.size) }
+                if !shown, !model.seen { opening } else if wide { lying(page) } else { upright(page.size) }
             }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
+        .onChange(of: model.seen, initial: true) { _, came in
+            // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
+            if came, !shown { shown = true; PhoneOrientation.tell() }
+        }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .toolbar { ScreenClose { dismiss() } }
         .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.resume() } else if phase == .background { model.rest() }
+            if phase == .active { PhoneOrientation.tell(); model.resume() } else if phase == .background { model.rest() }
         }
         .onChange(of: scenePhase == .active && model.state == .live, initial: true) { _, seen in PhoneAwake.keep(seen) }
         .onAppear { PhoneOrientation.mayTurn(true) }
         .onDisappear { model.stop(); PhoneAwake.keep(false); PhoneOrientation.mayTurn(false) }
+    }
+
+    /// Until the first picture there is the page that opened, and what went wrong.
+    @ViewBuilder private var opening: some View {
+        Group {
+            switch model.state {
+            case .failed(let words), .ended(let words): ScreenNotHad(words: words) { again() }
+            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { again() })
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The video's layer is on the page before its first picture, as a speck: it says there when it has something to show.
+        .background { if model.showsVideo { TabVideoRepresentable(view: model.video).frame(width: 2, height: 2).accessibilityHidden(true).allowsHitTesting(false) } }
     }
 
     /// The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
@@ -119,23 +156,22 @@ public struct ScreenWatchScreen: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    /// The picture has the whole phone, its buttons beside it; where there is no room for them they lie over its edge until he works.
+    /// The picture has the whole phone, its buttons at its right whichever way the phone lies; where there is no room for them they lie over its edge until he works.
     private func lying(_ page: GeometryProxy) -> some View {
         let safe = page.safeAreaInsets
         let whole = CGSize(width: page.size.width + safe.leading + safe.trailing, height: page.size.height + safe.top + safe.bottom)
-        let side = ScreenSide(page: whole, left: safe.leading, right: safe.trailing, cameraLeft: PhoneOrientation.cameraLeft, display: model.display.size)
-        let edge: Alignment = side.onLeft ? .leading : .trailing
+        let side = ScreenSide(page: whole, left: safe.leading, right: safe.trailing, display: model.display.size)
         return VStack(spacing: 6) {
             HStack(spacing: 0) {
-                if side.onLeft, side.beside { column.frame(width: side.left) } else { Color.clear.frame(width: side.left) }
+                Color.clear.frame(width: side.left)
                 room(on: .black, onWork: { if !side.beside, buttonsOver { withAnimation(.easeOut(duration: 0.25)) { buttonsOver = false } } })
-                    .overlay(alignment: edge) {
+                    .overlay(alignment: .trailing) {
                         if !side.beside {
-                            if buttonsOver { column.padding(8).transition(.opacity) } else { edgeTap }
+                            if buttonsOver { column(whole.height).padding(.horizontal, 8).transition(.opacity) } else { edgeTap }
                         }
                     }
                     .overlay(alignment: .bottom) { VStack(spacing: 4) { said; status; controlNote }.padding(8) }
-                if !side.onLeft, side.beside { column.frame(width: side.right) } else { Color.clear.frame(width: side.right) }
+                if side.beside { column(whole.height).frame(width: side.right) } else { Color.clear.frame(width: side.right) }
             }
             .environment(\.layoutDirection, .leftToRight)
             .ignoresSafeArea(.container, edges: [.vertical, .horizontal])
@@ -145,16 +181,21 @@ public struct ScreenWatchScreen: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// The buttons on its side, one under the other; while he types only what the little height needs.
-    private var column: some View {
-        VStack(spacing: 8) {
+    /// The buttons on its side: the cross on top. The middle stays free, where the camera is when the phone lies the other way round, and the ends keep off
+    /// the phone's round corners. What has no room there is under More; a tablet has room. While he types only what the little height needs.
+    private func column(_ height: CGFloat) -> some View {
+        let roomy = height >= 600
+        return VStack(spacing: 8) {
             control(.close, phoneText("Done"), "screen-done") { dismiss() }
-            if model.canControl {
-                keyboardButton
-                if !typing { buttons }
+            if model.canControl { keyboardButton }
+            Spacer(minLength: 0)
+            if model.canControl, !typing {
+                if roomy { clipboardButton; soundButton }
+                more(holds: roomy ? [.displays] : [.displays, .sound, .clipboard])
             }
         }
-        .frame(maxHeight: .infinity)
+        .padding(.top, 22).padding(.bottom, typing ? 0 : 22)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     /// Where the buttons were: a tap at the edge brings them back.
@@ -168,8 +209,10 @@ public struct ScreenWatchScreen: View {
     /// About what he just did, over the picture's lower edge for a moment.
     @ViewBuilder private var said: some View {
         if let words = model.said {
-            Text(words).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 8)
+            Text(phoneText(words)).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 8)
                 .glassEffect(.regular, in: .rect(cornerRadius: 16, style: .continuous)).padding(8)
+                // What lies under it is the computer's screen all the same.
+                .allowsHitTesting(false)
                 .transition(.opacity).accessibilityIdentifier("screen-said")
                 .onAppear { AccessibilityNotification.Announcement(words).post() }
                 .id(words)
@@ -187,7 +230,7 @@ public struct ScreenWatchScreen: View {
 
     @ViewBuilder private var controlNote: some View {
         if let note = model.controlNote {
-            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -196,7 +239,7 @@ public struct ScreenWatchScreen: View {
     }
 
     private var help: String {
-        model.directTouch ? phoneText("Touch where you want to click. Drag with two fingers to scroll, pinch to zoom.")
+        model.directTouch ? phoneText("Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom.")
             : phoneText("Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag.")
     }
 
@@ -213,7 +256,6 @@ public struct ScreenWatchScreen: View {
                     .background(Color.black)
                     .overlay { cursorLayer }
                     .offset(x: zoom.origin.x, y: zoom.origin.y)
-                    .accessibilityIdentifier("screen-picture")
                 ScreenTouchSurface(active: model.canControl, zooms: model.framesShown > 0, onGesture: { g, _ in
                     onWork()
                     model.handle(zoom.onPicture(g), in: zoom.size)
@@ -225,7 +267,11 @@ public struct ScreenWatchScreen: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
-            .onChange(of: geo.size, initial: true) { _, size in zoom.lay(room: size, display: model.display.size) }
+            .onChange(of: geo.size, initial: true) { _, size in
+                zoom.lay(room: size, display: model.display.size)
+                // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
+                if typing { zoom.follow(model.pointer.position, display: model.display.size) }
+            }
             .onChange(of: ObjectIdentifier(model)) { _, _ in
                 zoom = ScreenZoom()
                 zoom.lay(room: geo.size, display: model.display.size)
@@ -248,7 +294,7 @@ public struct ScreenWatchScreen: View {
         switch model.state {
         case .failed(let words), .ended(let words):
             if model.framesShown > 0 { picture } else {
-                Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white).padding(24)
+                Text(phoneText(words)).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white).padding(24)
             }
         case .starting where model.framesShown == 0:
             DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { model.retry() }).environment(\.colorScheme, .dark)
@@ -259,10 +305,14 @@ public struct ScreenWatchScreen: View {
 
     @ViewBuilder private var picture: some View {
         if model.showsVideo {
+            // (A video says nothing of itself: read out as the still pictures are.)
             TabVideoRepresentable(view: model.video)
+                .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("Live view of {0}'s screen", computerName)).accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("screen-picture")
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
                 .accessibilityLabel(phoneText("Live view of {0}'s screen", computerName))
+                .accessibilityIdentifier("screen-picture")
         } else {
             Color.clear
         }
@@ -287,7 +337,7 @@ public struct ScreenWatchScreen: View {
         case .live: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
-                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                if model.framesShown > 0 { Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 Button("Watch again") { model.retry() }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
             }
@@ -300,17 +350,33 @@ public struct ScreenWatchScreen: View {
         control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { typing.toggle() }
     }
 
+    /// Upright, in a row under the picture.
     @ViewBuilder private var buttons: some View {
+        clipboardButton
+        soundButton
+        if displays.count > 1 {
+            Menu { ScreenDisplayPicker(displays: displays, shown: model.display.id, show: show) } label: { face(.monitor) }
+                .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
+        }
+        more(holds: [])
+    }
+
+    @ViewBuilder private var clipboardButton: some View {
         if model.canShareClipboard {
             ScreenClipboardButton(copy: { model.copy() }, paste: { model.paste($0) }) { face(.clipboard) }
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Clipboard").accessibilityIdentifier("screen-clipboard")
         }
+    }
+
+    @ViewBuilder private var soundButton: some View {
         if model.canHear {
             control(model.hears ? .volume : .mute, phoneText("Sound"), "screen-sound") { model.setSound(!model.hears) }
                 .accessibilityValue(model.hears ? phoneText("On") : phoneText("Off"))
         }
-        control(.rotateDevice, phoneText("Turn the picture"), "screen-turn") { PhoneOrientation.turn() }
-        ScreenMoreMenu(model: model, displays: displays, show: show) { face(.more) }
+    }
+
+    private func more(holds: Set<ScreenMoreHolds>) -> some View {
+        ScreenMoreMenu(model: model, displays: displays, holds: holds, show: show) { face(.more) }
             .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("More").accessibilityIdentifier("screen-more")
     }
 
@@ -395,9 +461,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
         secondary.buttonMaskRequired = .secondary
         // The button is only asked of a pointer: without this a finger's tap is a right-click too.
         secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        let finger = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.minimumNumberOfTouches = 1; pan.maximumNumberOfTouches = 1
-        pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        pan.allowedTouchTypes = finger
         // An iPad pointer's drag with its button held drags where it points, in both modes.
         let pointerDrag = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pointerDragged(_:)))
         pointerDrag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
@@ -409,6 +476,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
         wheel.allowedTouchTypes = []
         let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
         hold.minimumPressDuration = 0.35
+        // A pointer has its own buttons: held still, its right one would hold the left one down.
+        hold.allowedTouchTypes = finger
+        // Both begin where they were put down, not where they were known to be a drag.
+        pan.delegate = c; pointerDrag.delegate = c
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
         let hover = UIHoverGestureRecognizer(target: c, action: #selector(Coordinator.hovered(_:)))
         for g in [tap, twoTap, secondary, pan, pointerDrag, scroll, wheel, pinch, hold, hover] as [UIGestureRecognizer] { v.addGestureRecognizer(g) }
@@ -420,8 +491,16 @@ struct ScreenTouchSurface: UIViewRepresentable {
         context.coordinator.parent = self
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: ScreenTouchSurface?
+        /// Where the finger or the pointer's button went down.
+        private var putDown: CGPoint = .zero
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if g.numberOfTouches == 0 { putDown = touch.location(in: g.view) }
+            return true
+        }
+
         private var lastHold: CGPoint = .zero
 
         private func report(_ g: ScreenGesture, _ v: UIView?) {
@@ -455,12 +534,15 @@ struct ScreenTouchSurface: UIViewRepresentable {
             guard let phase = Self.phase(r.state) else { return }
             let t = r.translation(in: r.view)
             r.setTranslation(.zero, in: r.view)
-            report(.pan(phase, at: r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
+            report(.pan(phase, at: phase == .began ? putDown : r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
+            if phase == .began { report(.pan(.changed, at: r.location(in: r.view), delta: .zero), r.view) }
         }
         @objc func pointerDragged(_ r: UIPanGestureRecognizer) {
             let p = r.location(in: r.view)
             switch r.state {
-            case .began: report(.pointerDown(p, .left), r.view)
+            case .began:
+                report(.pointerDown(putDown, .left), r.view)
+                report(.hover(p), r.view)
             case .changed: report(.hover(p), r.view)
             case .ended: report(.pointerUp(p, .left), r.view)
             case .cancelled, .failed: report(.cancelled, r.view)

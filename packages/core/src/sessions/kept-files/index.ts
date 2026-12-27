@@ -10,7 +10,7 @@
 // * An environment whose MOSS doesn't know this is passed over: its files are shown from their path, as before.
 import { open } from "node:fs/promises";
 import { z } from "zod";
-import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall } from "@waifucave/moss-protocol";
+import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall, type ReplyFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { awayError, type OutOf } from "../../links/away";
 import { Kept, KeptStore, newKeptId, type NotKept, type Taking } from "./store";
@@ -86,7 +86,16 @@ export class KeptFiles {
   watch(fn: () => void): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
 
   /** Keeps a file as it is now; the message goes out with its id, wherever the main environment is. */
-  take(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> { return this.#store.take(t, waitMs); }
+  take(t: Taking, waitMs?: number, id?: string): Promise<{ id: string } | { why: NotKept }> { return this.#store.take(t, waitMs, id); }
+  /** The same, where one content is to have one id (`KeptStore.takeOnce`). */
+  takeOnce(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> { return this.#store.takeOnce(t, waitMs); }
+  /** Where the files put in here by a tool lie, until they are sent (`file-by-id.ts`): in memory only, the newest few hundred. */
+  readonly originals = new Map<string, { entry: ReplyFile; at: number }>();
+  madeFrom(id: string, entry: ReplyFile): void {
+    this.originals.delete(id);
+    this.originals.set(id, { entry, at: this.o.now() });
+    if (this.originals.size > 300) this.originals.delete(this.originals.keys().next().value!);
+  }
   /** The same for a file of the person's own message: its id at once, the copy behind. One that can't be taken is opened from its path. */
   takeBehind(t: Taking): string { const id = newKeptId(); void this.#store.take(t, 0, id).catch(() => {}); return id; }
 

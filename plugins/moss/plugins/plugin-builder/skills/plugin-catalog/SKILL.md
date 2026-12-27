@@ -92,7 +92,7 @@ How to read it:
 | capability | what it lets | the OK card says | |
 | :- | :- | :- | :- |
 | `conversation.read` | Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it | reads your conversations with all your bots |  |
-| `conversation.post` | Add a note to any bot's conversation, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | adds notes and sends messages to any of your bots |  |
+| `conversation.post` | Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | leaves notes and sends messages to any of your bots |  |
 | `memory.read` | Read bots' memories | reads your bots' memories |  |
 | `bots.read` | Read the list of every bot and their settings (there is no per-bot grant yet) | sees all your bots and their settings |  |
 | `routines.read` | Read the list of routines and their runs | sees your routines and their runs |  |

@@ -301,7 +301,8 @@ fun ConversationScreen(
             if (m.rowId == firstNew) add(Item.New)
             val gap = when {
                 prev == null -> 0.dp
-                bot != null && m.turnError && prev.role == MessageRole.user -> 12.dp
+                bot != null && m.isCard && prev.role == MessageRole.user -> 12.dp
+                bot != null && m.isCard && prev.isCard -> 0.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
                 (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
                 else -> 0.dp
@@ -683,6 +684,8 @@ fun ConversationScreen(
                                 ProposalLine(work, item.m.proposal, sessions, row?.archived == true, onOpenSession)
                             } else if (item.m.turnError) {
                                 TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
+                            } else if (item.m.warning != null) {
+                                WarningCard(item.m.warning, item.m.text, Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -942,7 +945,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                             .drawBehind {
                                 drawRect(c.softButton)
                                 if (android.os.Build.VERSION.SDK_INT >= 31) { val r = 2.5.dp.toPx(); shine.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) }
-                                shine.alpha = 0.42f
+                                // Softer in the dark, where white letters stand before it and the face may be white too.
+                                shine.alpha = if (c.dark) 0.3f else 0.42f
                                 // (Worked out before the block: in it the density asks itself, without an end.)
                                 val x = (size.width - BOT_FACE.toPx()) / 2; val y = (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()
                                 shine.record { translate(x, y) { drawLayer(face) } }

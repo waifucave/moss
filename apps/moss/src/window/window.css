@@ -59,6 +59,9 @@
   --error-text: #B02018;
   --error-rim: rgba(215, 38, 28, 0.5);
   --error-bg: rgba(215, 38, 28, 0.07);
+  --warning-text: #8F4A00;
+  --warning-rim: rgba(217, 122, 0, 0.55);
+  --warning-bg: rgba(230, 130, 0, 0.09);
   --live: #D2392B;
   --on-live: #FFFFFF;
   --screen-bg: #1A1A1A;
@@ -145,6 +148,9 @@
     --error-text: #FFA69E;
     --error-rim: rgba(255, 69, 58, 0.6);
     --error-bg: rgba(255, 69, 58, 0.13);
+    --warning-text: #FFC88A;
+    --warning-rim: rgba(255, 159, 10, 0.55);
+    --warning-bg: rgba(255, 159, 10, 0.12);
     --live: #D2392B;
     --screen-bg: #0A0A0A;
     --knob: #111111;
@@ -495,6 +501,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .messages__note, .note { align-self: center; margin: 10px 0; color: var(--muted); font-size: 13px; }
 .note--failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; overflow-wrap: anywhere; }
+.error-card--orange { border-color: var(--warning-rim); background: var(--warning-bg); color: var(--warning-text); }
+.error-card + .error-card { margin-top: 0; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .error-card > :not([data-moss-icon], .error-card__words) { grid-column: 2; justify-self: start; }
 .error-card .text-button { padding: 0; border: 0; min-height: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
@@ -1133,9 +1141,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* What is in it stands between the name's first letter and the button's sign. */
 :root[data-os="mac"] .window:not([data-side-full]) .side__page .screen { padding-inline: 20px 0; }
 :root[data-os="mac"] .side__head > .rail-button:last-child { width: 36px; padding-inline: 4px; margin-right: -8px; z-index: 1; }
-/* Round only where the bar and the strip meet; its other sides are the window's. */
-:root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
-:root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) 0 0; }
+/* Round at both ends of the side the strip stands on, the lower one as the upper; its other sides are the window's. */
+:root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 var(--page-radius); box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
+:root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) var(--page-radius) 0; }
 :root[data-os="mac"] .window[data-side-full] > .middle { box-shadow: none; }
 /* In the bar nothing passes under a button: plain signs, no glass. */
 :root[data-os="mac"] .conversation__actions { position: fixed; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 0; -webkit-app-region: no-drag; }

@@ -48,6 +48,7 @@ import { keptMeanwhile } from "./local-model/meanwhile";
 import { keptConversation } from "./agents/heard";
 import { personMessages, recordsAsTheyStand } from "./bots/messages/host";
 import { TALKING_NAMES } from "./bots/messages/tools";
+import { UPLOAD_TOOL } from "./bots/messages/upload";
 import { LocalModelService, type LocalModelServiceOptions } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
@@ -320,7 +321,7 @@ import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
 import { compactionPolicyFor } from "./sessions/compaction";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
-import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
+import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
 import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
@@ -4089,12 +4090,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
     history: (session) => offlineParts?.side()?.host.history(session) ?? [],
   });
-  const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
+  const routineEndpoint = (bot: string): string | undefined => endpointOfModel(offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
     rule: () => routinesOfflineFrom(settings),
     local: () => localModel() !== undefined,
-    none: (bot, model) => offline.none(routineEndpoint(bot, model)),
-    whenBack: (bot, model, fn) => offline.whenBack(routineEndpoint(bot, model), fn),
+    none: (bot) => offline.none(routineEndpoint(bot)),
+    whenBack: (bot, fn) => offline.whenBack(routineEndpoint(bot), fn),
   };
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
   // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
@@ -6510,7 +6511,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         contributed: () => contributedProviders(registry.list()),
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
-      endedName: (model) => endedName(activeCatalog(), model),
       movedOn: (model, effort) => { const catalog = activeCatalog(), to = movedOn(catalog, model, effort); return to === undefined ? undefined : { ...to, text: movedText(catalog, to.from, to.model) }; },
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
@@ -6743,7 +6743,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
         // and lane C's RequestAccess.
-        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...(likeChat(ctx) ? Object.keys(TALKING_NAMES) : []), ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...(likeChat(ctx) ? [...Object.keys(TALKING_NAMES), UPLOAD_TOOL] : []), ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
         ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
@@ -7097,10 +7097,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         aboutAgent: (id) => aboutSession(side()?.host.get(id), environmentsNow),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
-          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => (side()?.host.get(ctx.sessionId)?.private === true ? undefined : daemonParts?.keptFiles) },
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf,
+            // (A copy of a conversation is that conversation up to where it began.)
+            records: () => { const h = side()?.host; return [...(ctx.copyOf === undefined ? [] : h?.history(ctx.copyOf) ?? []), ...(h?.history(ctx.sessionId) ?? [])]; },
+            kept: () => (side()?.host.get(ctx.sessionId)?.private === true ? undefined : daemonParts?.keptFiles) },
           ctx.caller, ctx.botId,
         ),
-        getFile: (ctx, elsewhere) => daemonParts?.getFile?.({ sessionId: ctx.sessionId, bot: ctx.botId })(elsewhere),
+        getFile: (ctx, elsewhere) => daemonParts?.getFile?.({ sessionId: ctx.sessionId, bot: ctx.botId, ...(ctx.copyOf === undefined ? {} : { copyOf: ctx.copyOf }) })(elsewhere),
         recordReplyFiles: (id, files, caption, sent) => side()?.host.recordReplyFiles(id, files, caption, sent) ?? false,
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
@@ -7463,6 +7466,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Until the parts are up, a paired computer's call to what they serve (the folder tree, terminals, holds, agents) is
       // told this computer is still starting, never that it serves no such method.
       startingUntil: partsBroker,
+      onNetwork: () => usage?.service.networkBack(),
       onRegistry: (r) => {
         ownDevices = r;
         r.watch(change => {
@@ -7685,7 +7689,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), waits: (id) => offline.waits(id) ?? allowance.waits(id), routines: internetForRoutines },
         // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {

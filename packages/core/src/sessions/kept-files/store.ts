@@ -86,6 +86,15 @@ export class KeptStore {
     return got === undefined ? { why: (await this.room(st.size)) ? "missing" : "full" } : { id };
   }
 
+  /** The same, and content this session gave under this name before keeps the id it has, while this environment knows it. */
+  async takeOnce(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> {
+    const got = await this.take(t, waitMs), k = "id" in got ? this.#kept.get(got.id) : undefined;
+    const had = k === undefined ? undefined : this.list().findLast((x) => x.id !== k.id && x.sha === k.sha && x.name === k.name && x.session === k.session && x.by === k.by);
+    if (k === undefined || had === undefined) return got;
+    await this.handedOn([k.id]);
+    return { id: had.id };
+  }
+
   /** Whether `size` more bytes leave enough free. */
   async room(size: number): Promise<boolean> {
     try {

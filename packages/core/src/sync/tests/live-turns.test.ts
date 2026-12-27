@@ -61,7 +61,7 @@ async function two() {
   await laptopDev.transport.connect(studioDev.id);
   // What the studio's clients are told, in order: as `session.attach` puts it together.
   const heard: string[] = [];
-  const steps = new TurnSteps({ session: "b_alpha", now: () => clock.now(), later: () => () => undefined, say: (t) => heard.push(`step: ${t}`) });
+  const steps = new TurnSteps({ session: "b_alpha", now: () => clock.now(), later: () => () => {}, say: (t) => heard.push(`step: ${t}`) });
   steps.begin([], false);
   studio.subscribe("b_alpha", (r) => { if (r.type === "driver" && r.event.type === "assistant_message") heard.push("answer"); steps.record(r); });
   studio.onTransient("b_alpha", (e) => { if (e.type === "reply_bubble") heard.push(`${e["first"] === true ? "first" : "next"}: ${String(e["text"]).trim().split("\n")[0]}`); steps.event(e); });

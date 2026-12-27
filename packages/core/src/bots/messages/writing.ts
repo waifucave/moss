@@ -1,6 +1,6 @@
 // A message followed while the bot writes it: its words are read out of the tool call as the model writes the call (`input_json_delta`), so the person sees each
-// bubble when it is whole and not all of them at the end. Only the top-level `text` of the call's JSON, and the message it answers (`reply_to`, asked for
-// before the text); whatever else stands in it is passed over.
+// bubble when it is whole and not all of them at the end. Only the top-level `body` of the call's JSON, and the message it answers (`replyTo`, asked for
+// before the words), or `text` and `reply_to` as they were called before; whatever else stands in it is passed over.
 export class WordsOfCall {
   #raw = "";
   #at = 0;
@@ -22,7 +22,7 @@ export class WordsOfCall {
     for (; this.#at < this.#raw.length; this.#at++) {
       const c = this.#raw[this.#at]!;
       if (this.#in === undefined) {
-        if (c === "\"") { this.#in = this.#depth !== 1 ? "other" : !this.#afterColon ? "key" : this.#key === "text" ? "text" : this.#key === "reply_to" ? "reply" : "other"; if (this.#in === "key") this.#key = ""; }
+        if (c === "\"") { this.#in = this.#depth !== 1 ? "other" : !this.#afterColon ? "key" : this.#key === "body" || this.#key === "text" ? "text" : this.#key === "replyTo" || this.#key === "reply_to" ? "reply" : "other"; if (this.#in === "key") this.#key = ""; }
         else if (c === "{" || c === "[") this.#depth++;
         else if (c === "}" || c === "]") this.#depth--;
         else if (this.#depth === 1 && c === ":") this.#afterColon = true;

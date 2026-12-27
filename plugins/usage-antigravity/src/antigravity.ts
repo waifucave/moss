@@ -17,7 +17,7 @@ export const AGY_USAGE_ARGS = ["-p", "/usage", "--output-format", "json", "--pri
 /** Above agy's own `--print-timeout 20s`, so it is never killed just before it answers. */
 export const AGY_USAGE_TIMEOUT_MS = 25_000;
 /** A run that outlived even that (agy ignored its own `--print-timeout`) is not asked again for this long. */
-export const AGY_TIMEOUT_BACKOFF_MS = 6 * 3_600_000;
+export const AGY_TIMEOUT_BACKOFF_MS = 3_600_000;
 
 /** Why a `/usage` run was refused. `guard` means it reached the model loop (a turn, tokens, another command, a
  *  conversation left behind): the caller latches the binary off. Everything else is ordinary, retried after the throttle. */

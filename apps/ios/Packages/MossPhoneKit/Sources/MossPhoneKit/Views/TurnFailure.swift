@@ -1,13 +1,46 @@
 import SwiftUI
 import UIKit
 
+/// The card of a failed turn and of a warning, in an answer's place: the bubble's shape in a thin red, or orange, with a rim of it. As wide as the
+/// conversation on an iPhone, on an iPad as wide as a session's card.
+struct AlertCard<Words: View>: View {
+    let red: Bool
+    @ViewBuilder let words: () -> Words
+    @Environment(\.dynamicTypeSize) private var size
+    /// (Letters of the accessibility sizes would break a word in the narrow one.)
+    private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone || size.isAccessibilitySize ? .infinity : 340 }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
+            words()
+        }
+        .font(.body).foregroundStyle(red ? Theme.errorInk : Theme.warningInk)
+        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+        .frame(maxWidth: wide)
+        .background(red ? Theme.errorGround : Theme.warningGround, in: BubbleRim.shape)
+        .overlay { BubbleRim.shape.strokeBorder(red ? Theme.errorRim : Theme.warningRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+}
+
+/// What the bot can't say itself: no internet, an allowance or a plan used up, and in red a model that has ended.
+struct WarningCard: View {
+    let words: String
+    let red: Bool
+    var body: some View {
+        AlertCard(red: red) {
+            Text(verbatim: words).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(phoneText("Warning. ") + words).accessibilityIdentifier(red ? "warning-red" : "warning-orange")
+        }
+    }
+}
+
 /// A bot's warning occupies an answer's place. A coding session keeps its line.
 struct TurnFailure: View {
     let message: ChatMessage
     let model: ConversationModel
     let card: Bool
     @State private var details = false
-    private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
     private var done: Bool { model.shortenedAfter == message.id }
     private var words: String {
         if done { return phoneText("Chat shortened. Send a message to continue.") }
@@ -18,15 +51,7 @@ struct TurnFailure: View {
 
     var body: some View {
         if card {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
-                contents
-            }
-            .font(.body).foregroundStyle(Theme.errorInk)
-            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-            .frame(maxWidth: wide)
-            .background(Theme.errorGround, in: BubbleRim.shape)
-            .overlay { BubbleRim.shape.strokeBorder(Theme.errorRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+            AlertCard(red: true) { contents }
         } else {
             contents.font(.footnote).foregroundStyle(Theme.subtle)
         }

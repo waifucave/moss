@@ -17,7 +17,7 @@ test("a reply, a reaction, one taken back and the thread, from the other environ
     [near, far] = a ? [studio, laptop] : [laptop, studio];
     return a !== b && (await far.app.request("bot.list", {})).bots.length > 0;
   });
-  api.answer("find-a-table", { call: "MessagePerson", input: { text: "Shall I book it?", ends_turn: true } });
+  api.answer("find-a-table", { call: "MessagePerson", input: { body: "Shall I book it?" } });
   await until("the message taken", () => say(far, bot, "find-a-table").then(() => true, () => false));
   await until("the bot's message there", async () => (await events(far, bot)).some((e) => e.text === "Shall I book it?"));
   const ask = (await events(far, bot)).find((e) => e.text === "Shall I book it?")!.message as string;
@@ -29,7 +29,7 @@ test("a reply, a reaction, one taken back and the thread, from the other environ
   await far.app.request("session.react", { id: bot, message: ask, emoji: null });
   for (const e of [near, far]) await until("the reaction gone", async () => await shows(e) === undefined);
 
-  api.answer("at-eight-please", { call: "MessagePerson", input: { text: "Booked for eight.", ends_turn: true } });
+  api.answer("at-eight-please", { call: "MessagePerson", input: { body: "Booked for eight." } });
   await far.app.request("session.send", { id: bot, message: { text: "at-eight-please", clientMessageId: crypto.randomUUID(), replyTo: ask, replyOn: { piece: "0", words: "Shall I book it?" } } });
   await until("the answer there", async () => (await events(far, bot)).some((e) => e.text === "Booked for eight."));
   expect((await events(far, bot)).find((e) => e.text === "at-eight-please")!.replyTo).toEqual({ message: ask, thread: ask, said: { by: "bot", text: "Shall I book it?" }, on: { piece: "0", words: "Shall I book it?" } });

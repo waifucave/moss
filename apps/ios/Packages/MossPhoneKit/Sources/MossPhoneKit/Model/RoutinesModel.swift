@@ -91,10 +91,7 @@ public final class RoutineEditModel: Identifiable {
     public var moment = Date.now.addingTimeInterval(3600)
     public var line = ""
     public var instructions = ""
-    public var model: String?
-    public var effort: String?
     public private(set) var loaded: String?
-    public private(set) var models: [ModelChoice] = []
     public private(set) var why: String?
     public private(set) var saving = false
     /// A routine that isn't there yet.
@@ -103,7 +100,7 @@ public final class RoutineEditModel: Identifiable {
 
     public init(_ routine: PhoneRoutine, in list: RoutinesModel) {
         self.routine = routine; self.list = list; isNew = false
-        id = routine.id; name = routine.name; model = routine.model; effort = routine.effort
+        id = routine.id; name = routine.name
         form = .at
         if let spec = routine.schedule { take(RoutineSchedule(spec)) }
     }
@@ -125,15 +122,12 @@ public final class RoutineEditModel: Identifiable {
 
     public func load() async {
         why = nil
-        if models.isEmpty { models = (try? await list.client.newBotOptions())?.models ?? [] }
         if isNew { loaded = ""; return }
         do {
             let got = try await list.client.host(.routine(id, bot: list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
             if got.routine.name != routine.name { name = got.routine.name }
             if got.routine.schedule != routine.schedule, let spec = got.routine.schedule { take(RoutineSchedule(spec)) }
-            if got.routine.model != routine.model { model = got.routine.model }
-            if got.routine.effort != routine.effort { effort = got.routine.effort }
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
@@ -149,8 +143,6 @@ public final class RoutineEditModel: Identifiable {
         case .written: .written(line)
         }
     }
-    /// The efforts the picked model lists.
-    public var efforts: [String] { models.first { $0.id == model }?.efforts ?? [] }
     public var patch: RoutinePatch {
         var p = RoutinePatch()
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,10 +150,6 @@ public final class RoutineEditModel: Identifiable {
         if let had = routine.schedule, schedule.spec != had, schedule != RoutineSchedule(had) { p.schedule = schedule.spec }
         let said = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if let loaded, !said.isEmpty, said != loaded.trimmingCharacters(in: .whitespacesAndNewlines) { p.instructions = said }
-        if model != routine.model { p.model = model.map { .set($0) } ?? .bots }
-        // An effort the picked model doesn't list goes with the model.
-        let kept = effort.flatMap { models.isEmpty || efforts.contains($0) ? $0 : nil }
-        if kept != routine.effort { p.effort = kept.map { .set($0) } ?? .bots }
         return p
     }
     public var canSave: Bool {

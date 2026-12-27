@@ -170,11 +170,12 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     expect(w.jobs[0]!.job).toMatchObject({ sessionId: "b_alpha", bot: "alpha", taskId, callId, tool: "Bash", command: "make deploy", cwd: realpathSync(w.ctx.paths.scratch), timeoutMs: LIMIT_MS });
     expect(w.events(STARTED_EVENT)).toMatchObject([{ callId, taskId, tool: "Bash", command: "make deploy" }]);
     expect(w.tasks).toEqual([`+${taskId}`]);
-    // Nothing is told the bot at the yes; the person's note says it runs (the started record, as the window gets it).
+    // Nothing is told the bot at the yes; and the chat has no line of it, only the card (the owner, 2026-12-27).
     expect(w.notices()).toHaveLength(0);
     expect(w.results()).toHaveLength(0);
     const started = w.b.host.history("b_alpha").find((r) => r.type === "driver" && r.event.type === STARTED_EVENT)!;
-    expect(projectRecord(started, { kind: "bot" })).toMatchObject({ type: "note", from: { kind: "core" }, label: ANSWER_LABEL, text: "You allowed this command; it is running.", approval: { callId, tool: "Bash", command: "make deploy", outcome: "running" } });
+    expect(projectRecord(started, { kind: "bot" })).toBeUndefined();
+    expect(projectRecord(started, { kind: "bot", botsOwn: true })).toMatchObject({ type: "note", from: { kind: "core" }, label: ANSWER_LABEL, text: "You allowed this command; it is running.", approval: { callId, tool: "Bash", command: "make deploy", outcome: "running" } });
     w.clock.advance(4_200);
     w.jobs[0]!.done({ kind: "exited", code: 0, output: "deployed\n" });
     await flush();
@@ -185,9 +186,10 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     expect(res[0]).toMatchObject({ task: taskId, status: "completed", label: ANSWER_LABEL, deliveryId: resultDeliveryIdOf(callId), approval: { outcome: "finished", exitCode: 0, command: "make deploy" } });
     expect(res[0]!.text).toStartWith("The Bash command the person allowed finished (exit 0, in 4.2 s):\n```sh\nmake deploy\n```");
     expect(res[0]!.text).toContain("<command-output>\ndeployed\n\n</command-output>");
-    // The message as the window gets it: the "Command approval" note with its outcome.
+    // Told to the bot alone: the window gets no line, and what a log holds says how it ended.
     const input = w.b.host.history("b_alpha").find((r) => r.type === "input" && r.input.from === "task")!;
-    expect(projectRecord(input, { kind: "bot" })).toMatchObject({ type: "note", label: ANSWER_LABEL, approval: { outcome: "finished", exitCode: 0 } });
+    expect(projectRecord(input, { kind: "bot" })).toBeUndefined();
+    expect(projectRecord(input, { kind: "bot", botsOwn: true })).toMatchObject({ type: "note", label: ANSWER_LABEL, approval: { outcome: "finished", exitCode: 0 } });
     // No grant is left: the same command again asks on a new card.
     expect(taskIdOf((await w.call("Bash", cmd("make deploy"))).message)).toBeDefined();
     expect(w.cards()).toHaveLength(1);

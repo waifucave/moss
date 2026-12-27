@@ -362,7 +362,6 @@ val PICTURES = listOf(
     // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
     moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
-    moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
     moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
@@ -377,6 +376,9 @@ val PICTURES = listOf(
     moss("47-colours-lines", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, openID = "wren", scrollTo = "l2")),
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
+    moss("warnings", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
+    moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
+    moss("warnings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),

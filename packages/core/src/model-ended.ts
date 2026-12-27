@@ -1,4 +1,4 @@
-// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, a routine, an agent a bot starts, the
+// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, an agent a bot starts, the
 // default) goes on with the model the catalog names in its place, at the effort it had as far as that one has it, and the person reads one plain
 // sentence about it once in each conversation. What they set stays written as it is: it is read through `movedOn` each time.
 //
@@ -24,7 +24,7 @@ type Catalog = Pick<WinterCatalog, "models">;
 const nameOf = (catalog: Catalog, model: string): string => catalog.models.find((m) => m.key === model)?.displayName ?? model;
 
 /** The name of a model that has ended; undefined for one that is still served. */
-export function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
+function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
   const row = catalog.models.find((m) => m.key === model);
   return row !== undefined && modelEnded(row, now) ? row.displayName : undefined;
 }

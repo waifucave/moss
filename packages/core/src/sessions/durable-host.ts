@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { HEARD_MAX, isIdleNotice, type IdleNotice } from "./session-watches";
 import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
 import { MOVES_KEPT, type Moved } from "./named-files";
 import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
@@ -89,7 +90,7 @@ import {
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
   type Compacted,
 } from "../contracts/session-host";
-import { letters, saidOf } from "./wire";
+import { EARLIER_ON, letters, saidOf } from "./wire";
 import type { InputHint } from "./input-question";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
@@ -289,6 +290,8 @@ export interface SessionMeta {
   watchedPrs?: WatchedPr[];
   /** The sessions its agent asked to hear of, once each (`session-watches.ts`). */
   watchedSessions?: string[];
+  /** Which of them it asked for with `SendMessage` (`notifyWhenIdle`), and since when: beside the ids, so that an older MOSS still tells it of each. */
+  idleNotices?: IdleNotice[];
   /** The connectors and plugins `Suggest` proposed in it and the person said no to (registry/suggest.ts), the latest last: not proposed in it again. */
   refusedSuggestions?: string[];
   /** Its proposal the person hasn't answered: the plugin waits on this environment, so it doesn't go along in a move. */
@@ -370,7 +373,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "inputHint", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "inputHint", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "idleNotices", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -410,6 +413,9 @@ export interface DurableSessionHostOptions {
   /** Whether a session may start a turn or a compaction now; inputs wait while it says no, until `resume` (the lease
    *  and the pause switch, through the bot service). Open when left out. */
   mayStart?: (view: SessionView) => boolean;
+  /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
+   *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
+  waits?: (view: SessionView) => { warning: string; text: string } | undefined;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -729,7 +735,7 @@ function holdLate(late: LateHeld, r: SessionRecord): void {
 /** The core note that goes before a run of another computer's records, there and where they wait to be copied. */
 function earlierNote(computer: string): { from: "note"; by: { kind: "core" }; label: string; text: string } {
   return {
-    from: "note", by: { kind: "core" }, label: `Earlier on ${computer}`.slice(0, 120),
+    from: "note", by: { kind: "core" }, label: `${EARLIER_ON}${computer}`.slice(0, 120),
     text: `What follows happened on ${computer} before it followed this conversation here. It is kept after the rest, marked late.`,
   };
 }
@@ -1180,6 +1186,7 @@ function readMeta(path: string): SessionMeta | "newer" | undefined {
   if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
   if (meta.watchedPrs !== undefined && !(Array.isArray(meta.watchedPrs) && meta.watchedPrs.length <= WATCHED_MAX && meta.watchedPrs.every(isWatched))) delete meta.watchedPrs;
   if (meta.watchedSessions !== undefined && !(Array.isArray(meta.watchedSessions) && meta.watchedSessions.length <= 50 && meta.watchedSessions.every((x) => typeof x === "string" && x.length > 0 && x.length <= 200))) delete meta.watchedSessions;
+  if (meta.idleNotices !== undefined && !(Array.isArray(meta.idleNotices) && meta.idleNotices.length <= HEARD_MAX && meta.idleNotices.every(isIdleNotice))) delete meta.idleNotices;
   const short = (t: unknown): boolean => typeof t === "string" && t.length > 0 && t.length <= REFUSED_CHARS;
   if (meta.refusedSuggestions !== undefined && !(Array.isArray(meta.refusedSuggestions) && meta.refusedSuggestions.length <= REFUSED_MAX && meta.refusedSuggestions.every(short))) delete meta.refusedSuggestions;
   if (meta.suggestion !== undefined && !(short(meta.suggestion?.key) && short(meta.suggestion?.plugin))) delete meta.suggestion;
@@ -1209,6 +1216,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #approvals: DurableSessionHostOptions["approvals"];
   readonly #epoch: (() => number | undefined) | undefined;
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
+  readonly #waits: DurableSessionHostOptions["waits"];
   readonly #computer: string | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
@@ -1263,6 +1271,7 @@ export class DurableSessionHost implements SessionHost {
     this.#approvals = opts.approvals;
     this.#epoch = opts.epoch;
     this.#mayStart = opts.mayStart;
+    this.#waits = opts.waits;
     this.#computer = opts.computer;
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
@@ -1956,11 +1965,42 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.meta.watchedSessions ?? [];
   }
 
-  setWatchedSessions(id: string, sessions: readonly string[]): void {
+  /** Those of them it asked for with `SendMessage`. */
+  idleNotices(id: string): readonly IdleNotice[] {
+    const { watchedSessions: ids = [], idleNotices: notices = [] } = this.#sessions.get(id)?.meta ?? {};
+    // (An older MOSS that had the session told it of one and took only its id away.)
+    return notices.filter((n) => ids.includes(n.session));
+  }
+
+  setWatchedSessions(id: string, sessions: readonly string[], notices: readonly IdleNotice[] = this.idleNotices(id)): void {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
-    const { watchedSessions: _were, ...meta } = s.meta;
-    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }) });
+    const { watchedSessions: _were, idleNotices: _asked, ...meta } = s.meta, asked = notices.filter((n) => sessions.includes(n.session));
+    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n })) }) });
+  }
+
+  /** How the session's last turn ended, as the end of its log here says; undefined where that says nothing of it. */
+  lastEnd(id: string): TurnEnd | undefined {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return undefined;
+    const log = this.#logOf(s), last = log.read(Math.max(0, log.length - 200), log.length).findLast((r) => r.type === "turn_ended");
+    return last?.type === "turn_ended" ? last.end : undefined;
+  }
+
+  /** Whether what comes of a session's work is told to `by` as its report, without being asked: of the turn it runs now, or, with the `disposition` a
+   *  message of `by`'s got there, of the turn that took it. A turn the person began in a session `by` started is between the two of them. */
+  reportsTo(id: string, by: string, disposition?: Disposition): boolean {
+    const s = this.#sessions.get(id);
+    if (s === undefined || !reports(s.meta) || this.#reportsAt(s.meta) !== by) return false;
+    if (disposition !== undefined && disposition !== "folded") return true;
+    // (What a turn on another environment began with isn't known here. Between two turns, only the person's own word would begin one of theirs.)
+    return this.#elsewhere(s) ? s.meta.kind !== "coding" : s.running === undefined || reportsTurns(s.meta, s.running.origin);
+  }
+
+  /** The session a report of this one's is for. */
+  #reportsAt(meta: SessionMeta): string {
+    const bot = meta.bot ?? (meta.parent === undefined ? undefined : this.#sessions.get(meta.parent)?.meta.bot);
+    return meta.project?.id ?? meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : meta.startedBy?.kind === "session" ? meta.startedBy.session : "");
   }
 
   setWatchedPrs(id: string, prs: readonly WatchedPr[]): void {
@@ -3422,7 +3462,7 @@ export class DurableSessionHost implements SessionHost {
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
       // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
-      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs", "watchedPrs", "watchedSessions"] as const) delete rest[k];
+      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs", "watchedPrs", "watchedSessions", "idleNotices"] as const) delete rest[k];
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
@@ -3686,6 +3726,8 @@ export class DurableSessionHost implements SessionHost {
       const record = this.#record(s, { type: "input", input, disposition });
       if (input.from === "user") rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition });
       enqueue(s.queue, { seq: record.seq, input }, false);
+      const waits = startsNow || input.from !== "user" || s.meta.kind !== "bot" ? undefined : this.#waits?.(this.#viewOf(s));
+      if (waits !== undefined) this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", threadId: s.meta.id, ...waits } });
       this.#pump(s);
       return { disposition, seq: record.seq };
     }
@@ -4173,6 +4215,18 @@ export class DurableSessionHost implements SessionHost {
     return `Cut off: ${why}. ${waiting ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
   }
 
+  /** The files it showed since its last report, with their ids: whoever gets the report sends them on by those. */
+  #filesShown(s: Hosted, text: string): string {
+    const files = new Map<string, string>();
+    for (const r of this.history(s.meta.id).toReversed()) {
+      if (r.type !== "driver") continue;
+      if (r.event.type === OWED_EVENT) break;
+      if (r.event.type !== "reply_files" || !Array.isArray(r.event["files"])) continue;
+      for (const f of (r.event["files"] as ReplyFile[]).toReversed()) if (typeof f.file === "string" && !text.includes(f.file)) files.set(f.file, f.name);
+    }
+    return files.size === 0 ? "" : `\n\nFiles it showed: ${[...files].reverse().slice(0, 40).map(([id, name]) => `${name} (${id})`).join(", ")}`;
+  }
+
   /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
    *  when that one has ended. */
   #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string, began?: number): Owed {
@@ -4183,7 +4237,7 @@ export class DurableSessionHost implements SessionHost {
     const main = bot !== undefined ? this.#sessions.get(mainSessionIdFor(bot)) ?? parent : by === undefined ? undefined : this.#sessions.get(by);
     const away = this.#computer !== undefined && main !== undefined && (this.#elsewhere(main) || !this.#runHere(main));
     return {
-      to: s.meta.project?.id ?? s.meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : s.meta.startedBy?.kind === "session" ? s.meta.startedBy.session : ""),
+      to: this.#reportsAt(s.meta),
       ...(bot === undefined ? {} : { bot }),
       input: {
         from: "task-notification",
@@ -4191,7 +4245,7 @@ export class DurableSessionHost implements SessionHost {
         backend: s.meta.backend ?? "unknown",
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
-        text: agentReportText(end.text ?? ""),
+        text: `${agentReportText(end.text ?? "")}${this.#filesShown(s, end.text ?? "")}`,
         ...(end.said === undefined ? {} : { said: agentReportText(end.said) }),
         // (A copy's work is in no file its bot reads: its report names what it left.)
         transcript: isForkedTask(s.meta) ? "" : ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),

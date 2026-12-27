@@ -7,10 +7,11 @@ import UIKit
 enum FakeDesktop {
     private enum Part { case box(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, UInt32, CGFloat), words(CGFloat, CGFloat, CGFloat, Bool, UInt32, String) }
 
-    static func jpeg() -> Data {
-        let size = CGSize(width: 1440, height: 900)
+    /// The desktop as it is drawn, stretched to a display of another shape.
+    static func jpeg(_ size: CGSize = CGSize(width: 1440, height: 900)) -> Data {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { drawn in
+            drawn.cgContext.scaleBy(x: size.width / 1440, y: size.height / 900)
             for part in parts {
                 switch part {
                 case .box(let x, let y, let w, let h, let r, let c, let a):

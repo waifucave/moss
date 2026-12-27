@@ -12464,14 +12464,6 @@
                   "type": "string",
                   "maxLength": 300
                 },
-                "model": {
-                  "type": "string",
-                  "maxLength": 256
-                },
-                "effort": {
-                  "type": "string",
-                  "maxLength": 128
-                },
                 "offline": {
                   "type": "string",
                   "enum": [
@@ -12810,14 +12802,6 @@
                 "type": "string",
                 "maxLength": 300
               },
-              "model": {
-                "type": "string",
-                "maxLength": 256
-              },
-              "effort": {
-                "type": "string",
-                "maxLength": 128
-              },
               "offline": {
                 "type": "string",
                 "enum": [
@@ -12934,16 +12918,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60000
-          },
-          "model": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "effort": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
           },
           "offline": {
             "type": "string",
@@ -13065,14 +13039,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "model": {
-                "type": "string",
-                "maxLength": 256
-              },
-              "effort": {
-                "type": "string",
-                "maxLength": 128
               },
               "offline": {
                 "type": "string",
@@ -13314,14 +13280,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "model": {
-                "type": "string",
-                "maxLength": 256
-              },
-              "effort": {
-                "type": "string",
-                "maxLength": 128
               },
               "offline": {
                 "type": "string",
@@ -15243,6 +15201,11 @@
             "type": "string",
             "maxLength": 1000000
           },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "disposition": {
             "type": "string",
             "enum": [
@@ -15319,6 +15282,11 @@
           "text": {
             "type": "string",
             "maxLength": 1000000
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           },
           "disposition": {
             "type": "string",
@@ -15901,6 +15869,11 @@
             "type": "string",
             "maxLength": 1000000
           },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "disposition": {
             "type": "string",
             "enum": [
@@ -16361,6 +16334,16 @@
                 "file": {
                   "type": "string",
                   "pattern": "^file_[0-9a-f]{32}$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "caption": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [

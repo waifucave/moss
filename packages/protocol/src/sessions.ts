@@ -20,7 +20,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
-import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
+import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
@@ -462,9 +462,6 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
-  model: utf16(256).optional(),
-  effort: utf16(128).optional(),
   /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
    *  setting's (`model.routinesOffline`). */
   offline: z.enum(["wait", "local", "skip"]).optional(),
@@ -1719,9 +1716,6 @@ export const SESSIONS_METHODS = {
       schedule: utf16(200, 1),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
-      /** The model its runs go on and their effort; absent: its bot's own. */
-      model: utf16(256, 1).optional(),
-      effort: utf16(128, 1).optional(),
       /** What a run does with no internet; absent: the setting's. */
       offline: z.enum(["wait", "local", "skip"]).optional(),
     }),
@@ -1743,9 +1737,8 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
-        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
-        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
         /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
@@ -1923,14 +1916,16 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
 });
 
+/** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */
+const summary = { summary: utf16(SEND_SUMMARY_MAX, 1).optional() };
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
-export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
  *  another of the person's code sessions): the sending session and the words. A message between a bot's sessions stays
  *  `bot_message` / `agent_message`. */
-export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent's `SendMessage` to its bot while it works (§9.3). Shown as `agent-report` (§5.5). */
-export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...delivered });
+export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent finished: the task notification, with the final text unchanged (spike S5 §8). */
 export const AgentFinishedEvent = sessionEvent("agent_finished", {
   agent: SessionId,
@@ -2162,7 +2157,7 @@ export const SESSIONS_EVENTS = {
   }),
   replyFiles: defineEvent({
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
-    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok", title: "Version 2", caption: "For both kinds of Mac" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
   sessionProposal: defineEvent({

@@ -5,8 +5,9 @@
 // thread: what it reads is in memory and every wait is a promise.
 import { posix } from "node:path";
 import { REPLY_FILE_SEND_TOOL_MAX, type Level, type ReplyFile, type SessionKind } from "@waifucave/moss-protocol";
-import { isPictureName, writtenPlace, type ReplyFilesDeps } from "../sessions/reply-files";
-import { sendFileTool, showFiles, type SendFileToolDeps } from "../sessions/send-file-tool";
+import { fileIdsIn } from "../sessions/file-by-id";
+import { isPictureName, writtenPlace, type Keeping, type ReplyFilesDeps, type SentFileOutcome } from "../sessions/reply-files";
+import { checkFiles, sendFileTool, showFiles, type Given, type SendFileToolDeps, type Shown } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import { opensAt } from "../fence/open-level";
@@ -474,25 +475,53 @@ export class TreeDoor {
   }
 
   readonly #keptAs = new Map<string, string>();
-  #notKept: string[] = [];
-  /** The library's id of a file a bot named in its message, by the path it wrote; and a line for each it couldn't take, once. */
+  /** The library's id of a file a bot named by its path in its message. */
   keptAs(path: string): string | undefined { return this.#keptAs.get(path); }
-  notKeptLines(): string[] { return this.#notKept.splice(0); }
 
-  /** The files a bot named in its message (`bots/file-forms.ts`), or sent with one (`sent`: that message, or the one the files answer), shown as `send_file` shows them: a line for each that was not. */
-  async showFiles(givens: readonly string[], caption?: string, sent?: { of?: string; replyTo?: string }): Promise<string[]> {
-    const files = this.#files(sent);
-    if (files === undefined) return givens.map((g) => `${g}: files can't be shown in this conversation.`);
-    const missed: string[] = [];
+  /** The files a bot named in its message (`bots/file-forms.ts`), or sent with one (`sent`: that message, or the one the files answer), shown as `send_file`
+   *  shows them; of one content only one id. An event holds ten: files without words are one message all the same, those after the first ten are said to
+   *  belong to it (`first`: the message just recorded). */
+  async showFiles(givens: readonly (string | Given)[], caption?: string, sent?: { of?: string; replyTo?: string; first?(): string | undefined }): Promise<Required<Omit<Shown, "unrecorded">>> {
+    let { first, ...at } = sent ?? {}, files = this.#files(sent === undefined ? undefined : at);
+    const all = { shown: [] as string[], notShown: [] as string[], ids: new Map<string, string>(), names: new Map<string, string>(), notKept: [] as string[] };
+    const given = (g: string | Given) => (typeof g === "string" ? g : g.given);
+    if (files === undefined) return { ...all, notShown: givens.map((g) => `${given(g)}: files can't be shown in this conversation.`) };
     for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {
       const some = givens.slice(i, i + REPLY_FILE_SEND_TOOL_MAX);
-      const r = await showFiles(files, some, i === 0 ? caption : undefined);
-      for (const [path, id] of r.ids ?? []) this.#keptAs.set(path, id);
-      this.#notKept.push(...(r.notKept ?? []));
-      missed.push(...(r.unrecorded === undefined ? r.notShown : some.map((g) => `${g}: it could not be shown right now.`)));
+      const r = await showFiles(files, some, all.shown.length === 0 ? caption : undefined, undefined, { once: true });
+      if (r.unrecorded !== undefined) { all.notShown.push(...some.map((g) => `${given(g)}: it could not be shown right now.`)); continue; }
+      all.shown.push(...r.shown);
+      if (first !== undefined && at.of === undefined && r.shown.length > 0) { const of = first(); if (of !== undefined) { at = { of }; files = this.#files(at) ?? files; } }
+      all.notShown.push(...r.notShown);
+      all.notKept.push(...(r.notKept ?? []));
+      for (const [g, id] of r.ids ?? []) { all.ids.set(g, id); this.#keptAs.set(g, id); }
+      for (const [g, name] of r.names ?? []) all.names.set(g, name);
     }
-    return missed;
+    return all;
   }
+
+  /** Files put into the library, shown to nobody (`bots/messages/upload.ts`). None: files can't go in there from this session. */
+  async uploadFiles(paths: readonly string[], keeping: Keeping = { once: true }): Promise<SentFileOutcome[] | undefined> {
+    const files = this.#files();
+    if (files?.checks.keep === undefined) return undefined;
+    const done: SentFileOutcome[] = [];
+    for (let i = 0; i < paths.length; i += REPLY_FILE_SEND_TOOL_MAX) done.push(...await checkFiles(files, paths.slice(i, i + REPLY_FILE_SEND_TOOL_MAX), { keeping }));
+    for (const o of done) if (o.entry?.file !== undefined) files.checks.madeFrom?.(o.entry.file, o.entry);
+    return done;
+  }
+
+  /** The ids in `text` that a tool named beside a file it saved: those files go into the library now (`sessions/file-by-id.ts`). */
+  async keepNamed(text: string): Promise<void> {
+    const ids = fileIdsIn(text).slice(0, 4 * REPLY_FILE_SEND_TOOL_MAX), promised = ids.length === 0 ? undefined : this.#h.replyFiles?.()?.promised;
+    if (promised === undefined) return;
+    for (const id of ids) {
+      const path = await promised(id).catch(() => undefined);
+      if (path !== undefined) await this.uploadFiles([path], { as: id });
+    }
+  }
+
+  /** Whether this session's files can go into the library. */
+  get keeps(): boolean { return this.#h.replyFiles?.()?.keep !== undefined; }
 
   /** One `send_file` path as this session's file tools would read it: routed exactly as a Read is (`route`), then
    *  either a real path here or the folder-tree place on the computer that holds it. */

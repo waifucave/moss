@@ -10,8 +10,8 @@
     },
     {
       "name": "conversation.post",
-      "lets": "Add a note to any bot's conversation, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
-      "ok": "adds notes and sends messages to any of your bots",
+      "lets": "Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
+      "ok": "leaves notes and sends messages to any of your bots",
       "warns": false
     },
     {

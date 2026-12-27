@@ -1,7 +1,7 @@
 // A notice's `approval` (a bot's command that waited for the person) goes to another computer only when its hello names
 // `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it. A failure's sentence for the person (`said`) likewise.
 import { describe, expect, test } from "bun:test";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { inputForPeer, linkDeliverySender, mountSessionDelivery } from "../bot-relay";
@@ -51,6 +51,26 @@ describe("a notice's approval field and an older environment", () => {
     const { sender, sent } = peer([LINK_FEATURE_APPROVAL_NOTE]);
     await sender.deliver("Laptop", "b_alpha", { from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t", tookMs: 5_000 }, { deliveryId: "r1" });
     expect(sent[0]!.params["input"]).toEqual({ from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" });
+  });
+
+  test("a message's one line for the person goes where it is taken; an older environment gets the message as it always did", async () => {
+    const older = z.discriminatedUnion("from", [
+      z.strictObject({ from: z.literal("session"), session: z.string(), text: z.string(), depth: z.number().optional() }),
+      z.strictObject({ from: z.literal("bot"), bot: z.string(), session: z.string(), text: z.string(), depth: z.number().optional() }),
+      z.strictObject({ from: z.literal("agent"), agent: z.string(), text: z.string(), depth: z.number().optional() }),
+    ]);
+    const plain: DeliveredInput[] = [{ from: "session", session: "c_1", text: "Hi.", depth: 1 }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi.", depth: 1 }, { from: "agent", agent: "s_1", text: "Hi.", depth: 1 }];
+    for (const input of plain) {
+      const withLine = { ...input, summary: "A greeting" } as DeliveredInput;
+      const newer = peer([LINK_FEATURE_SUMMARY]);
+      await newer.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-4" });
+      expect(newer.sent[0]!.params["input"]).toEqual(withLine);
+      expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
+      const before = peer([LINK_FEATURE_SAID]);
+      await before.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-5" });
+      expect(before.sent[0]!.params["input"]).toEqual(input);
+      expect(older.safeParse(before.sent[0]!.params["input"]).success).toBe(true);
+    }
   });
 
   const RAW = 'provider request failed (server): HTTP 529 — {"type":"error"}';

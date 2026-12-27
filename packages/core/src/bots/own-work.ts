@@ -31,6 +31,8 @@ const LATER_MS = { least: 15 * MIN, more: 15 * MIN } as const;
 const WRITING_MS = 10 * MIN;
 /** What one look may take. */
 export const LOOK_LIMIT = { ms: 4 * MIN, calls: 12 } as const;
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** From this much of a plan's window on, no look runs until the window is new. */
 export const PLAN_NEARLY_USED = 90;
 /** Of a small amount a day that comes with the person's MOSS account, looks leave the person this much. */
@@ -92,7 +94,7 @@ export interface OwnWorkDeps {
     /** One side thread of the bot, whose result stays here. */
     /** What its routines are and how they did, a line each, those it made by itself marked. */
     routines?(id: string): string[];
-    runSideThread(id: string, run: { routine: string; name: string; text: string; model?: string; effort?: string; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
+    runSideThread(id: string, run: { routine: string; name: string; text: string; light?: { model: string; effort?: string }; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
     /** What waits for the person's answer in its conversation: a card or a question. */
     waitsForPerson(id: string): boolean;
   };
@@ -209,9 +211,9 @@ export class OwnWork {
   }
 
   /** Whether a routine it made by itself may run now: its switch, and the plan its runs would spend, as a look's. */
-  async mayRunOwn(id: string, model: string | undefined): Promise<boolean> {
+  async mayRunOwn(id: string): Promise<boolean> {
     if (!ownWorkOn(this.#record(id))) return false;
-    const runsOn = model ?? this.#d.bots.modelOf(id);
+    const runsOn = this.#d.bots.modelOf(id);
     return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
 
@@ -406,7 +408,7 @@ export class OwnWork {
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
       routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
-      ...(light === undefined ? {} : { model: light.model, ...(light.effort === undefined ? {} : { effort: light.effort }) }),
+      ...(light === undefined ? {} : { light }),
       onSession: (session) => {
         it.session = session;
         const stop = (): void => { if (stopped) return; stopped = true; void host.stop(session, "the look reached its limit").catch(() => {}); };
@@ -471,7 +473,7 @@ export class OwnWork {
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
     const main = this.#main(id);
-    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: "Paused by itself", by: { kind: "core" },
+    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
       text: `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used, so your bots start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.` } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;

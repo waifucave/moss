@@ -86,6 +86,9 @@ export interface FakeRequest {
   toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string; images?: { mediaType: string; bytes: number; sha256: string }[] }[];
   /** The text the request carried after its tool results (a hook's added context, a reminder), the first 4000 characters. */
   afterResults?: string;
+  /** All the text the request carried that the model hadn't read before (everything after its last turn), whatever the fake acts on: a note that came
+   *  while the bot worked, or beside the answer to a load. The first 20000 characters. */
+  news?: string;
   answered: "text" | "tool_use" | "slow" | "stream" | "400" | "401" | "404" | "torn" | "failed";
   /** When the request came (ms since the epoch), and, for a `torn` one, why its body never arrived whole (the
    *  connection closed under it: Bun's 10 s idle timeout once the sender stopped sending). The fake answered nothing. */
@@ -112,12 +115,13 @@ type Block = { type: string; text?: string; content?: unknown; is_error?: boolea
 type Message = { role: string; content: string | Block[] };
 
 /** A bot messages its person with this tool; what it writes beside that stays its own (spec §6.4). So whatever the fake would say to a bot's person it sends
- *  with it, as the last thing of its turn, and reads the conversation as if those calls were its plain words. */
+ *  with it, and reads the conversation as if those calls were its plain words. */
+// (`text`: the field's name from before 2026-12-27, which every engine these rows run understands, an older one too.)
 const SAY_TOOL = "MessagePerson", SAY_CALL = "toolu_acceptance_say_";
 /** The words of its last MessagePerson. */
 const sayWords = (messages: readonly { role: string; content: unknown }[]): string => {
-  const calls = messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content as { type?: unknown; id?: unknown; input?: { text?: unknown } }[]).filter((b) => b.type === "tool_use" && isSay(b.id));
-  return String(calls.at(-1)?.input?.text ?? "");
+  const calls = messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content as { type?: unknown; id?: unknown; name?: unknown; input?: { text?: unknown; body?: unknown } }[]).filter((b) => b.type === "tool_use" && (isSay(b.id) || String(b.name ?? "").endsWith(SAY_TOOL)));
+  return String(calls.at(-1)?.input?.body ?? calls.at(-1)?.input?.text ?? "");
 };
 const isSay = (id: unknown): boolean => String(id ?? "").startsWith(SAY_CALL);
 export function saysAsWords(messages: readonly Message[]): Message[] {
@@ -350,9 +354,11 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       record.tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
       { const props = ((body.tools ?? []).find((t) => t.name === "Agent") as { input_schema?: { properties?: Record<string, unknown> } } | undefined)?.input_schema?.properties; record.agentModel = props === undefined ? undefined : { model: props.model, model_id: props.model_id, backend: props.backend, worker: props.worker }; }
       const messages = saysAsWords(body.messages ?? []);
-      // Its message is sent and it is asked again all the same (there was something to tell it): it has nothing to add.
+      // Its message is sent and it is asked once more, as every bot is: it has nothing to add, and its turn ends with that.
       const lastSent = [...(body.messages ?? [])].reverse().find((m) => m.role !== "system")?.content;
-      const said1 = Array.isArray(lastSent) && lastSent.length > 0 && (lastSent as (Block & { tool_use_id?: unknown })[]).every((b) => b.type === "tool_result" && isSay(b.tool_use_id));
+      // (Also one a row had it send by name.)
+      const sentBy = new Set((body.messages ?? []).flatMap((m) => (m.role === "assistant" && Array.isArray(m.content) ? m.content as { type?: unknown; id?: unknown; name?: unknown }[] : [])).filter((b) => b.type === "tool_use" && String(b.name ?? "").endsWith(SAY_TOOL)).map((b) => b.id));
+      const said1 = Array.isArray(lastSent) && lastSent.length > 0 && (lastSent as (Block & { tool_use_id?: unknown })[]).every((b) => b.type === "tool_result" && (isSay(b.tool_use_id) || sentBy.has(b.tool_use_id)));
       // Tools added mid-conversation (a plugin installed after the first turn) come as `tool_addition` blocks in a
       // `role: "system"` message, by definition or by reference to a deferred `tools` entry, not in `tools` (the cached
       // prefix stays as it was): Anthropic's mid-conversation system messages. They're offered from then on. Tools taken
@@ -412,6 +418,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
+      // (Of the request as it came: a note that waited stands in the result of the bot's own message too, which `saysAsWords` leaves out.)
+      { const came = body.messages ?? []; record.news = came.slice(came.map((m) => m.role).lastIndexOf("assistant") + 1).map((m) => textOf(m.content)).join("\n").slice(0, 20_000); }
       if (carriesMessage && lastBlocks.some((b) => b.type === "tool_result")) console.error(`acceptance fake: a user turn with ${lastBlocks.filter((b) => b.type === "tool_result").length} tool result(s) and a new message: acting on the message ${JSON.stringify(withoutNotifications(lastSaid).slice(0, 200))}`);
       const job = ownJob(textOf((body as { system?: unknown }).system));
       if (job !== undefined) record.job = job;
@@ -775,7 +783,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       if (notSent) { content = [{ type: "text", text: `REPORT: ${sayWords(body.messages ?? [])}` }]; stop = "end_turn"; record.answered = "text"; }
       else if (said1) { content = [{ type: "text", text: "Nothing to add." }]; stop = "end_turn"; record.answered = "text"; }
       else if (stop === "end_turn" && record.tools.includes(SAY_TOOL) && content.length === 1 && String(content[0]!.text ?? "") !== "") {
-        content = [{ type: "tool_use", id: `${SAY_CALL}${n}`, name: SAY_TOOL, input: { text: content[0]!.text, ends_turn: true } }];
+        content = [{ type: "tool_use", id: `${SAY_CALL}${n}`, name: SAY_TOOL, input: { text: content[0]!.text } }];
         stop = "tool_use";
       }
       const usage = { input_tokens: counted(raw, body), output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
@@ -813,8 +821,8 @@ function wordsAs(say: boolean, id: string): { opens: unknown; piece(text: string
   return {
     opens: { type: "tool_use", id: `${SAY_CALL}${id}`, name: SAY_TOOL, input: {} }, stop: "tool_use",
     piece: (text) => { const lead = first ? "{\"text\":\"" : ""; first = false; return json(`${lead}${JSON.stringify(text).slice(1, -1)}`); },
-    closes: [json("\",\"ends_turn\":true}")],
-    whole: (text) => ({ type: "tool_use", id: `${SAY_CALL}${id}`, name: SAY_TOOL, input: { text, ends_turn: true } }),
+    closes: [json("\"}")],
+    whole: (text) => ({ type: "tool_use", id: `${SAY_CALL}${id}`, name: SAY_TOOL, input: { text } }),
   };
 }
 function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number, times = 1, say = false): Response {

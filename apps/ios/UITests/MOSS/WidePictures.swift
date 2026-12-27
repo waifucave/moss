@@ -40,6 +40,21 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    /// What a bot can't say itself: five cards, orange and one red, and at the largest letters.
+    func testWarnings() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha"], until: "chrome-composer")
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-orange").count, 4)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-red").count, 1)
+            XCTAssertTrue(app.staticTexts["warning-red"].firstMatch.label.hasPrefix("Warning. "))
+            try shot("warnings")
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], until: "chrome-composer")
+            try shot("warnings-largest")
+        }
+    }
+
     func testPictures() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
@@ -134,6 +149,62 @@ final class WidePictures: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
         try shot("code-block-opened")
+    }
+
+    /// The iPad's right sidebar with MOSS Code's row, on its side and upright.
+    private func codeRow(_ letters: [String], side: Bool) -> XCUIElement {
+        app.launchArguments = ["-screen", "conversation", "-open", "ember", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue(identified("chrome-composer").waitForExistence(timeout: 40))
+        if side { Thread.sleep(forTimeInterval: 2); XCUIDevice.shared.orientation = .landscapeLeft }
+        Thread.sleep(forTimeInterval: 3)
+        let row = app.buttons["open-moss-code"]
+        // Closed after every start, the sidebar still counts as there, outside the window.
+        app.buttons["side-open"].firstMatch.tap()
+        let stands = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row.exists && row.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stands], timeout: 10), .completed, "the sidebar opens")
+        Thread.sleep(forTimeInterval: 1)
+        return row
+    }
+    /// Without that app: the row stands under the bot's own places, open and as a sign alone, and the press says what is missing on this iPad.
+    func testMossCodePadMissing() throws {
+        guard mossCode("Missing") else { return }
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for side in [true, false] {
+                for (size, letters) in [("", []), ("-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                    let name = "code-row-\(side ? "side" : "upright")\(size)", row = codeRow(letters, side: side)
+                    XCTAssertGreaterThan(row.frame.minY, app.buttons["side-Plugins"].frame.maxY - 1, "under the bot's own places")
+                    XCTAssertLessThan(row.frame.maxY, app.buttons["side-settings"].frame.minY)
+                    try shot(name)
+                    row.tap()
+                    XCTAssertTrue(app.alerts["MOSS Code isn’t on this iPad"].waitForExistence(timeout: 10), name)
+                    try shot(name + "-missing")
+                    app.alerts.buttons["OK"].tap()
+                    XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable)
+                    if size.isEmpty {
+                        app.buttons["side-Library"].tap()
+                        Thread.sleep(forTimeInterval: 2)
+                        XCTAssertTrue(row.isHittable, "its sign stands beside an open page")
+                        try shot(name + "-page")
+                    }
+                }
+            }
+        }
+    }
+    /// With it: it comes to the front.
+    func testMossCodePadThere() throws {
+        guard mossCode("There") else { return }
+        codeRow([], side: true).tap()
+        let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
+        XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
+        try shot("code-row-opened")
     }
 
     /// Swiped on from a photo of the library to a film, which waits for a press. On whichever device runs it.

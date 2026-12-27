@@ -8,16 +8,37 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.Warning
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
+
+/** The card of a failed turn and of a warning: a bubble's shape in a thin red, or orange, with a rim of it. */
+private fun Modifier.alertCard(ground: Color, rim: Color) = background(ground, BUBBLE_SHAPE).border(1.dp, rim, BUBBLE_SHAPE)
+    .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+
+/** What the bot can't say itself: no internet, an allowance or a plan used up, and in red a model that has ended. */
+@Composable
+internal fun WarningCard(warning: Warning, words: String, modifier: Modifier) {
+    val c = MossTheme.colors
+    val red = warning == Warning.modelEnded
+    val ink = if (red) c.errorInk else c.warningInk
+    val said = phoneText("Warning. ") + words
+    Row(modifier.fillMaxWidth().alertCard(if (red) c.errorGround else c.warningGround, if (red) c.errorRim else c.warningRim).testTag(if (red) "warning-red" else "warning-orange"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(MossIcon.Alert.vector, null, tint = ink, modifier = Modifier.size(20.dp))
+        Text(words, style = MossType.chat, color = ink, modifier = Modifier.weight(1f).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite })
+    }
+}
 
 @Composable
 internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: Boolean, modifier: Modifier) {
@@ -27,8 +48,7 @@ internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: B
     val done = model.shortenedAfter == message.id
     val scope = rememberCoroutineScope()
     var open by remember(message.id) { mutableStateOf(false) }
-    val surface = if (card) Modifier.background(c.errorGround, BUBBLE_SHAPE).border(1.dp, c.errorRim, BUBBLE_SHAPE)
-        .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical) else Modifier
+    val surface = if (card) Modifier.alertCard(c.errorGround, c.errorRim) else Modifier
     Row(modifier.fillMaxWidth().then(surface), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (card) Icon(MossIcon.Alert.vector, null, tint = ink, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

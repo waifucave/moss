@@ -191,6 +191,8 @@ export function routedMcpServer(o: {
   level?: () => Level | undefined;
   /** Whether who asked, this turn, can be shown a tool's page (`mcp-apps/window-words.ts`): the server is told, live, at each call. */
   pages?: () => boolean;
+  /** How a line of text in a result reads to this session (`sessions/file-by-id.ts`: an id beside each file it saved). */
+  says?(line: string): string;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** An attached session's say on where each call runs (`McpCallContext.at`), asked at each call: a computer by name, or the
@@ -258,7 +260,8 @@ export function routedMcpServer(o: {
           if (result.isError === true) o.apps?.drop(callId);
           else page = o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: pageResult(result.content, false, result) });
         }
-        const content = Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }];
+        const got = Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }];
+        const content = o.says === undefined ? got : got.map((c) => { const line = c as { type?: unknown; text?: unknown }; return line.type === "text" && typeof line.text === "string" && line.text.startsWith("Saved a") ? { ...line, text: o.says!(line.text) } : c; });
         return { content: page === undefined ? content : [...content, { type: "text", text: page }], isError: result.isError === true };
       } catch (err) {
         // A call that failed, timed out or was cancelled: nothing of it waits to be shown.

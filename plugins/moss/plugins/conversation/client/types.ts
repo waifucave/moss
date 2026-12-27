@@ -344,6 +344,8 @@ export interface AgentReportItem extends ItemBase {
   from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
+  /** What it is about, in its sender's few words: the row's one line. */
+  summary?: string;
   /** Markdown. */
   text: string;
   /** It joined a turn already running rather than starting one. */

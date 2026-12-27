@@ -580,6 +580,10 @@ describe("usage.plans", () => {
     const answer = await usagePlansMethods(deps)[USAGE_METHODS.usagePlans.name]!({}, { caller: theUser } as never);
     expect(USAGE_METHODS.usagePlans.result.parse(answer)).toEqual({ readings, last: [{ ...reading, window: "five_hour", usedPercent: 95, resetsAt: now - 1 }], unread: ["antigravity"] });
     expect(await planReadings(deps)).toEqual(readings);
+    // A window that is over and was read nobody knows when has no age to give: it is left out.
+    const undated = readersFrom({ codex: async () => ({ provider: "codex", source: "codex-rollout", windows: [window("five_hour", 80, now - 1), window("weekly", 40, now + 1)] }) });
+    const said = await usagePlansMethods({ ...deps, readers: undated })[USAGE_METHODS.usagePlans.name]!({}, { caller: theUser } as never) as { readings: { window: string }[]; last?: unknown };
+    expect([said.readings.map((r) => r.window), said.last]).toEqual([["weekly"], undefined]);
     // An app from before the two fields reads the same windows as ever; an engine from before them is read as it answers.
     const before = z.object({ readings: z.array(WirePlanReading) });
     expect(before.parse(answer)).toEqual({ readings });
