@@ -305,6 +305,13 @@ final class MessageMotionTests: XCTestCase {
         return (ConversationModel(source: .bot(bot), client: FakeEngineClient(scenario: .idle)), bot.mainSession)
     }
 
+    /// Until it holds, for ten seconds at most.
+    @MainActor private func comes(_ there: () -> Bool) async -> Bool {
+        let end = ContinuousClock.now + .seconds(10)
+        while !there() { if ContinuousClock.now >= end { return false }; try? await Task.sleep(for: .milliseconds(20)) }
+        return true
+    }
+
     /// The answer takes the bubble at once, in whatever part of a step it comes; work after it has its bubble again, a moment later.
     @MainActor func testTheAnswerTakesTheBubblesPlaceAtOnce() async throws {
         let (model, s) = alpha()
@@ -313,16 +320,17 @@ final class MessageMotionTests: XCTestCase {
         model.apply(.turnStep(subject: s, text: "Starting OpenCode"))
         model.apply(.turnStep(subject: "another", text: "Reading a page"))
         XCTAssertEqual(model.stepLine, "Thinking", "a step stands long enough to be read")
-        try await Task.sleep(for: .milliseconds(WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads + 100))
-        XCTAssertEqual(model.stepLine, "Starting OpenCode")
+        // (On a Mac that stands almost still the next one comes late: it is waited for, not counted.)
+        let started = await comes { model.stepLine == "Starting OpenCode" }
+        XCTAssertTrue(started, model.stepLine ?? "no step")
         model.apply(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: "It is running.", at: 5)))
         XCTAssertNil(model.stepLine)
         XCTAssertEqual(model.messages.last?.became, "Starting OpenCode")
         model.apply(.turnStep(subject: s, text: nil))
         model.apply(.turnStep(subject: s, text: "Checking the environments"))
         XCTAssertNil(model.stepLine)
-        try await Task.sleep(for: .milliseconds(ThinkingLine.Timing.soon + 100))
-        XCTAssertEqual(model.stepLine, "Checking the environments")
+        let checking = await comes { model.stepLine == "Checking the environments" }
+        XCTAssertTrue(checking, model.stepLine ?? "no step")
         model.apply(.statusLine(subject: s, line: nil))
         XCTAssertNil(model.stepLine)
         model.apply(.statusLine(subject: s, line: "Alpha is thinking"))

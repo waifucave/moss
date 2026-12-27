@@ -224,6 +224,8 @@ val PICTURES = listOf(
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
     moss("places", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More"),
     moss("places-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "tab-More"),
+    moss("places-no-code", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("open-moss-code")),
+    moss("places-no-code-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "tab-More", path = listOf("open-moss-code")),
     moss("places-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("hold-place")),
     moss("place-agents", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Agents")),
     moss("place-computer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Computer")),

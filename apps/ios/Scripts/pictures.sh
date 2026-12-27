@@ -498,6 +498,7 @@ for AP in light dark; do
     shoot $AP moss $MOSS look-chat-ember -screen conversation -open ember
     shoot $AP moss $MOSS look-chat-luna -screen conversation -open luna
     shoot $AP moss $MOSS look-blocks -screen conversation -open ember -settingsTab more
+    shoot $AP moss $MOSS look-blocks-largest -screen conversation -open ember -settingsTab more -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
     shoot $AP moss $MOSS look-settings -screen settings
     shoot $AP moss $MOSS look-app-access -screen conversation -scenario appAccess -open alpha
     KIND_COLOURS=(ember mint ink)
@@ -894,6 +895,19 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testThreads > "$DD/tall.log" 2>&1 || { picture_failure=1; echo "@@FAIL tall pictures"; tail -40 "$DD/tall.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/tall.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL tall copy"; }
+fi
+
+# The MOSS Code block pressed: without that app a note says so, with it that app comes to the front.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  for part in Missing There; do
+    if [ $part = Missing ]; then xcrun simctl uninstall "$SIM" "$CODE"; else xcrun simctl install "$SIM" "$PROD/MOSS Code.app"; fi
+    TEST_RUNNER_MOSS_CODE=$part xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:MOSSUITests/WidePictures/testMossCode$part" > "$DD/code-block.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code block $part"; tail -40 "$DD/code-block.log" | cut -c1-400; }
+    grep -E "Test Case|error:|IW " "$DD/code-block.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-code-block*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code block copy"; }
+  done
 fi
 
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
