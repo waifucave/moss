@@ -107,6 +107,20 @@ describe("the bots, from the engine", () => {
 });
 
 describe("the conversation", () => {
+  test("a damaged history offers shortening on this bot without resending the message", async () => {
+    const { engine, e } = await setup();
+    const failure = (code: string) => messageOf({ type: "agent_error", code, message: "reason", seq: 4, threadId: "main", sessionId: "s", ts: 1 });
+    expect(failure("malformed_request")?.recovery).toBe("shorten");
+    expect(failure("context_overflow")?.recovery).toBe("shorten");
+    expect(messageOf({ type: "turn_completed", seq: 5, sessionId: "s", ts: 1, stopReason: "aborted" })).toBeUndefined();
+    expect(messageOf({ type: "agent_error", code: "malformed_request", message: "reason", detail: "tool_result", seq: 4, threadId: "main", sessionId: "s", ts: 1 }))
+      .toMatchObject({ why: true, failed: true, text: "reason", failureDetail: "tool_result", recovery: "shorten" });
+    for (const code of ["billing", "history_still_invalid", "refusal", "bad_request", "image_limit", "access_denied"]) expect(failure(code)?.recovery).toBe("none");
+    expect(await engine.retry("juniper", "shorten")).toEqual({ ok: true });
+    expect(e.calls().filter((c) => c.method === "session.compact" || c.method === "session.resend")).toMatchObject([
+      { method: "session.compact", params: { id: e.bots.get("juniper")!.mainSession } },
+    ]);
+  });
   test("plain messages, the person's file as an attachment, and the token out of the words", async () => {
     const { engine } = await setup();
     const page = await engine.conversation("juniper");

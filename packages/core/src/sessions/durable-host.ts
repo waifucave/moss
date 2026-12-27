@@ -99,6 +99,7 @@ import { TurnTimes } from "../bots/turn-times";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
+import { afterFailedTurn } from "./failed-turn";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
@@ -4723,6 +4724,12 @@ export class DurableSessionHost implements SessionHost {
     }
     // The session's own words, not a helper's of its.
     const own = event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id;
+    if (own && event.type === "agent_error") {
+      // The preceding turn in THIS conversation, including after a restart.
+      // The failure is one of its last events. Never scan an entire transcript.
+      const before = running.startedSeq;
+      event = afterFailedTurn(event, this.#logOf(s).read(Math.max(0, before - 64), before));
+    }
     if (s.reply === undefined && own) {
       // (A coding agent's reply comes in recorded pieces, `agent_text` with the reply's id, and its end; a page of history leaves the pieces out.)
       const piece = event.type === "assistant_delta" ? event["delta"] : event.type === "agent_text" && typeof event["reply"] === "string" && event["reply"] !== "" ? event["text"] : undefined;

@@ -2010,7 +2010,6 @@ async function editorRow(s: UnitState): Promise<string> {
   return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
-/** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
 /** A bot's question while the person is in Settings: said there, answered in her conversation, and Settings as it was. */
 async function underSettingsRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
@@ -2199,7 +2198,19 @@ async function questionRow(s: UnitState): Promise<string> {
 async function tryAgainRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
   await openBot(s, "alpha", "MOSS");
-  const id = randomBytes(3).toString("hex").toUpperCase();
+  const suffix = randomBytes(3).toString("hex").toUpperCase();
+  // The fake refuses the history even after a repair. The next message must clear this warning.
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FAIL-HISTORY${suffix}`);
+  await s.w.waitFor("one warning with Shorten chat and the technical line only in Details", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    const card = cards[0];
+    return cards.length === 1 && card.querySelectorAll('[role=alert]').length === 1 && card.querySelector('[data-shorten]')
+      && !card.querySelector('[data-try-again]') && card.innerText.includes('Nothing was lost') && !card.innerText.includes('tool_result')
+      && card.querySelector('details:not([open])')?.textContent.includes('tool_result') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
+  s.x.fake.heal("HISTORY" + suffix);
+  // A transient conflict permits a resend. Keep the provider busy until the person's press.
+  const id = "CONFLICT" + suffix;
   const words = `ACCEPTANCE-FAIL-${id}`;
   // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
   // first moment takes the person's press nowhere.
@@ -2216,6 +2227,7 @@ async function tryAgainRow(s: UnitState): Promise<string> {
   })()`);
   await sendInMoss(s, "MOSS", words);
   await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
+  if (!await s.w.eval<boolean>(`document.querySelectorAll('.messages [data-failed]').length === 1 && !document.querySelector('.messages [data-shorten]')`)) s.x.fail("The earlier warning stayed after another message");
   const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
   s.x.fake.heal(id);
   await s.w.click(".messages [data-try-again]");

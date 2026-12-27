@@ -548,7 +548,7 @@ pub enum ItemKind {
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String },
+    TurnError { text: String, shorten: bool, retry: bool, details: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -1281,7 +1281,12 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
         "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
-        "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
+        "agent_error" => ItemKind::TurnError {
+            text: text(v, "message", 2000).unwrap_or_default(),
+            shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
+            retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),
+            details: if matches!(raw_str(v, "code"), Some("malformed_request" | "history_still_invalid")) { text(v, "detail", 300) } else { None },
+        },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
         "question_resolved" => ItemKind::QuestionResolved {
@@ -2921,7 +2926,7 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } => text.len(),
             ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),

@@ -244,6 +244,30 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
+    /// Only a classified failure of this conversation can offer the action.
+    public var shortenChat = false
+    public var retryTurn = false
+    public var failureDetails: String?
+    public var error = false
+
+    public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
+        m.error = true
+        return m
+    }
+
+    public static func interrupted(id: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: DeliveryWords.interrupted, at: at)
+        m.forBot = true
+        return m
+    }
+
+    var stands: MessageRole { error ? .bot : role }
+    static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
+        guard all.contains(where: \.error) else { return all }
+        let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }
+        return all.enumerated().filter { !$1.error || $0 == last }.map(\.element)
+    }
     /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?
     /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.

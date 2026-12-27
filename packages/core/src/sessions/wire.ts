@@ -39,6 +39,7 @@ import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
+import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
@@ -331,6 +332,13 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
       const out: WireEvent = { ...structuredClone(event), ...envelope, ...(typeof event.threadId === "string" ? {} : { threadId }) };
+      if (out.type === "agent_error" && out.code === "bad_request" && typeof out.message === "string") {
+        const fixed = savedRequestFailure(out.message);
+        if (fixed) {
+          delete out.detail;
+          Object.assign(out, fixed);
+        }
+      }
       // (The words it is on are the bot's to know, not the clients', who have them.)
       if (event.type === MESSAGE_REACTION_EVENT) delete out["words"];
       // A reply's file entries are re-read against the protocol (a log may come from elsewhere): what does not

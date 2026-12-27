@@ -176,7 +176,13 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   // Where a message stood that the bot took back.
   if (e.type === "message_gone") return { id, from: e.by === "person" ? "user" : "bot", text: "", at, takenBack: true };
-  if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at, why: true };
+  if (e.type === "agent_error" && typeof e.message === "string") {
+    const shorten = e.code === "malformed_request" || e.code === "context_overflow";
+    const retry = e.code === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(String(e.code));
+    const detail = (e.code === "malformed_request" || e.code === "history_still_invalid") && typeof e.detail === "string" ? e.detail.slice(0, 300) : undefined;
+    return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : "Something went wrong.", at, why: true, failed: true,
+      ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
+  }
   // No internet: the model MOSS runs itself answered, or the message waits.
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
@@ -2128,14 +2134,16 @@ export class MossEngine {
   }
 
   /** Try again on a bot's failed latest turn: the engine resends the person's own message that began it, once. */
-  async retry(bot: string): Promise<{ ok: true } | { ok: false; why: string }> {
+  async retry(bot: string, action?: "shorten"): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     const session = this.records.get(bot)?.mainSession;
     if (client === undefined || session === undefined) return { ok: false, why: windowText("moss.bots.engine.disconnected") };
     try {
-      await client.request("session.resend", { session }, 15_000);
+      if (action === "shorten") await client.request("session.compact", { id: session }, 120_000);
+      else await client.request("session.resend", { session }, 15_000);
       return { ok: true };
     } catch (err) {
+      if (action === "shorten") return { ok: false, why: "MOSS couldn't shorten this chat. Send a shorter message or use a new chat." };
       return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noRetry") : windowText("moss.bots.engine.sendAgain") };
     }
   }

@@ -1563,6 +1563,7 @@ public actor CoreEngineClient: EngineClient {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
         case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
         case .compact: (method, more) = ("session.compact", [:])
+        case .resend: (method, more) = ("session.resend", ["session": session])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
         case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
@@ -1570,7 +1571,7 @@ public actor CoreEngineClient: EngineClient {
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
-        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        do { data = try await boxCall(method, act == .resend ? more : more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.

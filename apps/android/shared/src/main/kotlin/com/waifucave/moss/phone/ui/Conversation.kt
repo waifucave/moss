@@ -275,6 +275,7 @@ fun ConversationScreen(
             if (m.rowId == firstNew) add(Item.New)
             val gap = when {
                 prev == null -> 0.dp
+                bot != null && m.turnError && prev.role == MessageRole.user -> 12.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
                 (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
                 else -> 0.dp
@@ -573,6 +574,8 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            } else if (item.m.turnError) {
+                                TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }

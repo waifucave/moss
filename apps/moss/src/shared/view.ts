@@ -299,6 +299,9 @@ export interface Message {
   failed?: true;
   /** A note that says why the turn that ends right after it failed: the two are drawn as one line. */
   why?: true;
+  /** Latest failed turn only. No button for a permanent error. */
+  recovery?: "shorten" | "none";
+  failureDetail?: string;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
@@ -744,7 +747,7 @@ export interface MossBridge {
   restoreBot(id: string): Promise<boolean>;
   /** Try again on the bot's failed latest turn (`session.resend`): the engine sends the same words once more, after the
    *  person's own press. */
-  retry(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  retry(bot: string, action?: "shorten"): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Answers the bot's waiting question (`session.answer`), after the person's own press: the answers are keyed by the
    *  question's text, and a question that no longer waits is refused in plain words. */
   answer(bot: string, callId: string, answers: Record<string, string>, notes?: Record<string, string>): Promise<{ ok: true } | { ok: false; why: string }>;

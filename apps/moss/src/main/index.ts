@@ -1560,7 +1560,7 @@ function wireBridge(): void {
     const bot = str(a.bot, 64);
     if (bot === undefined) return { ok: false, why: windowText("moss.bots.engine.noBot") };
     if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.retryPress") };
-    return engine.retry(bot);
+    return engine.retry(bot, a.action === "shorten" ? "shorten" : undefined);
   });
   // A bot's waiting question is answered only right after the person's own press (a click on Send answer, or Enter in its box),
   // as a send is; the answers are text keyed by the question's own text, sized here before the engine sees them.
