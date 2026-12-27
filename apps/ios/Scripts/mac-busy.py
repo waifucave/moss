@@ -68,9 +68,21 @@ def took(before, now):
 
 
 def memory():
-    pages = dict(re.findall(r'^"?([A-Za-z -]+)"?:\s+(\d+)', out("vm_stat"), re.M))
+    stats = out("vm_stat")
+    pages = dict(re.findall(r'^"?([A-Za-z -]+)"?:\s+(\d+)', stats, re.M))
+    size = re.search(r"page size of (\d+) bytes", stats)
     swap = re.search(r"used = ([\d.]+)M", out("sysctl", "-n", "vm.swapusage"))
-    return {"swap": float(swap.group(1)) if swap else 0.0, "swapins": int(pages.get("Swapins", 0)), "swapouts": int(pages.get("Swapouts", 0))}
+    return {
+        "swap": float(swap[1]) if swap else None,
+        "swapins": int(pages["Swapins"]) if "Swapins" in pages else None,
+        "swapouts": int(pages["Swapouts"]) if "Swapouts" in pages else None,
+        "free": int(pages["Pages free"]) * int(size[1]) // (1024 * 1024) if size and "Pages free" in pages else None,
+    }
+
+
+def app_pids(now):
+    # Even a wedged process can still be present without taking any CPU.
+    return sorted(pid for pid, (name, _) in now.items() if name in ("MOSS", "MOSS Code"))
 
 
 def sample(path):
@@ -84,7 +96,8 @@ def sample(path):
                 continue
             by = took(before, now)
             top = sorted(by.items(), key=lambda p: -p[1])[:8]
-            f.write(json.dumps({"at": at, "for": at - last, "all": round(sum(by.values()), 2), "top": [[n, round(s, 2)] for n, s in top], **memory()}) + "\n")
+            f.write(json.dumps({"at": at, "for": at - last, "all": round(sum(by.values()), 2), "top": [[n, round(s, 2)] for n, s in top],
+                                "app": app_pids(now), **memory()}) + "\n")
             f.flush()
             before, last = now, at
 
@@ -121,9 +134,21 @@ def said(looks):
             by[n] = by.get(n, 0.0) + s
     top = ", ".join("%s %d %%" % (n, 100 * s / span) for n, s in sorted(by.items(), key=lambda p: -p[1])[:5] if s / span >= 0.05)
     late = max(l["for"] for l in looks)
-    return "%3d %% of %d00 %% | %s | swap %d MB, %d in, %d out%s" % (
-        100 * sum(l["all"] for l in looks) / span, CORES, top or "nothing much", looks[-1]["swap"], looks[-1]["swapins"] - looks[0]["swapins"],
-        looks[-1]["swapouts"] - looks[0]["swapouts"], " | %d s between two looks" % late if late > 3 * EVERY else "")
+    first, last = looks[0], looks[-1]
+    def delta(key):
+        return "?" if None in (first[key], last[key]) else last[key] - first[key]
+
+    swap = int(last["swap"]) if last["swap"] is not None else "?"
+    detail = ""
+    if "app" in last:
+        pids = ", ".join(map(str, last["app"])) or "none"
+        free = last["free"] if last["free"] is not None else "?"
+        detail = f" | last sample: free {free} MiB, app PID {pids}"
+    if late > 3 * EVERY:
+        detail += f" | {int(late)} s between two looks"
+    cpu = int(100 * sum(l["all"] for l in looks) / span)
+    return (f"{cpu:3} % of {CORES}00 % | {top or 'nothing much'} | swap {swap} MB, "
+            f"{delta('swapins')} in, {delta('swapouts')} out{detail}")
 
 
 def report(looks, log):

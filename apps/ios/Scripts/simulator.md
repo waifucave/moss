@@ -51,6 +51,56 @@ These runs used the same iPhone 17, 28 MOSS cases, 25 MOSS Code cases and 696 pa
 
 None of the four variants showed a clear improvement in these single comparisons. The workflow keeps the newest available runtime, with no added wait or background job changes. It logs the load at the first case so future runs can be compared on the same basis.
 
+## First launch and termination on December 26–27
+
+The original attempts had 35 retained UI logs with 35 worker IDs. All show the image, region, CPUs, RAM, Xcode and phone described above. There were 30 successful parts. Excluded from the comparisons were the three failures below, the cancelled MOSS 3 in the second run, and two other failures in the third (Code 4 assertions and MOSS 4 reaching the step limit). A successful part can still have a failed first attempt.
+
+Times in seconds start at the boot step, including startup. Boot is the elapsed time reported by simctl. Each load and memory entry gives the failed part followed by the range in the same run's successful parts. These were taken just before testing. The logs have no minute-by-minute RAM measurements.
+
+| Part | Boot | First case | One-minute load | Memory free (%) | Peak minute-end swap (MB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Code 6, Dec 26](https://github.com/waifucave/moss/actions/runs/51909675907/job/160493998733) | 81 | 384 | 618 / 441–696 | 53 / 51–59 | 20 / 0–754 |
+| [MOSS 4, Dec 26](https://github.com/waifucave/moss/actions/runs/51926715212/job/160548366643) | 87 | 340 | 581 / 502–635 | 57 / 53–60 | 810 / 0–640 |
+| [Code 6, Dec 27](https://github.com/waifucave/moss/actions/runs/52170629111/job/161330821865) | 74 | 364 | 612 / 365–654 | 53 / 53–59 | 171 / 0–552 |
+
+* In both Code parts, `BranchUITests.testAnAgentThatCantSaysSo` was the first app launch. It requests keyboard focus. The preceding `AuditRulesTests` cases (`testTheLargestSizeIsOneIOSKnows` and `testTextJustBelowTheSoftEdgeFails`, respectively) use no app. Launch began at 393 and 374 seconds. XCTest reported a missing PID at 567 and 560 seconds, both with zero sampled swap. On Dec 26 the branch test then passed. After `testChanges`, `testChatChoice` timed out on a query and failed to terminate on its second attempt. On Dec 27 the branch test itself failed to terminate on its second attempt at 660 seconds. Both parts reached every case. The same branch test after the same Dec 26 predecessor passed in 69 seconds in the second run, starting at 315 seconds.
+* MOSS passed 19 cases through `OutsideDoorsUITests.testAFileFromAnotherAppGoesToTheOpenBotAndOnToAnother`. At 958 seconds `testHoldTabLensForPicture` began. Wallpaper drawing ran from 09:37:10 to 09:39:12 UTC. Termination failed at 1,099 seconds and the next screenshot timed out at 1,279. The finer failure report shows 826 MB of swap. The keyboard test at 1,310 seconds stopped at **Terminate** on the preceding app PID, before testing the keyboard. In the first run the same sequence passed, with the lens test starting at 918 seconds after wallpaper work.
+* The minute reports show `spindump` in all three and seven of the 30 successful parts. All seven had a control error that recovered. A hang can itself trigger diagnostics. In Code the first two minutes of heavy `spindump` activity preceded the wallpaper extension burst. In MOSS the burst came first. No single preceding test, load threshold, swap spike or wallpaper start explains all three. The old samples cannot distinguish an app exit from XCTest losing contact.
+
+### Minutes around the failures
+
+In run order above, these are the first sample times in UTC and the corresponding `MAC BUSY` minutes since sampling started in each part. CPU is sampled process time out of 300%. Swap is the last reading in each bucket. Ranges include only successful parts with that minute recorded. Long sample gaps matter, including 64 seconds in Code on Dec 27.
+
+| UTC | Minute | CPU | Green CPU | Swap MB | Green MB | Green parts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 06:45:27 | 0 | 250 | 234–254 | 0 | 0 | 11 |
+| 06:46:30 | 1 | 244 | 225–257 | 0 | 0–1 | 10 |
+| 06:47:32 | 2 | 210 | 215–260 | 0 | 0–1 | 11 |
+| 06:48:30 | 3 | 225 | 232–259 | 0 | 0–1 | 11 |
+| 06:49:32 | 4 | 239 | 179–254 | 0 | 0–1 | 11 |
+| 06:50:28 | 5 | 213 | 196–259 | 0 | 0–1 | 10 |
+| 06:51:45 | 6 | 253 | 176–269 | 20 | 0–2 | 11 |
+| 06:52:47 | 7 | 192 | 230–277 | 20 | 0–168 | 9 |
+| 06:53:32 | 8 | 206 | 191–263 | 20 | 0–346 | 10 |
+| 06:54:34 | 9 | 233 | 151–259 | 20 | 0–338 | 11 |
+| 09:36:01 | 10 | 236 | 183–257 | 0 | 0–2 | 10 |
+| 09:37:03 | 11 | 240 | 188–255 | 0 | 0–2 | 10 |
+| 09:38:10 | 12 | 263 | 168–251 | 50 | 0–2 | 10 |
+| 09:39:01 | 13 | 194 | 205–254 | 810 | 0–2 | 9 |
+| 09:40:21 | 14 | 219 | 200–259 | 706 | 0–2 | 8 |
+| 09:41:05 | 15 | 226 | 220–252 | 682 | 0–2 | 7 |
+| 09:42:04 | 16 | 236 | 208–261 | 666 | 0–286 | 7 |
+| 09:43:01 | 17 | 224 | 222–268 | 642 | 0–286 | 7 |
+| 21:21:39 | 0 | 241 | 228–247 | 0 | 0–4 | 9 |
+| 21:22:44 | 1 | 242 | 213–263 | 0 | 0–4 | 9 |
+| 21:24:39 | 2 | 229 | 194–264 | 0 | 0–6 | 9 |
+| 21:24:45 | 3 | 216 | 208–253 | 0 | 0–6 | 8 |
+| 21:25:50 | 4 | 273 | 160–255 | 0 | 0–6 | 9 |
+| 21:26:54 | 5 | 222 | 150–264 | 171 | 0–6 | 8 |
+| 21:27:41 | 6 | 249 | 220–259 | 171 | 0–5 | 7 |
+
+Both Code failures shut down the simulator before asking for the wallpaper log. Both printed “device is not booted” followed by “nothing about it in the log”. Only the CPU samples establish wallpaper activity there. The workflow now reads the log first and distinguishes an unavailable log from an empty one. State and shutdown each have a 30-second bound within the existing cleanup step, which itself timed out in MOSS 4. The existing process and memory samples now report the app PID and free pages in MiB at the last sample. Those pages are different from the pre-test memory pressure percentage. A PID alone does not establish responsiveness.
+
 ## Frequency on the integration branch
 
 For the seven days ending December 26 at 12:26 UTC, 36 of 39 runs of `ios.yml` on `lane-int/moss` finished without cancellation. Counting each run once, 13 had a failed job with at least one of the reported symptoms (missing process ID, termination failure, screenshot or query timeout, or runner hung before connection). Five had either multiple kinds of UI symptom in one failed job or the explicit pre-connection hang. Eight had a case marked as begun without a result. The groups overlap. These are counts of symptoms. Neither the host image nor wallpaper work alone explains all of them.
