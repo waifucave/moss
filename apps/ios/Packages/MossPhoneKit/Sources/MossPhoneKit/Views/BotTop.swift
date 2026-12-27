@@ -59,7 +59,10 @@ struct BotTopBar: View {
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
     @Environment(\.botControls) private var controls
+    @Environment(\.colorScheme) private var scheme
     static let faceSize: CGFloat = 64
+    /// How far the face stands behind the name's capsule, and how much of it shows through the glass there in the dark look.
+    private static let tuck: CGFloat = 10, glowInTheDark = 0.35
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
@@ -77,12 +80,24 @@ struct BotTopBar: View {
         }
     }
 
+    /// The face whole, and weaker where the name's glass lies over it: white letters stand right in front of its glow there.
+    private var underName: some View {
+        let shown = scheme == .dark ? Self.glowInTheDark : 1
+        // The face draws a little past its frame.
+        return VStack(spacing: 0) {
+            Color.black.padding(.top, -Self.tuck).padding(.horizontal, -Self.tuck)
+            LinearGradient(colors: [.black, .black.opacity(shown)], startPoint: .top, endPoint: .bottom).padding(.horizontal, -Self.tuck).frame(height: 3)
+            Color.black.opacity(shown).padding(.bottom, -Self.tuck).padding(.horizontal, -Self.tuck).frame(height: Self.tuck - 3)
+        }
+    }
+
     private var botHeader: some View {
         ZStack(alignment: .top) {
             if let bot {
-                VStack(spacing: -10) {
+                VStack(spacing: -Self.tuck) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
                         .prepared(portrait)
+                        .mask { underName }
                     // The chevron says that a press opens something: the bot's look and its name.
                     HStack(spacing: 2) {
                         Text(bot.name)
