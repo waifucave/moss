@@ -9159,7 +9159,10 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           const c = (await appDriver()).client;
           // A code session of MOSS's own agent that this step makes sure of (the first step makes it, the later ones reuse it, as the
           // unit's own setup did): never "the newest", which in a home an earlier unit used is that unit's (the ACP row's agent, gone by now).
-          const session = (reopenSession ??= await keyedCodeSession(c, "reopen-work").catch(() => undefined));
+          const session = (reopenSession ??= await keyedCodeSession(c, "reopen-work").catch((err: unknown) => {
+            c.close();
+            return block(`no code session to run a turn in: ${why(err)}`);
+          }));
           if (session === undefined) block("no code session to run a turn in");
           // Mid text (a held model stream), or mid tool call (the fixture's Echo given `acceptance-hold`, never answered).
           const toolCall = "toolCall" in step;
