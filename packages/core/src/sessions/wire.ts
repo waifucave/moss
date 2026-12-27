@@ -402,11 +402,11 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
       };
     case "bot":
-      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "agent":
-      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "session":
-      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,

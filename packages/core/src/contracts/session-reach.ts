@@ -23,7 +23,8 @@ import type { ReachableSession, SendMessageToolInput, SessionView } from "@waifu
 import type { DeliveredInput } from "./session-host";
 
 export interface SessionMessenger {
-  send(from: string, input: SendMessageToolInput): Promise<{ delivered: string } | { refused: string }>;
+  /** `about`: nothing was sent, only the notice was asked for (`notifyWhenIdle` without a message). */
+  send(from: string, input: SendMessageToolInput): Promise<{ delivered: string } | { about: string } | { refused: string }>;
   reachable(from: string): ReachableSession[];
 }
 

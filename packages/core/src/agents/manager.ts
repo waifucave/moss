@@ -46,7 +46,7 @@ import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
 import { SETTINGS, settingsCall } from "./bridge/settings";
-import type { SessionWatches } from "../sessions/session-watches";
+import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
 import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
@@ -106,7 +106,9 @@ import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
-import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
+import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
+import { filesNamedLine } from "../sessions/get-file-tool";
+import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
@@ -220,7 +222,7 @@ export interface AgentManagerOptions {
   /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
   workspace?(): WorkspaceHere;
   /** `Sessions`, watch: once those the engine keeps them with are up (`sessions/session-watches.ts`). */
-  sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> | undefined;
+  sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> & IdleNotices | undefined;
   /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
   settings?(session: string, turn: SessionTurn): readonly CoreToolDef[];
   terminals?: {
@@ -658,6 +660,8 @@ export class AgentManager {
       missingProgram: (session) => this.missingProgram(session),
       placedOff: (session) => this.placedOff(session),
       resumable: (session) => this.canResume(session),
+      notices: () => opts.sessionWatches?.(),
+      reportsTo: (session, by, disposition) => (opts.host as Partial<Pick<DurableSessionHost, "reportsTo">>).reportsTo?.(session, by, disposition) ?? false,
       runsElsewhere: (session) => (opts.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(session) === true,
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
@@ -1706,10 +1710,10 @@ export class AgentManager {
   }
 
   /** A: an agent's `SendMessage` from the computer running it: judged here, by the one rule, as any session's. */
-  async remoteMessage(id: string, text: string, to?: string): Promise<void> {
+  async remoteMessage(id: string, text: string | undefined, to?: string, more: MessageMore = {}): Promise<{ said: string }> {
     const r = this.#remote.get(id);
     if (!r) throw new ContractError("not_found", `no agent ${id}`);
-    await this.#send(id, text, to);
+    return this.#send(id, text, to, more);
   }
 
   /** Reattaches a background agent or a coding session after a daemon restart: the host restored the session dormant,
@@ -3867,7 +3871,7 @@ export class AgentManager {
                   if (!v.allowed) return { refused: v.message };
                   const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
                   // The task is this session's own message, never the person's. (The start's yes was for this very task.)
-                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session, true).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session, {}, true).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
                   // (A MOSS there from before this starts it as the person's, and tells nobody.)
                   const silent = this.#o.host.get(session)?.startedBy?.kind !== "session";
                   return { session, ...(silent ? { silent: true as const } : {}), ...(said === undefined ? {} : { unsaid: said }) };
@@ -3954,7 +3958,7 @@ export class AgentManager {
         await this.#holdForBridge(id);
         if (projectLead(this.#o.host.get(id))) throw new ContractError("refused", "Use ProjectMessage.");
         if (this.#entries.get(id)?.chat === true) throw new ContractError("refused", "A chat doesn't message other sessions.");
-        return this.agentMessage(id, m.text, m.to);
+        return this.agentMessage(id, m.text, m.to, m);
       },
       // What `SendMessage` would deliver to, from this session: the same messenger, the same rule. An agent run here for another
       // computer's bot has none of this computer's sessions to list (its sends go to that computer, which checks where they may go).
@@ -4363,25 +4367,31 @@ export class AgentManager {
   }
 
   /** An agent's `SendMessage` (§9.3, §9.5): a message to another session it may reach, under the protocol's one rule. */
-  /** What the agent's `SendMessage` answers: where it went and what became of it (`said`); an agent run here for another
-   *  computer's bot hears only that it was sent. */
-  async agentMessage(sessionId: string, text: string, to?: string): Promise<void | { said: string }> {
+  /** What the agent's `SendMessage` answers: where it went and what became of it (`said`), in that computer's words for an agent run here for
+   *  another computer's bot. `text` left out: only the notice is asked for (`more.notifyWhenIdle`). */
+  async agentMessage(sessionId: string, text: string | undefined, to?: string, more: MessageMore = {}): Promise<void | { said: string }> {
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId}`);
     // An agent run here for another computer's bot: that computer checks where it may go and delivers it.
     if (e.peer) {
       if (!this.#peers) throw new ContractError("closed", "this environment has no link to the bot's environment");
-      return this.#peers.sendMessage(e.peer.device, sessionId, text, to);
+      return this.#peers.sendMessage(e.peer.device, sessionId, text, to, more);
     }
-    return this.#send(sessionId, text, to);
+    return this.#send(sessionId, text, to, more);
   }
 
-  async #send(sessionId: string, text: string, to?: string, approved?: true): Promise<{ said: string }> {
-    const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, approved === true ? undefined : this.#messageApproval(sessionId, text));
+  async #send(sessionId: string, text: string | undefined, to?: string, more: MessageMore = {}, approved?: true): Promise<{ said: string }> {
+    const r = await this.#messenger.send(sessionId, {
+      ...(text === undefined ? {} : { message: text }), ...(to === undefined ? {} : { to }), ...(more.summary === undefined ? {} : { summary: more.summary }), ...(more.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}),
+    }, approved === true || text === undefined ? undefined : this.#messageApproval(sessionId, text));
     if ("refused" in r) throw new ContractError("refused", r.refused);
-    return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
+    if ("about" in r) return { said: sentWords(r.about, undefined, r.notice) };
+    return { said: sentWords(r.delivered, deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend), r.notice) };
   }
 }
+
+/** What a `SendMessage` says beside its words and where they go. */
+export type MessageMore = Pick<BridgeMessage, "summary" | "notifyWhenIdle">;
 
 /** Keep an unfamiliar choice recorded, without taking it for permission to follow a higher level. */
 function sessionLevel(value: string | undefined): Level | undefined {
@@ -4550,7 +4560,7 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
       return { text: [deviceLine, spokenLine(input.spoken), text].filter((l) => l !== undefined).join("\n"), ...(images.length ? { images } : {}) };
     }
     case "bot":
-      return { text: input.text };
+      return { text: `${input.text}${filesNamedLine(input.text)}` };
     case "agent":
       return { text: formatTurnInput(input, "bot", undefined, about) };
     case "session":
