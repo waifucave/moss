@@ -1080,15 +1080,15 @@ function FailedNote(props: { text: string; detail: string | undefined; bot: stri
     try {
       const r = await bridge().retry(props.bot, props.shorten ? "shorten" : undefined);
       setState(r.ok ? (props.shorten ? "shortened" : "sending") : { why: r.why });
-    } catch { setState({ why: "MOSS lost the connection. Check the chat before continuing." }); }
+    } catch { setState({ why: windowText("moss.bots.failure.lost") }); }
   };
   return (
     <div className="error-card" data-bubble="note" data-failed>
       <MossIcon name="alert" size={18} />
-      <span role="alert" className="error-card__words">{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
-      {props.bot && state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : windowText("moss.bots.tryAgain")}</button> : null}
-      {props.detail && <details><summary>Details</summary>{props.detail}</details>}
-      {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? "Shortening chat" : windowText("moss.bots.sending")}</span> : null}
+      <span role="alert" className="error-card__words">{state === "shortened" ? windowText("moss.bots.failure.shortenedChat") : props.text}</span>
+      {props.bot && state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? windowText("moss.bots.failure.shortenChat") : windowText("moss.bots.tryAgain")}</button> : null}
+      {props.detail && <details><summary>{windowText("moss.bots.failure.failureDetails")}</summary>{props.detail}</details>}
+      {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? windowText("moss.bots.failure.shorteningChat") : windowText("moss.bots.sending")}</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>
   );

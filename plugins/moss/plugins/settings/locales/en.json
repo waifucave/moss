@@ -516,6 +516,8 @@
     "moss.settings.dynamic.running": "Bots running on {name}",
     "moss.settings.dynamic.here": "this environment",
     "moss.settings.dynamic.other": "the other environment",
-    "moss.settings.dynamic.another": "another environment"
+    "moss.settings.dynamic.another": "another environment",
+    "moss.settings.list.officeAuthor": "Your name in Documents",
+    "moss.settings.list.officeAuthorHelp": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name."
   }
 }

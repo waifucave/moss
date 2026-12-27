@@ -24,8 +24,14 @@
   "settings": {
     "commentAuthor": {
       "type": "string",
-      "title": "Your name in Documents",
-      "description": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+      "title": {
+        "en": "Your name in Documents",
+        "ja": "Documentsで使う名前"
+      },
+      "description": {
+        "en": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+        "ja": "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。"
+      },
       "scope": "device"
     }
   },

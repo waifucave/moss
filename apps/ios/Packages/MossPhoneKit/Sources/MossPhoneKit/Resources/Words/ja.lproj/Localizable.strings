@@ -812,6 +812,7 @@
 "Dotted" = "点線";
 "Down arrow" = "下矢印";
 "Download" = "ダウンロード";
+"Downloads aren't saved from a tab on this phone." = "この端末ではタブからダウンロードしたファイルは保存されません。";
 "Draft" = "下書き";
 "Drag a block to move it" = "ブロックをドラッグして移動";
 "Drag to move it" = "ドラッグして移動";
@@ -1335,9 +1336,12 @@
 "MCP server" = "MCPサーバー";
 "MOSS Code settings" = "MOSS Codeの設定";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。";
+"MOSS couldn't send that again. Check the chat before continuing." = "再送信できませんでした。続ける前にチャットを確認してください。";
+"MOSS couldn't shorten this chat. Send a shorter message or use a new chat." = "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。";
 "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space." = "MOSSがGitHubの公式リリースから一度だけ自動でダウンロードし、両アプリで共有します。初回は3 GBの空き容量が必要です。";
 "MOSS folder" = "MOSSフォルダ";
 "MOSS limits built-in tools to coordination and checks. Plugins stay available." = "MOSSの内蔵ツールは作業の調整と確認だけに使えます。プラグインは引き続き利用できます。";
+"MOSS lost the connection. Check the chat before continuing." = "接続が切れました。続ける前にチャットを確認してください。";
 "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts." = "MOSSのエージェントがプロジェクトの重要な情報を記録し、次のセッションで読みます。変更はセッション開始時に反映されます。";
 "Main" = "メイン";
 "Main agent" = "メインエージェント";
@@ -1736,6 +1740,7 @@
 "Open project" = "プロジェクトを開く";
 "Open session" = "セッションを開く";
 "Open tabs" = "開いているタブ";
+"Open the browser" = "ブラウザを開く";
 "Open the conversation this message came from" = "このメッセージの元の会話を開く";
 "Open the copy" = "コピーを開く";
 "Open the page" = "ページを開く";
@@ -1821,6 +1826,9 @@
 "Package name" = "パッケージ名";
 "Page" = "ページ";
 "Page down" = "ページダウン";
+"Page from {0}" = "{0}からのページ";
+"Page from %@" = "%1$@からのページ";
+"Page from %lld" = "%1$lldからのページ";
 "Page opened. The live view isn’t available yet." = "ページを開きました。ライブ表示はまだ使えません。";
 "Page up" = "ページアップ";
 "Pages" = "ページ";
@@ -2362,6 +2370,7 @@
 "Sign-ins" = "ログイン情報";
 "Signed in" = "サインイン済み";
 "Signed out" = "サインアウト済み";
+"Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name." = "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。";
 "Site" = "サイト";
 "Skill" = "スキル";
 "Skills" = "スキル";
@@ -2384,6 +2393,7 @@
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
 "Some of this card is cut short. Open each “Show all” above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
 "Something else" = "その他";
+"Something went wrong." = "エラーが発生しました。";
 "Sort" = "並べ替え";
 "Sort by activity" = "アクティビティ順";
 "Sort by name" = "名前順";
@@ -2607,6 +2617,7 @@
 "The last turn failed." = "前のターンに失敗しました。";
 "The library can't be read now" = "現在ライブラリを読み込めません";
 "The lines of this change weren’t kept." = "この変更の内容は保存されていません。";
+"The link ended. This tab will close when you leave." = "接続が切れました。この画面を離れるとタブが閉じます。";
 "The main agent stops. Every session stays and goes on by itself." = "メインエージェントは停止します。各セッションはそのまま個別に続きます。";
 "The main environment" = "メインの環境";
 "The matching line is no longer in this file." = "検索結果の行はこのファイルにもうありません。";
@@ -2618,6 +2629,8 @@
 "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents." = "新しいファイルを接続先の環境のライブラリに保存します。既存のファイルの名前や内容は変わりません。";
 "The oldest changes are no longer available." = "最初の変更はすでに削除されています。";
 "The page can’t be shown now." = "このページは現在表示できません。";
+"The page isn't taking input right now." = "現在、このページに入力できません。";
+"The page isn't taking your input right now." = "現在、このページに入力できません。";
 "The password couldn’t be sent. Try again." = "パスワードを送信できませんでした。もう一度お試しください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
@@ -2689,6 +2702,7 @@
 "This is the start of your conversation with {0}." = "ここから{0}との会話が始まります。";
 "This is the start of your conversation with %@." = "ここから%1$@との会話が始まります。";
 "This is the start of your conversation with %lld." = "ここから%1$lldとの会話が始まります。";
+"This page couldn't load." = "ページを読み込めませんでした。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
 "This phone can now see %@ and answer cards from it." = "このスマートフォンで%1$@を確認し、カードに回答できます。";
@@ -2771,6 +2785,7 @@
 "Tried to start a session (1 stopped)" = "セッションを開始しようとしました（1件停止）";
 "Trigger" = "トリガー";
 "Try again" = "再試行";
+"Try again in a moment." = "少し待ってからもう一度お試しください。";
 "Try again later." = "しばらくしてからもう一度お試しください。";
 "Trying again" = "再試行中";
 "Turn it on on a computer." = "環境側でオンにしてください。";
@@ -2834,6 +2849,9 @@
 "Update MOSS on your environment to edit a message from here." = "ここでメッセージを編集するには、環境のMOSSを更新してください。";
 "Update MOSS on your environment to go on in a new session from here." = "ここから新しいセッションで続けるには、環境のMOSSを更新してください。";
 "Update MOSS on your environment to react to a message." = "メッセージにリアクションするには、環境のMOSSを更新してください。";
+"Update MOSS on {0} to watch this here." = "ここで表示するには、{0}のMOSSを更新してください。";
+"Update MOSS on %@ to watch this here." = "ここで表示するには、%1$@のMOSSを更新してください。";
+"Update MOSS on %lld to watch this here." = "ここで表示するには、%1$lldのMOSSを更新してください。";
 "Update unavailable" = "更新できません";
 "Update {0}" = "{0}を更新";
 "Update %@" = "%1$@を更新";
@@ -3030,9 +3048,8 @@
 "You to %lld" = "自分から%1$lldへ";
 "You will have to scan the code on your environment again." = "再接続には環境のコードをもう一度読み取ってください。";
 "You · " = "自分・";
-"You're controlling this tab. The bot waits until you give it back." = "このタブを操作中です。操作を返すまでボットは待機します。";
 "You're in control" = "操作中です";
-"You're using this tab. The bot waits until you give it back." = "このタブを操作中です。操作を返すまでボットは待機します。";
+"You're using this tab. The agent waits until you give it back." = "このタブを操作中です。操作を返すまでエージェントは待機します。";
 "You: {0}" = "あなた：{0}";
 "You: %@" = "あなた：%1$@";
 "You: %lld" = "あなた：%1$lld";
@@ -3062,6 +3079,7 @@
 "Your environments show up here." = "ご利用の環境がここに表示されます。";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
 "Your message wasn't sent. It is still here." = "メッセージを送信できませんでした。入力内容は残っています。";
+"Your name in Documents" = "Documentsで使う名前";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";
 "Your reaction wasn't sent." = "リアクションを送信できませんでした。";
 "Your reaction: " = "自分のリアクション：";
