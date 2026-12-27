@@ -53,7 +53,7 @@ final class ScreenOnEngineUITests: XCTestCase {
 
         // Like a trackpad the two fingers may be anywhere: the click is where the pointer was left, on the card.
         try await says(harness, "a tap", ["down left", "up left"], near: CGPoint(x: 400, y: 100)) { on(400, 100).tap() }
-        app.buttons["More"].firstMatch.tap()
+        app.buttons["screen-more"].firstMatch.tap()
         app.buttons["Direct touch"].firstMatch.tap()
         try await says(harness, "two fingers' tap, like a trackpad", ["down right", "up right"]) { picture.twoFingerTap() }
         try keep("moss-screen-on-engine-after")

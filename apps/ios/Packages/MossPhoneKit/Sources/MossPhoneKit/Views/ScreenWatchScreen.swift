@@ -103,7 +103,10 @@ public struct ScreenWatchScreen: View {
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
-        .onChange(of: model.framesShown > 0, initial: true) { _, came in if came { shown = true } }
+        .onChange(of: model.framesShown > 0, initial: true) { _, came in
+            // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
+            if came, !shown { shown = true; PhoneOrientation.tell() }
+        }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ScreenClose { dismiss() } }

@@ -38,7 +38,7 @@ final class RemoteScreenUITests: XCTestCase {
         done.tap()
         XCTAssertTrue(picture.waitForNonExistence(timeout: 15))
         XCTAssertFalse(done.exists)
-        XCTAssertTrue((code ? app.buttons["sessions-more"].firstMatch : identified("chrome-composer")).waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue((code ? item("Environments") : identified("chrome-composer")).waitForExistence(timeout: 20), app.debugDescription)
     }
 
     func testItOpensFromSettingsAsAPageOfItsOwn() {
@@ -92,7 +92,7 @@ final class RemoteScreenUITests: XCTestCase {
         XCTAssertTrue(picture.waitForNonExistence(timeout: 15), "the cross leaves")
         wait("the app is upright") { !self.wide }
         // The page it was opened from is still there, and opens it again.
-        XCTAssertTrue((code ? app.buttons["sessions-more"].firstMatch : identified("chrome-composer")).waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue((code ? item("Environments") : identified("chrome-composer")).waitForExistence(timeout: 20), app.debugDescription)
         // Held on its side already when it opens, and left like that.
         XCUIDevice.shared.orientation = .landscapeRight
         Thread.sleep(forTimeInterval: 1)
@@ -100,15 +100,20 @@ final class RemoteScreenUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// The app started with the phone on its side: the screen's page is whole and takes touches, opened at once and opened a little later.
+    /// The app started with the phone on its side. The app itself is upright then; the screen's page opened from it lies as the phone does. Opened in the app's
+    /// first moment, which only `-environmentScreen` does, it is whole, takes touches and turns with the hand.
     func testStartedWithThePhoneOnItsSideThePageIsWhole() {
         guard !pad else { return }
         for way in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
             open(["-screenSays"], held: way)
+            says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
+            print("REMOTE started on its side and opened at once: \(wide ? "wide" : "upright")")
+            XCUIDevice.shared.orientation = .portrait
+            wait("upright") { !self.wide }
+            XCUIDevice.shared.orientation = way
             wait("the wide page") { self.wide && self.done.exists }
             Thread.sleep(forTimeInterval: 1)
             sides()
-            says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
             done.tap()
             XCTAssertTrue(picture.waitForNonExistence(timeout: 15))
             wait("the app is upright") { !self.wide }
@@ -127,6 +132,8 @@ final class RemoteScreenUITests: XCTestCase {
         while !row.isHittable { app.swipeUp() }
         row.tap()
         wait("the wide page", 40) { self.wide && self.done.exists }
+        Thread.sleep(forTimeInterval: 1)
+        sides()
         says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
         XCUIDevice.shared.orientation = .portrait
         wait("upright") { !self.wide }
@@ -143,13 +150,16 @@ final class RemoteScreenUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
         let keys = identified("screen-keys")
         XCTAssertTrue(keys.waitForExistence(timeout: 10))
-        wait("the clicked place over the keys") { self.at(0.5, 0.9).screenPoint.y < keys.frame.minY && self.at(0.5, 0.9).screenPoint.y > 0 }
+        // (By the frames: a coordinate's own point isn't turned with the page.)
+        var clicked: CGFloat { picture.frame.minY + picture.frame.height * 0.9 }
+        wait("the clicked place over the keys") { clicked < keys.frame.minY && clicked > 0 }
+        XCTAssertLessThan(clicked, keys.frame.minY, "picture \(picture.frame), keys \(keys.frame), page \(app.frame)")
         app.buttons["Hide keyboard"].firstMatch.tap()
         XCUIDevice.shared.orientation = .portrait
     }
 
     private func turn() {
-        app.buttons["More"].firstMatch.tap()
+        app.buttons["screen-more"].firstMatch.tap()
         let row = app.buttons["Turn the picture"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
@@ -157,7 +167,7 @@ final class RemoteScreenUITests: XCTestCase {
 
     /// The cross and the keyboard at the top of the right side, more at its foot, none over the picture, and the middle free for the camera.
     private func sides() {
-        let page = app.frame, cross = done.frame, keys = app.buttons["Keyboard"].firstMatch.frame, more = app.buttons["More"].firstMatch.frame, seen = picture.frame
+        let page = app.frame, cross = done.frame, keys = app.buttons["Keyboard"].firstMatch.frame, more = app.buttons["screen-more"].firstMatch.frame, seen = picture.frame
         for (name, b) in [("cross", cross), ("keyboard", keys), ("more", more)] {
             XCTAssertGreaterThanOrEqual(b.minX, seen.maxX - 1, "\(name) \(b) beside \(seen)")
             XCTAssertLessThanOrEqual(b.maxX, page.maxX, name)
@@ -180,7 +190,7 @@ final class RemoteScreenUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         wait("the wide page") { self.wide }
         sides()
-        app.buttons["More"].firstMatch.tap()
+        app.buttons["screen-more"].firstMatch.tap()
         for name in ["Turn the picture", "Main display", "Display 2", "Clipboard", "Sound", "Direct touch"] { XCTAssertTrue(item(name).waitForExistence(timeout: 10), name) }
         item("Clipboard").tap()
         XCTAssertTrue(app.buttons["Paste"].firstMatch.waitForExistence(timeout: 15), "copy and paste have no button there")
@@ -264,7 +274,7 @@ final class RemoteScreenUITests: XCTestCase {
                     app.buttons["Display"].firstMatch.tap()
                     try shot("displays-upright")
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
-                    app.buttons["More"].firstMatch.tap()
+                    app.buttons["screen-more"].firstMatch.tap()
                     try shot("more-upright")
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
                 }
@@ -276,7 +286,7 @@ final class RemoteScreenUITests: XCTestCase {
                     try shot("\(kind)-\(way)")
                 }
                 if kind == "two" {
-                    app.buttons["More"].firstMatch.tap()
+                    app.buttons["screen-more"].firstMatch.tap()
                     try shot("more-side")
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
                     app.buttons["Keyboard"].firstMatch.tap()
