@@ -41,7 +41,7 @@ import UIKit
     }
 
     @Test func anEnvironmentThatIsAwayIsSaid() async {
-        let c = FakeEngineClient(scenario: .settingsOff), bot = Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha", model: "")
+        let c = FakeEngineClient(scenario: .settingsOff), bot = Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha")
         let m = BotScreenModel(bot: bot, client: c)
         await m.look()
         #expect(m.read && m.away && m.now == nil)
