@@ -91,8 +91,14 @@ class FileZoomTest {
         compose.onNodeWithContentDescription(picture).performClick()
         compose.waitUntil(10_000) { open() }
         compose.onNodeWithTag("zoom-close").assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) { !open() }
+        // Closing the viewer does not cancel the fetch. The source still says “Stop getting”
+        // until its bytes arrive, even when the overlay is already gone.
+        compose.waitUntil(10_000) {
+            !open() && compose.onAllNodesWithContentDescription(picture).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("conversation-list").assertIsDisplayed()
         compose.onNodeWithContentDescription(picture).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(Triple("c1", 5L, 1)), fake.replyFileRequests) }
     }
 
     @Test fun theConversationsPictureFillsTheWindowAndGoesBack() {
