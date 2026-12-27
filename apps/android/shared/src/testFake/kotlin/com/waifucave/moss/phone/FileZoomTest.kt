@@ -133,7 +133,7 @@ class FileZoomTest {
         val got = mutableListOf<String>()
         row(listOf("1.png", "2.mp4", "3.png"), got)
         compose.onNodeWithTag("place-1.png").performClick()
-        compose.waitUntil(10_000) { got.isNotEmpty() }
+        compose.waitUntil(10_000) { compose.waitForIdle(); got.isNotEmpty() }
         compose.waitForIdle()
         assertEquals(listOf("1.png"), got)
         swipe(); stands("Film: 2.mp4")
@@ -141,14 +141,14 @@ class FileZoomTest {
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         assertEquals("a film is got when it is pressed", listOf("1.png"), got)
         compose.onNodeWithTag("film-start").performClick()
-        compose.waitUntil(10_000) { "2.mp4" in got }
+        compose.waitUntil(10_000) { compose.waitForIdle(); "2.mp4" in got }
     }
 
     @Test fun theListIsReadOnPastWhatItBrought() {
         val got = mutableListOf<String>(); val all = androidx.compose.runtime.mutableStateOf(listOf("3.png", "4.png"))
         row(listOf("3.png", "4.png"), got, more = { before -> if (before && all.value.size == 2) all.value = listOf("1.png", "2.png") + all.value else if (!before && all.value.last() == "4.png") all.value = all.value + "5.png" }, list = { all.value })
         compose.onNodeWithTag("place-3.png").performClick()
-        compose.waitUntil(10_000) { all.value.size == 5 }
+        compose.waitUntil(10_000) { compose.waitForIdle(); all.value.size == 5 }
         // What came in before it moved nothing.
         stands("Picture: 3.png")
         swipe(false); stands("Picture: 2.png")
