@@ -62,8 +62,6 @@ struct BotTopBar: View {
     static let faceSize: CGFloat = 64
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
-    /// So far under the name the chat goes soft: enough that no sharp line is cut by its edge, and little enough that the first line under it reads.
-    static let soft: CGFloat = 8
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
     private static let lift: CGFloat = -6
     /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
@@ -94,8 +92,7 @@ struct BotTopBar: View {
                         MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
-                        // A line of the chat is soft before it passes under the name's edge, so that the name is read alone.
-                        .background { TranscriptGlass(interaction: edge.top, reach: Self.soft).padding(.bottom, -Self.soft) }
+                        .background { TranscriptGlass(interaction: edge.top) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
@@ -171,21 +168,9 @@ extension EnvironmentValues {
 struct TranscriptGlass: UIViewRepresentable {
     let interaction: UIScrollEdgeElementContainerInteraction
     var radius: CGFloat? = nil
-    /// So far under the glass the conversation goes soft as it does behind it.
-    var reach: CGFloat = 0
 
     final class Container: UIView {
         let glass = UIVisualEffectView(effect: nil)
-        var reach: CGFloat = 0
-        /// The system's soft edge goes by the glass, the words and the pictures in this view, not by the view itself: an empty word stands under the glass.
-        private let foot = UILabel()
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            glass.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - reach))
-            guard reach > 0 else { return }
-            if foot.superview == nil { foot.text = " "; foot.isAccessibilityElement = false; insertSubview(foot, belowSubview: glass) }
-            foot.frame = CGRect(x: 0, y: glass.frame.maxY, width: bounds.width, height: reach)
-        }
     }
 
     func makeUIView(context: Context) -> Container {
@@ -193,7 +178,8 @@ struct TranscriptGlass: UIViewRepresentable {
         let effect = UIGlassEffect(style: .regular)
         effect.isInteractive = interaction.edge == .bottom
         container.glass.effect = effect
-        container.reach = reach
+        container.glass.frame = container.bounds
+        container.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(container.glass)
         container.isUserInteractionEnabled = false
         container.addInteraction(interaction)
