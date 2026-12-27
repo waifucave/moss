@@ -72,8 +72,9 @@ Cancel could not be read.
 `libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
 lies on paper in its preview, as its ink is black.
 
-`libs/patches/0014-spot-plates-name.patch` (Photo only), in `crates/pdf/src/write/raster.rs`: the name of the description of spot colours
-in a written PDF is MOSS's own. The colours in the PDF are the same; a program that looks for the makers' name for them won't find it.
+`libs/patches/0014-spot-plates-name.patch` and `0020-photo-pdf-name.patch` (Photo only), in `crates/pdf/src/write/raster.rs`:
+the Unicode map is named `MOSSPhoto` and the XMP list of spot colours uses `urn:MOSSPhoto:spot-plates:1.0/`.
+Readers of the list should also accept the earlier `urn:moss:photo:spot-plates:1.0/`. The colour separations are unchanged.
 
 `libs/patches/0015-sentence-case.patch` (Photo only), in `crates/i18n/src` (`sentence.rs`, `lib.rs`, `words.rs`): in MOSS's panel English
 words, and in `crates/ui-contract/src/runtime/commands/board.rs` the commands' names, show with only the first letter large. Short forms, keys and names (PNG, Shift, Gaussian) stay, and so does every other language.
@@ -130,6 +131,15 @@ buttons without an outline; quick actions named for what they do; and no questio
 
 `photocraft/patches/0010-built-for-speed.patch`: the page is built for speed where it reads, puts together and packs a picture. The
 makers build it as small as they can, for a web host's limit on one file; MOSS has the page on the disk.
+
+`photocraft/patches/0011-brush-tip.patch` (`crates/ui-egui/src/panels/options_bar/paint.rs`, `quiet.rs`, `quiet_tests.rs`) and
+`libs/patches/0019-brush-tip.patch` (`crates/draw/src/ui/paint_bar.rs`) keep Angle, Pressure controls size and Symmetry on
+one line when the Brush card wraps. A new tool measures its own card before it is shown. The layout test checks the
+three controls at panel and desktop widths.
+
+`photocraft/patches/0012-editable-pdfs.patch` (`crates/io/src/pdf_editable.rs`) tests native editable import with both
+sets of names. The importer already reads the page's drawing commands without consulting the metadata. Its existing
+limits on which pages can become layers still apply.
 
 ### FigCraft
 
@@ -435,6 +445,15 @@ Sheets (`gridcraft/patches/0007-quiet.patch`):
 | Zoom, page views | All options, at its end |
 | Export, print | The black button (Share), which has no link online |
 
+`gridcraft/patches/0008-pdf-cell-faces.patch` uses the panel's four Carlito faces for ordinary sans cells, including
+Calibri and missing faces, and its two upright Inter faces for Inter. Italic Inter falls back to italic Carlito.
+When Inter lacks a Latin Extended-A letter, the writer uses the matching weight of Carlito for that cell before wrapping it.
+The print preview uses the grid's cell face without artificial spacing (`crates/ui-egui/src/theme/font_setup.rs`,
+`backstage/print.rs`). The writer measures advances from those same files and embeds each used face once across
+pages and Latin encodings (`crates/pdf/src/lib.rs`, `cell_faces.rs`, `arabic.rs`, `tests.rs`, and
+`crates/engine/src/cmd/print/text.rs`, `tests.rs`). Serif, fixed-width and other script fallbacks keep the
+writer's existing rules. The command-line package includes the same font licences as the web build.
+
 Documents (`wordcraft/patches/0004-quiet.patch`):
 
 | Was | Is |
@@ -448,6 +467,13 @@ Documents (`wordcraft/patches/0004-quiet.patch`):
 | Page setup, print and web layout, read mode, rulers | All options, "Page" |
 | Page number, word count, zoom | The row at the bottom left |
 | Export, print | The black button (Share), which has no link online |
+
+`wordcraft/patches/0005-comment-authors.patch` lets the host put the person's display name in the canvas's
+`data-author` before startup (`apps/wordcraft-web/src/web.rs`). The existing `?author=` and saved name remain
+the fallbacks. For a bot's `review.newComment` or `review.reply`, pass its display name as `author` alongside
+`text`. Only that comment gets the name and initials. This leaves the session's user, edits and preferences alone
+(`crates/engine/src/cmd/review.rs`, `review/comments.rs`). `review/tests.rs` checks a DOCX round trip and the
+document's option to remove personal information.
 
 Slides (`deckcraft/patches/0004-quiet.patch`):
 

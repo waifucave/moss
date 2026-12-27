@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { dirname, join, resolve } from "node:path";
 import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
+import { hasCommentAuthor } from "../craft/office-author";
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng, UNIT_FILE_PICKS } from "./creative-step";
 import { smallPng } from "./media-step";
@@ -1163,6 +1164,42 @@ function pinnedTitle(e: EditorSpec): string {
   }
 }
 
+/** The open document belongs to the coding tab. Ask the bot, in its own session,
+ *  to sign a comment through Office, then check the name in the saved document too. */
+async function pictureAuthor(ctx: ExampleCtx, seams: CraftSeams, run: Run, out: string, app: "documents" | "sheets"): Promise<string> {
+  const { bots } = await ctx.rpc.request<{ bots: { id: string; mainSession: string; name: string | { en: string } }[] }>("bot.list", {});
+  const bot = bots.find(b => b.id === "alpha") ?? fail("No default bot for the comment");
+  const name = typeof bot.name === "string" ? bot.name : bot.name.en;
+  if (!name || name === bot.id) fail("The comment needs a display name distinct from the bot id");
+  const file = DOCS[app];
+  const path = await treePath(ctx, file);
+  const writer = { ...run, session: bot.mainSession };
+  const act = (command: string, params: Record<string, unknown>) => tool(ctx, writer, "OfficeExecute", { app, command, path, params });
+  const doc = app === "documents";
+  const text = doc ? "Which plan grew the most?" : "Does this total include tax?";
+  await sizeWindow(ctx, seams, 1512, 949);
+  if (doc) await act("select.text", { text: "Subscriptions up 18 percent" });
+  await act("review.newComment", doc ? { text } : { text, cell: "D7" });
+  if (doc) await act("view.commentsPane", { value: true });
+  else await act("review.showComments", { on: true });
+  const hashes = new Set<string>();
+  for (const scheme of SCHEMES) {
+    await setScheme(ctx, scheme, "office");
+    const png = await capture(ctx);
+    const shot = `${app}-author-${scheme}.png`;
+    writeFileSync(join(out, shot), png);
+    const size = pngSize(png) ?? fail(`${shot}: no image`);
+    const blank = blankPicture(png);
+    if (blank.blank) fail(`${shot}: ${blank.reason}`);
+    hashes.add(sha(png));
+    say(`${shot}: ${size.width}x${size.height}`);
+  }
+  if (hashes.size !== SCHEMES.length) fail(`${app}: identical comment pictures`);
+  await tool(ctx, run, "OfficeSave", { app });
+  if (!hasCommentAuthor(readFileSync(join(run.folder, file)), name, text)) fail(`${app}: the saved comment lacks the bot's display name`);
+  return `${file} saved the comment as ${name} (bot id ${bot.id})`;
+}
+
 export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: CraftOptions): Promise<string> {
   mkdirSync(o.out, { recursive: true });
   const os = systemOfPlatform();
@@ -1299,6 +1336,11 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       try {
         await fillWindow(ctx, true);
         await pictureWidth(ctx, o, e, e.key === "photos" ? PHOTOS_MADE : e.key, "full", version, taken);
+        if (process.env.MOSS_OFFICE_AUTHOR_PICTURES === "1" && (e.key === "documents" || e.key === "sheets")) {
+          const fact = await pictureAuthor(ctx, seams, run, o.out, e.key);
+          m.facts.push(fact);
+          say(fact);
+        }
         if (e.key === "photos") {
           m.facts.push(await photosMadeSaved(ctx, e));
           say(`photos fact: ${m.facts.at(-1)}`);
