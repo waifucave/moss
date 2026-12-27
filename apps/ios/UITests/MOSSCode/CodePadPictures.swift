@@ -22,7 +22,7 @@ final class CodePadPictures: XCTestCase {
             let menu = app.buttons["sessions-more"].firstMatch
             XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
             menu.tap()
-            XCTAssertTrue(app.buttons["rail-settings"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(app.buttons["Settings"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
             Thread.sleep(forTimeInterval: 0.8)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-list-menu-\(look).png")
             try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
