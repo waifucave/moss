@@ -18,6 +18,13 @@ const refusedLast = (messages: { role: string; content: unknown }[]): boolean =>
   const c = messages.at(-1)?.content;
   return Array.isArray(c) && (c as { type: string; is_error?: boolean }[]).some((b) => b.type === "tool_result" && b.is_error === true);
 };
+/** The last thing it was told is what its call answered, and nothing new beside it: a message that came while its turn was closing stands in the same one. */
+const onlyResults = (messages: { role: string; content: unknown }[]): boolean => {
+  const c = messages.at(-1)?.content;
+  if (!Array.isArray(c)) return false;
+  const blocks = c as { type: string; text?: string }[], from = blocks.findLastIndex((b) => b.type === "tool_result");
+  return from >= 0 && blocks.slice(from + 1).every((b) => b.type !== "text" || (b.text ?? "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim() === "");
+};
 Bun.serve({
   hostname, port,
   tls: { cert: Bun.file(process.argv[4] ?? ""), key: Bun.file(process.argv[5] ?? "") },
@@ -29,7 +36,7 @@ Bun.serve({
     if (refusing) return Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 });
     const body = (await req.json()) as { model: string; stream?: boolean; tools?: { name?: string }[]; messages: { role: string; content: unknown }[] };
     // Its message is sent: asked once more, it has nothing to add, and that isn't counted.
-    const end = body.messages.at(-1)?.content, done = Array.isArray(end) && (end as { type: string }[]).some((b) => b.type === "tool_result");
+    const done = onlyResults(body.messages);
     if (!done) asked.push(last(body.messages));
     const message = { id: `msg_${asked.length}`, type: "message", role: "assistant", model: body.model, content: [] as unknown[], stop_reason: null as string | null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
     // Where it is told that nobody is there to read it (a routine's run has the tool and can't send), it writes its words, as a real one does.
