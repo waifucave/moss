@@ -121,8 +121,6 @@
     "moss.bots.you": "自分",
     "moss.bots.tookThisMessageBack": "がこのメッセージを取り消しました",
     "moss.bots.edited": "編集済み",
-    "moss.bots.tryAgain": "再試行",
-    "moss.bots.sending": "送信中…",
     "moss.bots.theAttachmentIsStillLoadingSendAgain": "添付ファイルを読み込んでいます。表示されてからもう一度送信してください。",
     "moss.bots.mOSSCouldnTReadThisPasteTry": "貼り付けた内容を読み取れませんでした。コピーし直してください。",
     "moss.bots.openSystemSettings": "システム設定を開く",
