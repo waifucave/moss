@@ -152,8 +152,8 @@ struct CodeSessionHeader: View {
         }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
-                let commands = board?.list?.activeCommands ?? 0
-                let count = "\(many.running) running · \(many.finished) finished" + (commands > 0 ? " · \(commands) commands" : "")
+                let count = ["\(many.running) running", "\(many.finished) finished", board?.list?.commandCount]
+                    .compactMap { $0 }.joined(separator: " · ")
                 Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
                     .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
