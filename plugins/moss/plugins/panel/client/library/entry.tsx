@@ -30,7 +30,7 @@ export interface LibraryHost {
   part(name: "file.view" | "file.edit", ref: string, props: Record<string, unknown>, more?: { fill?: true; key?: string }): ReactNode;
   /** An HTML page as it looks, apart from the window; without it its source shows. */
   page?(item: LibraryItem): ReactNode;
-  /** The window takes pictures as data alone, and shows no video and no sound: those open in their own app. */
+  /** The bots' window takes pictures as data. Both windows play video and sound from object URLs. */
   asData?: true;
   whose?: readonly LibraryFrom[];
   bots?: readonly { id: string; name: string }[];
@@ -237,9 +237,8 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
     });
     read().then((r) => {
       if (!live) return;
-      if (bytes.length > 0 && host.asData === true) {
-        if (r.mediaType?.startsWith("image/") === true) asPicture(new Blob(bytes, { type: r.mediaType })).then((data) => { if (live) setShown({ id, is: { url: data, mediaType: r.mediaType! } }); }, () => { if (live) setShown({ id, is: { why: L.failed } }); });
-        else setShown({ id, is: {} });
+      if (bytes.length > 0 && host.asData === true && r.mediaType?.startsWith("image/")) {
+        asPicture(new Blob(bytes, { type: r.mediaType })).then((data) => { if (live) setShown({ id, is: { url: data, mediaType: r.mediaType! } }); }, () => { if (live) setShown({ id, is: { why: L.failed } }); });
         return;
       }
       if (bytes.length > 0 && r.mediaType !== undefined) url = URL.createObjectURL(new Blob(bytes, { type: r.mediaType }));

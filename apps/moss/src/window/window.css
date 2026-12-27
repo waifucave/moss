@@ -1030,6 +1030,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 }
 .library-page :is(.cl-library__thumb, .cl-library__picture, .cl-library__paper, .cl-library__blank, .cl-library__whole) { corner-shape: superellipse(1.65); }
 .library-page__read { white-space: normal; }
+.file-frame { flex: 1; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 10px; background: white; color-scheme: light dark; }
 .library-page .cl-library__paper .library-page__read { font-size: inherit; line-height: inherit; }
 /* What a list of the sidebar is searched with, at its foot. */
 .library__foot { position: absolute; left: 12px; right: 8px; bottom: 16px; display: flex; gap: 8px; }
@@ -1220,6 +1221,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .file-page .side__sheet img { width: min(760px, 100%); }
 .file-page .side__sheet[data-kind="image"] { place-items: center; overflow: hidden; }
 .file-page .side__sheet[data-kind="image"] img { width: auto; min-width: min(560px, 100%); max-height: 100%; object-fit: contain; }
+.file-page .side__sheet[data-player] { padding-top: 60px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
+.file-page .side__sheet[data-player] :is(video, canvas, img) { width: auto; min-width: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
+.file-page .side__sheet[data-player] audio { width: min(480px, 100%); }
 /* Open and Show in folder, at the page's upper right corner. */
 .file-page__does { position: absolute; z-index: 2; top: 14px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 240px; }
 .file-page__does > .round-button { width: 36px; height: 36px; }

@@ -3,10 +3,43 @@ import { windowText } from "./window-text";
 // sessions and agents and their own. Here only what it stands in: the engine's calls through main's one gate, the bots, and the ways out of it.
 import { useEffect, useMemo, useState } from "react";
 import { LibraryFiles, type LibraryHost } from "../../../../plugins/moss/plugins/panel/client/library/entry";
+import { L } from "../../../../plugins/moss/plugins/panel/client/library/strings";
 import { MarkdownText } from "../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
-import type { Attachment, BotRow } from "../shared/view";
+import type { Attachment, BotRow, FileLook } from "../shared/view";
+
+/** Leave no page or stream behind, even if its address arrives after the person went back. */
+export function useFileLook(load: (() => Promise<FileLook>) | undefined): FileLook | undefined {
+  const [look, setLook] = useState<FileLook>();
+  useEffect(() => {
+    setLook(undefined);
+    if (!load) return;
+    let live = true, src: string | undefined;
+    const close = () => { if (src !== undefined) bridge().pageClose?.(src); };
+    void load().then((result) => {
+      src = result.page ?? result.media?.url;
+      if (live) setLook(result);
+      else close();
+    }, () => { if (live) setLook({}); });
+    return () => { live = false; close(); };
+  }, [load]);
+  return look;
+}
+
+export function FileFrame({ name, src }: { name: string; src: string }) {
+  return <iframe className="file-frame" title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} />;
+}
+
+function LibraryPage({ id, name }: { id: string; name: string }) {
+  const load = useMemo(() => async () => {
+    const page = await bridge().libraryPage?.(id);
+    return page === undefined ? {} : { page };
+  }, [id]);
+  const look = useFileLook(load);
+  if (!look) return <p className="cl-library__say" role="status">{L.loading}</p>;
+  return look.page ? <FileFrame name={name} src={look.page} /> : <p className="cl-library__say" role="alert">{L.noPage}</p>;
+}
 
 /** What was drawn of a file already: asked for once while the window is open. */
 const looks = new Map<string, Promise<{ picture?: string; text?: string }>>();
@@ -42,6 +75,7 @@ export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** Th
   const names = JSON.stringify(bots.map((b) => ({ id: b.id, name: b.name })));
   const host = useMemo((): LibraryHost => ({
     core: CORE, viewers: VIEWERS, editors: [], asData: true, whose: WHOSE, bots: JSON.parse(names) as { id: string; name: string }[],
+    page: (item) => <LibraryPage key={`${item.id} ${item.at}`} id={item.id} name={item.name} />,
     get none() { return windowText("moss.bots.pages.libraryEmpty"); },
     part: (_name, _ref, given) => <div className="cl-conv-md library-page__read"><MarkdownText text={String(given.text ?? "")} onOpenLink={openLink} {...(given.small === true ? { bare: true } : {})} /></div>,
     onSession: async (id) => ((await bridge().openCodingSession?.(id).catch(() => false)) === true ? undefined : windowText("moss.bots.pages.codeFailed")),

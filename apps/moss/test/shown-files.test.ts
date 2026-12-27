@@ -3,7 +3,8 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { canShow, DragsOut, fileNameOf, lookAt, type FileName } from "../src/main/shown-files";
+import { canShow, DragsOut, fileNameOf, FilePreviews, lookAt, type FileName } from "../src/main/shown-files";
+import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../desktop/src/main/ui/app-page";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-shown-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -53,5 +54,33 @@ test("a file's page shows a text as it is, of a document what the system draws o
   expect(await lookAt(join(dir, "Packing list.md"), draw)).toEqual({ text: "Tickets" });
   expect(await lookAt(join(dir, "Trip plan.pdf"), draw)).toEqual({ picture: "data:image/png;base64,AA" });
   expect(await lookAt(join(dir, "Photos.zip"), draw)).toEqual({});
-  expect([drawn, ["a.md", "a.pdf", "a.zip", "a.mp4", "a"].map(canShow)]).toEqual([["Trip plan.pdf"], [true, true, false, false, false]]);
+  expect([drawn, ["a.md", "a.pdf", "a.zip", "a.mp4", "a", "a.HTM", "a.wav", "a.gif"].map(canShow)]).toEqual([["Trip plan.pdf"], [true, true, false, true, false, true, true, true]]);
+});
+
+test("a tab serves a whole page with Code's file policy and size limit until it closes", async () => {
+  const views = new FilePreviews(), path = join(dir, "Weekend.html"), html = "<h1>Saturday</h1>";
+  writeFileSync(path, html);
+  const { page } = await views.show(path, async () => undefined);
+  const response = views.pages.serve(page!);
+  expect(await response.text()).toBe(html);
+  expect(response.headers.get("content-security-policy")).toBe(MADE_PAGE_CSP + "; frame-ancestors moss-app:");
+  views.drop(page!);
+  expect(views.pages.has(page!)).toBe(false);
+  writeFileSync(path, Buffer.alloc(MADE_PAGE_MAX + 1));
+  expect(await views.show(path, async () => undefined)).toEqual({});
+});
+
+test("a film, a sound and an original GIF are served by range for the life of the tab", async () => {
+  const views = new FilePreviews();
+  for (const [name, type] of [["Clip.webm", "video/webm"], ["Note.wav", "audio/wav"], ["Loop.GIF", "image/gif"]] as const) {
+    const path = join(dir, name);
+    writeFileSync(path, "abcdefgh");
+    const { media } = await views.show(path, async () => undefined);
+    expect(media?.mediaType).toBe(type);
+    const request = new Request(media!.url, { headers: { Range: "bytes=2-5" } });
+    const response = views.serve(request, {})!;
+    expect([response.status, response.headers.get("Content-Type"), await response.text()]).toEqual([206, type, "cdef"]);
+    views.drop(media!.url);
+    expect(views.serve(request, {})?.status).toBe(403);
+  }
 });

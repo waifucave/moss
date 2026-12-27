@@ -48,7 +48,7 @@ import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
-import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
+import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
@@ -200,7 +200,8 @@ const APP_SCHEME = "moss-app";
 const SEALED_SCHEME = "moss-sealed";
 /** The connectors' pages open in the window (MCP Apps). */
 const pageFrames = new PageFrames();
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } })));
+let filePreviews = new FilePreviews();
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -584,9 +585,9 @@ const COMMON_HEADERS = {
   "Cache-Control": "no-store",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=(), clipboard-read=()",
 };
-/** MOSS's own page: its own scripts and styles, pictures as data URLs (faces, live pictures), sealed card frames only. */
+/** Media from the Library's object URLs or a file tab's temporary grant. */
 const WINDOW_CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'", "media-src 'self' blob:",
   `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join("; ");
 const SEALED_CSP = [
@@ -608,13 +609,18 @@ async function hardenSession(ses: Session): Promise<void> {
   ses.on("will-download", (e) => e.preventDefault());
   await ses.setProxy({ mode: "direct" });
   ses.webRequest.onBeforeRequest((details, callback) => {
-    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:") || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame);
+    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:")
+      || (details.resourceType === "media" && details.url.startsWith(`blob:${APP_SCHEME}://app/`))
+      || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame)
+      || filePreviews.pages.has(details.url) || filePreviews.pages.allows(details.url, details.frame);
     if (!ok) log(`window: refused a request off MOSS's own schemes (${details.url.split(":")[0]})`);
     callback({ cancel: !ok });
   });
   ses.protocol.handle(APP_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host !== "app") return new Response("not found", { status: 404, headers: COMMON_HEADERS });
+    const media = filePreviews.serve(request, COMMON_HEADERS);
+    if (media !== undefined) return media;
     const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
     const root = windowFiles();
     const file = normalize(join(root, rel));
@@ -622,7 +628,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
-  ses.protocol.handle(PAGE_SCHEME, (request) => pageFrames.serve(request.url));
+  ses.protocol.handle(PAGE_SCHEME, (request) => (filePreviews.pages.has(request.url) ? filePreviews.pages : pageFrames).serve(request.url));
   ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
@@ -734,7 +740,11 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("will-frame-navigate", (e) => {
-    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !pageFrames.has(e.url)) e.preventDefault();
+    if (e.frame && filePreviews.pages.has(e.frame.url)) {
+      if (e.url !== e.frame.url) e.preventDefault();
+      return;
+    }
+    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !pageFrames.has(e.url) && !filePreviews.pages.has(e.url)) e.preventDefault();
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
@@ -786,7 +796,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     void remoteScreens.stopAll();
     record.forget(id);
     talk.cancel();
-    if (mainWindow === win) mainWindow = undefined;
+    if (mainWindow === win) { mainWindow = undefined; filePreviews = new FilePreviews(); }
     pushPresence();
   });
 }
@@ -1162,7 +1172,7 @@ function wireBridge(): void {
     const page = bot === undefined || callId === undefined ? undefined : await engine.openPage(bot, callId);
     return page === undefined ? undefined : { src: pageFrames.add(page), maxHeight: page.maxHeight };
   });
-  on("moss:page-close", (_w, a) => { const src = str(a.src, 128); if (src !== undefined) pageFrames.drop(src); });
+  on("moss:page-close", (_w, a) => { const src = str(a.src, 128); if (src !== undefined) { pageFrames.drop(src); filePreviews.drop(src); } });
   handle("moss:page-request", (w, a) => {
     const bot = str(a.bot, 64), callId = str(a.callId, 256), src = str(a.src, 128), method = (a.message as { method?: unknown } | null | undefined)?.method;
     if (bot === undefined || callId === undefined || src === undefined || !pageFrames.has(src)) return undefined;
@@ -1181,13 +1191,21 @@ function wireBridge(): void {
     return engine.openShown(f.bot, f.file, action);
   });
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
+  handle("moss:library-page", async (_w, a) => {
+    const id = str(a.id, 700);
+    if (id === undefined) return undefined;
+    const pages = filePreviews.pages;
+    const page = await engine.libraryPage(id);
+    return page === undefined ? undefined : pages.add(page);
+  });
   handle("moss:file-look", async (_w, a) => {
     const f = fileNameOf(a.file);
     if (f === undefined || !canShow(f.name)) return {};
+    const previews = filePreviews;
     const { path } = await engine.placeOf(f.bot, f.file);
     if (path === undefined) return {};
     // (Linux draws no document: there a picture alone.)
-    return lookAt(path, async (p) => {
+    return previews.show(path, async (p) => {
       const image = process.platform === "linux" ? nativeImage.createFromPath(p) : await nativeImage.createThumbnailFromPath(p, { width: 1520, height: 2200 });
       return image.isEmpty() ? undefined : image.toDataURL();
     }).catch(() => ({}));

@@ -250,6 +250,8 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
+/** Only the window's temporary addresses cross the bridge. */
+export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
 export interface QuestionView {
@@ -627,8 +629,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
-  /** What a file's own page shows of it: a text as it is, a document's first page or a picture (a data URL). Neither: its sign. */
-  fileLook?(file: ShownFile): Promise<{ picture?: string; text?: string }>;
+  fileLook?(file: ShownFile): Promise<FileLook>;
+  libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
   libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
@@ -834,6 +836,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   fileInFront: "none",
   openShown: "none",
   fileLook: "none",
+  libraryPage: "none",
   libraryPreview: "none",
   createBot: "call",
   markRead: "none",

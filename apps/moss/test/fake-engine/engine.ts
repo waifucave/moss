@@ -741,6 +741,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       // Two pages of three files.
       case "library.list": {
+        if (process.env.MOSS_RENDER_SCENES?.startsWith("file-views")) {
+          const items = [["Weekend.html", "page"], ["Test pattern.webm", "video"], ["Silence.wav", "sound"]].map(([name, kind], i) => ({
+            id: "k.sample_" + i, name, kind, at: now - (i + 1) * 3_600_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" },
+          }));
+          return { items, more: false, asking: false };
+        }
         const all = [
           { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: now - 3_600_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
           { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: now - 86_400_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
@@ -749,6 +755,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
       case "library.read":
+        if (params.id === "k.sample_0") {
+          const text = '<!doctype html><meta name="color-scheme" content="light dark"><style>body{font:16px/1.6 system-ui;margin:9%}hr{opacity:.25}</style><h1>Weekend</h1><hr><h3>Saturday</h3>Walk along the harbour<br>Lunch at the market<h3>Sunday</h3>Take the ferry to the island';
+          return params.whole ? { name: "Weekend.html", dataBase64: Buffer.from(text).toString("base64"), size: text.length } : { name: "Weekend.html", text };
+        }
+        if (params.id === "k.sample_1") return { name: "Test pattern.webm", mediaType: "video/webm", dataBase64: readFileSync(join(import.meta.dir, "../../../desktop/test/fixtures/media/generated-testsrc.webm")).toString("base64") };
+        if (params.id === "k.sample_2") {
+          const wave = Buffer.alloc(44 + 80_000);
+          wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
+          wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22); wave.writeUInt32LE(8_000, 24);
+          wave.writeUInt32LE(16_000, 28); wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+          return { name: "Silence.wav", mediaType: "audio/wav", dataBase64: wave.toString("base64") };
+        }
         return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
       case "library.open":
         return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };

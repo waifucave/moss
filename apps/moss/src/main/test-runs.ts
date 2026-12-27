@@ -1048,6 +1048,26 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "file-views" || only === "file-views-before") return ["iframe", "video", "audio"].map((kind, i): Scene => ({
+    name: `file-views-${kind}`, go: { bot: "juniper", panel: true, side: "files" }, run: `(async () => {
+      const until = async (selector, ready = () => true) => {
+        for (let i = 0; i < 100; i++) {
+          const el = document.querySelector(selector);
+          if (el && ready(el)) return el;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        throw new Error("Missing file preview " + selector);
+      };
+      (await until('[data-item="k.sample_${i}"]')).click();
+      const view = await until('.cl-library__body ${only === "file-views-before" ? i === 0 ? "pre" : ".cl-library__nothing" : kind}', el => !(el instanceof HTMLMediaElement) || el.readyState >= 1);
+      if (view instanceof HTMLMediaElement) {
+        view.muted = true;
+        await view.play();
+        await until('.cl-library__body ${kind}', el => el.currentTime > 0);
+        view.pause();
+      }
+    })()`,
+  }));
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1451,7 +1471,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only?.startsWith("file-views") ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

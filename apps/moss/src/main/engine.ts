@@ -1,4 +1,5 @@
 import { sessionStates, windowText } from "../shared/window-words";
+import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
 // read over the one protocol both apps speak, and folded into the plain view the window draws (shared/view.ts).
 //
@@ -2200,6 +2201,12 @@ export class MossEngine {
   async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
     const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, windowText("moss.bots.actions.fileOpen"), 30 * 60_000), why = r.ok ? r.value.why : r.why;
     return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  async libraryPage(id: string) {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    return readMadePage(id, (params) => client.request("library.read", params, 60_000)).catch(() => undefined);
   }
 
   /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */

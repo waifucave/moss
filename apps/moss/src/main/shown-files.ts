@@ -6,10 +6,13 @@
 // has to be got from another environment first isn't ready then: it is dragged inside the window alone. On a Mac the system may move what
 // is dragged, so it is given a copy (a clone, which takes no room on the disk); Windows and Linux only copy.
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ShownFile } from "../shared/view";
+import type { FileLook, ShownFile } from "../shared/view";
+import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../../desktop/src/main/ui/app-page";
+import { FileGrants, grantMediaType, grantResponse, TOKEN_PREFIX } from "../../../desktop/src/main/ui/file-grants";
+import { PageFrames } from "./page-frames";
 
 /** Which file the window means, as the engine's door takes it; undefined for one it has no name for. */
 export type FileName = { seq: number; n: number } | { path: string } | { library: string };
@@ -26,7 +29,48 @@ export function fileNameOf(a: unknown): { bot: string; name: string; file: FileN
 const TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|toml|xml|log|ts|tsx|js|jsx|mjs|css|py|rb|rs|go|swift|kt|java|c|h|cpp|sh|sql)$/i;
 const DRAWN = /\.(pdf|docx?|pages|rtf|pptx?|key|xlsx?|numbers|jpe?g|png|gif|webp|heic|tiff?|bmp|svg)$/i;
 /** Whether its page can show more of it than its sign: only then is it got from where it lies. */
-export const canShow = (name: string): boolean => TEXT.test(name) || DRAWN.test(name);
+const HTML = /\.html?$/i;
+const plays = (name: string): boolean => /^(video\/|audio\/|image\/gif$)/.test(grantMediaType(name));
+export const canShow = (name: string): boolean => TEXT.test(name) || DRAWN.test(name) || HTML.test(name) || plays(name);
+
+/** Separate from connector pages: a file has no message channel. Media uses Code's seekable read grants. */
+export class FilePreviews {
+  readonly pages = new PageFrames();
+  private readonly grants = new FileGrants();
+  private readonly prefix = "moss-app://app/_g/";
+
+  async show(path: string, draw: (path: string) => Promise<string | undefined>): Promise<FileLook> {
+    if (HTML.test(path)) {
+      const file = await open(path, "r");
+      try {
+        const { size } = await file.stat();
+        if (size > MADE_PAGE_MAX) return {};
+        const data = Buffer.alloc(size);
+        for (let at = 0; at < size;) {
+          const { bytesRead } = await file.read(data, at, size - at, at);
+          if (!bytesRead) return {};
+          at += bytesRead;
+        }
+        return { page: this.pages.add({ html: new TextDecoder().decode(data), csp: MADE_PAGE_CSP }) };
+      } finally { await file.close(); }
+    }
+    if (!plays(path)) return lookAt(path, draw);
+    const resolved = await realpath(path);
+    if (!plays(resolved)) return {};
+    const grant = this.grants.issue("window", { path: resolved, kind: "file", access: "read" });
+    return { media: { url: this.prefix + grant.token.slice(TOKEN_PREFIX.length), mediaType: grantMediaType(resolved) } };
+  }
+
+  serve(request: Request, headers: Record<string, string>): Response | undefined {
+    if (!request.url.startsWith(this.prefix)) return undefined;
+    return grantResponse(this.grants, "window", request.url.slice(this.prefix.length), request.headers.get("range"), headers);
+  }
+
+  drop(src: string): void {
+    if (src.startsWith(this.prefix)) this.grants.forget("window", TOKEN_PREFIX + src.slice(this.prefix.length));
+    else this.pages.drop(src);
+  }
+}
 /** The most of a text its page shows. */
 export const SHOWN_TEXT = 500_000;
 /** What a file's page shows of it: a text as it is, of anything else the picture the system draws of it (a document's first page). */
