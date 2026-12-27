@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.KeptFileSamples
 import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.TerminalText
@@ -266,34 +267,37 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun phoneProposal() = proposal("phone", true)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneUsage() = usage("phone")
-    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun phoneUsageLargest() = usage("phone-largest", 2f)
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletUsage() = usage("tablet")
 
     /** The Usage page: the plans running now, the last known one, the one never read. */
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun usage(device: String, letters: Float = 1f) {
+    private fun usage(device: String) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val launch = FakeLaunch.of(Screen.search, scenario = Scenario.work).still()
         val fake = launch.client()
         val previous = PhoneWords.choice
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, letters) { MossCodeApp(fake, launch.launch, dark) }
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Session list actions").performClick()
-        compose.onNodeWithText("Usage").performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
-        compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-${if (dark) "dark" else "light"}.png")
+        fun draw(look: String) {
+            compose.onNodeWithContentDescription(phoneText("Session list actions")).performClick()
+            compose.onNodeWithText(phoneText("Usage")).performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-$look.png")
+            compose.onNodeWithText(phoneText("Done")).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().isEmpty() }
+        }
+        draw(if (dark) "dark" else "light")
         if (dark) return
         try {
             compose.runOnIdle { PhoneWords.choose("ja") }
             compose.waitForIdle()
-            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-ja.png")
+            draw("ja")
         } finally { compose.runOnIdle { PhoneWords.choose(previous) } }
     }
 

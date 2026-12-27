@@ -143,7 +143,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
 @Composable
 private fun PlanLine(row: PlanRow) {
     val c = MossTheme.colors
-    Row(Modifier.testTag("usage-plan"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.testTag("usage-plan").padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         // What has no bar keeps its place, so the names stand under each other.
         Box(Modifier.size(32.dp)) {
             row.part?.let { part -> CircularProgressIndicator(progress = { part.toFloat() }, modifier = Modifier.fillMaxSize(), color = if (row.quiet) c.secondary else c.text, trackColor = c.softButton) }
