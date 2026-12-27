@@ -73,7 +73,7 @@ article { position: relative; background: var(--paper); border-radius: 16px 0 0 
 .messages { align-items: flex-start; gap: 4px; overflow: auto; scrollbar-width: none; padding: 128px 0 28px;
   mask-image: linear-gradient(transparent 46px, #0002 88px, black 118px) }
 /* The name floats over the scroll edge. Keep older messages soft until they clear it. */
-article::after { content: ""; pointer-events: none; position: absolute; inset: 0 0 auto; height: 118px;
+article::after { content: ""; pointer-events: none; position: absolute; top: 0; inset-inline: max(18px, (100% - 768px) / 2); height: 118px;
   backdrop-filter: blur(12px); mask-image: linear-gradient(black 68px, transparent) }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   article::after { backdrop-filter: none; background: var(--paper); height: 100px; mask-image: none }
