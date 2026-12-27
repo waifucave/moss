@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shootChoices } from "./shoot-choices.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") {
   console.error("shoot.mjs runs in CI only (GITHUB_ACTIONS=true); it launches a browser.");
@@ -43,6 +44,7 @@ const press = async (selector) => {
 const check = (what, ok) => { console.log(`${ok ? "ok" : "NOT OK"}: ${what}`); if (!ok) errors.push(what); };
 
 try {
+  await shootChoices(browser, out, check).catch(e => errors.push(String(e?.stack ?? e)));
   for (const look of ["light", "dark"]) for (const size of ["usual", "small"]) {
     await open({ look, mac: size });
     await shot(`mac-${size}-${look}`);

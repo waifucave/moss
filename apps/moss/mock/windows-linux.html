@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOSS · Windows and Linux</title>
+<style>
+:root {
+  --desk: #dedede; --rail: #f6f6f6; --paper: white; --surface: white; --ink: #111;
+  --muted: #626262; --hover: #00000011; --bubble: #f0f0f0; --mine: #0a0a0a;
+  --edge: #00000014; --rim: #00000029; --glass: #ffffffa0; --shadow: #00000012; --dot: #ff8d28;
+}
+:root:has([value=dark]:checked) {
+  color-scheme: dark; --desk: #242424; --rail: #131313; --paper: black; --surface: #1e1e1e; --ink: #f2f2f2;
+  --muted: #a3a3a3; --hover: #ffffff19; --bubble: #262626; --mine: #f2f2f2;
+  --edge: #ffffff29; --rim: #ffffff2b; --glass: #262626aa; --shadow: #0006; --dot: #ff9230;
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--ink); background: var(--desk); font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif }
+button, label { cursor: pointer }
+button { border: none; background: none; color: inherit; font: inherit }
+button:focus-visible, label:has(:focus-visible), summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+[data-icon], [data-icon] svg { width: 20px; height: 20px; display: block; flex-shrink: 0 }
+nav, fieldset { display: flex; align-items: center }
+nav { flex-wrap: wrap; gap: 12px; padding: 14px 24px; font-size: 13px }
+nav strong { margin-right: auto; font-size: 15px; font-weight: 600 }
+fieldset { margin: 0; border: 0; padding: 3px; border-radius: 10px; background: var(--hover) }
+label { padding: 5px 12px; border-radius: 7px; color: var(--muted) }
+label:has(:checked) { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #0001 }
+label input { position: absolute; opacity: 0; width: 1px; height: 1px }
+[hidden] { display: none !important }
+body { display: flex; flex-direction: column; height: 100dvh }
+main { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden }
+#window { position: absolute; transform-origin: top left; overflow: hidden; background: var(--rail); border-radius: 8px;
+  box-shadow: 0 0 0 1px #0003, 0 16px 48px #0002; font: 15px/21px "Segoe UI", Arial, sans-serif;
+  display: grid; grid-template: 44px 1fr / 76px 1fr }
+#frame { position: relative }
+#window:has(#sidebar[aria-expanded=true]) { grid-template-columns: 1fr 216px }
+header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 4px }
+header button { width: 28px; height: 28px; border-radius: 8px; padding: 4px; position: relative }
+header button:is(:hover,[aria-expanded=true]) { background: var(--hover) }
+#bell i { mask-image: radial-gradient(circle at 86% 17%, transparent 27%, black 30%) }
+#bell::after, .waiting::after { content: ""; position: absolute; background: var(--dot); border-radius: 50% }
+#bell::after { top: 4px; right: 3px; width: 7px; height: 7px }
+.caption { display: flex; margin-left: 12px }
+.caption span { width: 46px; height: 44px; display: grid; place-items: center }
+.caption svg { width: 12px; height: 12px; stroke: currentColor; fill: none }
+body:has([value=linux]:checked) #window { font-family: Cantarell, Ubuntu, Arial, sans-serif; border-radius: 12px }
+body:has([value=linux]:checked) .caption { gap: 12px; padding-right: 10px }
+body:has([value=linux]:checked) .caption span { width: 26px; height: 26px; background: var(--hover); border-radius: 50% }
+body:has([value=linux]:checked) .caption svg { stroke-width: 1.65 }
+aside, article, .who, .messages { display: flex; align-items: center; flex-direction: column }
+aside { padding: 12px 0 24px; gap: 24px }
+.bots { width: 100%; gap: 26px }
+.bots .current { position: relative; margin-top: 2px }
+.current::before { content: ""; position: absolute; top: 5px; left: -18px; width: 4px; height: 30px; border-radius: 0 3px 3px 0; background: var(--ink) }
+.bottom { margin-top: auto }
+.face { width: 40px; height: 40px; flex: none; position: relative; background: var(--ink); border-radius: 21%; color: var(--paper) }
+.face::before { content: ""; position: absolute; left: 36%; top: 31%; width: 21%; height: 31%; border-radius: 50%; background: currentColor; box-shadow: 13px 0 currentColor }
+.pip { background: #e88755; color: #28170f; border-radius: 50% }
+.wren { background: #62bb99; color: #10251c; border-radius: 21% 21% 50% 50% }
+.waiting::after { width: 9px; height: 9px; right: -2px; top: 0; box-shadow: 0 0 0 2px var(--rail) }
+.tansy { background: #edbe55; color: #41290f; border-radius: 50% 50% 20% 20% }
+.fern { background: #d67682; color: #301619; height: 31px; border-radius: 25px; transform: rotate(-8deg) }
+.ember { background: #91b563; color: #1a2c15; border-radius: 50% 50% 50% 15% }
+article { position: relative; background: var(--paper); border-radius: 16px 0 0 16px; box-shadow: 0 0 0 1px var(--edge), 0 0 20px var(--shadow);
+  justify-content: flex-end; padding: 0 18px 16px; min-height: 0; min-width: 0 }
+#window:has(#sidebar[aria-expanded=true]) article { border-radius: 0 16px 16px 0 }
+.who { position: absolute; top: 16px; z-index: 1 }
+.glass { background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge), 0 2px 12px var(--shadow); backdrop-filter: blur(14px); border-radius: 23px }
+.who .glass { display: flex; gap: 2px; align-items: center; margin-top: 2px; padding: 6px 9px 6px 16px }
+.who i, .who svg { width: 14px; height: 14px; color: var(--muted) }
+.messages, .composer { width: min(100%, 768px) }
+.messages { align-items: flex-start; gap: 4px; overflow: auto; scrollbar-width: none; padding: 128px 0 28px; mask-image: linear-gradient(transparent, black 118px) }
+.messages > * { flex: none; margin: 0; max-width: min(571px, 100%) }
+.messages p { padding: 10px 16px; background: var(--bubble); border-radius: 24px }
+.messages .mine { align-self: flex-end; background: var(--mine); color: var(--paper) }
+.mine + p, .messages :not(.mine) + .mine { margin-top: 12px }
+.messages time { align-self: center; font-size: 12px; color: var(--muted); margin-bottom: 8px }
+.map, .place { width: 340px; border-radius: 24px; box-shadow: inset 0 0 0 1px var(--rim); background: var(--surface) }
+.map { position: relative; overflow: hidden; height: 224px; background: #e9e7df }
+.map::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--rim); border-radius: inherit }
+.map svg { width: 100%; height: 100%; display: block }
+body:has([value=dark]:checked) .map svg { filter: invert(1) hue-rotate(180deg) brightness(1.45) }
+.place { display: flex; gap: 12px; padding: 10px 16px; align-items: center; height: 60px }
+.place b { background: var(--ink); color: var(--paper); font-size: 13px; text-align: center; line-height: 24px; width: 24px; border-radius: 50% }
+.place small { display: block; color: var(--muted); font-size: 13px; line-height: 18px }
+.place i { margin-left: auto; color: var(--muted) }
+.composer { flex: none; color: var(--muted); display: flex; align-items: center; justify-content: space-between; height: 46px; padding: 0 14px 0 16px }
+.composer i, .composer svg { width: 24px; height: 24px; color: var(--ink) }
+#tools { gap: 12px; align-items: stretch; padding-inline: 16px }
+#tools div { display: flex; gap: 12px; align-items: center; padding-left: 4px; height: 32px }
+#notifications { position: absolute; z-index: 3; top: 46px; right: 154px; width: 400px; padding: 14px 10px 10px; border-radius: 26px;
+  background: var(--rail); border: 1px solid var(--rim); box-shadow: 0 10px 40px #0002 }
+body:has([value=linux]:checked) #notifications { right: 128px }
+h2 { text-align: center; font-size: 15px; margin: 0 0 10px; font-weight: 600 }
+details { border-radius: 18px; background: var(--surface); border: 1px solid var(--rim) }
+details + details { margin-top: 4px }
+summary { display: flex; gap: 10px; align-items: center; min-height: 46px; padding: 0 12px; cursor: pointer }
+summary::-webkit-details-marker { display: none }
+summary .face { zoom: .7 }
+summary i { margin-left: auto; color: var(--muted) }
+details[open] i { transform: rotate(180deg) }
+details p { margin: 0 16px 14px }
+</style>
+<body>
+<nav aria-label="Preview">
+  <strong>MOSS</strong>
+  <fieldset aria-label="System"><label><input type="radio" name="os" value="windows" checked>Windows</label><label><input type="radio" name="os" value="linux">Linux</label></fieldset>
+  <fieldset aria-label="Window"><label><input type="radio" name="size" value="wide" checked>Wide</label><label><input type="radio" name="size" value="narrow">Narrow</label></fieldset>
+  <fieldset aria-label="Appearance"><label><input type="radio" name="theme" value="light" checked>Light</label><label><input type="radio" name="theme" value="dark">Dark</label></fieldset>
+</nav>
+<main>
+<div id="frame">
+<section id="window" aria-label="MOSS preview">
+  <header>
+    <button id="bell" title="Notifications" aria-label="Notifications, 2 requests" aria-controls="notifications" aria-expanded="false"><i data-icon="bell"></i></button>
+    <button id="sidebar" title="Sidebar" aria-label="Sidebar" aria-controls="tools" aria-expanded="false"><i data-icon="panel"></i></button>
+    <div class="caption" aria-hidden="true">
+      <span><svg viewBox="0 0 12 12"><path d="M1 6.5h10"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx=".7"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9m-9 0 9-9"/></svg></span>
+    </div>
+  </header>
+  <aside class="bots" aria-label="Bots">
+    <i data-icon="plus"></i>
+    <div class="face current" title="Juniper"></div>
+    <div class="face pip waiting" title="Pip"></div>
+    <div class="face wren waiting" title="Wren"></div>
+    <div class="face tansy" title="Tansy"></div>
+    <div class="face fern" title="Fern"></div>
+    <div class="face ember" title="Ember"></div>
+    <i class="bottom" data-icon="search"></i><i data-icon="account"></i>
+  </aside>
+  <article aria-label="Conversation">
+    <div class="who"><div class="face"></div><div class="glass">Juniper<i data-icon="chevron-right"></i></div></div>
+    <div class="messages">
+      <time>Today, 9:41</time>
+      <p class="mine">How much time do we have before the ferry?</p>
+      <p>Just over an hour. The last boat leaves at 11.</p>
+      <p class="mine">Can we fit in a walk along the water?</p>
+      <p>Yes. Follow the quay to the old lighthouse and take the same path back.</p>
+      <div class="map">
+        <svg viewBox="0 0 340 224" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Walking route from the ferry pier to the old lighthouse">
+          <defs>
+            <pattern id="blocks" width="46" height="32" patternUnits="userSpaceOnUse" patternTransform="rotate(-20)">
+              <rect width="46" height="32" fill="#eceae4"/>
+              <path d="M0 32V0H46M28 0v32" fill="none" stroke="white" stroke-width="4"/>
+              <path d="M5 8h13v6H5zm2 10h16v7H7zm26-13h6v17h-6z" fill="#dddcd5"/>
+            </pattern>
+          </defs>
+          <rect width="340" height="224" fill="#b9dce6"/>
+          <path fill="url(#blocks)" d="M0 0H340V28L300 43 282 68 256 73 238 92 218 91 199 102 171 103 136 135 118 140 127 158 115 164 106 146 96 151 111 181 94 189 78 159 0 196Z"/>
+          <path fill="#bddabe" d="M129 0h77l13 51-19 24-51 9-13-13 9-33zM245 0h95v26l-44 12-18 25-35 16-13-31zM0 121l40-13 15 44-55 27z"/>
+          <g fill="none" stroke="white" stroke-linecap="round">
+            <path stroke-width="6" d="M-5 112 112 70Q135 63 154 46T241 3M85-4 125 100 135 123M-8 43 35 94 72 161M211-8 230 49 240 80"/>
+            <path stroke-width="4" d="M0 184 90 140 129 123 166 93 198 88 228 77 267 56 283 32 341 15"/>
+            <path stroke-width="2" d="M145 36Q178 27 174 58T210 71M250 6Q275 47 313 8M9 153 38 116"/>
+          </g>
+          <path d="M96 167 82 144 129 123 166 93 198 88 228 77 267 56" fill="none" stroke="#181818" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 7"/>
+          <g font-family="Arial, sans-serif" text-anchor="middle" font-size="11">
+            <text x="169" y="24" fill="#496d4a">Hill Park</text>
+            <text x="60" y="53" fill="#72706c" letter-spacing="1.5">OLD TOWN</text>
+            <text x="239" y="157" fill="#507f8b" font-style="italic" letter-spacing="2">North Bay</text>
+            <g stroke="white" stroke-width="2" fill="#111"><circle cx="96" cy="167" r="13"/><circle cx="267" cy="56" r="13"/></g>
+            <g fill="white" font-size="13" font-weight="bold"><text x="96" y="172">1</text><text x="267" y="61">2</text></g>
+            <g fill="#222" paint-order="stroke" stroke="#fff" stroke-width="3" stroke-linejoin="round" font-weight="bold">
+              <text x="96" y="198">Ferry pier</text><text x="267" y="89">Old lighthouse</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="place"><b>1</b><div>Ferry pier<small>Start at the ticket office</small></div><i data-icon="chevron-right"></i></div>
+      <div class="place"><b>2</b><div>Old lighthouse<small>18 minutes on foot</small></div><i data-icon="chevron-right"></i></div>
+      <p class="mine">Remind me when it’s time to turn back.</p>
+      <p>I’ll remind you at 10:25. That leaves 17 minutes to board.</p>
+    </div>
+    <div class="glass composer"><i data-icon="plus"></i>Message Juniper<i data-icon="microphone"></i></div>
+  </article>
+  <aside id="tools" aria-label="Sidebar" hidden>
+    <div><i data-icon="monitor"></i>Screen</div><div><i data-icon="library"></i>Library</div>
+    <div><i data-icon="agent"></i>Agents</div><div><i data-icon="calendar"></i>Routines</div>
+    <div><i data-icon="laptop"></i>Environment</div><div><i data-icon="plugin"></i>Plugins</div>
+    <div class="bottom"><i data-icon="controls"></i>Settings</div>
+  </aside>
+  <section id="notifications" aria-label="Notifications" hidden>
+    <h2>Notifications</h2>
+    <details name="request"><summary><span class="face pip"></span>Change a file?<i data-icon="chevron-down"></i></summary><p>Pip wants to update your packing list.</p></details>
+    <details name="request"><summary><span class="face wren"></span>Send the invitation?<i data-icon="chevron-down"></i></summary><p>Wren wants to send the new time to your guests.</p></details>
+  </section>
+</section>
+</div>
+</main>
+<script>
+// Paths from the shared MOSS icon set, included so the page opens offline.
+const paths = {
+   "bell": "M15.08 3.56 C11.74 2.72 8.74 4.61 7.93 7.86 L7.35 10.18 C7.03 11.49 6.4 12.16 5.23 13.11 C3.93 14.18 4.25 15.39 5.75 15.76 L17.59 18.72 C19.1 19.09 19.94 18.17 19.3 16.62 C18.72 15.23 18.47 14.35 18.8 13.04 L19.38 10.71 C20.19 7.46 18.43 4.39 15.08 3.56 Z M8.67 19.79 L13.13 20.9",
+  "panel": "M9 3.65 H15 C18.85 3.65 20.35 5.15 20.35 9 V15 C20.35 18.85 18.85 20.35 15 20.35 H9 C5.15 20.35 3.65 18.85 3.65 15 V9 C3.65 5.15 5.15 3.65 9 3.65 Z M15.3 7.6 V16.4",
+  "plus": "M3.8 12 H20.2 M12 3.8 V20.2",
+  "search": "M10.8 3.1 C15.3 3.1 18.5 6.3 18.5 10.8 C18.5 15.3 15.3 18.5 10.8 18.5 C6.3 18.5 3.1 15.3 3.1 10.8 C3.1 6.3 6.3 3.1 10.8 3.1 Z M16.3 16.3 L20.9 20.9",
+  "account": "M12 3.1 C14.6 3.1 16.3 4.8 16.3 7.2 C16.3 9.8 14.5 11.8 12 11.8 C9.5 11.8 7.7 9.8 7.7 7.2 C7.7 4.8 9.4 3.1 12 3.1 Z M3.4 18.9 C3.9 16.4 7.4 14.9 12 14.9 C16.6 14.9 20.1 16.4 20.6 18.9 Q21 20.7 18.5 20.7 H5.5 Q3 20.7 3.4 18.9 Z",
+  "chevron-right": "M8.9 5.8 L14.82 11.72 Q15.1 12 14.82 12.28 L8.9 18.2",
+  "microphone": "M12 2.9 C13.85 2.9 15.3 4.35 15.3 6.2 V10.6 C15.3 12.45 13.85 13.9 12 13.9 C10.15 13.9 8.7 12.45 8.7 10.6 V6.2 C8.7 4.35 10.15 2.9 12 2.9 Z M5.4 10.7 C5.4 14.5 8.3 17.3 12 17.3 C15.7 17.3 18.6 14.5 18.6 10.7 M12 17.3 V21 M9.2 21 H14.8",
+  "monitor": "M6.7 3.9 H17.3 C20.03 3.9 21.1 4.97 21.1 7.7 V12.5 C21.1 15.23 20.03 16.3 17.3 16.3 H6.7 C3.97 16.3 2.9 15.23 2.9 12.5 V7.7 C2.9 4.97 3.97 3.9 6.7 3.9 Z M12 16.3 V20.1 M8.5 20.1 H15.5",
+  "library": "M5.18 3.78 H6.98 Q8.44 3.78 8.44 5.32 V18.68 Q8.44 20.22 6.98 20.22 H5.18 Q3.72 20.22 3.72 18.68 V5.32 Q3.72 3.78 5.18 3.78 Z M11.76 3.78 V20.22 M15.81 4.86 L17.3 4.44 Q17.99 4.24 18.11 4.95 L20.36 18.23 Q20.48 18.94 19.79 19.14 L18.29 19.56 Q17.6 19.76 17.48 19.05 L15.24 5.77 Q15.12 5.06 15.81 4.86 Z",
+  "agent": "M12 3.1 V6.65 M10.55 3.1 H13.45 M3.35 12 Q3.35 6.65 8.7 6.65 H15.3 Q20.65 6.65 20.65 12 V15 Q20.65 20.35 15.3 20.35 H8.7 Q3.35 20.35 3.35 15 Z M8.7 12.35 V14.65 M15.3 12.35 V14.65",
+  "calendar": "M8.8 5.1 H15.2 C19.05 5.1 20.55 6.6 20.55 10.45 V15.3 C20.55 19.15 19.05 20.65 15.2 20.65 H8.8 C4.95 20.65 3.45 19.15 3.45 15.3 V10.45 C3.45 6.6 4.95 5.1 8.8 5.1 Z M8.05 3.2 V7.05 M15.95 3.2 V7.05 M3.45 10.6 H20.55 M8.35 15.3 H8.5 M12.3 15.3 H12.45",
+  "laptop": "M5.1 15.6 V8 Q5.1 4.8 8.3 4.8 H15.7 Q18.9 4.8 18.9 8 V15.6 M3.6 15.6 H20.4 Q21.4 15.6 21.2 16.6 Q20.7 19.2 18 19.2 H6 Q3.3 19.2 2.8 16.6 Q2.6 15.6 3.6 15.6 Z",
+  "plugin": "M3.45 9.4 Q3.45 6.65 6.2 6.65 H8.15 C7.7 2 14.05 2 13.6 6.65 H14.75 Q17.4 6.65 17.4 9.3 V10.5 C22 10 22 16.4 17.4 15.95 V17.65 Q17.4 20.4 14.65 20.4 H12.9 C13.45 15.85 7.05 15.85 7.6 20.4 H6.2 Q3.45 20.4 3.45 17.65 Z",
+  "controls": "M3.4 7 H5.3 M12.3 7 H20.6 M3.4 17 H11.7 M18.7 17 H20.6 M8.8 3.5 A3.5 3.5 0 1 1 8.8 10.5 A3.5 3.5 0 1 1 8.8 3.5 Z M15.2 13.5 A3.5 3.5 0 1 1 15.2 20.5 A3.5 3.5 0 1 1 15.2 13.5 Z",
+  "chevron-down": "M5.8 8.9 L11.72 14.82 Q12 15.1 12.28 14.82 L18.2 8.9"
+};
+for (const el of document.querySelectorAll("[data-icon]")) {
+  el.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[el.dataset.icon] + '"/></svg>';
+}
+const preview = document.querySelector("#window");
+const frame = document.querySelector("#frame");
+const room = document.querySelector("main");
+const chat = document.querySelector(".messages");
+const bell = document.querySelector("#bell");
+const side = document.querySelector("#sidebar");
+function toggle(control, open) {
+  control.setAttribute("aria-expanded", String(open));
+  document.getElementById(control.getAttribute("aria-controls")).hidden = !open;
+}
+bell.onclick = () => toggle(bell, bell.ariaExpanded !== "true");
+side.onclick = () => {
+  const open = side.ariaExpanded !== "true";
+  toggle(side, open);
+  document.querySelector(".bots").hidden = open;
+  chat.scrollTop = chat.scrollHeight;
+};
+document.addEventListener("click", e => {
+  if (!e.target.closest("#bell, #notifications")) toggle(bell, false);
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (bell.ariaExpanded === "true") { toggle(bell, false); bell.focus(); }
+  else if (side.ariaExpanded === "true") { side.click(); side.focus(); }
+});
+
+// A picture uses the same preview at one point per CSS pixel, without the review controls.
+const params = new URLSearchParams(location.search);
+const picture = params.has("picture");
+document.querySelector("nav").hidden = picture;
+for (const input of document.querySelectorAll("input")) {
+  if (params.get(input.name) === input.value) input.checked = true;
+}
+function fit() {
+  const narrow = document.querySelector("[value=narrow]").checked;
+  const w = narrow ? 760 : 1512, h = narrow ? 820 : 949;
+  const scale = picture ? 1 : Math.max(.1, Math.min(1, (room.clientWidth - 40) / w, (room.clientHeight - 36) / h));
+  Object.assign(frame.style, {width: w * scale + "px", height: h * scale + "px"});
+  Object.assign(preview.style, {width: w + "px", height: h + "px", transform: "scale(" + scale + ")"});
+  chat.scrollTop = chat.scrollHeight;
+}
+document.addEventListener("change", fit);
+new ResizeObserver(fit).observe(room);
+fit();
+</script>
+</body>
+</html>
