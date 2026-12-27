@@ -62,7 +62,7 @@ The reviewer is told what you asked for in your last message, so what you asked 
 
 **Always asks** at this level: buying anything, and a tool of a [connected service](/docs/connectors/) that you left on **Ask**.
 
-**At every level, fully automatic included,** a bot that wants to raise a level, change what a tool may do, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. Only the first bot, MOSS, can change ordinary settings, when you ask ([Change settings in conversation](/docs/settings/)).
+**At every level, fully automatic included,** a bot that wants to raise a level, change what a tool may do, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. Of your bots, only the first one, MOSS, can change ordinary settings, when you ask. A coding agent can too, but raises no level ([Change settings in conversation](/docs/settings/)).
 
 **What you ruled out stays out.** A tool on **Always block** is refused at every level, and MOSS's own file tools keep to [your read rules](/docs/sandbox/#your-read-rules) at every level.
 
