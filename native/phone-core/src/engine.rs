@@ -548,7 +548,7 @@ pub enum ItemKind {
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String, shorten: bool, retry: bool, details: Option<String> },
+    TurnError { text: String, shorten: bool, retry: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -1282,6 +1282,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
         "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
         "agent_error" => ItemKind::TurnError {
+            code: text(v, "code", 128),
             text: text(v, "message", 2000).unwrap_or_default(),
             shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
             retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),

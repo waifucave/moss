@@ -20,14 +20,16 @@ describe("project", () => {
   test("the latest history failure offers shortening instead of sending again", () => {
     const round = (code: string) => [ev("turn_started"), ev("agent_error", { code, message: "why" }), ev("turn_completed", { stopReason: "error" })];
     for (const code of ["malformed_request", "context_overflow"]) {
-      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", shorten: true }]);
+      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", failureCode: code, shorten: true }]);
       expect(project(round(code)).items[0]).not.toHaveProperty("retry");
     }
     for (const note of project([...round("malformed_request"), ...round("history_still_invalid")]).items) {
       expect(note).not.toHaveProperty("retry");
       expect(note).not.toHaveProperty("shorten");
     }
-    expect(project(round("network")).items[0]).toMatchObject({ retry: true });
+    expect(project(round("network")).items[0]).toMatchObject({ retry: true, failureCode: "network" });
+    const late = project([ev("turn_started"), ev("turn_completed", { stopReason: "error" }), ev("agent_error", { code: "future", message: "provider text" })]);
+    expect(late.items[0]).toMatchObject({ failureCode: "future", text: "provider text" });
     expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
     const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
     expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);

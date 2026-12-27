@@ -372,6 +372,7 @@ public actor FakeEngineClient: EngineClient {
                     : "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
                 var failure = ChatMessage.turnError(id: "s_alpha#4", text: text, at: SampleData.ago(10))
                 if !long { failure.failureDetails = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." }
+                failure.failureCode = long ? "billing" : "malformed_request"
                 failure.shortenChat = !long
                 conversations["s_alpha"] = [
                     ChatMessage(id: "s_alpha#1", role: .user, text: "Check the receipts for April.", at: SampleData.ago(90)),

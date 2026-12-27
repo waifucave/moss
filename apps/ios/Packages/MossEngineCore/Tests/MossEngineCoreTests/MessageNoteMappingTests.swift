@@ -8,8 +8,9 @@ import XCTest
 final class MessageNoteMappingTests: XCTestCase {
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
-            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil)) else { return XCTFail() }
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil, code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
             XCTAssertTrue(m.error)
+            XCTAssertEqual(m.failureCode, shorten ? "context_overflow" : "network")
             XCTAssertEqual(m.retryTurn, !shorten)
             XCTAssertEqual(m.shortenChat, shorten)
             XCTAssertEqual(m.role, .note)

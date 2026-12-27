@@ -23,7 +23,14 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "100%のFolder {1}")
         XCTAssertEqual(words.text("Message {0}", ["Settings"]), "Settingsにメッセージ")
         XCTAssertEqual(PhoneWords(defaults: store).choice, "ja")
+        let body = "Your account with North has no credit left or has reached its spending limit. Add credit there, or choose another model. North said: Contact {0}."
+        XCTAssertTrue(words.failure("billing", body).hasSuffix("Northからのメッセージ：Contact {0}."))
+        XCTAssertEqual(words.failure("network", "North stopped answering. Try again."), "Northからの応答が途絶えました。もう一度お試しください。")
+        XCTAssertTrue(words.failure("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.").hasPrefix("このチャットはまだ長すぎます。"))
+        XCTAssertEqual(words.failure("future", body), body)
+        XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")
+        XCTAssertEqual(words.failure("billing", body), body)
         XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "Folder {1} on 100%")
         XCTAssertEqual(words.text("Settings"), "Settings")
     }
