@@ -50,8 +50,12 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Here is the page.")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
         let page = app.webViews.firstMatch
         func says(_ text: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch }
-        // (The system's web view starts programs of its own first: up to 74 s on these machines, 2026-12-27. The workflow prints the stages.)
-        XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 180), app.debugDescription)
+        // The system's part first (its web view's own programs), then ours: the page's start and what it says go to the engine and back.
+        let began = Date()
+        XCTAssertTrue(element(app, "connector-page-up").waitForExistence(timeout: 120), "the system's web view didn't start: \(app.debugDescription)")
+        let up = Date()
+        XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 40), app.debugDescription)
+        print("IW page: the system's web view up after \(Int(up.timeIntervalSince(began))) s, the page drawn and refused \(Int(Date().timeIntervalSince(up))) s later")
         XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists, "nobody says whose page it is")
         var told = try await harness.run("pageTold") as? Int
         XCTAssertEqual(told, 0)
