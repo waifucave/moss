@@ -47,7 +47,6 @@ public enum Theme {
     /// A failed turn's card: its words, its rim and its thin ground (the desktop's `--error-text`, `--error-rim`, `--error-bg`).
     static let errorInk = red(dark: UIColor(red: 1, green: 166 / 255, blue: 158 / 255, alpha: 1), light: UIColor(red: 176 / 255, green: 32 / 255, blue: 24 / 255, alpha: 1))
     static let errorRim = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.6), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.5))
-    static let errorButton = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.24), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.12))
     static let errorGround = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.13), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.07))
     private static func red(dark: UIColor, light: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
