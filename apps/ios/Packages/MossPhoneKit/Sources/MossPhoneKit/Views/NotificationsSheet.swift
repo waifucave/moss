@@ -34,8 +34,8 @@ struct NotificationsSheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 if let said = n.said { Text(said).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
-                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(tint?.ink ?? Theme.subtle) }
-                                    .buttonStyle(.bordered).tint(tint?.ink ?? Theme.subtle)
+                                let dismiss = Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(tint?.ink ?? Theme.subtle) }
+                                if let tint { dismiss.buttonStyle(TintedButton(ink: tint.ink)) } else { dismiss.buttonStyle(.bordered).tint(Theme.subtle) }
                             }
                         }
                     }
@@ -104,6 +104,14 @@ private struct NotificationRow<Sign: View, More: View>: View {
             if isOpen { more().padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity) }
         }
         .modifier(NotificationGround(tint: tint))
+    }
+}
+
+/// A warning's own button: the system's one lays so much of the colour under its word that red on light is hard to read.
+private struct TintedButton: ButtonStyle {
+    let ink: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.padding(.horizontal, 12).padding(.vertical, 7).background(ink.opacity(configuration.isPressed ? 0.2 : 0.1), in: Capsule()).contentShape(.capsule)
     }
 }
 

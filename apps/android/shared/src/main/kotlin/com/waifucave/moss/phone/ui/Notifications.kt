@@ -95,7 +95,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
                 NotificationLine(id, n.text, "MOSS", open == id, still, { open = if (open == id) null else id }, tint, sign = { NotificationSign(if (n.warning == null) MossIcon.Info else MossIcon.Alert, tint) }) {
                     n.said?.let { Text(it, style = MossType.chat, color = tint?.ink ?: c.text, modifier = Modifier.padding(bottom = 12.dp)) }
                     n.detail?.let { Text(it, style = MossType.line, color = c.quiet, modifier = Modifier.padding(bottom = 12.dp)) }
-                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = if (tint == null) answerColours(null, true) else ButtonDefaults.filledTonalButtonColors(tint.ink.copy(alpha = .14f), tint.ink)) { Text(phoneText(NoticeWords.dismiss), style = MossType.chat) }
+                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = if (tint == null) answerColours(null, true) else ButtonDefaults.filledTonalButtonColors(tint.ink.copy(alpha = .1f), tint.ink)) { Text(phoneText(NoticeWords.dismiss), style = MossType.chat) }
                 }
             }
         }
