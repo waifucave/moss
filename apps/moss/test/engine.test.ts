@@ -827,6 +827,11 @@ describe("the engine's notices", () => {
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", { at: 300, count: 2, seen: false }), note("n-3", { at: 250 })] });
     expect(engine.view().notices!.items.map((n) => n.id)).toEqual(["n-1", "n-3", "n-2"]);
     expect(engine.view().notices).toMatchObject({ unseen: 2 });
+    // What a bot can't say itself comes with its kind and its sentence; a kind this window doesn't know is a plain notice.
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "plan", said: "They start nothing." }), note("n-5", { at: 390, warning: "another" })] });
+    expect(engine.view().notices!.items.slice(0, 2)).toMatchObject([{ id: "n-4", warning: "plan", said: "They start nothing." }, { id: "n-5" }]);
+    expect(engine.view().notices!.items[1]).not.toHaveProperty("warning");
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-4", { at: 400 }), note("n-5", { at: 390 })] });
     expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
     engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });
     expect(engine.view().notices).toEqual({ unseen: 0, items: [{ id: "n-2", text: "sentence n-2", at: 200, count: 1, seen: true }] });

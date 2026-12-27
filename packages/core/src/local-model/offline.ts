@@ -56,6 +56,7 @@ export class Offline {
   #outage: Outage | undefined;
   /** The sessions whose message waits, and where each one's model is reached now (the person may pick another meanwhile). */
   readonly #held = new Map<string, () => string | undefined>();
+  readonly #whenBack = new Set<() => void>();
   #looking = false;
   #closed = false;
 
@@ -87,6 +88,12 @@ export class Offline {
 
   /** What a further message of a session whose message waits is told: that it waits too. */
   waits(session: string): { warning: string; text: string } | undefined { return this.#held.has(session) ? { warning: WAITING_NOTE, text: WAITING_TEXT } : undefined; }
+
+  /** Calls `fn` once, when the connection is back. */
+  whenBack(endpoint: string | undefined, fn: () => void): void {
+    this.#begin(endpoint);
+    this.#whenBack.add(fn);
+  }
 
   close(): void {
     this.#closed = true;
@@ -141,7 +148,10 @@ export class Offline {
         this.#outage = undefined;
         rmSync(this.#file(), { force: true });
         if (at.card !== undefined) this.#d.withdraw(at.card.id);
+        const back = [...this.#whenBack];
+        this.#whenBack.clear();
         this.#release();
+        for (const fn of back) fn();
         return;
       }
       let gone = false;

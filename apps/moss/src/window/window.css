@@ -893,6 +893,13 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .notification__more iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; }
 .notification__dismiss { height: 36px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
 .notification__dismiss:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+/* A warning: the colours of its card in the chat. */
+.notification[data-tint] { --ink: var(--warning-text); border-color: var(--warning-rim); background: var(--warning-bg); }
+.notification[data-tint="red"] { --ink: var(--error-text); border-color: var(--error-rim); background: var(--error-bg); }
+.notification[data-tint] :is(.notification__line, .notification__line > [data-moss-icon], .notification__sign, .notification__dismiss, p) { color: var(--ink); }
+.notification[data-tint] :is(.notification__sign, .notification__dismiss) { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.notification[data-tint] .notification__dismiss:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.notification .notification__said { font-size: 15px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .notification__more, .notification__line > [data-moss-icon] { transition: none; } }
 
 .conversation[data-floating] .bubble-row { --bubble-y: 10px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }

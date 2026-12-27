@@ -958,6 +958,20 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "warnings-bell", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    const until = async (what, get) => { for (let i = 0; i < 100; i++) { const e = get(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); };
+    (await until("bell", () => document.querySelector(".bell > button"))).click();
+    (await until("the allowance's line", () => [...document.querySelectorAll(".notification[data-tint=orange] .notification__line")][1])).click();
+    await until("its sentence", () => document.querySelector(".notification__said"));
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
+  // The bot answers: every card goes.
+  { name: "warnings-answered", cards: "answered", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    if (document.querySelector(".bell__list")) document.querySelector(".bell > button").click();
+    for (let i = 0; i < 100 && document.querySelector("[data-warning]"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (document.querySelector("[data-warning]")) throw new Error("a warning stands after the bot's answer");
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
   { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },

@@ -127,7 +127,7 @@ export interface FakeEngineOptions {
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
-  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean; warning?: string; said?: string }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
