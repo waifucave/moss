@@ -90,7 +90,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
-      usage) test=testUsage ;;
+      usage|usage-largest) test=testUsage ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
@@ -277,7 +277,7 @@ for AP in light dark; do
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   # After only: the rows are new to the page and to the fake.
-  if [ "$LABEL" = after ]; then shoot $AP code $CODE usage; fi
+  if [ "$LABEL" = after ]; then shoot $AP code $CODE usage; shoot $AP code $CODE usage-largest; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
     shoot $AP code $CODE layout-plus
@@ -835,10 +835,12 @@ fi
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$PAD"
+  # The Usage page alone where only it is asked for: the whole set takes half an hour.
+  pad_tests=CodePadPictures; [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests=CodePadPictures/testUsage
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
+    -parallel-testing-enabled NO -only-testing:"MOSSCodeUITests/$pad_tests" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"

@@ -337,11 +337,19 @@ final class CodeLayoutPictures: XCTestCase {
 
     /// The Usage page: the plans running now, the last known one, the one never read.
     func testUsage() throws {
-        try launch("sessions")
         let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan usage'")).firstMatch
+        let never = identified("usage-plan-unread-antigravity")
+        try launch("sessions", scenario: "work")
         try ready(ring)
         ring.tap()
-        try capture("usage", when: identified("usage-plan-unread-antigravity"))
+        try capture("usage", when: never)
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try ready(ring)
+        ring.tap()
+        try ready(app.navigationBars["Usage"].firstMatch)
+        for _ in 0..<6 where !(never.exists && never.isHittable) { app.swipeUp() }
+        try capture("usage-largest", when: never)
     }
 
     func testProjects() throws {

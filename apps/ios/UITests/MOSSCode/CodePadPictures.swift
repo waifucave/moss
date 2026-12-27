@@ -37,7 +37,7 @@ final class CodePadPictures: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "codeLayout", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
             app.launch()
             let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan usage'")).firstMatch
             XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 40))
