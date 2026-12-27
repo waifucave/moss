@@ -3597,6 +3597,15 @@
 "{0}, in use" = "{0}, in use";
 "%@, in use" = "%1$@, in use";
 "%lld, in use" = "%1$lld, in use";
+"{0}, {1} of {2}" = "{0}, {1} of {2}";
+"%@, %@ of %@" = "%1$@, %2$@ of %3$@";
+"%@, %@ of %lld" = "%1$@, %2$@ of %3$lld";
+"%@, %lld of %@" = "%1$@, %2$lld of %3$@";
+"%@, %lld of %lld" = "%1$@, %2$lld of %3$lld";
+"%lld, %@ of %@" = "%1$lld, %2$@ of %3$@";
+"%lld, %@ of %lld" = "%1$lld, %2$@ of %3$lld";
+"%lld, %lld of %@" = "%1$lld, %2$lld of %3$@";
+"%lld, %lld of %lld" = "%1$lld, %2$lld of %3$lld";
 "{0}, of {1} free there" = "{0}, of {1} free there";
 "%@, of %@ free there" = "%1$@, of %2$@ free there";
 "%@, of %lld free there" = "%1$@, of %2$lld free there";

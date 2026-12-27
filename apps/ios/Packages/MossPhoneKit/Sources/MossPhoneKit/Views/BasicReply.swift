@@ -3,7 +3,7 @@ import Foundation
 
 /// Data-only bot replies. Code sessions never select this renderer.
 enum BasicPart {
-    struct Item: Decodable {
+    struct Item: Decodable, Equatable {
         let title: String?
         let caption: String?
         let url: String?
@@ -71,12 +71,9 @@ struct BasicReplyView: View {
 
     let part: BasicPart
     let context: ReplyInterfaceContext
-    let files: [ChatReplyFile]
+    /// The message it is in, and what a press on one of its photos does.
+    let message: ChatMessage
     let openFile: ((ChatReplyFile) -> Void)?
-    /// The message it is in.
-    var message: String? = nil
-    /// That message's row, which its pictures grow out of.
-    var row: String = ""
     @Environment(\.repeatedSessions) private var repeated
     @Environment(\.botControls) private var bot
     @Environment(\.openURL) private var openURL
@@ -97,68 +94,14 @@ struct BasicReplyView: View {
                 }
             case .session(let all):
                 // One whose start is shown right here doesn't stand twice.
-                SessionBlocks(sessions: all.filter { s in !(message.map { repeated.contains(.init(message: $0, session: s.id)) } ?? false) }, open: context.openSession)
+                SessionBlocks(sessions: all.filter { s in !repeated.contains(.init(message: message.id, session: s.id)) }, open: context.openSession)
             case .photos(let rows):
-                BasicPhotos(rows: rows, message: row, files: files, openFile: openFile)
+                // Until 2026-12-27 a bot named its pictures so.
+                let blocks = PhotoRows.blocks(message.text), at = blocks.lastIndex { $0 == rows }
+                PhotoRow(message: message, files: PhotoRows.row(at == nil ? [rows] : blocks, at: at ?? 0, message.files), onOpen: openFile)
             case .map(let rows):
                 BasicPlaces(rows: rows, accent: accent)
             }
         }.tint(CardPalette.reply(accent, .text))
-    }
-}
-
-/// Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words right under it. The
-/// row runs on past the conversation's column, so a card is only cut where the page ends.
-private struct BasicPhotos: View {
-    typealias Row = BasicPart.Item
-    let rows: [Row], message: String, files: [ChatReplyFile], openFile: ((ChatReplyFile) -> Void)?
-    private static let high: CGFloat = 214, gap: CGFloat = 8
-
-    private func picture(_ row: Row) -> (file: ChatReplyFile, image: UIImage)? {
-        guard let file = files.first(where: { $0.n == row.file && $0.picture }), let bytes = file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: bytes) else { return nil }
-        return (file, image)
-    }
-    private nonisolated static func width(_ shape: CGFloat, in room: CGFloat) -> CGFloat { max(min(140, room), min(high * shape, room * 0.88)) }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: Self.gap) { ForEach(rows.indices, id: \.self) { i in card(rows[i], picture(rows[i])) } }
-                .fixedSize(horizontal: false, vertical: true)
-                .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func card(_ row: Row, _ shown: (file: ChatReplyFile, image: UIImage)?) -> some View {
-        let shape = shown.map { $0.image.size.width / max(1, $0.image.size.height) } ?? 1
-        return Button { if let file = shown?.file { openFile?(file) } } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if let image = shown?.image { Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped() }
-                    else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                }
-                .frame(height: Self.high)
-                if row.title != nil || row.caption != nil {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let title = row.title { Text(verbatim: title).font(.body) }
-                        if let caption = row.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }
-                    }
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, ChatRhythm.horizontal).padding(.top, 10).padding(.bottom, ChatRhythm.vertical)
-                }
-            }
-            .containerRelativeFrame(.horizontal, alignment: .leading) { room, _ in Self.width(shape, in: room) }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(Theme.botBubble)
-            .clipShape(.rect(cornerRadius: ChatRhythm.radius, style: .continuous))
-            .cardRim(ChatRhythm.radius)
-            .contentShape(.rect(cornerRadius: ChatRhythm.radius))
-            .zoomSource(ZoomedFile.place(shown?.file.n ?? -1, in: message), radius: ChatRhythm.radius)
-        }
-        .buttonStyle(.plain).disabled(shown == nil)
-        .accessibilityLabel([row.title ?? shown?.file.name ?? "Photo", row.caption].compactMap { $0 }.joined(separator: ", "))
     }
 }

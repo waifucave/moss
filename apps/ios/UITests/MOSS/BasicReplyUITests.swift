@@ -25,7 +25,7 @@ final class BasicReplyUITests: XCTestCase {
     /// Photos stand side by side, and a swipe brings the last one in.
     func testPhotosAreSwipedThrough() {
         let app = launch("photos")
-        let first = app.buttons["Harbour house, Two rooms, right at the water"], last = app.buttons["Dune cabin"]
+        let first = app.buttons["Harbour house, 1 of 3, Two rooms, right at the water"], last = app.buttons["Dune cabin, 3 of 3"]
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         XCTAssertTrue(first.isHittable)
         let before = first.frame, page = app.windows.firstMatch.frame
