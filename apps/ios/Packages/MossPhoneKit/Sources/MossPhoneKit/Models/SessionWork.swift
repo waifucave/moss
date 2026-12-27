@@ -8,9 +8,12 @@ public struct WorkStep: Hashable, Sendable {
     public var failed: Bool?
     public var mark: Mark?
     public let edited: Bool
-    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil, edited: Bool = false) {
+    /// A message to another agent or session, and the line its writer gave the person to read.
+    public let sends: Bool
+    public let summary: String?
+    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil, edited: Bool = false, sends: Bool = false, summary: String? = nil) {
         self.call = call; self.name = name; self.failed = failed; self.mark = mark
-        self.edited = edited
+        self.edited = edited; self.sends = sends; self.summary = summary
     }
     var starts: Bool { mark == .starting }
     var looksAtPicture: Bool {
@@ -19,15 +22,16 @@ public struct WorkStep: Hashable, Sendable {
     var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
     var group: String? {
         guard failed == false, let name, mark == nil || mark == .longLabel else { return nil }
-        return command ? "commands" : name
+        return command ? "commands" : sends ? "messages" : name
     }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
     /// Only the app's own step titles use the language table. Tool names come from the session.
     var displayWords: String {
-        if command || name == nil || (mark != nil && mark != .longLabel) { return phoneText(words) }
+        if command || sends || name == nil || (mark != nil && mark != .longLabel) { return phoneText(words) }
         return words
     }
     var words: String {
+        if sends { return mark == .stopped ? "Messaged an agent (1 stopped)" : failed == nil ? "Messaging an agent" : "Messaged an agent" }
         switch mark {
         case .starting: return failed == nil ? "Starting a session" : failed == true ? "Couldn't start a session" : "Tried to start a session"
         case .started: return "Started a session"
@@ -117,7 +121,7 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
             }
             offers[proposal.id] = rows.count
         } else if m.role == .note && m.text == DeliveryWords.interrupted {
-            for i in calls.values where rows[i].step?.starts == true { rows[i].step?.mark = .stopped }
+            for i in calls.values where rows[i].step?.starts == true || rows[i].step?.sends == true { rows[i].step?.mark = .stopped }
             calls.removeAll()
         }
         if style != "short" || m.thinking == nil { rows.append(m) }

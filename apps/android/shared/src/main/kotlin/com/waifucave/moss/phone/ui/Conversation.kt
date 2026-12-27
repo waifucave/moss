@@ -657,7 +657,7 @@ fun ConversationScreen(
                                 Column {
                                     val run = runs[item.m.id]
                                     if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
-                                        Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.words}")
+                                        Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.let { if (it.ownWords) phoneText(it.words) else it.words }}")
                                     }
                                     if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
                                         running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions, background = job != null) {
@@ -1584,7 +1584,7 @@ private fun ComposerOverlay(
 }
 
 @Composable
-private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
+internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Column {
@@ -1598,7 +1598,15 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, backg
         Spacer(Modifier.width(6.dp))
         if (action.starts) Text(phoneText(action.words), style = MossType.line, color = c.text, modifier = Modifier.weight(1f))
         else {
-            if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
+            if (action.sends) {
+                val said = action.summary?.let(Sealed::visible)
+                // A long line fades and gives way before the sentence does; the largest letters wrap instead.
+                if (largeText()) Text(listOfNotNull(phoneText(action.words), said).joinToString(" · "), style = MossType.line, color = c.text, modifier = Modifier.weight(1f).testTag("sent-message"))
+                else Row(Modifier.weight(1f).testTag("sent-message"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(phoneText(action.words), style = MossType.line, color = c.text, maxLines = 1, softWrap = false)
+                    if (said != null) NameText(said, MossType.line, c.secondary, Modifier.weight(1f, fill = false))
+                }
+            } else if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
             else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
             val status = if (background) phoneText("Running in background") else when (action.failed) { true -> phoneText("Failed"); false -> phoneText("Done"); null -> phoneText("Started") }
             Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)

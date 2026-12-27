@@ -268,6 +268,8 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // And a coding session (c3) that wrote to other agents.
+        if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
         switch scenario {
         case .paleRail:

@@ -1315,6 +1315,30 @@ pub struct ToolAction {
     /// The result names a page the engine holds for this call (`open_page`).
     #[uniffi(default = false)]
     pub page: bool,
+    /// The call sends a message to another agent or session (`SendMessage`, as each make of agent names it).
+    #[uniffi(default = false)]
+    pub sends: bool,
+    /// Of such a call: the line its writer gave the person to read (`summary`). The message itself doesn't travel with it.
+    #[uniffi(default = None)]
+    pub summary: Option<String>,
+}
+
+/// The longest summary of a message (the protocol's `SEND_SUMMARY_MAX`).
+const SEND_SUMMARY_MAX: usize = 120;
+
+/// A tool by its own name, whatever stands before it ("mcp__moss__SendMessage", "Tool: moss/SendMessage").
+fn is_tool(name: &str, tool: &str) -> bool {
+    name.strip_suffix(tool).is_some_and(|p| p.is_empty() || p.ends_with("__") || p.ends_with(['/', '.', ':', ' ']))
+}
+
+fn send_summary(v: &Value) -> Option<String> {
+    let args: Value = serde_json::from_str(raw_str(v, "argsJson")?).ok()?;
+    // Some agents put their arguments one step in.
+    let said = [&args, &args["arguments"], &args["invocation"]["arguments"]].into_iter()
+        .find(|a| raw_str(a, "to").is_some() || raw_str(a, "message").is_some()).and_then(|a| raw_str(a, "summary"))?;
+    let line = said.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+    let line = sealed_escape(cap_units(line.trim(), SEND_SUMMARY_MAX).trim_end(), false);
+    (!line.is_empty()).then_some(line)
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -1329,7 +1353,7 @@ pub enum WorkMark {
 fn work_mark(v: &Value, name: Option<&str>, failed: Option<bool>) -> Option<WorkMark> {
     if let Some(name) = name {
         let tool = name.rsplit("__").next()?.to_ascii_lowercase();
-        let sessions = name.strip_suffix("Sessions").is_some_and(|p| p.is_empty() || p.ends_with("__") || p.ends_with(['/', '.', ':', ' ']));
+        let sessions = is_tool(name, "Sessions");
         if !sessions && !matches!(tool.as_str(), "bash" | "powershell" | "agent" | "task") { return None; }
         let args: Value = serde_json::from_str(raw_str(v, "argsJson")?).ok()?;
         if sessions {
@@ -1370,7 +1394,9 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
     let work = work_mark(v, name.as_deref(), failed);
     let edited = kind == "tool_result" && !arr(v, "edits").is_empty();
     let page = kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited, page })
+    let sends = name.as_deref().is_some_and(|n| is_tool(n, "SendMessage"));
+    let summary = if sends { send_summary(v) } else { None };
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited, page, sends, summary })
 }
 
 /// One event of a session's log.
@@ -3411,7 +3437,7 @@ impl SessionItem {
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind + opt(&self.report_of)
-            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 3
+            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + opt(&a.summary) + 4
                 + match &a.work { Some(WorkMark::Started { session }) => session.len(), _ => 0 })
             + self.note.as_ref().map_or(0, |n| n.message.len() + reply_size(&n.reply_to) + n.person.iter().map(|r| r.piece.len() + r.emoji.len() + 2 * FIELD).sum::<usize>() + opt(&n.bot) + 9)
     }

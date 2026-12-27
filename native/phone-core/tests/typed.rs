@@ -467,6 +467,28 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 }
 
 #[test]
+fn a_message_to_another_agent_brings_its_summary_and_nothing_else_of_it() {
+    let sent = |name: &str, args: Value| {
+        engine::session_item(&json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":name, "argsJson":args.to_string()})).unwrap().action.unwrap()
+    };
+    let args = json!({"to":"s2", "message":"Count the pears in the shed.", "summary":" Ask for the\npear count "});
+    for name in ["SendMessage", "mcp__moss_ab12__SendMessage", "Tool: moss/SendMessage"] {
+        for args in [args.clone(), json!({"arguments":args}), json!({"invocation":{"arguments":args}})] {
+            let call = sent(name, args);
+            assert!(call.sends, "{name}");
+            assert_eq!(call.summary.as_deref(), Some("Ask for the pear count"));
+        }
+    }
+    let plain = sent("SendMessage", json!({"to":"s2", "message":"Count the pears in the shed."}));
+    assert!(plain.sends && plain.summary.is_none());
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "summary":"a".repeat(300)})).summary.unwrap().len(), 120);
+    for name in ["Read", "ResendMessage"] {
+        let other = sent(name, args.clone());
+        assert!(!other.sends && other.summary.is_none(), "{name}");
+    }
+}
+
+#[test]
 fn proposed_session_keeps_the_task_and_decision() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
     assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, conversation: false, .. } if t == "Run tests"));

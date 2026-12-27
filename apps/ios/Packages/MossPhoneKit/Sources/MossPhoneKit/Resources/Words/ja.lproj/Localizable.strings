@@ -1425,9 +1425,15 @@
 "Message {0}" = "{0}にメッセージ";
 "Message %@" = "%1$@にメッセージ";
 "Message %lld" = "%1$lldにメッセージ";
+"Messaged an agent" = "エージェントに送信";
+"Messaged an agent (1 stopped)" = "エージェントに送信（1件停止）";
+"Messaged an agent {0} times" = "エージェントに{0}回送信";
+"Messaged an agent %@ times" = "エージェントに%1$@回送信";
+"Messaged an agent %lld times" = "エージェントに%1$lld回送信";
 "Messages" = "メッセージ";
 "Messages from bots and agents on your phone" = "ボットやエージェントからのメッセージ";
 "Messages, attachments, outputs, side chats and the agents it started will be deleted for good." = "メッセージ、添付ファイル、出力ファイル、サイドチャット、このセッションから起動したエージェントは完全に削除されます。";
+"Messaging an agent" = "エージェントに送信中";
 "Microphone muted" = "マイクをミュート中";
 "Microphone off" = "マイクオフ";
 "Microphone on" = "マイクオン";

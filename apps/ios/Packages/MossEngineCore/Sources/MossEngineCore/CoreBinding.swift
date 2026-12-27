@@ -195,7 +195,7 @@ enum Records {
             case .unsent: mark = .unsent
             case nil: mark = nil
             }
-            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited)
+            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited, sends: action.sends, summary: action.summary)
             if action.page {
                 var m = ChatMessage(id: i.id, role: .agent, text: "", at: i.at)
                 m.page = MossPhoneKit.SentPage(call: action.callId, from: "")

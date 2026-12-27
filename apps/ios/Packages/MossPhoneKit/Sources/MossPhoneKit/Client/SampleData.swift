@@ -368,6 +368,22 @@ public enum SampleData {
         ]
     }
 
+    /// A coding session that wrote to other agents (`-sentMessages`): one with a summary, one with none, and one that didn't arrive.
+    static let sentMessages: [ChatMessage] = {
+        func row(_ n: Int, _ step: WorkStep) -> ChatMessage { var m = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: ago(Int64(40 - n))); m.step = step; return m }
+        func said(_ n: Int, _ role: MessageRole, _ text: String) -> ChatMessage { ChatMessage(id: "c3#\(n)", role: role, text: text, at: ago(Int64(40 - n))) }
+        return [
+            said(1, .user, "Ask the others how far they are."),
+            row(2, WorkStep(call: "one", name: "mcp__moss__SendMessage", sends: true, summary: "Ask how many crates of spring pears are still in the shed")),
+            row(3, WorkStep(call: "one", name: nil, failed: false)),
+            said(4, .agent, "The shed is asked."),
+            row(5, WorkStep(call: "two", name: "SendMessage", sends: true)),
+            row(6, WorkStep(call: "two", name: nil, failed: false)),
+            said(7, .agent, "And the harvest team."),
+            row(8, WorkStep(call: "three", name: "SendMessage", sends: true, summary: "Ask for the labels")),
+            row(9, WorkStep(call: "three", name: nil, failed: true)),
+        ]
+    }()
     /// A coding session's quiet lines (`-scenario quietLines`), as a session's log tells them.
     static let quietLines: [ChatMessage] = [
         ChatMessage(id: "c1#1", role: .user, text: "Check the orchard packing lists", at: ago(900)),

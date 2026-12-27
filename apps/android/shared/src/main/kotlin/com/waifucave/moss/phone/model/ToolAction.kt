@@ -16,8 +16,14 @@ data class ToolAction(
     /** Its result drew a page the engine holds for this call. */
     val page: Boolean = false,
     val edited: Boolean = false,
+    /** A message to another agent or session, and the line its writer gave the person to read. */
+    val sends: Boolean = false,
+    val summary: String? = null,
 ) {
+    /** [words] are the app's own, not a tool's name. */
+    val ownWords: Boolean get() = starts || sends
     val words: String get() = when {
+        sends -> if (stopped) "Messaged an agent (1 stopped)" else if (failed == null) "Messaging an agent" else "Messaged an agent"
         !starts -> name.orEmpty()
         stopped -> "Tried to start a session (1 stopped)"
         unsent -> "Couldn't send the task to the new session"
@@ -53,7 +59,7 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
             continue
         }
         if (message.role == MessageRole.note && message.text == DeliveryWords.interrupted) {
-            for (call in calls.values) if (call.action?.starts == true && call.id !in results) results[call.id] = call.action.copy(stopped = true)
+            for (call in calls.values) if (call.action?.ownWords == true && call.id !in results) results[call.id] = call.action.copy(stopped = true)
         }
         if (action == null) { roots.add(message); continue }
         if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action }; continue }

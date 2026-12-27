@@ -68,6 +68,20 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(workRows(rows, style: "short").map { $0.step?.call }, ["read-3"])
     }
 
+    func testAMessageToAnotherAgentSaysSoAndKeepsItsSummary() {
+        let rows = workRows(SampleData.sentMessages).compactMap(\.step)
+        XCTAssertEqual(rows.map(\.displayWords), ["Messaged an agent", "Messaged an agent", "Messaged an agent"])
+        XCTAssertEqual(rows.map(\.summary), ["Ask how many crates of spring pears are still in the shed", nil, "Ask for the labels"])
+        XCTAssertEqual(rows.map(\.failed), [false, false, true])
+        let running = Array(SampleData.sentMessages.prefix(2))
+        XCTAssertEqual(workRows(running, style: "all").last?.step?.displayWords, "Messaging an agent")
+        let stop = ChatMessage(id: "c3#3", role: .note, text: DeliveryWords.interrupted, at: 3)
+        XCTAssertEqual(workRows(running + [stop], style: "all")[1].step?.displayWords, "Messaged an agent (1 stopped)")
+        // Those that follow each other share one row.
+        let two = SampleData.sentMessages.filter { [2, 3, 5, 6].contains(EarlierShown.seq(ofMessage: $0.id) ?? 0) }
+        XCTAssertEqual(workRows(two).map(\.stepsTogether.count), [2])
+    }
+
     func testElapsedClockOnlyUsesALiveStartFromThisSession() {
         let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
         let chat = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .work))

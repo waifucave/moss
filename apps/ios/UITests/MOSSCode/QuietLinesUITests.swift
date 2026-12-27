@@ -7,6 +7,16 @@ final class QuietLinesUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
+    func testAMessageToAnotherAgentShowsItsSummary() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "quiet", "-sentMessages", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(text("Ask how many crates of spring pears are still in the shed", in: app).waitForExistence(timeout: 40))
+        XCTAssertTrue(text("Messaged an agent", in: app).exists)
+        XCTAssertTrue(text("Ask for the labels", in: app).exists)
+        XCTAssertFalse(text("SendMessage", in: app).exists)
+    }
+
     func testTheLinesAndWhatTheyOpen() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "quietLines", "-stillMotion"]

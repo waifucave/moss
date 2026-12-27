@@ -151,7 +151,7 @@ object Typed {
                 action = ToolAction(action.callId, action.parentCallId, action.name, action.failed,
                     longLabel = action.work is WorkMark.LongLabel, starts = action.work is WorkMark.Starting,
                     started = (action.work as? WorkMark.Started)?.session, unsent = action.work is WorkMark.Unsent, stopped = action.work is WorkMark.Stopped,
-                    page = action.page, edited = action.edited))
+                    page = action.page, edited = action.edited, sends = action.sends, summary = action.summary))
         }
         fun quiet(line: QuietLine) = if (bot) null else quietLine(line, i.id, i.at)
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }

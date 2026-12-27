@@ -1425,9 +1425,15 @@
 "Message {0}" = "Message {0}";
 "Message %@" = "Message %1$@";
 "Message %lld" = "Message %1$lld";
+"Messaged an agent" = "Messaged an agent";
+"Messaged an agent (1 stopped)" = "Messaged an agent (1 stopped)";
+"Messaged an agent {0} times" = "Messaged an agent {0} times";
+"Messaged an agent %@ times" = "Messaged an agent %1$@ times";
+"Messaged an agent %lld times" = "Messaged an agent %1$lld times";
 "Messages" = "Messages";
 "Messages from bots and agents on your phone" = "Messages from bots and agents on your phone";
 "Messages, attachments, outputs, side chats and the agents it started will be deleted for good." = "Messages, attachments, outputs, side chats and the agents it started will be deleted for good.";
+"Messaging an agent" = "Messaging an agent";
 "Microphone muted" = "Microphone muted";
 "Microphone off" = "Microphone off";
 "Microphone on" = "Microphone on";

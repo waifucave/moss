@@ -1,6 +1,9 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -240,6 +243,28 @@ class QuietLinesUiTest {
         compose.onNodeWithText("The provider didn’t respond. MOSS tried the request again.").assertExists()
         compose.onNodeWithTag("finished-tasks").performScrollTo().performClick()
         assertTrue(compose.onAllNodesWithText("Two labels were missing from crate 4.").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A step that wrote to another agent: the app's words and the writer's summary, never the tool's name. */
+    @Test fun aMessageToAnotherAgentShowsItsSummary() {
+        fun sent(id: String, failed: Boolean?, summary: String?) = ToolAction(id, null, "mcp__moss__SendMessage", failed, sends = true, summary = summary)
+        val long = "Ask how many crates of spring pears are still in the shed"
+        compose.runOnUiThread { compose.activity.actionBar?.hide(); PhoneWords.bind(compose.activity, "en"); PhoneWords.choose("en") }
+        compose.setContent {
+            com.waifucave.moss.phone.ui.MossTheme(false) {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.White).padding(16.dp)) {
+                    listOf(sent("one", false, long), sent("two", false, null), sent("three", null, "Ask for the labels")).forEach {
+                        com.waifucave.moss.phone.ui.ActionRow(it, open = false, running = false, background = false) {}
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(long).assertIsDisplayed()
+        compose.onNodeWithText("Ask for the labels").assertIsDisplayed()
+        compose.onNodeWithText("Messaging an agent").assertIsDisplayed()
+        assertEquals(2, compose.onAllNodesWithText("Messaged an agent").fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodesWithText("SendMessage", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/code-sent-messages-light.png")
     }
 
     @Test fun theyAreInJapaneseToo() {
