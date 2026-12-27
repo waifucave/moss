@@ -500,6 +500,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Electron for MOSS, background-only
+        if: runner.os == 'macOS'
         working-directory: apps/moss
         run: |
           set -e
