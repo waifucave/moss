@@ -3174,16 +3174,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
       const files = ["script-first.txt", "script-second.txt"];
       for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
-      // On Windows the runtime has no script tool: the same choice keeps the normal tools, one of them called here, and Settings says so.
-      if (process.platform === "win32") {
-        const help = local.entries.find((e) => e.id === id)?.help ?? "";
-        if (!help.includes("On Windows the script tool isn't available yet")) fail(`Settings doesn't say that the script tool isn't available here: ${help}`);
-        for (const file of files) {
-          const { result } = await f.callTool!(session, "Read", { file_path: join(dirname(ctx.home!), "alpha-code-work", file) });
-          if (result.isError || !result.text.includes(file)) fail(`with the script tool chosen, Read of ${file} gave: ${result.text.slice(0, 200)}`);
-        }
-        return "Windows has no script tool yet: the session kept its normal tools with the script tool chosen (both files read), and Settings says so";
-      }
+      if (local.entries.find((e) => e.id === id)?.help?.includes("MOSS uses normal tools")) fail("This environment couldn't start the script worker.");
       const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
       const { result } = await f.callTool!(session, "exec", { code });
       if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");

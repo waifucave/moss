@@ -265,6 +265,7 @@
 "Ask every time" = "Ask every time";
 "Ask first" = "Ask first";
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
+"Ask for it again" = "Ask for it again";
 "Ask for update" = "Ask for update";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";
@@ -301,6 +302,11 @@
 "At a time" = "At a time";
 "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone." = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.";
 "At intervals" = "At intervals";
+"At {0} of {1}" = "At {0} of {1}";
+"At %@ of %@" = "At %1$@ of %2$@";
+"At %@ of %lld" = "At %1$@ of %2$lld";
+"At %lld of %@" = "At %1$lld of %2$@";
+"At %lld of %lld" = "At %1$lld of %2$lld";
 "Attached" = "Attached";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.";
 "Attachment" = "Attachment";
@@ -430,6 +436,7 @@
 "Chart" = "Chart";
 "Chat" = "Chat";
 "Chat or folder" = "Chat or folder";
+"Chat shortened. Send a message to continue." = "Chat shortened. Send a message to continue.";
 "Chats" = "Chats";
 "Check GitHub before trying again." = "Check GitHub before trying again.";
 "Check Wi-Fi or mobile data." = "Check Wi-Fi or mobile data.";
@@ -805,6 +812,7 @@
 "Dotted" = "Dotted";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
+"Downloads aren't saved from a tab on this phone." = "Downloads aren't saved from a tab on this phone.";
 "Draft" = "Draft";
 "Drag a block to move it" = "Drag a block to move it";
 "Drag to move it" = "Drag to move it";
@@ -868,6 +876,7 @@
 "Environment, %lld" = "Environment, %1$lld";
 "Environments" = "Environments";
 "Equals" = "Equals";
+"Error. " = "Error. ";
 "Every" = "Every";
 "Every day" = "Every day";
 "Every day at 9 AM" = "Every day at 9 AM";
@@ -933,6 +942,7 @@
 "Files and pictures" = "Files and pictures";
 "Files can't be added here." = "Files can't be added here.";
 "Fill the window" = "Fill the window";
+"Film: " = "Film: ";
 "Filter" = "Filter";
 "Filter folders" = "Filter folders";
 "Filter rows" = "Filter rows";
@@ -1080,6 +1090,7 @@
 "Hidden" = "Hidden";
 "Hidden input" = "Hidden input";
 "Hide" = "Hide";
+"Hide details" = "Hide details";
 "Hide entries" = "Hide entries";
 "Hide input" = "Hide input";
 "Hide keyboard" = "Hide keyboard";
@@ -1325,9 +1336,12 @@
 "MCP server" = "MCP server";
 "MOSS Code settings" = "MOSS Code settings";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "MOSS couldn't clear this folder. Check the list with moss device folders.";
+"MOSS couldn't send that again. Check the chat before continuing." = "MOSS couldn't send that again. Check the chat before continuing.";
+"MOSS couldn't shorten this chat. Send a shorter message or use a new chat." = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.";
 "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space." = "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.";
 "MOSS folder" = "MOSS folder";
 "MOSS limits built-in tools to coordination and checks. Plugins stay available." = "MOSS limits built-in tools to coordination and checks. Plugins stay available.";
+"MOSS lost the connection. Check the chat before continuing." = "MOSS lost the connection. Check the chat before continuing.";
 "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts." = "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.";
 "Main" = "Main";
 "Main agent" = "Main agent";
@@ -1726,6 +1740,7 @@
 "Open project" = "Open project";
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
+"Open the browser" = "Open the browser";
 "Open the conversation this message came from" = "Open the conversation this message came from";
 "Open the copy" = "Open the copy";
 "Open the page" = "Open the page";
@@ -1811,6 +1826,9 @@
 "Package name" = "Package name";
 "Page" = "Page";
 "Page down" = "Page down";
+"Page from {0}" = "Page from {0}";
+"Page from %@" = "Page from %1$@";
+"Page from %lld" = "Page from %1$lld";
 "Page opened. The live view isn’t available yet." = "Page opened. The live view isn’t available yet.";
 "Page up" = "Page up";
 "Pages" = "Pages";
@@ -1885,12 +1903,14 @@
 "Pinned" = "Pinned";
 "Pinned answers" = "Pinned answers";
 "Pinned. " = "Pinned. ";
+"Place in the film" = "Place in the film";
 "Plain" = "Plain";
 "Plan" = "Plan";
 "Plan approved" = "Plan approved";
 "Plan usage" = "Plan usage";
 "Plan usage, " = "Plan usage, ";
 "Plans" = "Plans";
+"Play" = "Play";
 "Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
@@ -2273,6 +2293,7 @@
 "Short: the answers" = "Short: the answers";
 "Shortcut" = "Shortcut";
 "Shortcuts" = "Shortcuts";
+"Shorten chat" = "Shorten chat";
 "Shortened here. Show everything to see all of it before you decide." = "Shortened here. Show everything to see all of it before you decide.";
 "Show" = "Show";
 "Show actions" = "Show actions";
@@ -2299,6 +2320,7 @@
 "Show more files" = "Show more files";
 "Show more results" = "Show more results";
 "Show password" = "Show password";
+"Show picture" = "Show picture";
 "Show sessions in " = "Show sessions in ";
 "Show sessions in {0}" = "Show sessions in {0}";
 "Show sessions in %@" = "Show sessions in %1$@";
@@ -2348,6 +2370,7 @@
 "Sign-ins" = "Sign-ins";
 "Signed in" = "Signed in";
 "Signed out" = "Signed out";
+"Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name." = "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.";
 "Site" = "Site";
 "Skill" = "Skill";
 "Skills" = "Skills";
@@ -2370,6 +2393,7 @@
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "Some of this card is cut short. Open each \"Show all\" above to allow.";
 "Some of this card is cut short. Open each “Show all” above to allow." = "Some of this card is cut short. Open each “Show all” above to allow.";
 "Something else" = "Something else";
+"Something went wrong." = "Something went wrong.";
 "Sort" = "Sort";
 "Sort by activity" = "Sort by activity";
 "Sort by name" = "Sort by name";
@@ -2593,6 +2617,7 @@
 "The last turn failed." = "The last turn failed.";
 "The library can't be read now" = "The library can't be read now";
 "The lines of this change weren’t kept." = "The lines of this change weren’t kept.";
+"The link ended. This tab will close when you leave." = "The link ended. This tab will close when you leave.";
 "The main agent stops. Every session stays and goes on by itself." = "The main agent stops. Every session stays and goes on by itself.";
 "The main environment" = "The main environment";
 "The matching line is no longer in this file." = "The matching line is no longer in this file.";
@@ -2603,6 +2628,9 @@
 "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own." = "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own.";
 "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents." = "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents.";
 "The oldest changes are no longer available." = "The oldest changes are no longer available.";
+"The page can’t be shown now." = "The page can’t be shown now.";
+"The page isn't taking input right now." = "The page isn't taking input right now.";
+"The page isn't taking your input right now." = "The page isn't taking your input right now.";
 "The password couldn’t be sent. Try again." = "The password couldn’t be sent. Try again.";
 "The plugin couldn’t be updated." = "The plugin couldn’t be updated.";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "The preview ended. Check that Device Preview is available on the linked Mac.";
@@ -2674,6 +2702,7 @@
 "This is the start of your conversation with {0}." = "This is the start of your conversation with {0}.";
 "This is the start of your conversation with %@." = "This is the start of your conversation with %1$@.";
 "This is the start of your conversation with %lld." = "This is the start of your conversation with %1$lld.";
+"This page couldn't load." = "This page couldn't load.";
 "This phone" = "This phone";
 "This phone can now see {0} and answer cards from it." = "This phone can now see {0} and answer cards from it.";
 "This phone can now see %@ and answer cards from it." = "This phone can now see %1$@ and answer cards from it.";
@@ -2703,6 +2732,7 @@
 "This phone will forget {0}. You will have to scan the code on your environment again." = "This phone will forget {0}. You will have to scan the code on your environment again.";
 "This phone will forget %@. You will have to scan the code on your environment again." = "This phone will forget %1$@. You will have to scan the code on your environment again.";
 "This phone will forget %lld. You will have to scan the code on your environment again." = "This phone will forget %1$lld. You will have to scan the code on your environment again.";
+"This picture can’t be shown here." = "This picture can’t be shown here.";
 "This plugin was removed." = "This plugin was removed.";
 "This program uses plain text input and output." = "This program uses plain text input and output.";
 "This pushes the branch to GitHub. Uncommitted changes stay in your folder." = "This pushes the branch to GitHub. Uncommitted changes stay in your folder.";
@@ -2755,6 +2785,7 @@
 "Tried to start a session (1 stopped)" = "Tried to start a session (1 stopped)";
 "Trigger" = "Trigger";
 "Try again" = "Try again";
+"Try again in a moment." = "Try again in a moment.";
 "Try again later." = "Try again later.";
 "Trying again" = "Trying again";
 "Turn it on on a computer." = "Turn it on on a computer.";
@@ -2818,6 +2849,9 @@
 "Update MOSS on your environment to edit a message from here." = "Update MOSS on your environment to edit a message from here.";
 "Update MOSS on your environment to go on in a new session from here." = "Update MOSS on your environment to go on in a new session from here.";
 "Update MOSS on your environment to react to a message." = "Update MOSS on your environment to react to a message.";
+"Update MOSS on {0} to watch this here." = "Update MOSS on {0} to watch this here.";
+"Update MOSS on %@ to watch this here." = "Update MOSS on %1$@ to watch this here.";
+"Update MOSS on %lld to watch this here." = "Update MOSS on %1$lld to watch this here.";
 "Update unavailable" = "Update unavailable";
 "Update {0}" = "Update {0}";
 "Update %@" = "Update %1$@";
@@ -3014,9 +3048,8 @@
 "You to %lld" = "You to %1$lld";
 "You will have to scan the code on your environment again." = "You will have to scan the code on your environment again.";
 "You · " = "You · ";
-"You're controlling this tab. The bot waits until you give it back." = "You're controlling this tab. The bot waits until you give it back.";
 "You're in control" = "You're in control";
-"You're using this tab. The bot waits until you give it back." = "You're using this tab. The bot waits until you give it back.";
+"You're using this tab. The agent waits until you give it back." = "You're using this tab. The agent waits until you give it back.";
 "You: {0}" = "You: {0}";
 "You: %@" = "You: %1$@";
 "You: %lld" = "You: %1$lld";
@@ -3046,6 +3079,7 @@
 "Your environments show up here." = "Your environments show up here.";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
+"Your name in Documents" = "Your name in Documents";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";
 "Your reaction wasn't sent." = "Your reaction wasn't sent.";
 "Your reaction: " = "Your reaction: ";

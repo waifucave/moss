@@ -121,8 +121,6 @@
     "moss.bots.you": "自分",
     "moss.bots.tookThisMessageBack": "がこのメッセージを取り消しました",
     "moss.bots.edited": "編集済み",
-    "moss.bots.tryAgain": "再試行",
-    "moss.bots.sending": "送信中…",
     "moss.bots.theAttachmentIsStillLoadingSendAgain": "添付ファイルを読み込んでいます。表示されてからもう一度送信してください。",
     "moss.bots.mOSSCouldnTReadThisPasteTry": "貼り付けた内容を読み取れませんでした。コピーし直してください。",
     "moss.bots.openSystemSettings": "システム設定を開く",
@@ -852,6 +850,17 @@
     "moss.bots.actions.missingThread": "メッセージが見つかりません。返信するにはスレッドを開き直してください。",
     "moss.bots.actions.unsupported": "このエンジンはまだ「{what}」に対応していません。",
     "moss.bots.actions.failed": "「{what}」に失敗しました。",
-    "moss.bots.actions.said": "エンジンからの応答：{message}"
+    "moss.bots.actions.said": "エンジンからの応答：{message}",
+    "moss.bots.connector.page": "{from}からのページ",
+    "moss.bots.connector.gone": "現在、{from}からのページを表示できません。",
+    "moss.bots.connector.ask": "もう一度頼む",
+    "moss.bots.failure.shortenChat": "チャットを要約",
+    "moss.bots.failure.failureDetails": "詳細",
+    "moss.bots.failure.shorteningChat": "チャットを要約中",
+    "moss.bots.failure.shortenedChat": "チャットを要約しました。続けるにはメッセージを送信してください。",
+    "moss.bots.failure.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。",
+    "moss.bots.failure.sendAgainFailed": "再送信できませんでした。続ける前にチャットを確認してください。",
+    "moss.bots.failure.lost": "接続が切れました。続ける前にチャットを確認してください。",
+    "moss.bots.failure.unknown": "エラーが発生しました。"
   }
 }

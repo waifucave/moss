@@ -508,6 +508,8 @@
     "moss.settings.dynamic.running": "{name}でボットを実行中",
     "moss.settings.dynamic.here": "この環境",
     "moss.settings.dynamic.other": "他の環境",
-    "moss.settings.dynamic.another": "別の環境"
+    "moss.settings.dynamic.another": "別の環境",
+    "moss.settings.list.officeAuthor": "Documentsで使う名前",
+    "moss.settings.list.officeAuthorHelp": "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。"
   }
 }

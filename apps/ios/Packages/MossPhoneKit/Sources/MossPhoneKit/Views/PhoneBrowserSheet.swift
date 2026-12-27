@@ -28,7 +28,7 @@ public struct PhoneBrowserSheet: View {
             }
             if model.held {
                 VStack(spacing: 6) {
-                    Text(PhoneBrowserModel.holdingWords).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    Text(phoneText(PhoneBrowserModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                         .accessibilityIdentifier("phone-tab-holding-note")
                     Button("Give back") { Task { await model.giveBack() } }
                         .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)

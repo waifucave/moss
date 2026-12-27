@@ -37,6 +37,7 @@ import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from ".
 // is why `exited` settles only once a Worker has CLOSED (after its engine returned), never earlier:
 // `MossSession.open()` resumes only after the previous incarnation's iteration ends, and that
 // ordering is the only thing keeping two engines off one transcript.
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createProcessGroupLedger, sweepProcessGroupLedger } from "./process-group-ledger";
 import { SDK_VERSION, type SpawnedRuntimeProcess, type SpawnRuntimeOptions } from "@waifucave/clover-agent-sdk";
@@ -342,7 +343,21 @@ export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" |
  *  (`runtimeSessionTemp`: a root of the session's sandbox, and what goes when the session is deleted), so both have to read the same. */
 function withEngineTemp(options: SpawnRuntimeOptions): SpawnRuntimeOptions {
   const temp = process.env.MOSS_TMPDIR;
-  return temp === undefined || temp === "" ? options : { ...options, env: { ...options.env, MOSS_TMPDIR: temp } };
+  if (!temp && process.platform !== "win32") return options;
+  const env = { ...options.env };
+  if (temp) env.MOSS_TMPDIR = temp;
+  if (process.platform === "win32") {
+    // The SDK stages both kinds of script from this Worker. Its os.tmpdir() reads
+    // TEMP/TMP, not TMPDIR or MOSS_TMPDIR. The launcher finds the system compiler
+    // and the Windows profile here, and gives the AppContainer its own private paths.
+    const dir = tmpdir();
+    env.TEMP = dir;
+    env.TMP = dir;
+    const system = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (system) env.SystemRoot = system;
+    if (process.env.LOCALAPPDATA) env.LOCALAPPDATA = process.env.LOCALAPPDATA;
+  }
+  return { ...options, env };
 }
 
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {

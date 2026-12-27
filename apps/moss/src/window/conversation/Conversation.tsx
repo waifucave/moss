@@ -21,7 +21,7 @@ import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Li
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
 import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
-import { McpPage } from "./McpPage";
+import { McpPage, PageGrew } from "./McpPage";
 import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
@@ -138,6 +138,12 @@ export function Conversation(props: { /** While the window is small: where the m
     }
     if (el) { updateGlass(el); look.current(el); }
   }, []);
+  /** A connector’s page got its height, or a line stands in its place: the end is followed, and over somebody who reads further down their place stays. */
+  const pageGrew = useCallback((place: HTMLElement, by: number) => {
+    const el = scroller.current;
+    if (el !== null && !following.current && place.getBoundingClientRect().bottom - by <= el.getBoundingClientRect().top) { el.scrollTop += by; lastTop.current = el.scrollTop; }
+    else followEnd();
+  }, [followEnd]);
   /** The person reads further up: the button that brings them to the end stands over the message box; whether an answer came meanwhile. */
   const [far, setFar] = useState(false);
   const [unseen, setUnseen] = useState(false);
@@ -561,7 +567,7 @@ export function Conversation(props: { /** While the window is small: where the m
           {windowText("moss.bots.iNeedAModelToReply")} <button className="text-button" type="button" onClick={props.onNeedModel}>{windowText("moss.bots.chooseAProviderOther")}</button>
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">{windowText("moss.bots.pages.hello", { name: props.bot.name })}</p> : null}
-        <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><Before take={take}>{timeline}</Before></RepeatedSessions.Provider></OpenThread.Provider>
+        <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><PageGrew.Provider value={pageGrew}><Before take={take}>{timeline}</Before></PageGrew.Provider></RepeatedSessions.Provider></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -722,7 +728,9 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, earlier, l
       }}>
         <div className="messages__block">
           <p className="messages__time">{dividerTime(messages[0]!.at)}</p>
-          {messages.map((m, i) => <ThreadRow key={m.id} message={m} asker={asker} askerName={askerName} accent={accent} after={i === 0 ? earlier : null} />)}
+          <PageGrew.Provider value={() => { if (following.current || held) rest(); }}>
+            {messages.map((m, i) => <ThreadRow key={m.id} message={m} asker={asker} askerName={askerName} accent={accent} after={i === 0 ? earlier : null} />)}
+          </PageGrew.Provider>
           {line}
         </div>
       </div>
@@ -1083,25 +1091,24 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
-/** A failed turn's note with Try again: one press sends the same words once more; the button goes once they are sent
- *  (the next message is no longer this note). */
+/** A failed turn's note: why it failed. To try again the person writes a message; only a chat that is too long offers a press, which shortens it. */
 function FailedNote(props: { text: string; detail: string | undefined; bot: string | undefined; shorten: boolean }) {
   const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");
-  const again = async (): Promise<void> => {
+  const shorten = async (): Promise<void> => {
     if (state !== "ready" || !props.bot) return;
     setState("sending");
     try {
-      const r = await bridge().retry(props.bot, props.shorten ? "shorten" : undefined);
-      setState(r.ok ? (props.shorten ? "shortened" : "sending") : { why: r.why });
-    } catch { setState({ why: "MOSS lost the connection. Check the chat before continuing." }); }
+      const r = await bridge().retry(props.bot, "shorten");
+      setState(r.ok ? "shortened" : { why: r.why });
+    } catch { setState({ why: windowText("moss.bots.failure.lost") }); }
   };
   return (
     <div className="error-card" data-bubble="note" data-failed>
       <MossIcon name="alert" size={18} />
-      <span role="alert" className="error-card__words">{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
-      {props.bot && state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : windowText("moss.bots.tryAgain")}</button> : null}
-      {props.detail && <details><summary>Details</summary>{props.detail}</details>}
-      {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? "Shortening chat" : windowText("moss.bots.sending")}</span> : null}
+      <span role="alert" className="error-card__words">{state === "shortened" ? windowText("moss.bots.failure.shortenedChat") : props.text}</span>
+      {props.bot && props.shorten && state === "ready" ? <button type="button" className="text-button" data-shorten onClick={() => void shorten()}>{windowText("moss.bots.failure.shortenChat")}</button> : null}
+      {props.detail && <details><summary>{windowText("moss.bots.failure.failureDetails")}</summary>{props.detail}</details>}
+      {state === "sending" ? <span className="muted">{windowText("moss.bots.failure.shorteningChat")}</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>
   );

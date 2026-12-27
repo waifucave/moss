@@ -438,6 +438,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
@@ -529,6 +530,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy
+  shoot $AP moss $MOSS library-films -screen conversation -scenario everything -open tansy -settingsTab library
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -801,11 +804,17 @@ if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
   grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
 fi
 
+# One simulator at a time: with two the runner's memory (7 GB) was full, and MOSS stood still for minutes while the system read its own code from the disk.
+alone() {
+  xcrun simctl shutdown "$1" 2>/dev/null || true
+  xcrun simctl boot "$2" 2>/dev/null || true
+  xcrun simctl bootstatus "$2" -b >/dev/null
+}
+
 # MOSS on an iPad on its side (after only, and only when it is asked for: a simulator of its own).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
-  xcrun simctl boot "$WIDE" 2>/dev/null || true
-  xcrun simctl bootstatus "$WIDE" -b >/dev/null
+  alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
@@ -814,19 +823,20 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
     -parallel-testing-enabled NO "-only-testing:$wide_test" > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
+  alone "$WIDE" "$SIM"
 fi
 
 # MOSS Code on an iPad (the same way).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
-  xcrun simctl boot "$PAD" 2>/dev/null || true
-  xcrun simctl bootstatus "$PAD" -b >/dev/null
+  alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
+  alone "$PAD" "$SIM"
 fi
 
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then

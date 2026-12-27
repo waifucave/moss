@@ -22,6 +22,9 @@ describe("private files", () => {
     expect(await readRuleOf("~/Later/", user)).toBe("Read(~/Later/**)");
     expect(await readRuleOf("~/Work/*.pem", user)).toBe("Read(~/Work/*.pem)");
     expect(await readRuleOf("Read(~/x)", user)).toBe("Read(~/x)");
+    expect(await readRuleOf("\\\\storage\\team\\private\\**", user, "win32")).toBe("Read(//UNC/storage/team/private/**)");
+    expect(await readRuleOf("//storage/team/notes/*.txt", user, "win32")).toBe("Read(//UNC/storage/team/notes/*.txt)");
+    expect(await readRuleOf("Z:\\private\\**", user, "win32")).toBe("Read(//Z:/private/**)");
     if (process.platform !== "win32") expect(await readRuleOf("/opt/keys/", user)).toBe("Read(//opt/keys/**)");
     await expect(readRuleOf("Private", user)).rejects.toThrow("Type a folder or file, like ~/Private");
   });

@@ -29,7 +29,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
             val host = destination.host
             if (host == null || destination.sample != null) {
                 StartLink(host?.id, host != null)
-                content()
+                ZoomsFiles(content)
                 return@StartCover
             }
             val client = destination.client
@@ -58,7 +58,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
                 if (missing) Text(phoneText("Add a model provider in MOSS on {0}.", host.name),
                     modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                     style = MossType.footnote, color = MossTheme.colors.text)
-                Box(Modifier.weight(1f)) { content() }
+                Box(Modifier.weight(1f)) { ZoomsFiles(content) }
             }
         } }
     }

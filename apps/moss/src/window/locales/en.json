@@ -121,8 +121,6 @@
     "moss.bots.you": "You",
     "moss.bots.tookThisMessageBack": "took this message back",
     "moss.bots.edited": "Edited",
-    "moss.bots.tryAgain": "Try again",
-    "moss.bots.sending": "Sending…",
     "moss.bots.theAttachmentIsStillLoadingSendAgain": "The attachment is still loading. Send again when it appears.",
     "moss.bots.mOSSCouldnTReadThisPasteTry": "MOSS couldn't read this paste. Try another copy.",
     "moss.bots.openSystemSettings": "Open System Settings",
@@ -855,6 +853,17 @@
     "moss.bots.actions.missingThread": "That message isn’t here anymore. Open the thread again to reply.",
     "moss.bots.actions.unsupported": "{what} isn't served by this engine yet.",
     "moss.bots.actions.failed": "{what} didn't work.",
-    "moss.bots.actions.said": "The engine said: {message}"
+    "moss.bots.actions.said": "The engine said: {message}",
+    "moss.bots.connector.page": "Page from {from}",
+    "moss.bots.connector.gone": "The page from {from} can’t be shown now.",
+    "moss.bots.connector.ask": "Ask for it again",
+    "moss.bots.failure.shortenChat": "Shorten chat",
+    "moss.bots.failure.failureDetails": "Details",
+    "moss.bots.failure.shorteningChat": "Shortening chat",
+    "moss.bots.failure.shortenedChat": "Chat shortened. Send a message to continue.",
+    "moss.bots.failure.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
+    "moss.bots.failure.sendAgainFailed": "MOSS couldn't send that again. Check the chat before continuing.",
+    "moss.bots.failure.lost": "MOSS lost the connection. Check the chat before continuing.",
+    "moss.bots.failure.unknown": "Something went wrong."
   }
 }

@@ -1,21 +1,30 @@
 import SwiftUI
 
-/// The search at a page's foot, in glass: what is typed narrows the page.
+/// The search at a page's foot, in glass: what is typed narrows the page. It grows with the letters; its signs keep their size.
 struct PageSearch: View {
     @Binding var words: String
     let prompt: String, id: String
     @FocusState.Binding var typing: Bool
+    @Environment(\.dynamicTypeSize) private var letters
+    /// The field, and at the largest letters its hint behind it on as many lines as it takes: the field's own would be cut.
+    @ViewBuilder private var field: some View {
+        let large = letters.isAccessibilitySize
+        ZStack(alignment: .leading) {
+            if large { Text(prompt).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).opacity(words.isEmpty ? 1 : 0).accessibilityHidden(true) }
+            TextField("", text: $words, prompt: large ? nil : Text(prompt).foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
+                .accessibilityLabel(prompt).accessibilityIdentifier(id)
+        }
+    }
     var body: some View {
         HStack(spacing: 10) {
-            MossGlyph(.search, size: 22).foregroundStyle(Color.primary)
-            TextField("", text: $words, prompt: Text(prompt).foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
-                .accessibilityIdentifier(id)
+            MossGlyph(.search, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap)
+            field
             if !words.isEmpty {
-                Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
+                Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
-        .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, letters.isAccessibilitySize ? 6 : 0).frame(minHeight: 46).contentShape(.rect(cornerRadius: 23)).onTapGesture { typing = true }
+        .glassEffect(.regular.interactive(), in: letters.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 30, style: .continuous)) : AnyShape(.capsule))
     }
 }
 
@@ -32,7 +41,7 @@ struct PageTabs<Choice: Hashable>: View {
                     ForEach(items, id: \.0) { choice, name in
                         Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at.scrollTo(choice) } } label: {
                             Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
-                                .padding(.horizontal, small ? 11 : 14).frame(height: small ? 34 : 40)
+                                .padding(.horizontal, small ? 11 : 14).padding(.vertical, 4).frame(minHeight: small ? 34 : 40)
                                 .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
                         }
                         .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
