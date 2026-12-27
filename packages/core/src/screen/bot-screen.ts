@@ -281,6 +281,8 @@ export function sayable(title: unknown): string | undefined {
   return line.slice(0, 80).toWellFormed();
 }
 
+/** This engine asks OpenSky for that word. */
+export const LOOK_TAKES = { look: true } as const;
 /** OpenSky's word after a look or an act, to a host that asks for it (its access.mjs, `look`). The pointer is a part of the picture's width and height. */
 export const LookNotice = z.object({
   version: z.literal(1), kind: z.literal("look"), session: z.string().min(1).max(256),

@@ -59,7 +59,7 @@ import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, Fre
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
-import { BotScreens, botScreenHandlers, LookNotice, screenEndedText, screenHeldLine, shrinkForLink } from "./screen/bot-screen";
+import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, screenEndedText, screenHeldLine, shrinkForLink } from "./screen/bot-screen";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { BoxKey } from "./identity/box-key";
@@ -6169,7 +6169,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
-        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
+        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...LOOK_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
         who: async ({ as, session }) => {
           const asker = as.kind === "peer" ? accessLink?.asker(as.device, session) : undefined;
           const id = as.kind === "session" ? as.bot : (await Promise.race([asker, Bun.sleep(1_000)]))?.bot, bots = daemonParts?.bots?.bots;
