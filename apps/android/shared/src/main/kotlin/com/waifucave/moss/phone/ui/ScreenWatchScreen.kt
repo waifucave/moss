@@ -437,9 +437,14 @@ private fun WholePhone(on: Boolean) {
 @Composable
 private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
     var zoom by remember { mutableStateOf(ScreenZoom()) }
+    val types by rememberUpdatedState(typing)
     val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
     val display = model.display.size
-    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onSizeChanged { zoom = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display) }) {
+    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onSizeChanged {
+        val laid = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display)
+        // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
+        zoom = if (types) laid.follow(model.pointer.position, display, margin) else laid
+    }) {
         Box(
             Modifier.layout { measurable, room ->
                 val picture = measurable.measure(Constraints.fixed(max(1, zoom.size.width.roundToInt()), max(1, zoom.size.height.roundToInt())))

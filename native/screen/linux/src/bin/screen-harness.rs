@@ -3,6 +3,8 @@
 //!   screen-harness <moss-screen> h264     the helper's wire, capture, damage, keyframes, bitrate, input and stop (libopenh264 present)
 //!   screen-harness <moss-screen> stills   the same start with no H.264 encoder on the system: stills at half size, with the line
 //!   screen-harness <moss-screen> session  the no-desktop refusal (no X display needed; Wayland has its own harness)
+//!   screen-harness card                   no helper: a window that never stands still and prints what comes to it (`came=…`), for a viewer in
+//!                                         another program (.github/workflows/android-engine.yml); it ends with its stdin
 
 #![allow(unused_must_use)]
 
@@ -263,6 +265,9 @@ fn main() {
         std::process::exit(2);
     }
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("card") {
+        return card();
+    }
     if args.len() < 3 {
         eprintln!("usage: screen-harness <moss-screen> h264|stills|session");
         std::process::exit(2);
@@ -281,6 +286,62 @@ fn main() {
     if rows.failed > 0 {
         println!("[screen] {} rows_failed={}", rows.runner, rows.failed);
         std::process::exit(1);
+    }
+}
+
+/// 800 by 160 at the screen's top left, as the Mac's card.
+fn card() {
+    let (conn, num) = x11rb::connect(None).expect("the Xvfb answers");
+    let root = conn.setup().roots[num].root;
+    let (first, last) = (conn.setup().min_keycode, conn.setup().max_keycode);
+    let (win, gc) = (conn.generate_id().unwrap(), conn.generate_id().unwrap());
+    let mask = EventMask::KEY_PRESS | EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::BUTTON_MOTION;
+    conn.create_window(0, win, root, 0, 0, 800, 160, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new().background_pixel(0x282828).override_redirect(1).event_mask(mask)).unwrap();
+    conn.create_gc(gc, win, &CreateGCAux::new()).unwrap();
+    conn.map_window(win).unwrap();
+    conn.get_input_focus().unwrap().reply().unwrap();
+    conn.set_input_focus(InputFocus::NONE, win, 0u32).unwrap();
+    conn.flush().unwrap();
+    std::thread::spawn(|| {
+        let mut rest = Vec::new();
+        let _ = std::io::stdin().read_to_end(&mut rest);
+        std::process::exit(0);
+    });
+    println!("[screen] linux card_screen={}x{}", conn.setup().roots[num].width_in_pixels, conn.setup().roots[num].height_in_pixels);
+    println!("[screen] linux card_up=true");
+    let button = |d: u8| match d {
+        1 => "left",
+        2 => "middle",
+        _ => "right",
+    };
+    for step in 0u32.. {
+        while let Ok(Some(event)) = conn.poll_for_event() {
+            match event {
+                Event::ButtonPress(e) if e.detail == 4 || e.detail == 5 => println!("[screen] linux came=wheel {}", if e.detail == 4 { "up" } else { "down" }),
+                Event::ButtonPress(e) if e.detail < 4 => println!("[screen] linux came=down {} {},{}", button(e.detail), e.event_x, e.event_y),
+                Event::ButtonRelease(e) if e.detail < 4 => println!("[screen] linux came=up {} {},{}", button(e.detail), e.event_x, e.event_y),
+                Event::MotionNotify(e) => println!("[screen] linux came=drag left {},{}", e.event_x, e.event_y),
+                Event::KeyPress(e) => {
+                    // Read at each press: the helper may lend a key to a character the keyboard has none for.
+                    let map = conn.get_keyboard_mapping(first, last - first + 1).unwrap().reply().unwrap();
+                    let sym = map.keysyms[usize::from(e.detail - first) * usize::from(map.keysyms_per_keycode)];
+                    let name = match sym {
+                        0xff1b => "escape".to_string(),
+                        0x20..=0x7e => char::from(sym as u8).to_string(),
+                        other => format!("{other:#x}"),
+                    };
+                    println!("[screen] linux came=key {name}");
+                }
+                _ => {}
+            }
+        }
+        // Forty bars, as the Mac's code: which are lit changes at every step.
+        for i in 0..40u32 {
+            conn.change_gc(gc, &ChangeGCAux::new().foreground(if (step.wrapping_mul(2_654_435_761) >> (i % 32)) & 1 == 1 { 0xffffff } else { 0 })).unwrap();
+            conn.poly_fill_rectangle(win, gc, &[Rectangle { x: (i * 20) as i16, y: 0, width: 20, height: 40 }]).unwrap();
+        }
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(33));
     }
 }
 

@@ -115,7 +115,7 @@ public struct ScreenWatchScreen: View {
         .toolbar { ScreenClose(words: leave) { dismiss() } }
         .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.resume() } else if phase == .background { model.rest() }
+            if phase == .active { PhoneOrientation.tell(); model.resume() } else if phase == .background { model.rest() }
         }
         .onChange(of: scenePhase == .active && model.state == .live, initial: true) { _, seen in PhoneAwake.keep(seen) }
         .onAppear { PhoneOrientation.mayTurn(true) }
@@ -288,7 +288,11 @@ public struct ScreenWatchScreen: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
-            .onChange(of: geo.size, initial: true) { _, size in zoom.lay(room: size, display: model.display.size) }
+            .onChange(of: geo.size, initial: true) { _, size in
+                zoom.lay(room: size, display: model.display.size)
+                // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
+                if typing { zoom.follow(model.pointer.position, display: model.display.size) }
+            }
             .onChange(of: ObjectIdentifier(model)) { _, _ in
                 zoom = ScreenZoom()
                 zoom.lay(room: geo.size, display: model.display.size)

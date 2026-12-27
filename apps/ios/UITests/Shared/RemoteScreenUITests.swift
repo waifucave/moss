@@ -13,9 +13,9 @@ final class RemoteScreenUITests: XCTestCase {
     private var picture: XCUIElement { identified("screen-picture") }
     private var done: XCUIElement { app.buttons["screen-done"].firstMatch }
 
-    private func open(_ more: [String] = [], direct: Bool = true, there: String? = "Keyboard") {
-        // Upright to begin with, however the last one was left.
-        XCUIDevice.shared.orientation = .portrait
+    private func open(_ more: [String] = [], direct: Bool = true, there: String? = "Keyboard", held: UIDeviceOrientation = .portrait) {
+        // As it is held to begin with, however the last one was left.
+        XCUIDevice.shared.orientation = held
         app.launchArguments = (code ? ["-screen", "environments"] : ["-screen", "conversation", "-open", "alpha"])
             + ["-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion", "-moss.phone.screen.directTouch", direct ? "YES" : "NO"] + more
         app.launch()
@@ -97,6 +97,54 @@ final class RemoteScreenUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeRight
         Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(wide, "the app itself stays upright")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// The app started with the phone on its side: the screen's page is whole and takes touches, opened at once and opened a little later.
+    func testStartedWithThePhoneOnItsSideThePageIsWhole() {
+        guard !pad else { return }
+        for way in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+            open(["-screenSays"], held: way)
+            wait("the wide page") { self.wide && self.done.exists }
+            Thread.sleep(forTimeInterval: 1)
+            sides()
+            says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
+            done.tap()
+            XCTAssertTrue(picture.waitForNonExistence(timeout: 15))
+            wait("the app is upright") { !self.wide }
+            app.terminate()
+        }
+        // From the app's own pages, as a person gets there.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["-screen", "settings", "-scenario", "screenShare", "-stillMotion", "-screenSays", "-moss.phone.screen.directTouch", "YES"]
+        app.launch()
+        let tab = SettingsTabsChecks.element(app, "settings-tab-phone")
+        XCTAssertTrue(tab.waitForExistence(timeout: 60))
+        XCTAssertFalse(wide, "the app itself is upright")
+        tab.tap()
+        let row = identified("settings-screen-watch")
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        while !row.isHittable { app.swipeUp() }
+        row.tap()
+        wait("the wide page", 40) { self.wide && self.done.exists }
+        says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
+        XCUIDevice.shared.orientation = .portrait
+        wait("upright") { !self.wide }
+    }
+
+    /// With the keyboard up the last clicked place stays in sight: low on the picture, where the keyboard would leave no room for it.
+    func testWhatIsTypedInStaysInSight() {
+        guard !pad else { return }
+        open(["-screenSays"])
+        XCUIDevice.shared.orientation = .landscapeLeft
+        wait("the wide page") { self.wide }
+        at(0.5, 0.9).tap()
+        app.buttons["Keyboard"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        let keys = identified("screen-keys")
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        wait("the clicked place over the keys") { self.at(0.5, 0.9).screenPoint.y < keys.frame.minY && self.at(0.5, 0.9).screenPoint.y > 0 }
+        app.buttons["Hide keyboard"].firstMatch.tap()
         XCUIDevice.shared.orientation = .portrait
     }
 
