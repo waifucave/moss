@@ -911,14 +911,19 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
   done
 fi
 
-# The bot's name before its face, measured on the iPad.
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
+# The bot's name before its face, measured on the iPad; and on both devices over the person's own long messages, as it was before too (there the numbers are
+# what is asked for: a name that didn't read is the reason to look).
+if [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
-  alone "$SIM" "$WIDE"
-  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
-    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO "-only-testing:MOSSUITests/NameContrastUITests/testOnTheIPad" "-only-testing:MOSSUITests/NameContrastUITests/testOverThePersonsOwnLongMessages" > "$DD/pad-name.log" 2>&1 || { picture_failure=1; echo "@@FAIL the name on the iPad"; tail -40 "$DD/pad-name.log" | cut -c1-400; }
-  grep -E "Test Case|error:|IW " "$DD/pad-name.log"
+  own=-only-testing:MOSSUITests/NameContrastUITests/testOverThePersonsOwnLongMessages
+  for on in "$SIM" "$WIDE"; do
+    if [ "$on" = "$WIDE" ]; then alone "$SIM" "$WIDE"; echo "IW NAME on the iPad, $LABEL"; else echo "IW NAME on the iPhone, $LABEL"; fi
+    rows=("$own"); if [ "$LABEL" = after ] && [ "$on" = "$WIDE" ]; then rows+=(-only-testing:MOSSUITests/NameContrastUITests/testOnTheIPad); fi
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "${rows[@]}" > "$DD/pad-name.log" 2>&1 || { echo "@@FAIL the name, $LABEL"; if [ "$LABEL" = after ]; then picture_failure=1; tail -40 "$DD/pad-name.log" | cut -c1-400; fi; }
+    grep -E "Test Case|error:|IW |^@@" "$DD/pad-name.log"
+  done
   alone "$WIDE" "$SIM"
 fi
 
