@@ -718,6 +718,9 @@ class FakeEngineClient(
         botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
     else emptyList()
 
+    /** The bot in another face, for a test. */
+    fun wear(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
+
     override suspend fun bots(): List<Bot> {
         maybeFail()
         return botList.map { bot ->
@@ -1693,6 +1696,8 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        screens.asked.add(display)
+        screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
     }
     /** How often a screen was asked for as pictures alone. */

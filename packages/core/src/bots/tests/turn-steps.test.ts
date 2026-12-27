@@ -1,18 +1,17 @@
 // The line a bot's turn shows (turn-steps.ts): which step stands, and when it changes.
 import { describe, expect, test } from "bun:test";
 import type { SessionRecord } from "../../contracts/session-host";
-import { BACK_MS, THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
+import { THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
 
 function follow(records: { type: string; [k: string]: unknown }[] = [], running = false) {
   let at = 1_000;
   const said: (string | null)[] = [];
-  let due: { at: number; fn: () => void } | undefined;
-  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t) => said.push(t), later: (ms, fn) => { const mine = { at: at + ms, fn }; due = mine; return () => { if (due === mine) due = undefined; }; } });
+  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t) => said.push(t) });
   const record = (r: { type: string; [k: string]: unknown }) => ({ seq: 1, sessionId: "b_cook", ts: at, ...r }) as unknown as SessionRecord;
   steps.begin(records.map(record), running);
   const start = () => steps.record(record({ type: "turn_started", origin: { kind: "user" } }));
   return {
-    said, start, wait: (ms: number) => { at += ms; if (due !== undefined && due.at <= at) { const { fn } = due; due = undefined; fn(); } },
+    said, start, wait: (ms: number) => { at += ms; },
     end: () => steps.record(record({ type: "turn_ended", end: { reason: "end_turn" } })),
     think: (title?: string) => steps.event({ type: "thinking_delta", threadId: "main", blockId: "b", phase: title === undefined ? "start" : "delta", ...(title === undefined ? {} : { title }) }),
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
@@ -84,30 +83,27 @@ describe("a bot's steps", () => {
     expect(f.said).toEqual(["Thinking", "Running commands", "Comparing two recipes", "Reading soup.md"]);
   });
 
-  test("a tool's words never outlive it: what came back is read, then the answer is written", () => {
+  test("a tool's words stand until something new is said, also once it is done; then the answer is written", () => {
     const f = follow();
     f.start();
     f.tool("1", "WebSearch", { query: "rice" });
     f.wait(4_000);
     f.done("1");
-    f.wait(BACK_MS);
-    expect(f.said).toEqual(["Thinking", "Searching for rice", "Reading what came back"]);
+    f.wait(60_000);
+    expect(f.said).toEqual(["Thinking", "Searching for rice"]);
     f.write();
     f.answer();
-    expect(f.said.slice(3)).toEqual(["Writing", null]);
+    expect(f.said.slice(2)).toEqual(["Writing", null]);
   });
 
-  test("tools that follow each other quickly go from one's words to the next one's; one that ends beside another leaves the other's", () => {
+  test("tools that follow each other go from one's words to the next one's; one that ends beside another leaves the other's", () => {
     const f = follow();
     f.start();
     f.tool("1", "Read", { file_path: "soup.md" });
     f.done("1");
-    f.wait(BACK_MS - 1);
     f.tool("2", "Glob");
-    f.wait(BACK_MS);
     f.tool("3", "WebSearch");
     f.done("3");
-    f.wait(BACK_MS);
     expect(f.said).toEqual(["Thinking", "Reading soup.md", "Looking for files", "Searching the web", "Looking for files"]);
   });
 
@@ -121,7 +117,6 @@ describe("a bot's steps", () => {
     f.tool("2", "WebSearch");
     f.done("2");
     f.end();
-    f.wait(BACK_MS);
     expect(f.said.slice(3)).toEqual(["Searching the web"]);
   });
 
@@ -154,7 +149,7 @@ describe("a bot's steps", () => {
     const started = { type: "turn_started", origin: { kind: "user" } }, ended = { type: "turn_ended", end: { reason: "end_turn" } };
     expect(follow([started, call], true).said).toEqual(["Searching the web"]);
     expect(follow([call], true).said).toEqual(["Searching the web"]);
-    expect(follow([started, call, result], true).said).toEqual(["Reading what came back"]);
+    expect(follow([started, call, result], true).said).toEqual(["Searching the web"]);
     expect(follow([started, call, ended], false).said).toEqual([]);
     expect(follow([started, call], false).said).toEqual([]);
   });

@@ -187,7 +187,7 @@ struct BotRoutines: View {
     }
 }
 
-/// A routine's name, when it runs, what it does and the model it runs on.
+/// A routine's name, when it runs and what it does.
 struct RoutineEditor: View {
     @Bindable var model: RoutineEditModel
     let bot: Bot
@@ -210,7 +210,6 @@ struct RoutineEditor: View {
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
                     } header: { FormHeader(phoneText("What it does")) }
-                    modelSection
                     if !model.isNew, let onNow { now(onNow); remove(onNow) }
                     if let why = model.why { note(why) }
                 }
@@ -300,26 +299,5 @@ struct RoutineEditor: View {
         .buttonStyle(.plain)
         .accessibilityLabel(weekCalendar.standaloneWeekdaySymbols[d])
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var modelSection: some View {
-        Section {
-            let groups = ModelGroup.groups(model.models)
-            let group = ModelGroup.group(of: model.model, in: groups)
-            Picker("Model", selection: Binding(get: { group?.base.id ?? model.model ?? "" }, set: { model.model = $0.isEmpty ? nil : $0 })) {
-                Text(phoneText("{0}'s own", bot.name)).tag("")
-                if let id = model.model, group == nil { Text(Sealed.visible(id)).tag(id) }
-                ForEach(groups) { Text($0.row).tag($0.base.id) }
-            }
-            if let group, group.hasModes {
-                Picker("Speed", selection: Binding(get: { model.model ?? "" }, set: { model.model = $0 })) { ForEach(group.speeds) { Text($0.label).tag($0.choice.id) } }
-            }
-            if !model.efforts.isEmpty {
-                Picker("Effort", selection: Binding(get: { model.effort.flatMap { model.efforts.contains($0) ? $0 : nil } ?? "" }, set: { model.effort = $0.isEmpty ? nil : $0 })) {
-                    Text("Default").tag("")
-                    ForEach(model.efforts, id: \.self) { Text(phoneText(EffortWord.label($0))).tag($0) }
-                }
-            }
-        } header: { FormHeader(phoneText("Model")) }
     }
 }

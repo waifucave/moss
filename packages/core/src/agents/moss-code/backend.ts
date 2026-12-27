@@ -334,6 +334,8 @@ const acts = (tool: unknown): boolean => typeof tool === "string" && ["execute",
 
 /** Waits while the gate says no; false when the call should not go on (the turn was cancelled or the agent stopped). */
 async function holdWhilePaused(gate: AgentPauseGate | undefined, signal: AbortSignal): Promise<boolean> {
+  // A stop can arrive while a tool waits for the pre-turn snapshot.
+  if (signal.aborted) return false;
   if (gate === undefined || gate.mayAct()) return true;
   await new Promise<void>((resolve) => {
     let off: (() => void) | undefined;
@@ -745,7 +747,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "readingPoint" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -769,9 +771,13 @@ export class MossCodeBackend implements AgentBackend {
     const pauseHook: HookCallbackMatcher[] = [{
         failClosed: true,
         timeout: 86_400,
-        hooks: [async (_input, _id, { signal }) => (await holdWhilePaused(gate, AbortSignal.any([signal, abort.signal])))
-          ? {}
-          : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: PAUSED } }],
+        hooks: [async (_input, _id, { signal }) => {
+          const point = spec.readingPoint?.();
+          if (point) await point;
+          return await holdWhilePaused(gate, AbortSignal.any([signal, abort.signal]))
+            ? {}
+            : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: PAUSED } };
+        }],
     }];
     // A session on the user's default model starts at the default's effort (the family's, written with it).
     const effort = small ? undefined : spec.effort ?? (spec.model === undefined ? deps.defaultEffort?.() : undefined);

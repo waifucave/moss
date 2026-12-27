@@ -694,6 +694,7 @@ export interface ConversationApi {
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   /** A follow whose replay can't read the session's history ends with one `{ type: "follow_ended", reason }` event. */
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+  /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
   send(session: string, text: string): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;

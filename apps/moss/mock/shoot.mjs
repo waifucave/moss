@@ -142,7 +142,9 @@ try {
   let drawn = false;
   for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".window")).getPropertyValue("--saved").trim() === "now"); }
   check("a saved style is drawn at once", drawn);
-  writeFileSync(part, partWas.replace('title="Notifications"', 'title="What is new"'));
+  const partNow = partWas.replace('title={windowText("moss.bots.notifications")}', 'title="What is new"');
+  check("the bell still has the name this row changes", partNow !== partWas);
+  writeFileSync(part, partNow);
   drawn = false;
   for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.round-button[title="What is new"]').count().catch(() => 0) > 0; }
   check("a saved part is drawn at once", drawn);

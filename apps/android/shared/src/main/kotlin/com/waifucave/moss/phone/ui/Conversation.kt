@@ -942,7 +942,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                             .drawBehind {
                                 drawRect(c.softButton)
                                 if (android.os.Build.VERSION.SDK_INT >= 31) { val r = 2.5.dp.toPx(); shine.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) }
-                                shine.alpha = 0.42f
+                                // Softer in the dark, where white letters stand before it and the face may be white too.
+                                shine.alpha = if (c.dark) 0.3f else 0.42f
                                 // (Worked out before the block: in it the density asks itself, without an end.)
                                 val x = (size.width - BOT_FACE.toPx()) / 2; val y = (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()
                                 shine.record { translate(x, y) { drawLayer(face) } }

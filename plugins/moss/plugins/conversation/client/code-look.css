@@ -883,9 +883,19 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   pointer-events: none;
 }
 
-.cl-conv-folded__title,
-.cl-conv-folded__after {
+.cl-conv-folded__title {
   flex: none;
+  white-space: nowrap;
+}
+
+/* What the message is about, in its sender's words: it gives way before the name does. */
+.cl-conv-folded__after {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 

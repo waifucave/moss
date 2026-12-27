@@ -228,9 +228,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "bot", text: `\`\`\`moss-bot\n${JSON.stringify({ type: "session", id: e.agent, title: title !== "" ? title : agentName(e.backend).replace(/^./, (c) => c.toUpperCase()) })}\n\`\`\``, at, opened: e.agent };
   }
   if (e.type === "note") {
-    // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
+    // What became of a command the person answered: the card was theirs to answer, and no line in the chat follows it (the owner, 2026-12-27).
     const answered = approvalNote(e.approval, owner);
-    if (answered !== undefined) return { id, from: "note", text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
+    if (answered !== undefined) return { id, from: "note", forBot: true, text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
@@ -469,12 +469,6 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
-  const model = text(p.model, 256);
-  if (model !== undefined) out.model = model;
-  else if (p.model === null) out.model = null;
-  const effort = text(p.effort, 128);
-  if (effort !== undefined) out.effort = effort;
-  else if (p.effort === null) out.effort = null;
   if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
 }
@@ -483,7 +477,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
   if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.offline != null ? { offline: e.offline } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -496,8 +490,6 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(x.model !== undefined ? { model: x.model } : {}),
-    ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(x.offline !== undefined ? { offline: x.offline } : {}),
     ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),

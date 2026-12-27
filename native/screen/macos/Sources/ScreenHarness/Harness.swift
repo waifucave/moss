@@ -79,6 +79,7 @@ enum Harness {
 
     static func cardAlone(_ card: Card) {
         onMain { card.stampClock = true }
+        row("card_screen", onMain { let s = (NSScreen.main ?? NSScreen.screens[0]).frame; return "\(Int(s.width))x\(Int(s.height))" })
         row("card_up", "true")
         Thread.detachNewThread {
             while let line = readLine() {
@@ -93,6 +94,7 @@ enum Harness {
         while true {
             let now = onMain { "clicks:\(card.view.clicks) keys:\(card.view.keys) wheels:\(card.view.wheels) click_at:\(card.view.lastMouseDownMs)" }
             if now != last { row("card", now); last = now }
+            for one in onMain({ () -> [String] in defer { card.view.came = [] }; return card.view.came }) { row("came", one) }
             usleep(50_000)
         }
     }

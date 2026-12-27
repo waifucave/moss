@@ -92,7 +92,7 @@ export interface OwnWorkDeps {
     /** One side thread of the bot, whose result stays here. */
     /** What its routines are and how they did, a line each, those it made by itself marked. */
     routines?(id: string): string[];
-    runSideThread(id: string, run: { routine: string; name: string; text: string; model?: string; effort?: string; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
+    runSideThread(id: string, run: { routine: string; name: string; text: string; light?: { model: string; effort?: string }; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
     /** What waits for the person's answer in its conversation: a card or a question. */
     waitsForPerson(id: string): boolean;
   };
@@ -209,9 +209,9 @@ export class OwnWork {
   }
 
   /** Whether a routine it made by itself may run now: its switch, and the plan its runs would spend, as a look's. */
-  async mayRunOwn(id: string, model: string | undefined): Promise<boolean> {
+  async mayRunOwn(id: string): Promise<boolean> {
     if (!ownWorkOn(this.#record(id))) return false;
-    const runsOn = model ?? this.#d.bots.modelOf(id);
+    const runsOn = this.#d.bots.modelOf(id);
     return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
 
@@ -406,7 +406,7 @@ export class OwnWork {
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
       routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
-      ...(light === undefined ? {} : { model: light.model, ...(light.effort === undefined ? {} : { effort: light.effort }) }),
+      ...(light === undefined ? {} : { light }),
       onSession: (session) => {
         it.session = session;
         const stop = (): void => { if (stopped) return; stopped = true; void host.stop(session, "the look reached its limit").catch(() => {}); };

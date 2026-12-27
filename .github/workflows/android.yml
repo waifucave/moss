@@ -23,6 +23,10 @@ on:
         description: "Also print every picture into the job's log (base64, between @@BEGIN and @@END lines), to compare two runs without downloading an artifact"
         type: boolean
         default: false
+      pictures_only:
+        description: "With print_pictures: only the pictures whose name matches this regular expression (for example '^remote-screen-'); empty prints all"
+        type: string
+        default: ""
       probe_plugin_lookup:
         description: "Before the build, resolve the build's plugins three times, each in a fresh Gradle home, and print what each repository answered (diagnosis only)"
         type: boolean
@@ -122,6 +126,7 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.print_pictures }}
         env:
           LABEL: ${{ inputs.pictures_label }}
+          ONLY: ${{ inputs.pictures_only }}
         run: |
           set -euo pipefail
           case "$LABEL" in before|after) ;; *) echo "::error::pictures_label is neither before nor after"; exit 1 ;; esac
@@ -130,6 +135,7 @@ jobs:
           n=0
           while IFS= read -r -d '' png; do
             name=$(basename "$png")
+            if [ -n "$ONLY" ] && ! grep -Eq -- "$ONLY" <<< "$name"; then continue; fi
             case "$name" in *" "*) echo "::error::a picture name holds a space: $name"; exit 1 ;; esac
             echo "@@BEGIN $LABEL $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
             base64 -w 76 "$png" | sed 's/^/@@D /'

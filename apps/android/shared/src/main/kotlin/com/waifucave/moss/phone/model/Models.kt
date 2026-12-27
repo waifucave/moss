@@ -35,8 +35,6 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null,
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
-    /** The model its runs go on and its effort; null: its bot's own. */
-    val model: String? = null, val effort: String? = null,
     /** Its bot made it by itself: why, in the bot's words. */
     val own: String? = null,
     /** Its runs of the last 30 days, and how many brought something. */

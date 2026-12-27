@@ -216,7 +216,6 @@ export interface DaemonBotsInput {
   modelOffer?: BotSideOptions["modelOffer"];
   /** Where a model that has ended goes (`model-ended.ts`), for the bots and MOSS's coding agent. */
   movedOn?: BotSideOptions["movedOn"];
-  endedName?: BotSideOptions["endedName"];
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
   refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
@@ -1086,6 +1085,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
             },
             ...(a.suggest ? { suggest: a.suggest } : {}),
+            getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
@@ -1129,7 +1129,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
         ...(b.movedOn ? { movedOn: b.movedOn } : {}),
-        ...(b.endedName ? { endedName: b.endedName } : {}),
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
@@ -1140,6 +1139,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
         keptFiles: () => keptFiles,
+        notices: () => sessionWatches,
         ...(input.codeWindowOpen === undefined ? {} : { codeWindowOpen: input.codeWindowOpen }),
         ...(replyWiring === undefined ? {} : {
           replyFiles: (meta: SessionMeta) => replyFilesDepsFor(meta.private === true ? { ...replyWiring, kept: () => undefined } : replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
@@ -1423,7 +1423,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
         });
         wired.start();
-        const heard = sessionWatches = new SessionWatches({ host: s.host, log: (line) => log(`[sessions] ${line}`) });
+        const heard = sessionWatches = new SessionWatches({
+          host: s.host, clock: input.clock, log: (line) => log(`[sessions] ${line}`),
+          off: (v) => {
+            const at = v.kind === "bot" && v.bot !== undefined ? s.bots.computerFor(v.bot) ?? v.computer : v.computer;
+            return at.toLowerCase() === runner.self.toLowerCase() || linkedTo(at) ? undefined : at;
+          },
+        });
         closers.push(() => heard.close());
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
         Object.assign(input.handlers, laneMethodHandlers(search.handlers));

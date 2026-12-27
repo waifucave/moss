@@ -34,7 +34,7 @@ export interface PlanReading {
   source: UsageSource | (string & {});
   computer: string;
   plan: string;
-  /** The window's name as the reader gives it: `5h`, `weekly`, `7d`, `monthly`… */
+  /** The window's name as the engine gives it: `five_hour`, `weekly`, `weekly_scoped:opus`, `other@1440`… */
   window: string;
   /** 0 to 100, over 100 when the app lets the user run past it. */
   usedPercent: number;
@@ -158,6 +158,11 @@ export function windowTitle(window: string): string {
   const other = /^other(?:@(\d+))?(?::(.+))?$/.exec(w);
   if (other?.[2] !== undefined) return other[2].replace(/^./, (c) => c.toUpperCase());
   if (other?.[1] === "1440") return t("moss.usage.window.daily");
+  // A model family's or a group's own window names it: "weekly_scoped:opus", "five_hour:gemini".
+  const scoped = /^([a-z_]+):(.+)$/.exec(w);
+  if (scoped !== null) return `${windowTitle(scoped[1]!)} · ${scoped[2]!.replace(/^./, (c) => c.toUpperCase())}`;
+  if (w === "five_hour") return t("moss.usage.window.hours", { count: 5 });
+  if (w === "weekly_scoped") return t("moss.usage.window.weekly");
   if (/^\d+h$/.test(w)) return t("moss.usage.window.hours", { count: Number(w.slice(0, -1)) });
   if (w === "weekly" || w === "7d" || w === "week") return t("moss.usage.window.weekly");
   if (w === "daily" || w === "1d" || w === "day") return t("moss.usage.window.daily");
@@ -186,6 +191,10 @@ export function agoWords(at: number, now: number): string {
   if (hours < 24) return t("moss.usage.hoursAgo", { count: hours });
   return t("moss.usage.daysAgo", { count: Math.floor(hours / 24) });
 }
+
+/** "Codex · Pro"; the app's name alone where it names no plan (the engine then gives the app's own id). */
+const planTitle = (r: PlanReading): string =>
+  r.plan === "" || r.plan.toLowerCase() === r.source.toLowerCase() ? sourceTitle(r.source) : `${sourceTitle(r.source)} · ${r.plan.replace(/^./, (c) => c.toUpperCase())}`;
 
 export interface PlanRow {
   id: string;
@@ -222,7 +231,7 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
     const detail = [resets, read].filter((w) => w !== null).join(" · ") || null;
     return {
       id: `${r.computer}:${r.source}:${r.plan}:${r.window}`,
-      title: `${sourceTitle(r.source)} · ${r.plan}`,
+      title: planTitle(r),
       side: computers.size > 1 ? `${windowTitle(r.window)} · ${r.computer}` : windowTitle(r.window),
       fraction: Math.min(1, Math.max(0, r.usedPercent / 100)),
       level,
@@ -272,7 +281,7 @@ export function quietRows(plans: PlansRead, now: number, timeZone?: string): Qui
     const percent = Math.round(r.usedPercent);
     return {
       id: `last:${r.computer}:${r.source}:${r.plan}:${r.window}`,
-      title: `${sourceTitle(r.source)} · ${r.plan}`,
+      title: planTitle(r),
       side: computers.size > 1 ? `${windowTitle(r.window)} · ${r.computer}` : windowTitle(r.window),
       status: today ? t("moss.usage.lastAt", { percent, time }) : t("moss.usage.lastOn", { percent, time }),
     };

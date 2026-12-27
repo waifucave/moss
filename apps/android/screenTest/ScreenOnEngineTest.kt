@@ -1,0 +1,212 @@
+package com.waifucave.moss.phone.screen
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PointF
+import android.graphics.RectF
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.waifucave.moss.phone.engine.Engines
+import com.waifucave.moss.phone.model.ConnectionState
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.vm.PairingModel
+import com.waifucave.moss.phonecore.RelayChoice
+import java.io.File
+import java.net.Socket
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The real app, paired with the runner's engine, watching and driving the runner's own screen by touch: moving pictures come, and a tap, two fingers' tap, a
+ * drag, a scroll and typed keys arrive there as what they are. What came is said by the window they land on (`screen-harness card`). Run in both packages.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScreenOnEngineTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val app = if (context.packageName.endsWith(".code.android")) PhoneApp.code else PhoneApp.moss
+    private var card = JSONObject()
+
+    private fun runner(path: String): JSONObject = Socket("10.0.2.2", 8790).use { s ->
+        s.soTimeout = 180_000
+        s.getOutputStream().write("GET $path HTTP/1.1\r\nHost: 10.0.2.2\r\nConnection: close\r\n\r\n".toByteArray())
+        val raw = s.getInputStream().readBytes().decodeToString()
+        check(raw.startsWith("HTTP/1.1 200")) { "$path wasn't answered" }
+        val body = raw.substringAfter("\r\n\r\n")
+        if (body.startsWith("{")) JSONObject(body) else JSONObject().put("text", body)
+    }
+
+    private fun there(what: SemanticsMatcher, ms: Long = 60_000) = try { compose.waitUntil(ms) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } } catch (e: ComposeTimeoutException) {
+        keep("screen-on-engine-stopped")
+        throw AssertionError("not there: ${what.description}", e)
+    }
+    private fun isThere(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+    private fun press(what: SemanticsMatcher) { there(what); compose.onAllNodes(what)[0].performClick(); compose.waitForIdle() }
+
+    /** The picture, where it is on the phone's screen. */
+    private fun picture(): RectF {
+        val n = compose.onNode(hasTestTag("screen-picture"), useUnmergedTree = true).fetchSemanticsNode()
+        val at = n.positionOnScreen
+        return RectF(at.x, at.y, at.x + n.size.width, at.y + n.size.height)
+    }
+    /** A point of the card, as a place on the phone. */
+    private fun on(x: Int, y: Int): PointF = picture().let {
+        PointF(it.left + it.width() * (card.getInt("x") + x) / card.getInt("ofWidth"), it.top + it.height() * (card.getInt("y") + y) / card.getInt("ofHeight"))
+    }
+
+    /** One or two fingers put down at `from`, moved to `to` and lifted, through the phone's own input. */
+    private fun touch(from: List<PointF>, to: List<PointF> = from, steps: Int = 0) {
+        val began = SystemClock.uptimeMillis()
+        val who = Array(from.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        fun send(action: Int, count: Int, at: List<PointF>) {
+            val where = Array(count) { i -> MotionEvent.PointerCoords().apply { x = at[i].x; y = at[i].y; pressure = 1f; size = 1f } }
+            val e = MotionEvent.obtain(began, SystemClock.uptimeMillis(), action, count, who, where, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try { check(instrumentation.uiAutomation.injectInputEvent(e, true)) { "the touch wasn't taken" } } finally { e.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, 1, from)
+        if (from.size == 2) send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, from)
+        for (s in 1..steps) {
+            SystemClock.sleep(20)
+            send(MotionEvent.ACTION_MOVE, from.size, from.indices.map { i -> PointF(from[i].x + (to[i].x - from[i].x) * s / steps, from[i].y + (to[i].y - from[i].y) * s / steps) })
+        }
+        SystemClock.sleep(40)
+        if (from.size == 2) send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, to)
+        send(MotionEvent.ACTION_UP, 1, to)
+    }
+
+    private fun came(): List<String> = runner("/screen/came").getJSONArray("came").let { all -> List(all.length()) { all.getString(it) } }
+
+    /** `wanted` came to the card, in this order and nothing else, the first of it near a point of the card. */
+    private suspend fun says(what: String, wanted: List<String>, near: Pair<Int, Int>? = null, act: () -> Unit) {
+        came()
+        act()
+        val all = mutableListOf<String>()
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (all.none { it.startsWith(wanted.last()) } && SystemClock.uptimeMillis() < end) { delay(200); all += came() }
+        delay(500)
+        all += came()
+        Log.i("MossE2E", "screen on $app: $what: ${all.joinToString("; ")}")
+        val kinds = all.map { one -> wanted.firstOrNull { one.startsWith(it) } ?: one }.fold(listOf<String>()) { l, one -> if (l.lastOrNull() == one) l else l + one }
+        assertEquals(what, wanted, kinds)
+        if (near != null) {
+            val (x, y) = all.first().substringAfterLast(' ').split(",").map { it.toInt() }
+            assertTrue("$what at $x,$y, not near $near", kotlin.math.abs(x - near.first) <= 12 && kotlin.math.abs(y - near.second) <= 12)
+        }
+    }
+
+    private fun shot(): Bitmap = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+    /** The card as the phone shows it now. */
+    private fun shown(): List<Int> {
+        val b = shot(); val y = on(0, 20).y.toInt()
+        return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20).x.toInt(), y) }
+    }
+    /** What it shows is another picture each time. */
+    private suspend fun moves(what: String) { val first = shown(); delay(1_000); assertFalse(what, first == shown()) }
+    private suspend fun eventually(what: String, holds: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (!holds()) {
+            if (SystemClock.uptimeMillis() > end) { keep("screen-on-engine-stopped"); throw AssertionError("never came: $what") }
+            delay(200)
+        }
+    }
+    private fun keep(name: String) {
+        val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
+        File(dir, "$app-$name.png").outputStream().use { check(shot().compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    private suspend fun pair() {
+        val client = Engines.client(context, app, RelayChoice.Disabled)
+        client.unpair()
+        val offer = runner("/pair")
+        val pairing = PairingModel(client, app)
+        pairing.scanned(offer.getString("qr"))
+        check((pairing.step as PairingModel.Step.Confirming).proposal.words == runner("/words?pairing=" + offer.getString("pairingId")).getString("text").split(" "))
+        pairing.confirm()
+        check(pairing.step is PairingModel.Step.Paired)
+        withTimeout(60_000) { while (client.connectionState() != ConnectionState.Connected) delay(100) }
+    }
+
+    /** As a person goes there: Settings, Phone, Screen. */
+    private fun openScreen() {
+        val settings = hasContentDescription("Settings") and hasClickAction()
+        val panel = hasContentDescription("Open the side panel") and hasClickAction()
+        compose.waitUntil(60_000) { isThere(settings) || isThere(panel) }
+        if (isThere(panel)) press(panel)
+        press(settings)
+        // (This phone's own page has no name in its tag.)
+        val phone = hasTestTag("settings-tab-")
+        there(phone)
+        compose.onNode(phone).performScrollTo().performClick()
+        val row = hasTestTag("settings-screen-watch")
+        there(row)
+        compose.onNode(row).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    @Test fun thePhoneWatchesAndDrivesTheRunnersScreen(): Unit = runBlocking {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        card = runner("/screen/show")
+        pair()
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use {
+            openScreen()
+            val began = SystemClock.uptimeMillis()
+            there(hasContentDescription("Keyboard") and hasClickAction(), 90_000)
+            Log.i("MossE2E", "screen on $app: the first picture ${SystemClock.uptimeMillis() - began} ms after the page opened")
+            val shape = picture()
+            assertEquals("the runner's own screen", card.getDouble("ofWidth") / card.getDouble("ofHeight"), (shape.width() / shape.height()).toDouble(), 0.02)
+            eventually("the card's bars on the phone") { shown().toSet().size > 1 }
+            moves("the picture stands still")
+            keep("screen-on-engine")
+
+            says("a tap", listOf("down left", "up left"), 400 to 100) { touch(listOf(on(400, 100))) }
+            says("a drag", listOf("down left", "drag left", "up left"), 200 to 100) { touch(listOf(on(200, 100)), listOf(on(600, 100)), 20) }
+            press(hasContentDescription("Keyboard") and hasClickAction())
+            there(hasSetTextAction())
+            says("a typed letter", listOf("key a")) { compose.onNode(hasSetTextAction()).performTextInput("a") }
+            says("a key only a computer has", listOf("key escape")) { compose.onNode(hasContentDescription("Escape") and hasClickAction()).performClick() }
+            press(hasContentDescription("Hide keyboard") and hasClickAction())
+
+            press(hasContentDescription("More") and hasClickAction())
+            press(hasTestTag("screen-direct-touch"))
+            if (isThere(hasTestTag("screen-direct-touch"))) { instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); compose.waitForIdle() }
+            // Like a trackpad they are where the pointer was left, on the card.
+            val middle = picture().let { p -> listOf(PointF(p.centerX() - 80, p.centerY()), PointF(p.centerX() + 80, p.centerY())) }
+            says("two fingers' tap", listOf("down right", "up right")) { touch(middle) }
+            says("two fingers down the picture", listOf("wheel up")) { touch(middle, middle.map { p -> PointF(p.x, p.y + 90) }, 12) }
+            says("two fingers up the picture", listOf("wheel down")) { touch(middle, middle.map { p -> PointF(p.x, p.y - 90) }, 12) }
+            moves("the picture stands still after all that")
+            keep("screen-on-engine-after")
+            press(hasContentDescription("Done") and hasClickAction())
+            compose.waitUntil(20_000) { !isThere(hasTestTag("screen-picture")) }
+            Log.i("MossE2E", "screen on $app: watched and driven by touch, and left")
+        }
+        context.getSharedPreferences("moss.screen", 0).edit().clear().commit()
+    }
+}

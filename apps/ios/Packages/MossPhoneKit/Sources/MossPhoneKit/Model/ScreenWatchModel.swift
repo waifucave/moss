@@ -21,11 +21,12 @@ public final class ScreenDisplaysModel {
     public init(client: EngineClient, on: String? = nil) { self.client = client; self.on = on }
 
     public func load() async {
+        state = .loading
         do {
             let list = try await client.computerDisplays(on: on)
             away = list.away
             if list.displays.isEmpty {
-                state = .empty(list.reason.map { "Your environment can't share its screen: \($0)" } ?? Self.noDisplayWords)
+                state = .empty(list.reason.map { phoneText("Your environment can't share its screen: {0}", $0) } ?? Self.noDisplayWords)
             } else {
                 // The main display first, then as the computer listed them.
                 state = .loaded(list.displays.filter(\.main) + list.displays.filter { !$0.main })
@@ -84,7 +85,10 @@ public final class ScreenWatchModel {
     public private(set) var relayed = false
     public private(set) var framesShown = 0
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
-    public var directTouch = false { didSet { pointer.direct = directTouch } }
+    public var directTouch = true { didSet { pointer.direct = directTouch } }
+    /// What the person chose for it, kept on this phone; nil: they never did.
+    static let touchKey = "moss.phone.screen.directTouch"
+    static var chosenTouch: Bool? { UserDefaults.standard.object(forKey: touchKey) == nil ? nil : UserDefaults.standard.bool(forKey: touchKey) }
     /// The computer's pointer, in display points, once it said where; and its shape's picture, once it sent it.
     public private(set) var cursor: CGPoint?
     public private(set) var cursorShape: CursorShape?
@@ -142,6 +146,7 @@ public final class ScreenWatchModel {
     public init(display: ComputerDisplay, client: EngineClient, on: String? = nil) {
         self.display = display; self.client = client; self.on = on
         pointer = ScreenPointer(display: display.size)
+        pointer.direct = directTouch
     }
 
     /// Starts watching (once). Safe to call again after `stop`.

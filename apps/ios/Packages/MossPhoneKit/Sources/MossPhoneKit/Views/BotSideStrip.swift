@@ -12,9 +12,9 @@ struct BotSideStrip: View {
         var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
-    /// The rail with the names.
-    static let named: CGFloat = 236
-    static func width(_ entry: Entry?) -> CGFloat { entry == nil ? named : HostRail.width + page }
+    /// The rail with the names; wider at the large letters, where they need it to stand whole.
+    static func named(_ letters: DynamicTypeSize) -> CGFloat { letters.isAccessibilitySize ? 350 : 236 }
+    static func width(_ entry: Entry?, letters: DynamicTypeSize) -> CGFloat { entry == nil ? named(letters) : HostRail.width + page }
 
     /// A file that is looked at: one of a message in the open chat, or one of the library.
     enum File: Identifiable, Equatable {
@@ -41,6 +41,7 @@ struct BotSideStrip: View {
     @State private var looks: BotScreenPage.Looks?
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         HStack(spacing: 0) {
@@ -79,13 +80,16 @@ struct BotSideStrip: View {
                     }
                     .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
                 }
+                // The other app, under the bot's own places: the small arrow says that it leaves this one.
+                OpensMossCode { label(.code, "MOSS Code", leaves: true) }
+                    .buttonStyle(.plain).contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
                 Spacer(minLength: 0)
                 Button(action: onSettings) { label(.controls, phoneText("Settings")) }
                     .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
             }
             .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
             .padding(.horizontal, (HostRail.width - 44) / 2)
-            .frame(width: entry == nil ? Self.named : HostRail.width)
+            .frame(width: entry == nil ? Self.named(letters) : HostRail.width)
         }
         .frame(maxHeight: .infinity)
     }
@@ -95,12 +99,13 @@ struct BotSideStrip: View {
     private var shownFile: File? { entry == .files ? file : nil }
 
     /// The icon keeps its place in the row while the name beside it comes and goes.
-    private func label(_ icon: MossIcon, _ name: String) -> some View {
+    private func label(_ icon: MossIcon, _ name: String, leaves: Bool = false) -> some View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
                 Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
+                if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
         }
         .foregroundStyle(.primary)

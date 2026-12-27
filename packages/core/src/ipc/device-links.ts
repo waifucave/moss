@@ -169,6 +169,8 @@ export interface DaemonLinksInput {
   directory?: DeviceLinksOptions["directory"];
   driver?: DeviceLinksOptions["driver"];
   watch?: typeof watchNetwork;
+  /** Also told what the links' network watch sees (a wake, a change of address), after the links are. */
+  onNetwork?(): void;
   binary?: string | null;
   /** The sidecar's network for tests: no relay, loopback only, nothing published (`n0Lookup: false`). */
   sidecar?: Pick<NonNullable<DeviceLinksOptions["sidecar"]>, "relay" | "bind" | "n0Lookup">;
@@ -275,6 +277,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     if (!localOnly || input.watch) offs.push((input.watch ?? watchNetwork)((why) => {
       log(`[links] network ${why === "wake" ? "after a wake" : "changed"}: re-dialling`);
       void links.networkChanged().catch(() => undefined);
+      input.onNetwork?.();
     }));
   } catch (err) {
     for (const off of offs.splice(0).reverse()) off();

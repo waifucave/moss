@@ -255,6 +255,47 @@ describe("a run that knows the conversation", () => {
     expect(JSON.stringify(next.messages)).not.toContain("Do alpha.");
   }, 120_000);
 
+  test("runs on the bot's own model and effort, whatever its file names, and on the new ones right after the person changed them: each time to the letter as the conversation", async () => {
+    const w = await engine(), side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
+    await talk(w);
+    // (A new effort alone stands as a marker where it begins, so what comes before it stays as it was.)
+    const on = (b: Sent) => [b["model"], [b, ...b.messages].flatMap((m) => (m as { output_config?: { effort?: string } }).output_config?.effort ?? []).at(-1)];
+    const old = "chat: true\nmodel: anthropic/claude-haiku-5-5\neffort: low\n";
+    const before = await run(w, "alpha", old, { say: "NOTHING" });
+    alike(before.asked, await nextOf(w, "And row-three?"));
+    expect(on(before.asked)).toEqual(["claude-opus-5-5", "medium"]);
+    await side.bots.records!.edit(bot, { model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    const after = await run(w, "beta", old, { say: "NOTHING" });
+    alike(after.asked, await nextOf(w, "And row-four?"));
+    expect(on(after.asked)).toEqual(["claude-sonnet-5-5", "high"]);
+    // The effort alone.
+    await side.bots.records!.edit(bot, { effort: "low" });
+    const third = await run(w, "gamma", old, { say: "NOTHING" });
+    alike(third.asked, await nextOf(w, "And row-five?"));
+    expect(on(third.asked)).toEqual(["claude-sonnet-5-5", "low"]);
+    // Without the conversation too.
+    expect(on((await run(w, "delta", old.replace("true", "false"), { say: "NOTHING" })).asked)).toEqual(["claude-sonnet-5-5", "low"]);
+  }, 120_000);
+
+  test("a routine the bot makes or changes naming a model, out of habit, is made and changed all the same, and it is told that its runs go on its own", async () => {
+    const w = await engine(), own = "A routine always runs on your own model and effort.", say = (input: Record<string, unknown>) => ({ call: "mcp__moss_core__Routine", input });
+    await w.turn(w.bot, "Watch row-one", say({ do: "create", name: "Row watch", instructions: "Look at the row.", schedule: "every 1d", model: "anthropic/claude-haiku-5-5", effort: "low" }), { say: "" });
+    const routines = daemon!.mossParts.bots()!.routines!, { id } = routines.list()[0]!;
+    await w.turn(w.bot, "Change row-one", say({ do: "change", id, schedule: "every 2d", effort: "high" }), { say: "" });
+    const [made, changed] = w.results("Change row-one");
+    expect([made!.includes("Created the routine"), made!.includes(own), changed!.startsWith("Changed."), changed!.includes(own)]).toEqual([true, true, true, true]);
+    expect(routines.get(id)!.triggers).toEqual([{ type: "schedule", summary: "every 2d" }]);
+  }, 120_000);
+
+  test("without the conversation, two routines' runs begin with the same instructions and tools, to the letter: the second reads them out of the cache, the conversation's own it doesn't", async () => {
+    const w = await engine();
+    await talk(w);
+    const one = await run(w, "alpha", "chat: false\n", { say: "NOTHING" }), two = await run(w, "beta", "chat: false\n", { say: "NOTHING" });
+    expect(head(two.asked)).toEqual(head(one.asked));
+    const next = await nextOf(w, "And row-three?");
+    for (const part of ["system", "tools"] as const) expect([part, JSON.stringify(bare(one.asked[part])) === JSON.stringify(bare(next[part]))]).toEqual([part, false]);
+  }, 120_000);
+
   test("asks for the hour of cache its conversation asks for; one without the conversation for nothing longer", async () => {
     const w = await engine();
     await talk(w);

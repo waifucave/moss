@@ -60,6 +60,8 @@ export interface FolderPointsDeps { home: string; userHome: string; now(): numbe
 export class FolderPoints {
   /** One reading or writing of a session's points at a time. */
   readonly #turn = new Map<string, Promise<unknown>>();
+  /** The pre-turn reading only. A tool needn't wait for a later look or tidy. */
+  readonly #reading = new Map<string, Promise<void>>();
   /** Sessions whose folder took too long to read once: no message waits for it again. */
   readonly #slow = new Set<string>();
 
@@ -71,6 +73,18 @@ export class FolderPoints {
   readonly #room: PointsRoom;
 
   constructor(readonly deps: FolderPointsDeps) { this.#keepMs = deps.keepMs ?? KEEP_MS; this.#room = deps.room ?? POINTS_ROOM; }
+
+  /** A backend that waits at every tool can let the model answer in parallel.
+   *  keep, settle, look and back still run in order on the same private index. */
+  begin(session: string, folder: string, text: string): void {
+    const reading = this.keep(session, folder, text);
+    this.#reading.set(session, reading);
+    const done = () => { if (this.#reading.get(session) === reading) this.#reading.delete(session); };
+    void reading.then(done, done);
+  }
+
+  reading(session: string): Promise<void> | undefined { return this.#reading.get(session); }
+  async finishReadings(): Promise<void> { await Promise.all(this.#reading.values()); }
 
   /** The files as they are now, before the message `text` is worked on. Never keeps a message from going: without a point where it can't. */
   async keep(session: string, folder: string, text: string): Promise<void> {
@@ -149,6 +163,7 @@ export class FolderPoints {
 
   /** The points of a session, the newest first; undefined for a folder without git. */
   async list(session: string, folder: string): Promise<SessionPoint[] | undefined> {
+    await this.reading(session);
     const repo = await this.#repo(folder);
     if (repo === undefined) return undefined;
     return (await this.#read(session)).filter((p) => p.top === repo.top).map(({ id, at, text }) => ({ id, at, text })).reverse();

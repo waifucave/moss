@@ -32,9 +32,14 @@ export function depthStartedBy(input: TurnInput): number | undefined {
     // A routine's run is the person's own, as is a session a bot started (it has no depth yet).
     case "routine":
       return 0;
-    // A finished background task, a plugin's or the core's note: no new exchange, and none that ends one.
+    // The notice a session asked for with `SendMessage` (`notifyWhenIdle`) counts as an answer to what it was asked with, or two sessions could
+    // wake each other for ever. Any other background task's end says nothing of an exchange.
+    case "task": {
+      const d = (input as { depth?: unknown }).depth;
+      return d === undefined ? undefined : typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= EXCHANGE_DEPTH_LIMIT ? d : EXCHANGE_DEPTH_LIMIT;
+    }
+    // An agent's report, a plugin's or the core's note: no new exchange, and none that ends one.
     case "task-notification":
-    case "task":
     case "plugin":
     case "note":
     case "notice":
@@ -57,6 +62,8 @@ export class ExchangeDepths {
 
   /** A turn of `session` starts on `input`: its depth is the one the input puts it at. */
   turnStarted(session: string, input: TurnInput): void {
+    // (A notice only takes the exchange further: it never puts one back.)
+    if (input.from === "task") return this.folded(session, input);
     const d = depthStartedBy(input);
     if (d !== undefined) this.#set(session, d);
   }

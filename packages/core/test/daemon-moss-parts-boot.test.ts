@@ -19,6 +19,7 @@ import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
 import { SystemClock } from "../src/clock/system-clock";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { FakePluginHost } from "../src/contracts/fakes/plugin-host";
+import { FakeSessionDriver } from "../src/contracts/fakes/session-host";
 import type { DaemonPluginHost } from "../src/plugin-host/daemon-host";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
 import { installedModelPlugins } from "../src/runtime-sdk/model-plugins/index";
@@ -227,6 +228,24 @@ describe("the daemon's MOSS parts, booted", () => {
     await waitFor("this environment running the bots", () => side.bots.botsRunHere().length === 2); // Luna and the default bot (lane MC)
     const cli = { role: "cli" as const, token: daemon.tokens.harness, clientName: "int-test" };
     expect((await mossCall(daemon.socketPath, cli, "device.list", {}) as { devices: { isThis: boolean }[] }).devices).toEqual([expect.objectContaining({ isThis: true })]);
+  }, 30_000);
+
+  test("a bot hears once when a session it wrote to with notifyWhenIdle is done: the engine's own parts keep the notice", async () => {
+    const home = temp("moss-int-home-"), bots = await fakeBots();
+    daemon = await startDaemon({
+      home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, pair: false,
+      links: { binary: null, handshake: null, publicTime: null, mainComputer, watch: () => () => {}, self: { name: "Studio", os: "macos" } },
+      parts: { userHome: temp("moss-int-user-"), bots },
+    });
+    await daemon.mossParts.ready;
+    const side = daemon.mossParts.bots()!, luna = mainSessionIdFor("luna"), work = new FakeSessionDriver();
+    await waitFor("this environment running the bots", () => side.bots.botsRunHere().length === 2);
+    side.host.open({ id: "c_docs", kind: "coding", computer: "Studio", title: "Docs", startedBy: { kind: "user" } }, work);
+    const said = await side.tools(luna).find((t) => t.name === "SendMessage")!.run({ to: "c_docs", message: "Check the links.", notifyWhenIdle: true });
+    expect(said).toMatchObject({ isError: false, text: expect.stringContaining("You get one notice") });
+    await waitFor("its turn", () => work.running);
+    work.end();
+    await waitFor("the notice", () => side.host.history(luna).some((r) => r.type === "input" && r.input.from === "task" && r.input.text.includes('The session "Docs" (c_docs) has nothing left to do')));
   }, 30_000);
 
   test("a Mac on its own serves what the app lists: computer.* from the node, usage.* from D's ledger", async () => {

@@ -1548,32 +1548,10 @@ describe("the side panel's routines", () => {
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { name: "Sort the inbox", schedule: "every 2h", instructions: "Sort it, then file it." } });
     await until(() => row("juniper-inbox").querySelector(".routine__name")?.textContent === "Sort the inbox");
     expect(row("juniper-inbox").querySelector(".routine__when")?.textContent).toContain("Every 2 hours");
-    // Edit again, for its model: the bot settings' rows (a model, then its efforts); only the change is sent.
+    // No model to choose: a run goes on its bot's own.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1);
-    expect((row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value).toBe("");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-model]")!, { target: { value: "anthropic/claude-sonnet" } }); });
-    await until(() => row("juniper-inbox").querySelector("[data-routine-effort]") !== null);
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-effort]")!, { target: { value: "high" } }); });
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-instructions]")!, { target: { value: "Sort it, then file it." } }); });
-    const listsBefore = callsOf(e, "routine.list").length;
-    await click(row("juniper-inbox").querySelector("[data-routine-save]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { model: "anthropic/claude-sonnet", effort: "high" } });
-    // The panel reads its routines again after the save; reopening Edit before that would show the stale row.
-    await until(() => callsOf(e, "routine.list").length > listsBefore);
-    // And taking the model out again sends nulls.
-    await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && (row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value === "anthropic/claude-sonnet");
-    // The model can be displayed before either asynchronous read finishes.
-    // Save is disabled until the instructions arrive, and effort needs the model list.
-    await until(() => row("juniper-inbox").querySelector<HTMLButtonElement>("[data-routine-save]")?.disabled === false
-      && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1
-      && row("juniper-inbox").querySelector<HTMLSelectElement>("[data-routine-effort]")?.value === "high");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-model]")!, { target: { value: "" } }); });
-    await click(row("juniper-inbox").querySelector("[data-routine-save]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { model: null, effort: null } });
+    await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);
+    expect([...row("juniper-inbox").querySelectorAll("[data-routine-form] select")].map((x) => x.getAttributeNames().find((n) => n.startsWith("data-")))).toEqual(["data-routine-often", "data-routine-unit", "data-routine-offline"]);
     r.unmount();
   });
 });

@@ -55,16 +55,16 @@ final class CodeLayoutPictures: XCTestCase {
 
     /// The computer's screen on the phone: upright, on its side, larger under two fingers, and with the keys a phone lacks.
     func testScreen() throws {
-        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion", "-moss.phone.screen.directTouch", "YES"]
         app.launch()
-        let display = identified("screen-display-1")
-        try ready(display)
-        display.tap()
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
+        XCTAssertTrue(app.buttons["Display"].exists, "the environment has two displays")
         XCTAssertTrue(identified("screen-in-control").exists)
         XCTAssertTrue(app.staticTexts["When no one is there"].exists)
-        app.buttons["Turn the picture"].tap()
+        app.buttons["More"].tap()
+        try ready(app.buttons["Turn the picture"].firstMatch)
+        app.buttons["Turn the picture"].firstMatch.tap()
         let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
         try capture("screen-watch-side", when: keyboard)
@@ -74,12 +74,12 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("screen-watch-side-keys", when: app.buttons["Hide keyboard"])
         app.buttons["Hide keyboard"].tap()
         try ready(keyboard)
-        // The list under it has a Done of its own.
+        // The cross leaves the screen altogether.
         app.buttons["screen-done"].tap()
         let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
-        try ready(display)
-        display.tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 15))
+        app.launch()
         try ready(keyboard)
         let fits = picture.frame.width
         picture.pinch(withScale: 2.5, velocity: 2)
@@ -100,19 +100,18 @@ final class CodeLayoutPictures: XCTestCase {
 
     /// The buttons beside the watched screen: its sound, copy and paste, and what is under More. Paste is iOS's own button, and it asks nothing.
     func testScreenButtons() throws {
-        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion", "-moss.phone.screen.directTouch", "YES"]
         app.launch()
-        let display = identified("screen-display-1")
-        try ready(display)
-        display.tap()
         let sound = app.buttons["Sound"], clipboard = app.buttons["Clipboard"], more = app.buttons["More"]
         try ready(sound)
         XCTAssertEqual(sound.value as? String, "Off", "off at every opening")
         sound.tap()
         let on = NSPredicate { _, _ in sound.value as? String == "On" }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: on, evaluatedWith: nil)], timeout: 15), .completed)
+        app.buttons["Display"].tap()
+        try ready(item("Display 2"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         more.tap()
-        try ready(item("Display, 1920 × 1080"))
         try capture("screen-watch-more", when: item("Direct touch"))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "· Direct")).firstMatch.exists, "how the watch runs")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
@@ -138,11 +137,8 @@ final class CodeLayoutPictures: XCTestCase {
 
     /// ⌘V on a keyboard attached to the phone pastes what is on the phone, and iOS asks nothing.
     func testScreenPasteKeys() throws {
-        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion", "-moss.phone.screen.directTouch", "YES"]
         app.launch()
-        let display = identified("screen-display-1")
-        try ready(display)
-        display.tap()
         let clipboard = app.buttons["Clipboard"], copy = app.buttons["Copy"].firstMatch
         try ready(clipboard)
         clipboard.tap()
