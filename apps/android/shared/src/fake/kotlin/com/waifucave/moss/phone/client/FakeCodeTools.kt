@@ -77,7 +77,14 @@ class FakeCodeTools : CodeTools {
             "model" -> listOf(of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
             "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0.0))
             "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
-            "day" -> listOf(of("2026-11-24", 900_000, 80_000, 1.9), of("2026-11-25", 1_675_000, 169_000, 3.55))
+            "day" -> {
+                // Each week alike: a day without use, one with nothing priced, one free.
+                val week = listOf(0.22 to 1.2, 0.1 to null, null, 0.31 to 2.4, 0.05 to 0.0, 0.18 to 0.9, 0.14 to 0.95)
+                fun day(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                generateSequence(day(to)) { it.minusDays(1) }.takeWhile { it >= day(from) }.take(42).toList().mapIndexedNotNull { i, d ->
+                    week[i % 7]?.let { (share, usd) -> TokenAmount(d.toString(), (3_450_000 * share).toLong(), (330_000 * share).toLong(), usd) }
+                }
+            }
             "session" -> listOf(of("-", 40_000, 3000, null), of("c1", 1_200_000, 120_000, 3.1))
             "kind" -> if (bot == "alpha") listOf(of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)) else emptyList()
             else -> emptyList()

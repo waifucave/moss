@@ -282,7 +282,7 @@ for AP in light dark; do
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   # After only: the rows are new to the page and to the fake.
-  if [ "$LABEL" = after ]; then for name in usage usage-bots usage-ja usage-bots-ja usage-largest; do shoot $AP code $CODE $name; done; fi
+  if [ "$LABEL" = after ]; then for name in usage usage-chart usage-bots usage-ja usage-chart-ja usage-bots-ja usage-largest usage-chart-largest; do shoot $AP code $CODE $name; done; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
     shoot $AP code $CODE layout-plus

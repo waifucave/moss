@@ -29,6 +29,7 @@ import com.waifucave.moss.phone.model.OpenTalk
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.FolderResults
 import com.waifucave.moss.phone.ui.FolderSearch
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -313,6 +314,15 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.waitForIdle()
             compose.onNodeWithText(phoneText("Usage")).assertIsDisplayed()
             captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-$look.png")
+            // An earlier day tapped; a screen reader finds each, the one without use too.
+            compose.onNodeWithTag("usage-chart").performScrollTo()
+            assertEquals(8, compose.onAllNodesWithTag("usage-day").fetchSemanticsNodes().size)
+            compose.onNodeWithTag("usage-chart").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.56f, height * 0.5f)) }
+            compose.onAllNodesWithTag("usage-day")[4].assertIsSelected()
+            compose.onNodeWithTag("usage-line-first").performScrollTo()
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-chart-$look.png")
+            choose("Show", "Tokens")
             choose("Group by", "Bot")
             choose("Period", "All time")
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-own").fetchSemanticsNodes().size == 1 }
