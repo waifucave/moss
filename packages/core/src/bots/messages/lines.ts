@@ -49,5 +49,5 @@ export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }):
     ...(m.by === "bot" && o.seen === false ? ["not seen yet"] : []),
   ];
   const text = m.text.length <= o.most ? m.text : `${m.text.slice(0, o.most).toWellFormed()} [cut; ReadConversation shows the whole]`;
-  return `${m.id} · ${timeOf(m.at)} · ${m.by === "bot" ? "you" : "the person"}${more.length === 0 ? "" : ` · ${more.join(" · ")}`}\n${text}${m.files.length === 0 ? "" : `${text === "" ? "" : "\n"}[Files: ${m.files.join(", ")}]`}`;
+  return `${m.id} · ${timeOf(m.at)} · ${m.by === "bot" ? "you" : "the person"}${more.length === 0 ? "" : ` · ${more.join(" · ")}`}\n${text}${m.files.length === 0 ? "" : `${text === "" ? "" : "\n"}[Files: ${(m.named ?? m.files).join(", ")}]`}`;
 }

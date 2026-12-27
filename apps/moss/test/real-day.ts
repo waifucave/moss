@@ -252,7 +252,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return "Eight picture paths and a note reached the provider, with eight thumbnails in the conversation";
     });
     await row("Ask for the picture and note back and open Library", "both files in the reply and the note in Library", async () => {
-      await send(call("MessagePerson", { text: "Here they are.", files: [photo, file].map(p => p.replaceAll("\\", "/")), ends_turn: true }));
+      await send(call("MessagePerson", { body: "Here they are.", attachmentIds: [photo, file].map(p => p.replaceAll("\\", "/")) }));
       await w.waitFor("two returned files", "document.querySelectorAll('.bubble-row--bot .reply-files button').length >= 2");
       await side("Library");
       await w.waitFor("the note kept", contains(".library", "Travel"));

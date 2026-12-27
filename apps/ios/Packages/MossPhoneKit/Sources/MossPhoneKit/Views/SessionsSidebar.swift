@@ -156,15 +156,14 @@ struct SessionsSidebar: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
-                            Section {
-                                Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
-                                Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
-                                    .accessibilityIdentifier("new-project")
-                                Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
-                                    .accessibilityIdentifier("sessions-search")
-                                if cards.waitingCount > 0 {
-                                    Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
-                                }
+                            // No section of their own: the system drops the identifiers of a menu's rows within one.
+                            Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
+                            Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
+                                .accessibilityIdentifier("new-project")
+                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+                                .accessibilityIdentifier("sessions-search")
+                            if cards.waitingCount > 0 {
+                                Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section {
