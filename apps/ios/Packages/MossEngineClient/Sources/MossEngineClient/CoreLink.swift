@@ -70,7 +70,7 @@ public enum LinkItem: Sendable, Equatable {
     /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
     case drew(ChatMessage)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64])
+    case turnStarted(messages: [UInt64], at: Int64? = nil)
     case turnEnded
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
@@ -87,6 +87,10 @@ public enum LinkItem: Sendable, Equatable {
     /// A question closed, and how (`question_resolved`).
     /// `answers`: what the person gave, when the answer went to the bot as their message.
     case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
+    /// The provider is asked again for the running turn (`provider_retry`), live only.
+    case retrying(TurnRetry)
+    /// The answer is being written (`assistant_delta`).
+    case answering
     case other
 }
 

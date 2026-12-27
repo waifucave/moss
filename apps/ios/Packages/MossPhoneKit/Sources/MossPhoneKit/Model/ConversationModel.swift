@@ -13,9 +13,35 @@ public final class ConversationModel {
     /// What the conversation shows: a message that waits stands over the box, not in it.
     public var messages: [ChatMessage] {
         let above = Set((box?.waiting ?? []).map { "\(sessionID)#\($0.seq)" })
-        return above.isEmpty ? held : held.filter { !above.contains($0.id) }
+        let rows = folded ?? held
+        return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
-    private var held: [ChatMessage] = []
+    private var held: [ChatMessage] = [] {
+        didSet { if kind != .bot { folded = QuietLines.fold(held, coding: ownSession) } }
+    }
+    /// What is held of a coding session, with its quiet lines.
+    private var folded: [ChatMessage]?
+    /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
+    var newest: ChatMessage? { messages.last { !$0.isTasks } }
+    /// The provider is asked again for the running turn; never read from a page.
+    private(set) var retry: TurnRetry?
+    @ObservationIgnored private var retryEnds: Task<Void, Never>?
+    /// Tests don't wait as long.
+    @ObservationIgnored var retryAnswers = TurnRetry.answers
+    private func retries(_ now: TurnRetry?) {
+        retryEnds?.cancel()
+        if retry != now { retry = now }
+        guard let now else { return }
+        let holds = now.holds(retryAnswers)
+        retryEnds = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(holds))
+            if !Task.isCancelled { self?.retries(nil) }
+        }
+    }
+    /// When the running turn began, by the environment's clock; `nil`: that isn't among what is held.
+    var turnBegan: Int64? { held.last { $0.quiet == .began }.flatMap { $0.at > 0 ? $0.at : nil } }
+    /// A coding session of the person's, none that a bot or another agent began.
+    private var ownSession: Bool { if case .session(let row) = source { return row.kind == "coding" }; return false }
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
     /// they were reading.
     public private(set) var sentRevision = 0
@@ -212,7 +238,7 @@ public final class ConversationModel {
     public private(set) var shortenedAfter: String?
     public private(set) var retriedAfter: String?
     public func retryTurn(after id: String) async {
-        guard kind != .bot, canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
+        guard kind != .bot, canPress, retriedAfter != id, let last = newest, last.id == id, last.retryTurn else { return }
         pressInFlight = true
         defer { pressInFlight = false }
         do {
@@ -222,7 +248,7 @@ public final class ConversationModel {
         } catch { errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.") }
     }
     public func shortenChat(after id: String) async {
-        guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
+        guard canPress, shortenedAfter != id, let last = newest, last.id == id, last.shortenChat else { return }
         pressInFlight = true
         defer { pressInFlight = false }
         do {
@@ -311,7 +337,7 @@ public final class ConversationModel {
                 held = shown(earlier + held)
                 hasEarlier = page.hasMore
                 if let begins = page.low { low = begins }
-                if !earlier.isEmpty || low == from { break }
+                if earlier.contains(where: { !$0.isSign }) || low == from { break }
             }
         } catch { errorText = Self.unreachable }
     }
@@ -438,7 +464,13 @@ public final class ConversationModel {
                 hear(m)
                 if m.role == .user { sentRevision += 1 }
             }
+        case .retrying(let subject, let retry) where subject == sessionID:
+            if ownSession, turnLine != nil || retry == nil { retries(retry) }
+        case .connection(let state) where retry != nil && state != .connected:
+            // Whether it still goes on isn't known then: the next one says.
+            retries(nil)
         case .eventsMissed:
+            retries(nil)
             behind = true
             toolMarks.removeAll()
             reread()
@@ -469,6 +501,7 @@ public final class ConversationModel {
         case .statusLine(let subject, let line) where subject == sessionID:
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
+            if line == nil { retries(nil) }
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
             else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
@@ -695,6 +728,7 @@ public final class ConversationModel {
         gone = true
         asks(nil)
         turnLine = nil
+        retries(nil)
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }

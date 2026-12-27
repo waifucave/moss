@@ -163,6 +163,9 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
         /// one still thinking.
         case thinking
+        /// Paired; a running coding session (c1) with its quiet lines: a compaction, the model out of reach, background tasks that ended, and the request
+        /// that is tried again.
+        case quietLines
         /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
         /// environments, settings, notices and cards.
         case multiHost
@@ -702,6 +705,12 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
+        case .quietLines:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.quietLines
+            statusLines["c1"] = "Working"
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) { sessionList[i].title = "Check the orchard packing lists"; sessionList[i].needsYou = nil }
         case .multiHost, .threeHosts, .joinedHosts:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
@@ -2268,6 +2277,8 @@ public actor FakeEngineClient: EngineClient {
         // What is true right now, so a subscriber that joins mid-turn still shows it.
         for (subject, line) in statusLines {
             c.yield(.statusLine(subject: subject, line: line))
+            // (It stands as long as anyone looks.)
+            if scenario == .quietLines { c.yield(.retrying(subject: subject, TurnRetry(attempt: 3, most: 10, wait: 600_000))) }
             if scenario == .toolActivity {
                 let name = subject == "s_alpha" ? "mcp__moss__Browser" : "Read"
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))

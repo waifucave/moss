@@ -32,7 +32,7 @@ struct TurnFailure: View {
             Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(done ? words : phoneText("Error. ") + words).accessibilityIdentifier("turn-error")
-            if !done, model.messages.last?.id == message.id, !model.isRunning, !model.gone {
+            if !done, model.newest?.id == message.id, !model.isRunning, !model.gone {
                 if message.shortenChat {
                     Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
                         .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")

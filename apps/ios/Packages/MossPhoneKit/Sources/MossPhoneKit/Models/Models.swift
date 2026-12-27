@@ -250,6 +250,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var failureCode: String?
     public var failureDetails: String?
     public var error = false
+    /// A coding session's quiet line, or what one goes by (`QuietLines`).
+    public var quiet: QuietLine?
+    /// The background task this note of the environment's tells of, by its id.
+    public var reportOf: String?
 
     public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
         var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
@@ -601,6 +605,8 @@ public enum EngineEvent: Hashable, Sendable {
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
     case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
+    /// The provider is asked again for a coding session's turn; `nil`: it answers.
+    case retrying(subject: String, TurnRetry?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)

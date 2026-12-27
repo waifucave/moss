@@ -362,6 +362,21 @@ public enum SampleData {
         ]
     }
 
+    /// A coding session's quiet lines (`-scenario quietLines`), as a session's log tells them.
+    static let quietLines: [ChatMessage] = [
+        ChatMessage(id: "c1#1", role: .user, text: "Check the orchard packing lists", at: ago(900)),
+        .quiet(.began, id: "c1#2", at: ago(899)),
+        ChatMessage(id: "c1#3", role: .agent, text: "The three checks have started.", at: ago(880)),
+        .quiet(.compacted(tokens: 317_842), id: "c1#4", at: ago(400)),
+        ChatMessage(id: "c1#5", role: .user, text: "Read the harvest notes", at: ago(16)),
+        .quiet(.began, id: "c1#6", at: ago(15)),
+        .quiet(.connection, id: "c1#7", at: ago(12)),
+        .quiet(.ended(FinishedTask(title: "Check the labels on the spring pear harvest", end: .failed), task: "labels"), id: "c1#8", at: ago(10)),
+        .quiet(.ended(FinishedTask(title: "Count the empty crates", end: .completed), task: "crates"), id: "c1#9", at: ago(9)),
+        .quiet(.ended(FinishedTask(title: "Weigh the pear baskets", end: .completed), task: "baskets"), id: "c1#10", at: ago(8)),
+        { var note = ChatMessage(id: "c1#11", role: .note, text: "Two labels were missing from crate 4.", at: ago(7)); note.reportOf = "labels"; return note }(),
+    ]
+
     static let codeReview = [
         ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),
         ChatMessage(id: "review-response", role: .agent, text: """

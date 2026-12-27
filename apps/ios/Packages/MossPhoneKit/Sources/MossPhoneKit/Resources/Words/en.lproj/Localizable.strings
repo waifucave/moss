@@ -51,6 +51,9 @@
 ", seen" = ", seen";
 ", side chat" = ", side chat";
 ", unread" = ", unread";
+", {0}" = ", {0}";
+", %@" = ", %1$@";
+", %lld" = ", %1$lld";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
 "1 background command" = "1 background command";
 "1 file" = "1 file";
@@ -59,6 +62,8 @@
 "1 new reply" = "1 new reply";
 "1 running task" = "1 running task";
 "1 step" = "1 step";
+"1 task completed" = "1 task completed";
+"1 task stopped" = "1 task stopped";
 "1 thing needs you" = "1 thing needs you";
 "24 hours" = "24 hours";
 "30 days" = "30 days";
@@ -537,6 +542,10 @@
 "Commands" = "Commands";
 "Compact" = "Compact";
 "Compact session" = "Compact session";
+"Compacted session" = "Compacted session";
+"Compacted session · from {0} tokens" = "Compacted session · from {0} tokens";
+"Compacted session · from %@ tokens" = "Compacted session · from %1$@ tokens";
+"Compacted session · from %lld tokens" = "Compacted session · from %1$lld tokens";
 "Compacting…" = "Compacting…";
 "Companion" = "Companion";
 "Compare" = "Compare";
@@ -560,6 +569,7 @@
 "Connecting voice" = "Connecting voice";
 "Connecting…" = "Connecting…";
 "Connection lost" = "Connection lost";
+"Connection problem" = "Connection problem";
 "Connections" = "Connections";
 "Connector" = "Connector";
 "Connector address" = "Connector address";
@@ -2109,6 +2119,11 @@
 "Replying to %lld. " = "Replying to %1$lld. ";
 "Repositories" = "Repositories";
 "Repository and folder paths, one per line" = "Repository and folder paths, one per line";
+"Request failed · Retrying ({0}/{1})" = "Request failed · Retrying ({0}/{1})";
+"Request failed · Retrying (%@/%@)" = "Request failed · Retrying (%1$@/%2$@)";
+"Request failed · Retrying (%@/%lld)" = "Request failed · Retrying (%1$@/%2$lld)";
+"Request failed · Retrying (%lld/%@)" = "Request failed · Retrying (%1$lld/%2$@)";
+"Request failed · Retrying (%lld/%lld)" = "Request failed · Retrying (%1$lld/%2$lld)";
 "Reserve {0} tokens" = "Reserve {0} tokens";
 "Reserve %@ tokens" = "Reserve %1$@ tokens";
 "Reserve %lld tokens" = "Reserve %1$lld tokens";
@@ -2333,6 +2348,7 @@
 "Show all %lld" = "Show all %1$lld";
 "Show answer" = "Show answer";
 "Show background tasks" = "Show background tasks";
+"Show details" = "Show details";
 "Show earlier messages" = "Show earlier messages";
 "Show entries" = "Show entries";
 "Show everything" = "Show everything";
@@ -2672,6 +2688,7 @@
 "The preview ended. Check that Device Preview is available on the linked Mac." = "The preview ended. Check that Device Preview is available on the linked Mac.";
 "The project environment is offline." = "The project environment is offline.";
 "The provider" = "The provider";
+"The provider didn’t respond. MOSS tried the request again." = "The provider didn’t respond. MOSS tried the request again.";
 "The provider kept this reasoning hidden." = "The provider kept this reasoning hidden.";
 "The provider still isn't ready. Wait a few minutes before sending another message." = "The provider still isn't ready. Wait a few minutes before sending another message.";
 "The pull request stays open on GitHub." = "The pull request stays open on GitHub.";
@@ -3172,6 +3189,7 @@
 "done" = "done";
 "environment" = "environment";
 "failed" = "failed";
+"finished" = "finished";
 "for new line" = "for new line";
 "form" = "form";
 "green" = "green";
@@ -3239,6 +3257,7 @@
 "use %lld%@, whatever it is given" = "use %1$lld%2$@, whatever it is given";
 "use %lld%lld, whatever it is given" = "use %1$lld%2$lld, whatever it is given";
 "waiting" = "waiting";
+"was stopped" = "was stopped";
 "y · {0} to {1}" = "y · {0} to {1}";
 "y · %@ to %@" = "y · %1$@ to %2$@";
 "y · %@ to %lld" = "y · %1$@ to %2$lld";
@@ -3551,6 +3570,15 @@
 "{0} stopped the command you allowed." = "{0} stopped the command you allowed.";
 "%@ stopped the command you allowed." = "%1$@ stopped the command you allowed.";
 "%lld stopped the command you allowed." = "%1$lld stopped the command you allowed.";
+"{0} tasks" = "{0} tasks";
+"%@ tasks" = "%1$@ tasks";
+"%lld tasks" = "%1$lld tasks";
+"{0} tasks completed" = "{0} tasks completed";
+"%@ tasks completed" = "%1$@ tasks completed";
+"%lld tasks completed" = "%1$lld tasks completed";
+"{0} tasks stopped" = "{0} tasks stopped";
+"%@ tasks stopped" = "%1$@ tasks stopped";
+"%lld tasks stopped" = "%1$lld tasks stopped";
 "{0} things need you" = "{0} things need you";
 "%@ things need you" = "%1$@ things need you";
 "%lld things need you" = "%1$lld things need you";

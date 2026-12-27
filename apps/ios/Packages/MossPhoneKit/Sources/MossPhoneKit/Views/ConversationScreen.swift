@@ -238,9 +238,10 @@ public struct ConversationScreen: View {
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("bot-turn-dots")
                             } else {
-                                TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting ? model.activeTool : nil)
+                                let retry = waitingCards.isEmpty && !model.reconnecting ? model.retry : nil
+                                TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting && retry == nil ? model.activeTool : nil, retry: retry, since: model.turnBegan)
                                     .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue))
+                                    .accessibilityLabel(retry?.line ?? model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue))
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("session-turn-dots")
                             }
@@ -637,10 +638,14 @@ private extension ScrollGeometry {
 /// The bubble of a coding session's turn that runs: three dots, and its live tool beside them. A bot's is `StepBubble`.
 struct TurnBubble: View {
     let tool: MossIcon?
+    /// The request is tried again: the dots say so, with the turn's time.
+    var retry: TurnRetry?
+    var since: Int64?
     var body: some View {
         HStack(spacing: 7) {
             if let tool { LiveToolGlyph(icon: tool) }
             ThinkingDots()
+            if let retry { RetryWords(retry: retry, since: since).padding(.leading, 5) }
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
         .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))

@@ -222,12 +222,24 @@ enum Records {
             return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
-            guard let a = approval else { return m(.note, text) }
+            guard let a = approval else {
+                guard case .message(var note) = m(.note, text) else { return .other }
+                note.reportOf = i.reportOf
+                return .message(note)
+            }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
-        case .turnStarted(let messages): return .turnStarted(messages: messages)
+        case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
+        // A coding session's quiet lines, and what they go by (`QuietLines`).
+        case .connectionProblem: return .message(.quiet(.connection, id: i.id, at: i.at))
+        case .compacted(let tokens): return .message(.quiet(.compacted(tokens: tokens.flatMap { Int64(exactly: $0) }), id: i.id, at: i.at))
+        case .taskEnded(let task, let title, let end):
+            let how: FinishedTask.End
+            switch end { case .completed: how = .completed; case .failed: how = .failed; case .stopped: how = .stopped }
+            return .message(.quiet(.ended(FinishedTask(title: title, end: how), task: task), id: i.id, at: i.at))
+        case .retrying(let attempt, let most, let wait): return .retrying(TurnRetry(attempt: Int(attempt), most: Int(most), wait: Int64(clamping: wait)))
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
@@ -268,7 +280,7 @@ enum Records {
             var m = ChatMessage(id: i.id, role: byPerson ? .user : .agent, text: "", at: i.at)
             m.takeBack()
             return .message(m)
-        case .other: return .other
+        case .other(let name): return name == "assistant_delta" ? .answering : .other
         }
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.

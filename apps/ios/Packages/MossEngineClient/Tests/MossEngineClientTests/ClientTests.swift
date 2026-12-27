@@ -1225,6 +1225,52 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(saw)
     }
 
+    /// MOSS Code's quiet lines: what they go by is told of a coding session, live and on a page, and a request that is tried again until anything
+    /// of an answer comes. A bot's conversation hears none of it.
+    func testQuietLinesReachACodingSessionOnlyAndARetryEndsWithTheAnswer() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let log: (String) -> [(seq: UInt64, item: LinkItem)] = { s in [
+            (3, .turnStarted(messages: [], at: 70)),
+            (4, .message(.quiet(.connection, id: "\(s)#4", at: 5))),
+            (5, .toolActivity(callId: "a", icon: .terminal)), (6, .toolActivity(callId: "a", icon: nil)), (7, .toolActivity(callId: "b", icon: .terminal)),
+            (8, .message(.quiet(.ended(FinishedTask(title: "Count the crates", end: .completed), task: "a"), id: "\(s)#8", at: 5))),
+            (9, .message(ChatMessage(id: "\(s)#9", role: .agent, text: "Done.", at: 5))),
+        ] }
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.pages = [nil: LinkPage(session: "s1", items: log("s1"), hasMore: false)]
+        let bot = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(bot.messages.map(\.id), ["s1#9"])
+        conn.pages = [nil: LinkPage(session: "c9", items: log("c9"), hasMore: false)]
+        let page = try await c.history(session: "c9", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.map(\.quiet), [.began, .connection, .worked, .ended(FinishedTask(title: "Count the crates", end: .completed), task: "a"), nil], "one sign, however many steps")
+        XCTAssertEqual(page.messages.first?.at, 70)
+
+        conn.push(.up)
+        let retry = TurnRetry(attempt: 3, most: 10, wait: 1000)
+        for s in ["s1", "c9"] {
+            conn.push(.sessionItem(session: s, seq: 10, item: .turnStarted(messages: [], at: 80)))
+            conn.push(.sessionItem(session: s, seq: 11, item: .message(.quiet(.connection, id: "\(s)#11", at: 5))))
+            conn.push(.sessionItem(session: s, seq: 11, item: .retrying(retry)))
+            conn.push(.sessionItem(session: s, seq: 12, item: .message(.quiet(.ended(FinishedTask(title: "Weigh the pears", end: .failed), task: "b"), id: "\(s)#12", at: 5))))
+            conn.push(.sessionItem(session: s, seq: 12, item: .answering))
+            conn.push(.sessionItem(session: s, seq: 12, item: .answering))
+            conn.push(.sessionItem(session: s, seq: 13, item: .message(ChatMessage(id: "\(s)#13", role: .agent, text: "Done.", at: 9))))
+        }
+        var heard: [String] = []
+        var it = stream.makeAsyncIterator()
+        while heard.last != "c9 c9#13", let e = await it.next() {
+            switch e {
+            case .retrying(let s, let r): heard.append("\(s) \(r?.line ?? "answers")")
+            case .message(let s, let m) where Int(m.id.split(separator: "#").last ?? "") ?? 0 >= 10: heard.append("\(s) \(m.id)")
+            default: break
+            }
+        }
+        XCTAssertEqual(heard, ["s1 s1#13", "c9 c9#10", "c9 c9#11", "c9 Request failed · Retrying (3/10)", "c9 c9#12", "c9 answers", "c9 c9#13"])
+    }
+
     /// MOSS Code's reasoning rows: a coding session's are told (a live one only when its title changes, its close always);
     /// a bot's conversation has none, live or on a page; what an older core or engine can't type (`.other`) tells nothing.
     func testReasoningRowsReachACodingSessionOnlyAndRepeatsAreNotTold() async throws {

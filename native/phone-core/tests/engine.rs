@@ -425,7 +425,8 @@ async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
     second.stop().await;
 }
 
-/// The same test also runs with the phone library from before the optional transcript fields were added.
+/// The same test also runs with the phone library from before the optional transcript fields were added, which knows none of these kinds: what
+/// each one is called is read here from how it prints.
 #[tokio::test(flavor = "multi_thread")]
 async fn code_follows_task_endings_and_compaction() {
     use moss_phone_core::engine::ItemKind;
@@ -452,15 +453,23 @@ async fn code_follows_task_endings_and_compaction() {
         live.push(item.clone());
         matches!(&item.kind, ItemKind::TurnEnded { reason } if reason == "end_turn")
     }).await;
-    // Unknown rows keep their place. There is still an answer after them, and the next request can use this link.
-    let count = |kind: &str| live.iter().filter(|i| matches!(&i.kind, ItemKind::Other { kind: name } if name == kind)).count();
-    assert_eq!(count("continuity_warning"), 3);
-    assert_eq!(count("bg_task_exited"), 2);
-    assert_eq!(count("provider_retry"), 1);
+    // Every row keeps its place, also one the phone doesn't know. There is still an answer after them, and the next request can use this link.
+    let older = env!("CARGO_MANIFEST_DIR").ends_with("1394");
+    let quiet: Vec<String> = live.iter().map(|i| format!("{:?}", i.kind))
+        .filter(|k| ["continuity_warning", "bg_task_exited", "provider_retry", "ConnectionProblem", "TaskEnded", "Compacted", "Retrying"].iter().any(|n| k.contains(n))).collect();
+    let unknown = |kind: &str| format!("Other {{ kind: {kind:?} }}");
+    assert_eq!(quiet, if older {
+        ["continuity_warning", "bg_task_exited", "continuity_warning", "provider_retry", "bg_task_exited", "continuity_warning"].map(unknown).to_vec()
+    } else {
+        vec![
+            "Compacted { tokens: None }".to_string(), unknown("bg_task_exited"), "ConnectionProblem".into(), "Retrying { attempt: 3, most: 8, wait_ms: 1200 }".into(),
+            "TaskEnded { task: Some(\"baskets\"), title: \"Weigh the baskets\", end: Failed }".into(), "Compacted { tokens: Some(317842) }".into(),
+        ]
+    });
     assert!(live.iter().any(|i| matches!(&i.kind, ItemKind::Assistant { text, .. } if text == "The packing list is ready.")));
     conn.detach(session.clone()).await.unwrap();
     let page = conn.history(session.clone(), None, 50).await.unwrap();
-    live.retain(|i| !matches!(&i.kind, ItemKind::Other { kind } if kind == "provider_retry"));
+    live.retain(|i| { let kind = format!("{:?}", i.kind); !kind.contains("provider_retry") && !kind.starts_with("Retrying") });
     assert_eq!(page.items, live);
     conn.attach(session.clone(), Some(page.items.last().unwrap().seq)).await.unwrap();
     conn.send_message(session.clone(), "Save the last basket".into(), "m-save".into(), vec![], vec![]).await.unwrap();

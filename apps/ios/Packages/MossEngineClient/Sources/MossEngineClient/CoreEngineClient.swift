@@ -478,6 +478,7 @@ public actor CoreEngineClient: EngineClient {
             lastFinished[id] = nil
             botOfSession[id] = nil
             unfollow(id)
+            retrying.remove(id); signs[id] = nil
             emit(.sessionRemoved(id: id))
         case .noticeChanged(let notices, let gone):
             emit(.noticesChanged(notices, gone: gone))
@@ -515,12 +516,15 @@ public actor CoreEngineClient: EngineClient {
         // A record the computer shows as set aside (`EarlierShown`) has no place in the log: a follow goes on from the log's own.
         if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
+        if bot == nil { retried(item, session) }
         switch item {
         case .toolActivity(let callId, let icon):
+            if bot == nil, icon != nil, !EarlierShown.isShown(seq), let sign = signs[session, default: QuietSigns()].worked(id: "\(session)#\(seq)") { emit(.message(subject: session, sign)) }
             emit(.toolActivity(subject: session, callId: callId, icon: icon))
         case .drew(let m):
             emit(.toolActivity(subject: session, callId: m.page?.call ?? "", icon: nil))
             if bot == nil { emit(.message(subject: session, m)) }
+        case .message(let m) where bot != nil && m.quiet != nil: break
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
@@ -530,9 +534,11 @@ public actor CoreEngineClient: EngineClient {
             if let q = out.question { noteQuestionTexts(q) }
             out = answered(out)
             out = withMark(out, seq: seq, session: session)
+            if bot == nil { signs[session]?.drawn(m) }
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted(let seqs):
+        case .turnStarted(let seqs, let began):
+            if bot == nil { signs[session, default: QuietSigns()].began(); emit(.message(subject: session, .quiet(.began, id: "\(session)#\(seq)", at: began ?? 0))) }
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
@@ -562,9 +568,32 @@ public actor CoreEngineClient: EngineClient {
             if let answers { given[callId] = answers }
             emit(.questionResolved(subject: session, callId: callId, state: state, given: bot == nil ? answers ?? [] : nil))
             emit(.questionChanged(subject: session))
-        case .other: break
+        case .retrying(let retry):
+            guard bot == nil else { return }
+            retrying.insert(session)
+            emit(.retrying(subject: session, retry))
+        case .answering, .other: break
         }
     }
+
+    /// The coding sessions whose provider was last heard to be asked again, until anything of an answer comes.
+    private var retrying: Set<String> = []
+    private func retried(_ item: LinkItem, _ session: String) {
+        guard retrying.contains(session) else { return }
+        switch item {
+        case .answering, .drew, .turnStarted, .turnEnded, .turnAborted: break
+        case .toolActivity(_, let icon): if icon == nil { return }
+        case .message(let m):
+            var made = false
+            if case .compacted = m.quiet { made = true }
+            guard made || m.role == .agent || m.role == .thinking else { return }
+        default: return
+        }
+        retrying.remove(session)
+        emit(.retrying(subject: session, nil))
+    }
+    /// What each followed coding session's quiet lines go by and the phone draws nothing of.
+    private var signs: [String: QuietSigns] = [:]
 
     /// What each open reasoning row last said (its title and whether it is hidden), by its id: a live block streams many
     /// events with the same title, and only a change is told. Forgotten when the block closes; bounded.
@@ -614,21 +643,29 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
-            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .turnStarted(let seqs, _): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
         }
         trackers[p.session] = marks
+        var signs = QuietSigns()
         return p.items.compactMap { item -> ChatMessage? in
             let note: ChatMessage
+            let place = "\(p.session)#\(item.seq)"
             switch item.item {
+            case .turnStarted(_, let began):
+                signs.began()
+                return botSession ? nil : .quiet(.began, id: place, at: began ?? 0)
+            case .toolActivity(_, let icon): return botSession || icon == nil ? nil : signs.worked(id: place)
+            case .message(let m) where botSession && m.quiet != nil: return nil
             case .message(let m), .turnAborted(let m): note = m
             case .drew(let m) where !botSession: note = m
             default: return nil
             }
             // A bot's conversation has no reasoning rows.
             if note.role == .thinking && botSession { return nil }
+            signs.drawn(note)
             var out = role(note, botSession: botSession)
             // Taken back: its place alone (what the page says of it, or a change read before).
             if out.takenBack { return botSession ? out : nil }
