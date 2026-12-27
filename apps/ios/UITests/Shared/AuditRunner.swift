@@ -109,8 +109,7 @@ enum AuditRunner {
 
     /// The screen as it stands when a contrast fails twice, small, in the picture flow's log format, so the cause can be seen
     /// from the log alone.
-    static func printScreen(_ name: String, header: CGRect?) {
-        let image = XCUIScreen.main.screenshot().image
+    static func printScreen(_ name: String, header: CGRect?, image: UIImage = XCUIScreen.main.screenshot().image) {
         guard image.size.width > 0 else { return }
         let size = CGSize(width: 603, height: (image.size.height * 603 / image.size.width).rounded())
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
@@ -525,6 +524,7 @@ enum AuditRunner {
             // The audit owns the accessibility server while it calls back. Never
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
+            var textIssues: [XCUIAccessibilityAuditIssue] = []
             @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> [Failed] {
                 var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
                 // Each other finding is named too: what it is, and which element. It fails as it did.
@@ -542,7 +542,10 @@ enum AuditRunner {
                         return true
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                    if [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType) { return true }
+                    if issue.auditType == .dynamicType || issue.auditType == .textClipped {
+                        textIssues.append(issue)
+                        return true
+                    }
                     others.append(issue)
                     return false
                 } } catch {
@@ -628,7 +631,25 @@ enum AuditRunner {
                 try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
+            let before = XCUIScreen.main.screenshot().image
             _ = try contrasts(sizes, evidence: false)
+            let page = "\(bundleID) \(name) \(size == nil ? "default" : "largest")"
+            print("IW AUDIT TEXT COUNT \(page) \(textIssues.count)")
+            for issue in textIssues {
+                let e = try? issue.element?.snapshot()
+                let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
+                print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
+                print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
+            }
+            if !textIssues.isEmpty && name != "routineEdit" {
+                let tag = "text-" + page.replacingOccurrences(of: " ", with: "-")
+                let dark = args.contains("-dark")
+                printScreen(tag + (dark ? "-dark" : "-light"), header: nil, image: before)
+                app.launchArguments = app.launchArguments.filter { $0 != "-dark" } + (dark ? [] : ["-dark"])
+                app.launch()
+                settle(app, name: name, size: size)
+                printScreen(tag + (dark ? "-light" : "-dark"), header: nil)
+            }
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
             let terminateOptions = XCTExpectedFailure.Options()
