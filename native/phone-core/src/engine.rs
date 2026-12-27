@@ -2737,6 +2737,103 @@ pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<Screen
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// What a bot does on a screen (`screen.bot`, `screen_bot_changed`); taking it over is the watch's (`link/screen_watch.rs`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most bytes of a picture `screen.bot` answers with (`SCREEN_BOT_PICTURE_MAX`).
+const BOT_PICTURE_MAX: usize = 480 * 1024;
+
+/// What a bot does on an environment's screen now.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotScreen {
+    pub bot: String,
+    /// The whole screen, or a part of it the bot looked at; false: one app's window.
+    pub whole: bool,
+    pub app: Option<String>,
+    /// What it does, in its own words.
+    pub doing: Option<String>,
+    /// The newest picture's number, which only grows.
+    pub picture: Option<u64>,
+    /// Where the bot's pointer is in that picture, as parts of its width and height.
+    pub pointer_x: Option<f64>,
+    pub pointer_y: Option<f64>,
+    /// One of the person's devices has the screen, and the bot waits.
+    pub taken: bool,
+}
+
+impl BotScreen {
+    pub fn size(&self) -> usize {
+        self.bot.len() + self.app.as_ref().map_or(0, String::len) + self.doing.as_ref().map_or(0, String::len) + 48
+    }
+}
+
+/// The newest picture the bot took there itself: a JPEG.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotScreenPicture {
+    pub number: u64,
+    pub width: u32,
+    pub height: u32,
+    pub jpeg: Vec<u8>,
+}
+
+/// `now` None: the bot uses nothing on that screen. `picture` None: there is none, or none newer than the one asked with.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotScreenNow {
+    pub now: Option<BotScreen>,
+    pub picture: Option<BotScreenPicture>,
+}
+
+pub fn bot_screen(v: &Value) -> Option<BotScreen> {
+    let part = |k: &str| get(v, "pointer").and_then(|p| get(p, k)).and_then(Value::as_f64).filter(|n| (0.0..=1.0).contains(n));
+    let (x, y) = (part("x"), part("y"));
+    let words = |k: &str| text(v, k, 80).filter(|t| !t.trim().is_empty());
+    Some(BotScreen {
+        bot: raw_str(v, "bot").filter(|b| crate::cards::is_bot_id(b))?.to_string(),
+        whole: raw_str(v, "on") == Some("screen"),
+        app: words("app"),
+        doing: words("doing"),
+        picture: int(v, "picture").filter(|n| *n > 0).map(|n| n as u64),
+        pointer_x: x.filter(|_| y.is_some()),
+        pointer_y: y.filter(|_| x.is_some()),
+        taken: boolean(v, "taken") == Some(true),
+    })
+}
+
+/// A `screen_bot_changed` event: the bot, and what it does now.
+pub fn bot_screen_change(v: &Value) -> Option<(String, Option<BotScreen>)> {
+    let bot = raw_str(v, "bot").filter(|b| crate::cards::is_bot_id(b))?.to_string();
+    let now = get(v, "now").and_then(bot_screen).filter(|n| n.bot == bot);
+    Some((bot, now))
+}
+
+fn bot_picture(v: &Value) -> Option<BotScreenPicture> {
+    use base64::Engine;
+    let data = raw_str(v, "data").filter(|d| d.len() <= BOT_PICTURE_MAX.div_ceil(3) * 4)?;
+    let jpeg = base64::engine::general_purpose::STANDARD.decode(data).ok().filter(|b| b.starts_with(&[0xff, 0xd8, 0xff]))?;
+    let side = |k: &str| int(v, k).filter(|n| (1..=8192).contains(n)).map(|n| n as u32);
+    Some(BotScreenPicture { number: int(v, "number").filter(|n| *n > 0)? as u64, width: side("width")?, height: side("height")?, jpeg })
+}
+
+/// `screen.bot`: what a bot does on an environment's screen (`on` as `watchable`'s), with its newest picture unless that is the one numbered `after`.
+pub async fn bot_screen_now(c: &impl Caller, bot: &str, after: Option<u64>, on: Option<&str>) -> Result<BotScreenNow, CoreError> {
+    let mut p = json!({ "bot": bot });
+    if let Some(n) = after {
+        p["after"] = json!(n);
+    }
+    let r = c.call_json("screen.bot", whose(p, on)).await?;
+    answer_of(&r, "screen.bot")?;
+    let now = get(&r, "now").and_then(bot_screen).filter(|n| n.bot == bot);
+    let picture = if now.is_some() { get(&r, "image").and_then(bot_picture) } else { None };
+    Ok(BotScreenNow { now, picture })
+}
+
+/// `screen.giveBack`: the bot has its screen again and goes on. Nothing happens where this phone hasn't taken it.
+pub async fn give_back_screen(c: &impl Caller, bot: &str, on: Option<&str>) -> Result<(), CoreError> {
+    let r = c.call_json("screen.giveBack", whose(json!({ "bot": bot }), on)).await?;
+    answer_of(&r, "screen.giveBack")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The engine's notices (`notices.list`, `notice_changed`): what MOSS has to tell the person that is neither a card
 // nor a message. Shown as the desktop draws them: the engine's sentence, then the names it is about.
 // ---------------------------------------------------------------------------------------------------------------

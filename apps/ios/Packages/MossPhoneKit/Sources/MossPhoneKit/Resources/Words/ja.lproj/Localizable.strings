@@ -3101,6 +3101,13 @@
 "Which environment becomes the main one?" = "どの環境をメインにしますか？";
 "White" = "白";
 "Whiteboard" = "ホワイトボード";
+"Using this computer" = "このコンピュータを使っています";
+"Using {0}" = "{0}を使っています";
+"Using %@" = "%1$@を使っています";
+"Using %lld" = "%1$lldを使っています";
+"{0}’s screen" = "{0}の画面";
+"%@’s screen" = "%1$@の画面";
+"%lld’s screen" = "%1$lldの画面";
 "Whose" = "作成者";
 "Whose and order" = "作成者と並び順";
 "Why" = "理由";

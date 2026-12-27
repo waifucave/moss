@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import com.waifucave.moss.phone.R
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.BotState
@@ -53,6 +55,26 @@ import com.waifucave.moss.phone.vm.SettingsModel
 import com.waifucave.moss.phone.vm.badge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.waifucave.moss.phone.model.Pt
+import com.waifucave.moss.phone.vm.BotScreenModel
+import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** What a bot has beside its chat: each a block of the last tab, and may stand in the bar itself. */
 internal val botPlaces = listOf(PhoneTab.Plugins, PhoneTab.Routines, PhoneTab.Computer, PhoneTab.Agents, PhoneTab.Library, PhoneTab.Screen)
@@ -243,18 +265,102 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
     }
 }
 
-/** What the bot is looking at now: the tab it works in, live, or the line that says when something will be here. */
+/**
+ * What the bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, live; or the line that says when
+ * something will be here.
+ */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, nav: @Composable () -> Unit) {
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, nav: @Composable () -> Unit) {
+    val screen = remember(bot.id, client) { BotScreenModel(bot, client) }
+    if (inFront()) LaunchedEffect(screen) { screen.follow() }
+    var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
     if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
-    PlacePage(phoneText("Screen"), nav) { pad ->
+    // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
+    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
         val tab = model.browserTab
-        if (tab == null) EmptyPage(phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
+        val under = maxOf(pad.calculateBottomPadding(), LocalTabSpace.current) + 20.dp
+        if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BotAtWork(screen)
+        } else if (!screen.read) Unit
+        else if (tab == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
             val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
         }
+    }
+    // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
+    taken?.let { displays ->
+        Dialog(onDismissRequest = { taken = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            DisposableEffect(displays) { onDispose { CoroutineScope(Dispatchers.Main).launch { displays.giveBack(); screen.look() } } }
+            ScreenFlow(displays, bot.name, leave = phoneText("Give back")) { taken = null }
+        }
+    }
+}
+
+/** The bot's own picture with its pointer, and what it does. */
+@Composable
+internal fun BotAtWork(screen: BotScreenModel) {
+    val c = MossTheme.colors
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+        val says = phoneText("{0}'s screen: {1}", screen.bot.name, screen.title)
+        val image = screen.picture?.image
+        Box(Modifier.fillMaxWidth().aspectRatio(if (image == null) 1.6f else image.width / image.height.toFloat()).clip(shape).background(c.softButton).border(0.5.dp, c.stroke, shape)
+            .testTag("bot-screen-picture").clearAndSetSemantics { contentDescription = says; role = Role.Image }) {
+            if (image == null) Icon(MossIcon.Monitor.vector, null, Modifier.size(40.dp).align(Alignment.Center), tint = c.quiet)
+            else {
+                Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                screen.now?.pointer?.let { BotPointer(screen.bot, it) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            // What it works the screen with.
+            Image(painterResource(R.drawable.opensky), phoneText("OpenSky"), Modifier.size(28.dp))
+        }
+    }
+}
+
+@Composable
+internal fun TakeOver(onTake: () -> Unit) {
+    val c = MossTheme.colors
+    Box(Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
+        Text(phoneText("Take over"), style = MossType.body, color = c.onInverse)
+    }
+}
+
+/** A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone. */
+@Composable
+private fun BotPointer(bot: Bot, at: Pt) {
+    val tint = CardPalette.botAccent(bot.name, bot.face)?.let { CardPalette.bubble(it, false) } ?: Color.Black
+    val d = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val scale = (maxWidth.value / 640f).coerceIn(0.75f, 1.6f)
+        val x = maxWidth.value * at.x.toFloat()
+        val y = maxHeight.value * at.y.toFloat()
+        Canvas(Modifier.fillMaxSize()) {
+            val u = scale * density
+            val arrow = Path().apply {
+                listOf(0f to 0f, 0f to 16.2f, 3.9f to 12.6f, 6.4f to 18.4f, 9f to 17.3f, 6.6f to 11.6f, 11.8f to 11.4f).forEachIndexed { i, (px, py) ->
+                    val tx = x * density + px * u
+                    val ty = y * density + py * u
+                    if (i == 0) moveTo(tx, ty) else lineTo(tx, ty)
+                }
+                close()
+            }
+            drawPath(arrow, tint)
+            drawPath(arrow, Color.White, style = Stroke(1.4f * u, join = StrokeJoin.Round))
+        }
+        val room = constraints
+        Text(bot.name, maxLines = 1, color = Color.White, fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.layout { m, _ ->
+                val p = m.measure(Constraints(maxWidth = room.maxWidth))
+                val edge = 4.dp.roundToPx()
+                layout(p.width, p.height) {
+                    p.place(((x + 13 * scale).dp.roundToPx()).coerceIn(edge, maxOf(edge, room.maxWidth - p.width - edge)), ((y + 17 * scale).dp.roundToPx()).coerceIn(edge, maxOf(edge, room.maxHeight - p.height - edge)))
+                }
+            }.background(tint, CircleShape).padding(horizontal = (6 * scale).dp, vertical = (2.5f * scale).dp))
     }
 }
 internal val LIVE = Color(0xFF34C759)

@@ -1041,7 +1041,26 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         return SampleData.memory(for: bot).first { $0.name + ".md" == path }?.text ?? ""
     }
-    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
+    /// What a bot does on the screen, as a test sets it; the made-up computer's in `everything`.
+    private var botScreens: [String: BotScreenNow] = [:]
+    public func setBotScreen(_ now: BotScreenNow?, bot: String) { botScreens[bot] = now; emit(.botScreenChanged(bot: bot)) }
+    /// The numbers each ask came with, and the bots whose screen was given back.
+    public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
+    public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
+        try reaches(on)
+        botScreenAsks.append(after)
+        if case .unreachable = await connectionState() { throw Failure("not reachable") }
+        if var now = botScreens[bot] {
+            if now.number == after { now.picture = nil }
+            return now
+        }
+        guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        return await MainActor.run { FakeMac.of(bot: b).now }
+    }
+    public func giveBackScreen(bot: String, on: String?) async throws {
+        givenBack.append(bot)
+        if scenario == .everything, let b = botList.first(where: { $0.id == bot }) { await MainActor.run { FakeMac.of(bot: b).taken(false) } }
+    }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
         if scenario == .everything, bot != "alpha" {
@@ -2040,6 +2059,7 @@ public actor FakeEngineClient: EngineClient {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
+        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
@@ -2048,6 +2068,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.

@@ -122,6 +122,7 @@ public enum LinkEvent: Sendable {
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     case botOrderChanged(BotOrder)
+    case botScreenChanged(bot: String)
     case botRemoved(id: String)
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
@@ -268,6 +269,9 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching
     /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
     func screenDisplays(on: String?) async throws -> ComputerDisplays
+    /// `screen.bot` and `screen.giveBack`: what a bot does on an environment's screen, and its screen given back to it.
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
+    func giveBackScreen(bot: String, on: String?) async throws
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -321,6 +325,8 @@ public extension ConnectionLink {
     func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { throw ScreenNotOffered() }
+    func giveBackScreen(bot: String, on: String?) async throws { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.

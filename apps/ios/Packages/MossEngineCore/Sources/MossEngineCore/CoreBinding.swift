@@ -464,6 +464,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .cardResolved(let id, let outcome): return .cardResolved(id: id, outcome: outcome)
         case .botChanged(let bot): return .botChanged(Records.bot(bot))
         case .botOrderChanged(let order): return .botOrderChanged(Records.order(order))
+        case .botScreenChanged(let bot, _): return .botScreenChanged(bot: bot)
         case .botSummaryChanged(let summary): return .botSummaryChanged(Records.summary(summary))
         case .botRemoved(let id): return .botRemoved(id: id)
         case .sessionChanged(let session): return .sessionChanged(Records.session(session))
@@ -800,6 +801,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> MossPhoneKit.BotScreenNow? {
+        try await mapped {
+            let r = try await c.botScreen(bot: bot, after: after, on: on)
+            guard let n = r.now else { return nil }
+            var at: CGPoint?
+            if let x = n.pointerX, let y = n.pointerY { at = CGPoint(x: x, y: y) }
+            return MossPhoneKit.BotScreenNow(whole: n.whole, app: n.app, doing: n.doing, number: r.picture?.number ?? n.picture, picture: r.picture.map { Data($0.jpeg) }, pointer: at, taken: n.taken)
+        }
+    }
+    func giveBackScreen(bot: String, on: String?) async throws { try await mapped { try await c.giveBackScreen(bot: bot, on: on) } }
     func screenDisplays(on: String?) async throws -> ComputerDisplays {
         try await mapped {
             let r = try await c.screenDisplays(on: on)
@@ -921,6 +932,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     var relayed: Bool { w.relayed() }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
+    func takeFrom(bot: String) async throws { try await mapped { try await w.takeFrom(bot: bot) } }
     var canControl: Bool { w.canControl() }
     func sendInput(_ input: ScreenInput) throws {
         do { try w.sendInput(json: input.json) } catch { throw linkError(error) }

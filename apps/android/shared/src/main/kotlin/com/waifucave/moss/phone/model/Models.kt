@@ -660,6 +660,8 @@ sealed class EngineEvent {
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
+    /** What a bot does on the screen changed (`screen_bot_changed`): read it again. */
+    data class BotScreenChanged(val bot: String) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
