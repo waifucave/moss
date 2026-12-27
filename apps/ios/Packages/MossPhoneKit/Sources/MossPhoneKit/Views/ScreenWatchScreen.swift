@@ -302,7 +302,9 @@ public struct ScreenWatchScreen: View {
 
     @ViewBuilder private var picture: some View {
         if model.showsVideo {
+            // (A video says nothing of itself: read out as the still pictures are.)
             TabVideoRepresentable(view: model.video)
+                .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("Live view of {0}'s screen", computerName)).accessibilityAddTraits(.isImage)
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
                 .accessibilityLabel(phoneText("Live view of {0}'s screen", computerName))

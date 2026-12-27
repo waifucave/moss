@@ -9,6 +9,12 @@ final class ScreenOnEngineUITests: XCTestCase {
     private var display = CGSize.zero
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     private var picture: XCUIElement { element("screen-picture") }
+    /// The code is off the screen: a picture of where it stopped may be kept.
+    private var paired = false
+
+    override func tearDown() async throws {
+        if paired, (testRun?.failureCount ?? 0) > 0 { try keep("moss-screen-on-engine-stopped") }
+    }
 
     /// A point of the card, its own from its top left, as a place on the phone's picture.
     private func on(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -26,6 +32,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         display = CGSize(width: at["ofWidth"] as! Double, height: at["ofHeight"] as! Double)
         _ = try await harness.run("makeBot", ["name": "Alpha"])
         try await pair(harness)
+        paired = true
 
         try openScreen()
         let began = Date()
@@ -34,7 +41,7 @@ final class ScreenOnEngineUITests: XCTestCase {
 
         // Pictures that move: the card's code is another one each time, and the page counts them.
         let shape = picture.frame
-        XCTAssertEqual(shape.width / shape.height, display.width / display.height, accuracy: 0.02, "the runner's own screen")
+        XCTAssertEqual(shape.width / shape.height, display.width / display.height, accuracy: 0.02, "the runner's own screen: \(picture.label) \(shape)")
         let first = picture.screenshot().pngRepresentation
         try await Task.sleep(for: .seconds(2))
         XCTAssertNotEqual(first, picture.screenshot().pngRepresentation, "the picture stands still")
@@ -54,7 +61,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         // Like a trackpad the two fingers may be anywhere: the click is where the pointer was left, on the card.
         try await says(harness, "a tap", ["down left", "up left"], near: CGPoint(x: 400, y: 100)) { on(400, 100).tap() }
         app.buttons["screen-more"].firstMatch.tap()
-        app.buttons["Direct touch"].firstMatch.tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Direct touch'")).firstMatch.tap()
         try await says(harness, "two fingers' tap, like a trackpad", ["down right", "up right"]) { picture.twoFingerTap() }
         try keep("moss-screen-on-engine-after")
         app.buttons["screen-done"].firstMatch.tap()
