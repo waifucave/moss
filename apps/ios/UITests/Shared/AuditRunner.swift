@@ -119,6 +119,13 @@ enum AuditRunner {
         print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
         printPicture(name, data)
     }
+    /// A part of the screen in the log, as sharp as it was drawn.
+    static func printPart(_ name: String, _ part: CGRect, of image: UIImage) {
+        let s = image.scale
+        guard let cut = image.cgImage?.cropping(to: CGRect(x: part.minX * s, y: part.minY * s, width: part.width * s, height: part.height * s)),
+              let data = UIImage(cgImage: cut).jpegData(compressionQuality: 0.8) else { return }
+        printPicture(name, data)
+    }
     /// A small picture in the log, in the picture flow's format: a green run keeps nothing else.
     static func printPicture(_ name: String, _ data: Data) {
         print("IW @@BEGIN test audit-\(name).jpg \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
