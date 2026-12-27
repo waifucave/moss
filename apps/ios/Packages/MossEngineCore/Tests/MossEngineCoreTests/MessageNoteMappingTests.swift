@@ -51,7 +51,7 @@ final class MessageNoteMappingTests: XCTestCase {
         XCTAssertEqual(m.role, .note)
         XCTAssertEqual(m.text, "the person pressed Walk")
         XCTAssertTrue(m.forBot, "its chat doesn't show them")
-        guard case .message(let failed) = item(9, .turnError(text: "No model answered.")) else { return XCTFail() }
+        guard case .message(let failed) = item(9, .turnError(text: "No model answered.", shorten: false, retry: false, details: nil, code: nil)) else { return XCTFail() }
         XCTAssertFalse(failed.forBot, "why a turn failed is for the person")
     }
 
