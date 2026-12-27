@@ -22,6 +22,18 @@ export const WHY_NOT = {
 } as const;
 export type WhyNot = keyof typeof WHY_NOT;
 
+/** New messages a run was to have, counted, and where they stand: never what they say. */
+export interface Came { messages: number; in: string }
+const PLACES_MOST = 5;
+/** One as a plugin or another environment gives it; undefined where it doesn't read. */
+export function cameFrom(v: unknown): Came | undefined {
+  const c = v as Partial<Came> | null | undefined;
+  if (typeof c !== "object" || c === null || !Number.isInteger(c.messages) || c.messages! < 1 || typeof c.in !== "string" || c.in.trim() === "") return undefined;
+  return { messages: Math.min(c.messages!, 100_000), in: c.in.replace(/\s+/g, " ").trim().slice(0, 100).toWellFormed() };
+}
+/** Added up by place; past the most places the latest stay. */
+const together = (all: Came[]): Came[] => { const by = new Map<string, number>(); for (const c of all) by.set(c.in, (by.get(c.in) ?? 0) + c.messages); return [...by].slice(-PLACES_MOST).map(([place, messages]) => ({ messages, in: place })); };
+
 export interface Owed {
   name: string;
   /** How many runs, the last one's time, and why, in the order they came. */
@@ -30,6 +42,8 @@ export interface Owed {
   why: WhyNot[];
   /** The engine's own words with it: why it couldn't begin, or was paused. */
   said?: string;
+  /** The new messages those runs were to have. */
+  came?: Came[];
   /** What it was to do: its instructions, cut where they are long. */
   does: string;
   /** It was to run once: it is over when the bot was told. */
@@ -46,11 +60,11 @@ const SAID_MOST = 300, DOES_MOST = 600, ONCE_DOES_MOST = 2_000, TOLD_MOST = 30;
 
 const cut = (text: string, most: number): string => (text.length <= most ? text : `${text.slice(0, most).toWellFormed()} [cut: ListRoutines shows the whole]`);
 
-export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; runs: number; last: number; why: WhyNot; does: string; said?: string; once?: true }): void {
-  const of = (to.due[bot] ??= {}), had = of[id];
+export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; runs: number; last: number; why: WhyNot; does: string; said?: string; once?: true; came?: Came[] }): void {
+  const of = (to.due[bot] ??= {}), had = of[id], came = together([...(had?.came ?? []), ...(o.came ?? [])]);
   of[id] = {
     name: o.name, runs: Math.min((had?.runs ?? 0) + o.runs, MOST_COUNTED), last: Math.max(had?.last ?? 0, o.last), why: [...new Set([...(had?.why ?? []), o.why])],
-    ...(o.said === undefined ? had?.said === undefined ? {} : { said: had.said } : { said: o.said.slice(0, SAID_MOST) }), does: cut(o.does, o.once === true ? ONCE_DOES_MOST : DOES_MOST), ...(o.once === undefined ? {} : { once: o.once }),
+    ...(o.said === undefined ? had?.said === undefined ? {} : { said: had.said } : { said: o.said.slice(0, SAID_MOST) }), does: cut(o.does, o.once === true ? ONCE_DOES_MOST : DOES_MOST), ...(o.once === undefined ? {} : { once: o.once }), ...(came.length === 0 ? {} : { came }),
   };
 }
 
@@ -60,13 +74,15 @@ export function owedFrom(v: unknown): Owed | undefined {
   if (typeof o !== "object" || o === null || typeof o.name !== "string" || typeof o.does !== "string" || !Number.isFinite(o.last) || !Number.isInteger(o.runs) || !Array.isArray(o.why)) return undefined;
   const why = o.why.filter((w): w is WhyNot => typeof w === "string" && Object.hasOwn(WHY_NOT, w));
   if (why.length === 0) return undefined;
-  return { name: o.name.slice(0, 200), runs: Math.max(0, Math.min(o.runs!, MOST_COUNTED)), last: o.last!, why, does: cut(o.does, ONCE_DOES_MOST), ...(typeof o.said === "string" ? { said: o.said.slice(0, SAID_MOST) } : {}), ...(o.once === true ? { once: true } : {}) };
+  const came = Array.isArray(o.came) ? together(o.came.map(cameFrom).filter((c) => c !== undefined)) : [];
+  return { name: o.name.slice(0, 200), runs: Math.max(0, Math.min(o.runs!, MOST_COUNTED)), last: o.last!, why, does: cut(o.does, ONCE_DOES_MOST), ...(typeof o.said === "string" ? { said: o.said.slice(0, SAID_MOST) } : {}), ...(o.once === true ? { once: true } : {}), ...(came.length === 0 ? {} : { came }) };
 }
 
 const runsOf = (o: Owed): string => (o.runs >= MOST_COUNTED ? `${MOST_COUNTED} runs or more` : o.runs === 1 ? "1 run" : `${o.runs} runs`);
 const line = (id: string, o: Owed): string => [
   `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last)}`]),
   o.why.map((w) => WHY_NOT[w]).join("; ") + (o.said === undefined ? "" : ` (${o.said})`),
+  ...(o.came === undefined ? [] : [`what came for it: ${o.came.map((c) => `${c.messages} new ${c.messages === 1 ? "message" : "messages"} in ${JSON.stringify(c.in)}`).join(", ")}; look there yourself if it matters`]),
   ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : ["it was to run once, and leaves your list now"]),
 ].join(" · ") + (o.why.includes("often") ? "" : `\n  It was to do this: ${JSON.stringify(o.does)}`);
 

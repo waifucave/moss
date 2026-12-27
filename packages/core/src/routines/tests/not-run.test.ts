@@ -8,7 +8,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { PLUGIN_FIRES_PER_HOUR, routineFilePath, SCHEDULE_LATE_MS, TELL_MS, TRY_AGAIN_MS } from "../engine";
 import { routineToolDefs } from "../tool";
-import { notRunText, owe, WHY_NOT, type OwedRuns, type WhyNot } from "../not-run";
+import { notRunText, owe, owedFrom, WHY_NOT, type OwedRuns, type WhyNot } from "../not-run";
 
 afterEach(removeTemps);
 const MIN = 60_000, HOUR = 60 * MIN, START = Date.UTC(2026, 11, 28, 7, 30);
@@ -208,6 +208,23 @@ describe("runs that didn't happen", () => {
     await w.b.shutdown();
   });
 
+  test("a skipped run that messages were to start says how many came and where, added up, and never what they say", async () => {
+    const w = await world({ online: false });
+    const file = routineFilePath(w.home, w.id, "anna"), id = "r_7k2m9q4x1c8w";
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `---\nid: ${id}\nname: Anna\nthread: new\ntriggers:\n  - type: page\n    url: https://example.com/anna\n---\nLook.\n`);
+    await w.engine.rescan();
+    for (const messages of [3, 1]) { await w.engine.fire(id, "page", { pluginId: "moss/trigger-page" }, "the secret words", { detach: true, came: { messages, in: "Slack, #general" } }); await w.settle(); }
+    w.now.online = true;
+    await w.passes(TELL_MS);
+    if (w.told().length === 0) { await w.ends("Hi."); await w.passes(TELL_MS); }
+    expect(w.told()).toHaveLength(1);
+    expect(w.told()[0]).toContain(`2 runs`);
+    expect(w.told()[0]).toContain(`there was no internet · what came for it: 4 new messages in "Slack, #general"; look there yourself if it matters`);
+    expect(w.told()[0]).not.toContain("secret");
+    await w.b.shutdown();
+  });
+
   test("one MOSS paused, because its trigger started it too often, is told with why, and no note about it is written into the conversation", async () => {
     const w = await world();
     await w.ends("Hi.");
@@ -247,5 +264,9 @@ test("what is owed adds up by routine, and every reason has its words", () => {
   expect(text.split("\n")).toHaveLength(3);
   expect(text).toContain("4 runs, the last at 2026-12-28");
   expect(text).toContain("there was no internet; its environment was asleep");
+  // What messages were to start them goes along to another environment; what doesn't read is left out.
+  owe(owed, "nova", "r_a", { name: "Prices", runs: 1, last: START, why: "bots", does: "Look.", came: [{ messages: 1, in: "Gmail" }] });
+  expect(owedFrom(JSON.parse(JSON.stringify(owed.due["nova"]!["r_a"])))?.came).toEqual([{ messages: 1, in: "Gmail" }]);
+  expect(owedFrom({ ...owed.due["nova"]!["r_a"], came: [{ messages: "many", in: 3 }, { messages: 2, in: "Slack,\n#a" }] })?.came).toEqual([{ messages: 2, in: "Slack, #a" }]);
   for (const [why, words] of Object.entries(WHY_NOT)) expect([why, words.length > 5]).toEqual([why, true]);
 });

@@ -1,13 +1,14 @@
 // What was said to a routine while its last run was still going (2026-12-26: a webhook isn't sent again). Each call that carries something waits, with
 // its time; as the run ends one more begins with all of them, in order. A call of the clock carries nothing: a time that comes during a run is passed over.
 import { timeWords } from "../clock/time-words";
+import type { Came } from "./not-run";
 
 /** The most calls that wait for one routine, and how much text they may hold together; past it the earliest go, and are counted. */
 export const CALLS_MOST = 20;
 export const CALLS_CHARS = 128 * 1024;
 
 export interface WaitingCalls {
-  calls: { at: number; from: string; text: string; /** A plugin's: it counts toward the hour's cap. */ plugin?: string }[];
+  calls: { at: number; from: string; text: string; /** A plugin's: it counts toward the hour's cap. */ plugin?: string; /** The new messages it has. */ came?: Came }[];
   left?: number;
 }
 

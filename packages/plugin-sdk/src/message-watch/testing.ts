@@ -1,5 +1,5 @@
 // A `MessageWatch` with a clock and a service of the test's own (`@waifucave/moss-plugin-sdk/message-watch/testing`): nothing is asked of anybody.
-import type { OwnToolAnswer } from "../api/plugin-api";
+import type { OwnToolAnswer, TriggerCame } from "../api/plugin-api";
 import { MessageWatch, type KeptWatch, type MessageSource } from "./index";
 
 export interface Asked { tool: string; input: Record<string, unknown>; at: number }
@@ -8,7 +8,7 @@ export interface Asked { tool: string; input: Record<string, unknown>; at: numbe
 export function watchWorld<F, M>(source: () => MessageSource<F, M>, answer: (tool: string, input: Record<string, unknown>) => OwnToolAnswer) {
   let now = Date.parse("2026-12-20T09:00:00Z"), disk = "{}";
   let timers: { at: number; fn: () => void }[] = [];
-  const asked: Asked[] = [], runs: { routine: string; text: string; at: number }[] = [], logs: string[] = [];
+  const asked: Asked[] = [], runs: { routine: string; text: string; at: number; came?: TriggerCame }[] = [], logs: string[] = [];
   const o = { fire: undefined as undefined | ((routine: string) => void) };
   let watch: MessageWatch<F, M>;
   const start = (): void => {
@@ -17,7 +17,7 @@ export function watchWorld<F, M>(source: () => MessageSource<F, M>, answer: (too
       source: source(), now: () => now, wait: async () => {},
       read: async (tool, input) => { asked.push({ tool, input, at: now }); return answer(tool, input); },
       after: (ms, fn) => { const t = { at: now + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; },
-      fire: async (routine, text) => { o.fire?.(routine); runs.push({ routine, text, at: now }); },
+      fire: async (routine, text, came) => { o.fire?.(routine); runs.push({ routine, text, at: now, ...(came === undefined ? {} : { came }) }); },
       kept: { read: () => JSON.parse(disk) as Record<string, KeptWatch<M>>, write: (all) => { disk = JSON.stringify(all); } },
       log: (line) => logs.push(line),
     });

@@ -832,9 +832,12 @@ export interface RoutinesApi {
   /** A trigger of this plugin's fired for a routine its handler was armed for (`TriggerHandler.arm`): the routine runs
    *  on this computer. Host halves only, and only for a trigger `type` the plugin's own `triggers` entry has; needs no
    *  capability (its card says it starts routines). `payload` (at most `ROUTINE_FIRE_PAYLOAD_MAX` characters) reaches
-   *  the run as text marked as the trigger's, never as the user's. */
-  fire(routine: string, type: string, payload?: string): Promise<void>;
+   *  the run as text marked as the trigger's, never as the user's. `came`: how many new messages the payload has and where they stand; when the run can't
+   *  happen (all bots paused, the plan used up), the bot is told that instead, never what they say. */
+  fire(routine: string, type: string, payload?: string, came?: TriggerCame): Promise<void>;
 }
+/** What a trigger brings, counted: 3 messages in "Slack, #general". */
+export interface TriggerCame { messages: number; in: string }
 
 /** The longest payload a trigger hands a routine's run (`RoutinesApi.fire`), in characters. */
 export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;

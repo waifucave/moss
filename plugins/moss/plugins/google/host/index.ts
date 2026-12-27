@@ -17,7 +17,7 @@ export function start(api: Api): void {
     read: (tool, input) => api.tools!.read!("gmail", tool, input),
     now: () => Date.now(),
     after: (ms, fn) => { const t = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); return () => clearTimeout(t); },
-    fire: (routine, text) => api.routines.fire(routine, "gmail", text),
+    fire: (routine, text, came) => api.routines.fire(routine, "gmail", text, came),
     kept: keptInFile(api.storage.dataFolder, "mails.json"),
     log: (line) => console.log(line),
   });

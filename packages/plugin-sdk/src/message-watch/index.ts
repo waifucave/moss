@@ -11,7 +11,7 @@
 // It reads files with `node:fs`: host halves only.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { OwnToolAnswer } from "../api/plugin-api";
+import type { OwnToolAnswer, TriggerCame } from "../api/plugin-api";
 
 /** Why a look brought nothing. `now`: only the person can help, so it is said at once. `rate`: the service asks for rest. `connection`: it wasn't reached. */
 export interface LookFailure { why: string; now?: true; rate?: true; connection?: true }
@@ -73,7 +73,7 @@ export interface MessageWatchOptions<F, M> {
   /** Calls `fn` after so long; the answer takes it back. */
   after(ms: number, fn: () => void): () => void;
   wait?(ms: number): Promise<void>;
-  fire(routine: string, text: string): Promise<void>;
+  fire(routine: string, text: string, came?: TriggerCame): Promise<void>;
   kept: KeptWatches<M>;
   log?(line: string): void;
 }
@@ -188,8 +188,9 @@ export class MessageWatch<F, M> {
     }
     const { failing: _f, rests: _r, restUntil: _u, mark: _m, ...k } = base;
     if (look.messages.length > 0) {
+      const name = look.label ?? k.label;
       // Told before it is kept: what the bot didn't hear of is still new at the next look.
-      try { await this.#o.fire(routine, runText(source.service, look)); }
+      try { await this.#o.fire(routine, runText(source.service, look), { messages: look.messages.length, in: [source.service, ...(name === undefined ? [] : [name])].join(", ") }); }
       catch (err) { if (had !== undefined) { this.#kept[routine] = { ...had, at: now }; this.#save(); } throw err; }
     }
     this.#kept[routine] = { ...k, mark: look.mark, ...(look.label === undefined ? {} : { label: look.label }) };

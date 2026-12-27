@@ -44,6 +44,7 @@ describe("a routine that waits for a Slack message", () => {
     await s.pass(15 * MINUTE);
     expect(s.runs).toHaveLength(1);
     expect(s.runs[0]!.text).toStartWith("2 new messages, the earliest first, in Slack.");
+    expect(s.runs[0]!.came).toEqual({ messages: 2, in: "Slack, #general" });
     expect(s.runs[0]!.text.indexOf("the parcel is here")).toBeLessThan(s.runs[0]!.text.indexOf("thanks!"));
     expect(s.runs[0]!.text).toContain(`Anna Example (${ANNA})`);
     expect(s.runs[0]!.text).not.toContain("from before");
