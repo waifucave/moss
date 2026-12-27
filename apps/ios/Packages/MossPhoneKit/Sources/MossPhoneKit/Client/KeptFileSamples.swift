@@ -13,9 +13,29 @@ extension SampleData {
     ]
     /// For pictures and tests (`-libraryMany`): more files than a screen holds.
     static var libraryShown: [LibraryItem] {
+        if ProcessInfo.processInfo.arguments.contains("-libraryPhotos") { return photos }
         guard ProcessInfo.processInfo.arguments.contains("-libraryMany") else { return libraryItems }
         return libraryItems + (1...30).map {
             LibraryItem(id: "o.many.\($0)", name: "Report \($0).pdf", kind: "document", at: now - Int64(10 + $0) * 86_400_000, size: 120_000, on: "Studio", of: "Weekly numbers")
+        }
+    }
+    /// For pictures and tests (`-libraryPhotos`): photos to swipe through, more than the list brings at once, with a film and documents between them.
+    static let photos: [LibraryItem] = (1...80).map { n in
+        let kind = n == 3 ? "video" : n % 10 == 5 ? "document" : "picture"
+        return LibraryItem(id: "o.photo.\(n)", name: n == 3 ? "Film 3.mp4" : kind == "document" ? "Paper \(n).pdf" : "Photo \(n).jpg", kind: kind, at: now - Int64(n) * 3_600_000, size: 2_100_000, on: "Studio", of: "Summer", session: "c1")
+    }
+    /// The photo of that name: its own colour, and every other one upright.
+    static func photo(_ id: String) -> Data? {
+        guard let n = id.hasPrefix("o.photo.") ? Int(id.dropFirst(8)) : nil else { return nil }
+        let size = n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900), format = UIGraphicsImageRendererFormat(), hue = CGFloat(n * 37 % 100) / 100
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { c in
+            UIColor(hue: hue, saturation: 0.3, brightness: 0.97, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: size))
+            UIColor(white: 1, alpha: 0.9).setFill(); c.cgContext.fillEllipse(in: CGRect(x: size.width * 0.64, y: size.height * 0.16, width: 150, height: 150))
+            for (from, dark) in [(0.55, 0.75), (0.72, 0.55)] {
+                UIColor(hue: hue, saturation: 0.55, brightness: dark, alpha: 1).setFill()
+                c.cgContext.fillEllipse(in: CGRect(x: -size.width * (from - 0.4), y: size.height * from, width: size.width * 1.5, height: size.height))
+            }
         }
     }
     static let keptFiles: [KeptFile] = [

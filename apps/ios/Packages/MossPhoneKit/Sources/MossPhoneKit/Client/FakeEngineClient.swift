@@ -1518,7 +1518,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         previewsAsked.append(id)
         if smallFails { throw Failure("off") }
-        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+        return libraryBytes[id] ?? SampleData.photo(id) ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
     }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
@@ -1535,7 +1535,7 @@ public actor FakeEngineClient: EngineClient {
         case .library(let id):
             // (What a film's sample holds is its still.)
             if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
-            else if let had = libraryBytes[id] { data = had }
+            else if let had = libraryBytes[id] ?? SampleData.photo(id) { data = had }
             else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)

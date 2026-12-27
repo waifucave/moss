@@ -5,7 +5,9 @@ import SwiftUI
 struct ZoomedFile: Identifiable {
     let id: String, name: String, film: Bool
     /// What stands in its place already: shown at once, until the file itself is here.
-    let preview: UIImage?
+    let preview: @MainActor () -> UIImage?
+    /// Brings that where it isn't there yet: for one the person swipes to that was never in sight.
+    var look: (@MainActor () async -> UIImage?)?
     /// Who gets it and by what it is told there, for how far it is and why it doesn't come; none for a file that is on this device.
     var kept: KeptFiles?
     var key = ""
@@ -32,7 +34,42 @@ extension ChatReplyFile {
 
 /// What a page shows whole now, for everything on the page that can open it.
 @MainActor @Observable final class FileZoom {
-    var shown: ZoomedFile?
+    /// The one the person looks at: another as they swipe on.
+    private(set) var shown: ZoomedFile?
+    /// The place it goes back into; it stays while it goes.
+    private(set) var place = ""
+    @ObservationIgnored private(set) var row = ZoomRow()
+    /// Where on the page each stands, as far as the page has it laid out.
+    @ObservationIgnored fileprivate var places: [String: ViewPlace] = [:]
+
+    func show(_ file: ZoomedFile, in row: ZoomRow = ZoomRow()) { self.row = row; place = file.id; shown = file }
+    func close() { shown = nil }
+    /// The person stands on another one: the page goes to its place, so that it goes back there.
+    func turned(to file: ZoomedFile) {
+        guard shown != nil, shown?.id != file.id else { return }
+        shown = file; place = file.id
+        Task {
+            if places[file.id]?.view == nil {
+                await row.bring?(file)
+                for _ in 0..<3 where places[file.id]?.view == nil { await FrameClock.presented() }
+            }
+            guard place == file.id, let view = places[file.id]?.view else { return }
+            if Self.bring(view) { row.moved?() }
+        }
+    }
+    /// Into sight in every list it stands in; whether one of them had to move.
+    private static func bring(_ view: UIView) -> Bool {
+        var moved = false, up = view.superview
+        while let at = up {
+            if let list = at as? UIScrollView, list.isScrollEnabled {
+                let before = list.contentOffset
+                list.scrollRectToVisible(view.convert(view.bounds, to: list).insetBy(dx: -12, dy: -24), animated: false)
+                if abs(list.contentOffset.y - before.y) > 1 || abs(list.contentOffset.x - before.x) > 1 { moved = true }
+            }
+            up = at.superview
+        }
+        return moved
+    }
 }
 
 extension EnvironmentValues {
@@ -42,29 +79,40 @@ extension EnvironmentValues {
 
 extension View {
     /// Pictures and films of this page open over the whole screen with the system's own zoom: out of their place, and back into it by the
-    /// cross, a drag down or a pinch.
+    /// cross, a drag down or a pinch. A swipe goes on to the next one of the page, which then goes back into its own.
     func zoomsFiles(_ zoom: FileZoom) -> some View { modifier(ZoomsFiles(zoom: zoom)) }
     /// Where a picture or a film stands.
     func zoomSource(_ id: String, radius: CGFloat) -> some View { modifier(ZoomSource(id: id, radius: radius)) }
 }
 
 private struct ZoomsFiles: ViewModifier {
-    @Bindable var zoom: FileZoom
+    let zoom: FileZoom
     @Namespace private var space
     func body(content: Content) -> some View {
         content.environment(\.fileZoom, zoom).environment(\.zoomSpace, space)
-            .fullScreenCover(item: $zoom.shown) { file in
-                ZoomedPage(file: file).navigationTransition(.zoom(sourceID: file.id, in: space))
-            }
+            .fullScreenCover(isPresented: Binding(get: { zoom.shown != nil }, set: { if !$0 { zoom.close() } })) { ZoomCover(zoom: zoom, space: space) }
     }
+}
+/// (A view of its own: the place it goes back into changes while it is open.)
+private struct ZoomCover: View {
+    let zoom: FileZoom, space: Namespace.ID
+    var body: some View { ZoomedFiles(zoom: zoom).navigationTransition(.zoom(sourceID: zoom.place, in: space)) }
 }
 
 private struct ZoomSource: ViewModifier {
     let id: String, radius: CGFloat
     @Environment(\.zoomSpace) private var space
+    @Environment(\.fileZoom) private var zoom
+    @State private var place = ViewPlace()
     func body(content: Content) -> some View {
         if let space {
             content.matchedTransitionSource(id: id, in: space) { $0.clipShape(.rect(cornerRadius: radius, style: .continuous)) }
+                .background { PlaceReader(place: place).accessibilityHidden(true) }
+                .onChange(of: id, initial: true) { old, now in
+                    if old != now, zoom?.places[old] === place { zoom?.places[old] = nil }
+                    zoom?.places[now] = place
+                }
+                .onDisappear { if zoom?.places[id] === place { zoom?.places[id] = nil } }
         } else { content }
     }
 }
@@ -78,30 +126,29 @@ struct PlaySign: View {
     }
 }
 
-private struct ZoomedPage: View {
-    let file: ZoomedFile
+/// The one that is shown and those beside it, with the cross, the share sign and a film's bar over them.
+private struct ZoomedFiles: View {
+    let zoom: FileZoom
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @State private var url: URL?
-    @State private var whole: UIImage?
-    @State private var playing: Film?
-    @State private var lost = false
+    @State private var pager: ZoomPager
     /// A press leaves the picture or the film alone on black.
     @State private var alone = false
+    init(zoom: FileZoom) { self.zoom = zoom; _pager = State(initialValue: ZoomPager(zoom)) }
 
     var body: some View {
         ZStack {
             (alone ? Color.black : Color(uiColor: .systemBackground)).ignoresSafeArea()
-            if file.film { film } else { picture }
+            ZoomPages(zoom: zoom, row: zoom.row.files().map(\.id), pager: pager) { press() }.ignoresSafeArea()
         }
         .overlay(alignment: .top) { bar.opacity(alone ? 0 : 1).allowsHitTesting(!alone) }
-        .overlay(alignment: .bottom) { if let playing { FilmBar(film: playing).opacity(alone ? 0 : 1).allowsHitTesting(!alone) } }
+        .overlay(alignment: .bottom) { if let playing = pager.now?.playing { FilmBar(film: playing).opacity(alone ? 0 : 1).allowsHitTesting(!alone) } }
+        .background { arrows }
         .statusBarHidden(alone)
         .animation(.easeOut(duration: 0.2), value: alone)
-        .task { await read() }
-        .onDisappear { playing?.end() }
         .accessibilityAction(.escape) { dismiss() }
-        .modifier(AsksOverZoom(kept: file.kept) { dismiss() })
+        // Before a very large one comes over mobile data the person is asked over the picture.
+        .modifier(AsksBeforeLarge(kept: zoom.shown?.kept) { pager.now?.refuse() })
     }
     /// (With the screen reader the cross and the film's bar stay: what isn't seen can't be pressed for.)
     private func press() { if !voiceOver { alone.toggle() } }
@@ -110,51 +157,25 @@ private struct ZoomedPage: View {
         HStack {
             Button { dismiss() } label: { sign(.close) }.keyboardShortcut(.cancelAction).accessibilityLabel("Close").accessibilityIdentifier("zoom-close")
             Spacer()
-            if let url { ShareLink(item: url) { sign(.share) }.accessibilityLabel("Share").accessibilityIdentifier("zoom-share") }
+            if let url = pager.now?.url { ShareLink(item: url) { sign(.share) }.accessibilityLabel("Share").accessibilityIdentifier("zoom-share") }
         }
         .buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
     }
     private func sign(_ icon: MossIcon) -> some View {
         MossGlyph(icon, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
     }
-
-    @ViewBuilder private var picture: some View {
-        if let image = whole ?? file.preview {
-            PinchedPicture(image: image, name: file.name) { press() }.ignoresSafeArea()
-        } else { waiting }
-    }
-    @ViewBuilder private var film: some View {
-        if let playing {
-            FilmPicture(player: playing.player).ignoresSafeArea().contentShape(.rect).onTapGesture { press() }
-                .accessibilityElement().accessibilityLabel(phoneText("Film: ") + file.name)
+    /// A keyboard's arrows.
+    private var arrows: some View {
+        HStack {
+            Button("Previous") { pager.turn(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next") { pager.turn(1) }.keyboardShortcut(.rightArrow, modifiers: [])
         }
-        else if let still = file.preview {
-            Image(uiImage: still).resizable().scaledToFit().overlay { if lost { gone.padding(12).background(.black.opacity(0.6), in: .capsule).foregroundStyle(.white) } else { waits.tint(.white).padding(14).background(.black.opacity(0.45), in: .circle).foregroundStyle(.white).environment(\.colorScheme, .dark) } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
-        } else { waiting }
-    }
-    @ViewBuilder private var waiting: some View { if lost { gone.foregroundStyle(Theme.subtle) } else { waits } }
-    private var gone: some View { Text(verbatim: file.kept?.refused[file.key] ?? phoneText("Your environment can’t be reached right now.")).font(.subheadline).multilineTextAlignment(.center) }
-    /// How far it is, as its card says it.
-    @ViewBuilder private var waits: some View { if let coming = file.kept?.coming[file.key], coming.size != nil { FetchRing(coming: coming) } else { ProgressView() } }
-
-    private func read() async {
-        guard url == nil else { return }
-        guard let here = await file.fetch() else { lost = true; return }
-        if file.film {
-            let film = Film(here)
-            playing = film
-            film.begin()
-        } else {
-            whole = await Task.detached { UIImage(contentsOfFile: here.path)?.preparingForDisplay() }.value
-            lost = whole == nil && file.preview == nil
-        }
-        url = here
+        .opacity(0).accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
 /// A film that plays: where it is, how long it is.
-@MainActor @Observable private final class Film {
+@MainActor @Observable final class Film {
     let player: AVPlayer
     private(set) var runs = false
     private(set) var length = 0.0
@@ -165,6 +186,10 @@ private struct ZoomedPage: View {
     @ObservationIgnored private var clock: Any?
     @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private var ended = false
+    /// It was told to play and waits for the sound or its beginning: that it stands still says nothing yet.
+    @ObservationIgnored private var starting = false
+    /// It has the phone's sound.
+    @ObservationIgnored private var sounds = false
 
     init(_ url: URL) { player = AVPlayer(url: url) }
 
@@ -173,7 +198,7 @@ private struct ZoomedPage: View {
             MainActor.assumeIsolated {
                 guard let self, !self.held else { return }
                 self.at = time.seconds
-                self.runs = self.player.rate > 0
+                if !self.starting { self.runs = self.player.rate > 0 }
             }
         }
         // The clock's last word comes while it still runs: that it is over is told apart.
@@ -185,19 +210,26 @@ private struct ZoomedPage: View {
             }
         }
         Task { if let all = try? await player.currentItem?.asset.load(.duration), all.isNumeric { length = all.seconds } }
-        Task {
-            await FilmSound.take()
-            if !ended, !runs { press() }
-        }
+        press()
     }
     func press() {
         if runs { player.pause(); runs = false; return }
         runs = true
-        guard length > 0, at >= length - 0.1 else { return player.play() }
         // At its end it begins again, once it is back there: played before, it would end at once.
-        at = 0
-        held = true
-        Task { await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero); held = false; if runs { player.play() } }
+        let over = length > 0 && at >= length - 0.1
+        starting = true
+        if over { at = 0; held = true }
+        Task {
+            if !sounds { sounds = true; await FilmSound.take() }
+            if over { await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero); held = false }
+            starting = false
+            if runs, !ended { player.play() }
+        }
+    }
+    /// The person swiped on: it stops where it is, and what else played may go on.
+    func rest() {
+        player.pause(); runs = false
+        if sounds { sounds = false; FilmSound.giveBack() }
     }
     func hold(_ holds: Bool) {
         held = holds
@@ -209,11 +241,10 @@ private struct ZoomedPage: View {
     }
     func end() {
         ended = true
-        player.pause()
+        rest()
         if let clock { player.removeTimeObserver(clock) }
         clock = nil
         ending?.cancel()
-        FilmSound.giveBack()
     }
 }
 
@@ -266,7 +297,7 @@ private struct FilmBar: View {
 }
 
 /// The film itself.
-private struct FilmPicture: UIViewRepresentable {
+struct FilmPicture: UIViewRepresentable {
     let player: AVPlayer
     final class Page: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -280,15 +311,21 @@ private struct FilmPicture: UIViewRepresentable {
 }
 
 /// A picture that two fingers or a double press make bigger.
-private struct PinchedPicture: UIViewRepresentable {
+struct PinchedPicture: UIViewRepresentable {
     let image: UIImage, name: String
+    /// Whether the person stands on it: swiped away it is whole again.
+    let stands: Bool
+    /// What the screen reader offers beside it: the next one, the one before.
+    let turns: [(String, () -> Void)]
     let onPress: () -> Void
 
     func makeUIView(context: Context) -> Page { Page() }
     func updateUIView(_ page: Page, context: Context) {
         page.onPress = onPress
         page.show(image)
+        if !stands, page.zoomScale != 1 { page.zoomScale = 1 }
         page.picture.accessibilityLabel = phoneText("Picture: ") + name
+        page.picture.accessibilityCustomActions = turns.map { name, turn in UIAccessibilityCustomAction(name: name) { _ in turn(); return true } }
     }
 
     final class Page: UIScrollView, UIScrollViewDelegate {
@@ -346,11 +383,4 @@ private struct PinchedPicture: UIViewRepresentable {
             zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), animated: true)
         }
     }
-}
-
-/// Before a very large one comes over mobile data the person is asked over the picture; with a no there is nothing to show.
-private struct AsksOverZoom: ViewModifier {
-    let kept: KeptFiles?
-    let onNo: () -> Void
-    func body(content: Content) -> some View { if let kept { content.modifier(AsksBeforeLarge(kept: kept, onNo: onNo)) } else { content } }
 }
