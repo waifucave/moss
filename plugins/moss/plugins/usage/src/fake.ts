@@ -3,7 +3,7 @@
 // API's `usage` once lane E's runtime hands it to components.
 
 import { ownDay } from "@waifucave/moss-plugin-sdk/own-day";
-import type { GroupBy, PlanReading, UsageApi, UsageGroup, UsageRow } from "./model/usage";
+import type { GroupBy, PlanReading, PlansRead, UsageApi, UsageGroup, UsageRow } from "./model/usage";
 
 export interface MemoryUsage extends UsageApi {
   /** Adds rows and tells the watchers, as `usage_changed` does. */
@@ -23,7 +23,7 @@ function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
   }
 }
 
-export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = []): MemoryUsage {
+export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = [], beside: Partial<PlansRead> = {}): MemoryUsage {
   let all = [...rows];
   let readings = [...plans];
   const listeners = new Set<(since: number) => void>();
@@ -35,7 +35,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
       return { rows: list.slice(0, q.limit ?? 1000) };
     },
     async plans() {
-      return [...readings];
+      return { ...beside, readings: [...readings] };
     },
     async summary(q) {
       const groups = new Map<string, UsageGroup>();
