@@ -213,15 +213,12 @@ async function pairWithHistory(prefix: string, runnerName: Name, own: { Alpha: s
   return { root, hs, slots, engines, look, violations, sample };
 }
 
-/** One "Earlier on X" note in the conversation, X one of the two, with X's own records after it and the other's before. */
-function expectOneNote(c: string[], own: { Alpha: string[]; Beta: string[] }): void {
-  const notes = c.filter((t) => t.startsWith("note:Earlier on "));
-  expect(notes).toHaveLength(1);
-  const late = notes[0]!.slice("note:Earlier on ".length) as Name;
-  expect(["Alpha", "Beta"]).toContain(late);
-  const at = c.indexOf(notes[0]!);
-  for (const t of own[late]) expect(c.indexOf(t)).toBeGreaterThan(at);
-  for (const t of own[late === "Alpha" ? "Beta" : "Alpha"]) expect(c.indexOf(t)).toBeLessThan(at);
+/** The whole of one computer's own records stands before the other's, and no line says so (the owner, 2026-12-27). */
+function expectOneAfterTheOther(c: string[], own: { Alpha: string[]; Beta: string[] }): void {
+  expect(c.filter((t) => t.startsWith("note:"))).toEqual([]);
+  const at = (n: Name): number[] => own[n].map((t) => c.indexOf(t)), [a, b] = [at("Alpha"), at("Beta")];
+  expect([...a, ...b].every((i) => i >= 0)).toBe(true);
+  expect(Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a)).toBe(true);
 }
 
 const other = (n: Name): Name => (n === "Alpha" ? "Beta" : "Alpha");
@@ -251,7 +248,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
         expect(onRest).toEqual(onRunner);
         // One note, over the records of the computer whose log parted (which one ran the bot when the logs were compared is
         // the lease's: these rows don't say which); the other's records before it.
-        expectOneNote(onRunner, own);
+        expectOneAfterTheOther(onRunner, own);
         // No message was sent after the pairing: the drivers ran no turn for any of the other's records.
         for (const n of ["Alpha", "Beta"] as const) expect(p.slots[n].drivers.made.flatMap((m) => m.driver.turns).filter((t) => own[other(n)].includes((t.input as { text?: string }).text ?? ""))).toHaveLength(0);
         expect(p.violations).toEqual([]);
@@ -298,7 +295,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
         await p.sample({ Alpha: all, Beta: all });
         console.log(`[g3 d ${restarting}] stopped at: ${before}; now: ${p.look()}`);
         expect(await conversation(p.engines.Alpha)).toEqual(await conversation(p.engines.Beta));
-        expectOneNote(await conversation(p.engines[runner]), own);
+        expectOneAfterTheOther(await conversation(p.engines[runner]), own);
         expect(p.violations).toEqual([]);
       } finally {
         for (const n of ["Alpha", "Beta"] as const) { p.engines[n].app.close(); p.engines[n].terminal.close(); }

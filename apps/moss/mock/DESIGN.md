@@ -414,7 +414,7 @@ An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages whil
 
 A started session's card comes by itself, once, at its start; where the bot shows the same session in that moment (up to two minutes round it, and no word of the person's between) it isn't drawn a second time. Shown later, or after the person wrote, it is drawn again (the owner, 2026-12-26).
 
-The engine's own notes to the bot are the same (the owner, 2026-12-26, on "App access: The person lets you use BlueStacks. Go on with what you needed it for."): an app it may use now, a tab given back, a message that didn't arrive, a background task's end. A bot's chat shows none of them, and the line about an app shows in MOSS Code neither. Still shown: a plugin's note.
+The engine's own notes to the bot are the same (the owner, 2026-12-26, on "App access: The person lets you use BlueStacks. Go on with what you needed it for."): an app it may use now, a tab given back, a message that didn't arrive, a background task's end. A bot's chat shows none of them, and the line about an app shows in MOSS Code neither. A plugin's own note, that a plugin stopped and "Earlier on <computer>" are left out too (the owner, 2026-12-27).
 
 A command the person answered leaves no line either, and neither does a routine that was paused (the owner, 2026-12-27, on "Paused the routine …" and "The command you allowed finished.": "this paused message shouldnt exist", "those the command is allowed blabla bla shouldnt exist also jsut the aproval cards"). The card is all; the bot says in its own words what matters. The engine leaves them out for every app at once (`botAlone` in `packages/core/src/sessions/wire.ts`), so they count for no unread mark, last line or notification.
 
