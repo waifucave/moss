@@ -338,6 +338,64 @@ pub struct SessionRow {
     /// A sentence of a reply, independent of the counts of cards that really wait.
     #[uniffi(default = None)]
     pub input_question: Option<InputQuestion>,
+    #[uniffi(default = None)]
+    pub label: Option<String>,
+    #[uniffi(default = None)]
+    pub transcript: Option<String>,
+    #[uniffi(default = false)]
+    pub unread: bool,
+    #[uniffi(default = false)]
+    pub private_chat: bool,
+    #[uniffi(default = None)]
+    pub turn_tokens: Option<i64>,
+    #[uniffi(default = None)]
+    pub pins_at: Option<i64>,
+    #[uniffi(default = None)]
+    pub many_agents: Option<ManyAgents>,
+    #[uniffi(default = None)]
+    pub terminals: Option<Vec<SessionTerminal>>,
+    #[uniffi(default = None)]
+    pub repository: Option<String>,
+    #[uniffi(default = None)]
+    pub shows: Option<SessionPanelRequest>,
+    #[uniffi(default = None)]
+    pub pulls: Option<Vec<PhonePull>>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhonePull {
+    pub number: i64,
+    pub repo: String,
+    pub state: String,
+    pub checks: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ManyAgents {
+    pub call: String,
+    pub running: i64,
+    pub finished: i64,
+    pub tokens: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SessionTerminal {
+    pub id: String,
+    pub title: String,
+    pub running: bool,
+    pub away: bool,
+    pub code: Option<i64>,
+    pub seq: Option<i64>,
+    pub at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SessionPanelRequest {
+    pub n: i64,
+    pub what: String,
+    pub path: Option<String>,
+    pub url: Option<String>,
+    pub tab: Option<String>,
 }
 
 /// Half-open UTF-16 range in the message numbered seq.
@@ -399,6 +457,24 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         .and_then(|b| raw_str(b, "session")).filter(|s| is_session_id(s) && *s != id).map(str::to_string);
     Some(SessionRow {
         started_by,
+        label: text(v, "label", 40),
+        transcript: value(v, "transcript", 16).filter(|s| matches!(s.as_str(), "short" | "standard" | "all")),
+        unread: boolean(v, "unread") == Some(true),
+        private_chat: boolean(v, "private") == Some(true),
+        turn_tokens: int(v, "turnTokens").filter(|n| *n > 0),
+        pins_at: int(v, "pins"),
+        many_agents: get(v, "manyAgents").and_then(|a| Some(ManyAgents {
+            call: value(a, "call", 128)?, running: int(a, "running")?.max(0), finished: int(a, "finished")?.max(0),
+            tokens: int(a, "tokens").filter(|n| *n >= 0),
+        })),
+        terminals: get(v, "terminals").and_then(Value::as_array).map(|tabs| tabs.iter().take(32).filter_map(|t| Some(SessionTerminal {
+            id: value(t, "id", 128)?, title: text(t, "title", 120)?, running: boolean(t, "running")?,
+            away: boolean(t, "away") == Some(true), code: int(t, "code"),
+            seq: get(t, "line").and_then(|l| int(l, "seq")), at: get(t, "line").and_then(|l| int(l, "at")),
+        })).collect()),
+        shows: get(v, "shows").and_then(|s| Some(SessionPanelRequest {
+            n: int(s, "n")?, what: value(s, "what", 32)?, path: value(s, "path", 4096), url: value(s, "url", 4096), tab: value(s, "tab", 128),
+        })),
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
@@ -432,6 +508,11 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         effort: value(v, "effort", 32),
         root: value(v, "root", 4096),
         branch: text(v, "branch", 256),
+        repository: text(v, "repository", 200),
+        pulls: get(v, "prs").and_then(Value::as_array).map(|rows| rows.iter().take(100).filter_map(|row| Some(PhonePull {
+            number: int(row, "number").filter(|n| *n > 0)?, repo: text(row, "repo", 200)?,
+            state: value(row, "state", 32)?, checks: value(row, "checks", 32),
+        })).collect()),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
@@ -520,6 +601,8 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ItemKind {
+    /// A session offered to the person in the conversation, and the decision that replaces it.
+    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String>, conversation: bool },
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
@@ -548,7 +631,7 @@ pub enum ItemKind {
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String, shorten: bool, retry: bool, details: Option<String>, code: Option<String> },
+    TurnError { text: String, shorten: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -825,6 +908,12 @@ pub struct LibraryAsk {
     pub by: Option<String>,
     pub bot: Option<String>,
     pub sort: Option<String>,
+    #[uniffi(default = None)]
+    pub session: Option<String>,
+    #[uniffi(default = None)]
+    pub computer: Option<String>,
+    #[uniffi(default = None)]
+    pub origin: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LibraryPage {
@@ -848,10 +937,32 @@ fn library_by(i: &LibraryItem) -> &'static str {
 
 pub async fn library_list(c: &impl Caller, ask: &LibraryAsk, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
     let mut p = json!({ "limit": 60 });
+    if let Some(id) = &ask.session {
+        if !is_session_id(id) { return Err(CoreError::protocol("invalid library session")); }
+        p["session"] = json!(id);
+    }
+    if let Some(name) = &ask.computer {
+        if name.len() > 63 || !name.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            return Err(CoreError::protocol("invalid library computer"));
+        }
+        p["computer"] = json!(name);
+    }
+    for kind in &ask.kinds {
+        if !matches!(kind.as_str(), "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file") {
+            return Err(CoreError::protocol("invalid library kind"));
+        }
+    }
     if !ask.kinds.is_empty() { p["kinds"] = json!(ask.kinds); }
     if let Some(by) = &ask.by { p["by"] = json!(by); }
     if let Some(bot) = &ask.bot { p["bot"] = json!(bot); }
-    if let Some(sort) = &ask.sort { p["sort"] = json!(sort); }
+    if let Some(origin) = ask.origin.as_deref() {
+        if !matches!(origin, "own" | "sessions") { return Err(CoreError::protocol("invalid library origin")); }
+        p["from"] = json!(origin);
+    }
+    if let Some(sort) = ask.sort.as_deref() {
+        if !matches!(sort, "newest" | "oldest" | "name") { return Err(CoreError::protocol("invalid library sort")); }
+        p["sort"] = json!(sort);
+    }
     let words: String = ask.words.trim().chars().take(100).collect();
     if !words.is_empty() { p["query"] = json!(words); }
     if let Some(at) = cursor { p["cursor"] = json!(at); }
@@ -868,7 +979,7 @@ pub async fn library_list(c: &impl Caller, ask: &LibraryAsk, cursor: Option<&str
             on: text(i, "computer", 64)?,
             off: boolean(i, "off") == Some(true),
             of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
-            session: raw_str(i, "session").filter(|s| !s.is_empty() && s.len() <= 256).map(str::to_string),
+            session: raw_str(i, "session").filter(|s| is_session_id(s)).map(str::to_string),
             chat: boolean(i, "chat") == Some(true),
             bot: get(i, "bot").and_then(|b| raw_str(b, "id")).filter(|b| !b.is_empty() && b.len() <= 128).map(str::to_string),
             attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
@@ -1154,8 +1265,53 @@ pub struct ToolAction {
     pub parent_call_id: Option<String>,
     pub name: Option<String>,
     pub failed: Option<bool>,
+    /// What this call is, or what its result confirms. No command, prompt or result text travels with it.
+    #[uniffi(default = None)]
+    pub work: Option<WorkMark>,
+    /// Only the fact that the engine recorded edits. Their text stays behind session.turnChanges.
+    #[uniffi(default = false)]
+    pub edited: bool,
     /// The result names a page the engine holds for this call (`open_page`).
+    #[uniffi(default = false)]
     pub page: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum WorkMark {
+    LongLabel,
+    Starting,
+    Started { session: String },
+    Unsent,
+    Stopped,
+}
+
+fn work_mark(v: &Value, name: Option<&str>, failed: Option<bool>) -> Option<WorkMark> {
+    if let Some(name) = name {
+        let tool = name.rsplit("__").next()?.to_ascii_lowercase();
+        let sessions = name.strip_suffix("Sessions").is_some_and(|p| p.is_empty() || p.ends_with("__") || p.ends_with(['/', '.', ':', ' ']));
+        if !sessions && !matches!(tool.as_str(), "bash" | "powershell" | "agent" | "task") { return None; }
+        let args: Value = serde_json::from_str(raw_str(v, "argsJson")?).ok()?;
+        if sessions {
+            return [&args, &args["arguments"], &args["invocation"]["arguments"]].iter()
+                .any(|a| raw_str(a, "do") == Some("start")).then_some(WorkMark::Starting);
+        }
+        // Same rows as rawOf in sessions/work-labels.ts.
+        let description = raw_str(&args, "description").map(str::trim).filter(|s| !s.is_empty());
+        let words = match tool.as_str() {
+            "agent" | "task" => description.or_else(|| raw_str(&args, "prompt")),
+            _ if description.is_none() => raw_str(&args, "command"),
+            _ => None,
+        }?.trim();
+        return (words.contains('\n') || words.encode_utf16().count() > 40).then_some(WorkMark::LongLabel);
+    }
+    if boolean(v, "interrupted") == Some(true) { return Some(WorkMark::Stopped); }
+    let (id, rest) = raw_str(v, "output")?.strip_prefix("Session ")?.split_once(' ')?;
+    if !is_session_id(id) { return None; }
+    if failed? {
+        return rest.starts_with("is there, but your task didn't reach it:").then_some(WorkMark::Unsent);
+    }
+    let after = rest.strip_prefix("works on it now")?;
+    (!after.starts_with(|c: char| c.is_alphanumeric() || c == '_')).then(|| WorkMark::Started { session: id.to_string() })
 }
 
 fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
@@ -1170,7 +1326,10 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
     let parent = call_id(v, "parentCallId", 256)
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, page: kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v) })
+    let work = work_mark(v, name.as_deref(), failed);
+    let edited = kind == "tool_result" && !arr(v, "edits").is_empty();
+    let page = kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v);
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited, page })
 }
 
 /// One event of a session's log.
@@ -1264,6 +1423,17 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
+        "session_proposal" => {
+            let (Some(proposal), Some(state @ ("open" | "dismissed" | "started")), Some(title)) =
+                (value(v, "proposal", 64), raw_str(v, "state"), text(v, "title", 120)) else {
+                return other_item(v, kind_name, session, seq);
+            };
+            ItemKind::SessionProposal {
+                proposal, state: state.into(), title, task: text(v, "task", 20_000), root: text(v, "root", 4096),
+                worktree: boolean(v, "worktree") == Some(true), session: raw_str(v, "session").filter(|s| is_session_id(s)).map(str::to_string),
+                conversation: boolean(v, "conversation") == Some(true),
+            }
+        }
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::sent_page(v) },
         "reply_files" => {
@@ -1291,7 +1461,6 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             code: text(v, "code", 128),
             text: text(v, "message", 2000).unwrap_or_default(),
             shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
-            retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),
             details: if matches!(raw_str(v, "code"), Some("malformed_request" | "history_still_invalid")) { text(v, "detail", 300) } else { None },
         },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
@@ -1567,6 +1736,11 @@ pub struct StartRequest {
     /// A chat, in a folder of its own: `root` is left out of the call.
     #[uniffi(default = false)]
     pub chat: bool,
+    /// A separate checkout of the chosen folder. No base starts at the current commit.
+    #[uniffi(default = false)]
+    pub worktree: bool,
+    #[uniffi(default = None)]
+    pub base: Option<String>,
 }
 
 /// A model of `models.list`.
@@ -2160,6 +2334,114 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
     Ok(())
 }
 
+/// Read again on every connect. Absence of the method means no new controls.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFeatures {
+    pub features: Vec<String>,
+    pub private_chats: Vec<String>,
+}
+
+pub async fn phone_features(c: &impl Caller) -> Result<PhoneFeatures, CoreError> {
+    let r = c.call_json("session.phoneFeatures", json!({})).await?;
+    answer_of(&r, "session.phoneFeatures")?;
+    Ok(PhoneFeatures {
+        features: arr(&r, "features").iter().take(64).filter_map(Value::as_str)
+            .filter(|s| s.len() <= 64 && s.is_ascii()).map(str::to_string).collect(),
+        private_chats: arr(&r, "privateChats").iter().filter_map(Value::as_str).filter(|s| is_session_id(s)).map(str::to_string).collect(),
+    })
+}
+
+pub async fn start_private(c: &impl Caller, computer: &str, model: Option<String>, effort: Option<String>) -> Result<String, CoreError> {
+    need_computer(computer)?;
+    let mut p = json!({ "computer": computer });
+    if let Some(model) = model { p["model"] = json!(model); }
+    if let Some(effort) = effort { p["effort"] = json!(effort); }
+    let r = c.call_json("agent.startPrivate", p).await?;
+    raw_str(&r, "session").filter(|s| is_session_id(s)).map(str::to_string).ok_or_else(|| CoreError::protocol("private chat not confirmed"))
+}
+
+pub async fn close_private(c: &impl Caller, session: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    let r = c.call_json("session.closePrivate", json!({ "id": session })).await?;
+    if boolean(&r, "ok") == Some(true) { Ok(()) } else { Err(CoreError::protocol("private chat close not confirmed")) }
+}
+
+/// Only an explicit yes on the named coding session makes a request. A pending desktop card
+/// is not a deletion receipt. Unreachable agent environments can finish cleanup later.
+pub async fn delete_coding_session(c: &impl Caller, session: &str, confirmed: bool) -> Result<Vec<String>, CoreError> {
+    need_session(session)?;
+    if !confirmed { return Err(CoreError::protocol("deletion was not confirmed")); }
+    let r = c.call_json("session.delete", json!({ "id": session, "confirm": true })).await?;
+    if boolean(&r, "applied") != Some(true) { return Err(CoreError::protocol("the environment did not confirm deletion")); }
+    Ok(arr(&r, "later").iter().take(64).filter_map(Value::as_str).map(|name| computers_words(name, 256)).collect())
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileHit {
+    pub path: String,
+    pub folder: bool,
+    pub line: Option<i64>,
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileMatches {
+    pub hits: Vec<PhoneFileHit>,
+    pub next: Option<String>,
+    pub cut: bool,
+}
+
+pub async fn find_files(c: &impl Caller, session: &str, query: &str, mode: &str, cursor: Option<String>) -> Result<PhoneFileMatches, CoreError> {
+    need_session(session)?;
+    if query.is_empty() || query.encode_utf16().count() > 200 || !matches!(mode, "name" | "content" | "both") {
+        return Err(CoreError::invalid("invalid file search"));
+    }
+    let mut p = json!({"id":session,"query":query,"mode":mode,"limit":30});
+    if let Some(cursor) = cursor { p["cursor"] = json!(cursor); }
+    let r = c.call_json("session.findFiles", p).await?;
+    let mut hits = Vec::new();
+    let mut cut = boolean(&r, "cut").ok_or_else(|| CoreError::protocol("invalid search reply"))?;
+    for row in arr(&r, "hits").iter().take(30) {
+        let Some(path) = value(row, "path", 4096).filter(|p| p.split('/').all(|s| !matches!(s, "" | "." | "..") && !s.contains('\\'))) else { cut = true; continue; };
+        let Some(folder) = boolean(row, "folder") else { cut = true; continue; };
+        hits.push(PhoneFileHit { path, folder, line: int(row, "line").filter(|n| *n > 0), text: text(row, "text", 320) });
+    }
+    Ok(PhoneFileMatches { hits, next: value(&r, "next", 64), cut })
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NewLibraryFile {
+    pub id: String,
+    pub name: String,
+}
+
+pub async fn create_library_file(c: &impl Caller, name: &str, extension: &str) -> Result<NewLibraryFile, CoreError> {
+    if name.encode_utf16().count() > 255 || !matches!(extension, "docx" | "xlsx" | "pptx" | "whiteboard" | "datapage" | "svg") {
+        return Err(CoreError::invalid("invalid new file"));
+    }
+    let r = c.call_json("library.create", json!({"name":name,"extension":extension})).await?;
+    let id = value(&r, "id", 700).filter(|s| s.starts_with("p.")).ok_or_else(|| CoreError::protocol("missing library file id"))?;
+    let name = value(&r, "name", 255).filter(|s| !s.contains('/') && !s.contains('\\') && id.ends_with(&format!("/{s}")))
+        .ok_or_else(|| CoreError::protocol("invalid library file name"))?;
+    Ok(NewLibraryFile { id, name })
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToolPreview {
+    pub n: i64,
+    pub name: String,
+    pub preview: String,
+}
+
+pub async fn tool_previews(c: &impl Caller, session: &str, call: &str, after: i64) -> Result<Vec<ToolPreview>, CoreError> {
+    need_session(session)?;
+    let r = c.call_json("session.toolPreview", json!({ "id": session, "call": call, "after": after })).await?;
+    answer_of(&r, "session.toolPreview")?;
+    Ok(arr(&r, "items").iter().take(8).filter_map(|item| Some(ToolPreview {
+        n: int(item, "n")?, name: text(item, "name", 255)?, preview: small_picture(item, "preview")?,
+    })).collect())
+}
+
 /// What a start made. `note`: it is on an environment that can't be reached now, so it can't be opened yet; a whole sentence for the person.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StartedSession {
@@ -2169,6 +2451,14 @@ pub struct StartedSession {
 
 async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<StartedSession, CoreError> {
     let mut p = json!({ "backend": s.backend, "computer": s.computer });
+    if s.worktree {
+        if s.chat || name.is_some() { return Err(CoreError::invalid("a worktree needs a coding folder")); }
+        p["worktree"] = match s.base {
+            None => json!({}),
+            Some(base) if !base.is_empty() && base.encode_utf16().count() <= 256 && !base.chars().any(unshown) => json!({ "base": base }),
+            _ => return Err(CoreError::invalid("invalid worktree base")),
+        };
+    } else if s.base.is_some() { return Err(CoreError::invalid("a base needs a worktree")); }
     if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
         p["projectName"] = json!(name);
@@ -2910,7 +3200,11 @@ impl SessionRow {
             + opt(&self.branch_of)
             + opt(&self.under)
             + opt(&self.started_by)
-            + 64
+            + opt(&self.label) + opt(&self.transcript)
+            + self.many_agents.as_ref().map_or(0, |a| a.call.len() + 32)
+            + self.terminals.as_ref().map_or(0, |rows| rows.iter().map(|t| t.id.len() + t.title.len() + 32).sum::<usize>())
+            + self.shows.as_ref().map_or(0, |s| s.what.len() + opt(&s.path) + opt(&s.url) + opt(&s.tab) + 8)
+            + 96
     }
 }
 
@@ -2931,6 +3225,8 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
+            ItemKind::SessionProposal { proposal, state, title, task, root, session, .. } =>
+                proposal.len() + state.len() + title.len() + opt(task) + opt(root) + opt(session) + 1,
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } => text.len(),
@@ -2959,7 +3255,8 @@ impl SessionItem {
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
-            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
+            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 3
+                + match &a.work { Some(WorkMark::Started { session }) => session.len(), _ => 0 })
             + self.note.as_ref().map_or(0, |n| n.message.len() + reply_size(&n.reply_to) + n.person.iter().map(|r| r.piece.len() + r.emoji.len() + 2 * FIELD).sum::<usize>() + opt(&n.bot) + 9)
     }
 }
@@ -3052,6 +3349,16 @@ pub async fn secret_save(c: &impl Caller, name: &str, purpose: &str, value: Stri
     params["value"] = Value::String(value);
     let r = c.call_json("secret.save", params).await.map_err(|_| CoreError::refused("saved secret not confirmed"))?;
     r.get("secrets").and_then(Value::as_array).map(|_| ()).ok_or_else(|| CoreError::protocol("invalid secret.save response"))
+}
+
+/// Browser sign-in is a separate typed action. No key is accepted here or sent back.
+pub async fn provider_browser(c: &impl Caller, plugin: &str, index: u32) -> Result<Option<String>, CoreError> {
+    if plugin.is_empty() || plugin.len() > 256 || plugin.chars().any(unshown) || index > 31 {
+        return Err(CoreError::invalid("invalid provider"));
+    }
+    let r = c.call_json("plugin.auth.signIn", json!({ "id": plugin, "index": index, "browser": true })).await
+        .map_err(|_| CoreError::refused("sign-in not available on this phone"))?;
+    Ok(value(&r, "authorizeUrl", 8192).filter(|s| s.starts_with("https://")))
 }
 
 pub async fn provider_key(c: &impl Caller, plugin: &str, index: u32, key: String) -> Result<bool, CoreError> {

@@ -356,7 +356,19 @@ export class PreviewHost {
   /** The screen: baguette's stream for the device, pumped to the panel's `frames` stream. */
   open(a: unknown): Promise<OpenAnswer> { return this.#serial(() => this.#open(a)); }
 
-  async #open(a: unknown): Promise<OpenAnswer> {
+  /** Existing, booted devices only. The phone gets an isolated picture stream and starts no input helper. */
+  phoneOpen(a: unknown): Promise<OpenAnswer> {
+    return this.#serial(async () => {
+      if (!isObject(a) || typeof a.owner !== "string" || !/^phone-[0-9a-f-]{36}$/.test(a.owner)) return { kind: "failed" as const, message: "No viewer." };
+      const current = await this.status();
+      if (!current.devices.some((device) => device.state === "Booted" && device.udid === a.udid)) {
+        return { kind: "failed" as const, message: "Start this simulator on the Mac first." };
+      }
+      return this.#open(a, true);
+    });
+  }
+
+  async #open(a: unknown, phone = false): Promise<OpenAnswer> {
     const owner = isObject(a) && typeof a.owner === "string" ? a.owner : undefined;
     if (this.#session && this.#session.owner !== owner) return { kind: "failed", message: "Device preview is open in another panel. Close it there first." };
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
@@ -367,13 +379,13 @@ export class PreviewHost {
     await this.#close();
     let handle: StreamHandle;
     try {
-      handle = await this.#startStream({ program: BAGUETTE, args: ["stream", "--udid", udid, "--format", "avcc", "--fps", "30", "--scale", "1"] });
+      handle = await this.#startStream({ program: BAGUETTE, args: ["stream", "--udid", udid, "--format", "avcc", "--fps", phone ? "12" : "30", "--scale", "1"] });
     } catch (err) {
       return { kind: "cannot-stream", message: err instanceof Error ? err.message : String(err) };
     }
     let writable: WritableStream<Uint8Array>;
     try {
-      writable = await this.#api.streams.open(FRAMES_STREAM, { meta: { udid } });
+      writable = await this.#api.streams.open(phone ? FRAMES_STREAM + "/" + owner : FRAMES_STREAM, { meta: { udid } });
     } catch (err) {
       await handle.stop().catch(() => undefined);
       return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
@@ -385,7 +397,7 @@ export class PreviewHost {
     if (owned) { clearTimeout(owned.timer); delete owned.timer; }
     this.#session = session;
     void this.#pump(session);
-    const liveInput = await input.start();
+    const liveInput = !phone && await input.start();
     const turn = this.simulators.turnOf(udid);
     return { kind: "streaming", udid, ...(liveInput ? { liveInput } : {}), ...(turn !== undefined ? { turn } : {}) };
   }
@@ -547,6 +559,7 @@ const ready = (): PreviewHost => {
 
 /** What the panel calls (`host.call(name, args)`), by name. */
 export const ui = {
+  phoneOpen: (a: unknown) => ready().phoneOpen(a),
   status: (a?: unknown) => ready().status(isObject(a) && typeof a.udid === "string" ? a.udid : undefined),
   touch: (a: unknown) => ready().touch(a),
   fetchTool: () => ready().fetchTool(),

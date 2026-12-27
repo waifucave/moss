@@ -1,7 +1,8 @@
 // The files the person makes in the library itself, with no session: a plain folder of theirs, `MOSS/Library` in their home.
-import { lstat, mkdir, readdir, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { ContractError } from "../../contracts/common";
+import { blankFile, type BlankKind } from "./blank";
 
 /** The one place that says where they lie. A MOSS home that isn't the person's own `~/.moss` (the dev copy's, a test's) has a folder of
  *  its own beside it. `said`: as the page names it. */
@@ -52,4 +53,33 @@ export async function makeOwnFolder(folder: { dir: string; said: string }): Prom
     if ((await stat(folder.dir)).isDirectory()) return;
   } catch { /* said below */ }
   throw new ContractError("refused", `The folder ${folder.said} couldn't be made in your home. Is there a file of that name?`);
+}
+
+/** Create only the fixed template chosen on the phone. Walk from the environment's own home to
+ *  Library one directory at a time, rejecting links. The final exclusive open never replaces a file. */
+export async function makeBlank(folder: { dir: string; said: string }, asked: string, extension: BlankKind): Promise<string> {
+  const unavailable = () => new ContractError("refused", "The library folder is unavailable on this environment.");
+  const components = folder.said.split("/");
+  let base = resolve(folder.dir);
+  for (const _ of components) base = dirname(base);
+  if (join(base, ...components) !== resolve(folder.dir)) throw unavailable();
+  let here = await realpath(base);
+  for (const part of components) {
+    here = join(here, part);
+    try { await mkdir(here, { mode: 0o700 }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw unavailable(); }
+    if (!(await lstat(here)).isDirectory() || await realpath(here) !== here) throw unavailable();
+  }
+  const dir = await lstat(here);
+  const name = await freeName(here, asked, extension);
+  const path = join(here, name);
+  const data = blankFile(extension);
+  const file = await open(path, "wx", 0o600).catch(() => { throw new ContractError("conflict", "Choose another name for the new file."); });
+  try {
+    const now = await lstat(here), atPath = await lstat(path), atHandle = await file.stat();
+    if (!now.isDirectory() || now.dev !== dir.dev || now.ino !== dir.ino || await realpath(here) !== here ||
+        !atPath.isFile() || atPath.dev !== atHandle.dev || atPath.ino !== atHandle.ino || atHandle.nlink !== 1) throw unavailable();
+    await file.writeFile(data);
+    return name;
+  } finally { await file.close(); }
 }

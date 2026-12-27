@@ -29,6 +29,32 @@ struct LibraryLeads: ViewModifier {
 /// The Library, one for both apps: every file of the person's bots, sessions and agents, what they sent and what they made (`library.list`,
 /// `LibraryModel`). The newest stand in a grid of two full rows, each older one is a block; over them a tab for each kind, at the foot the search and
 /// beside it whose, which bot's and the order. On an iPhone and in the bar's tab a page, in a wide window's strip one of its pages.
+/// Code opens the same Library from the sidebar, a search or the files of one session.
+struct LibraryScreen: View {
+    let client: any EngineClient
+    var session: String? = nil
+    var sessions: [SessionRow] = []
+    var search = ""
+    var computer: String? = nil
+    var select: ((SessionRow) -> Void)? = nil
+
+    var body: some View {
+        LibraryView(client: client, code: true, session: session, search: search,
+                    computer: computer, places: Set(sessions.map(\.computer)))
+            .navigationTitle(session == nil ? phoneText("Library") : phoneText("Session files")).navigationBarTitleDisplayMode(.inline)
+            .environment(\.libraryWays, ways)
+    }
+
+    private var ways: LibraryWays {
+        guard let select else { return LibraryWays() }
+        return LibraryWays(session: { id in
+            guard let row = sessions.first(where: { $0.id == id && $0.archived != true }) else { return false }
+            select(row)
+            return true
+        })
+    }
+}
+
 struct LibraryView: View {
     let client: any EngineClient
     /// In the strip: its own ground, narrower, and a file opens there.
@@ -60,6 +86,16 @@ struct LibraryView: View {
     private var columns: Int { letters.isAccessibilitySize ? max(2, fits * 2 / 3) : fits }
     private var gap: CGFloat { strip ? 10 : 12 }
 
+    private let code: Bool
+    private let session: String?
+    private let places: Set<String>
+    @State private var computer: String?
+    @State private var origin: String?
+    @State private var fileType: String?
+    @State private var grid: Bool?
+    @State private var creates = false
+    @State private var newFile = false
+    @State private var made: CreatedFile?
     @State private var model: LibraryModel
     @State private var words = ""
     @State private var kind: Kind?
@@ -74,21 +110,38 @@ struct LibraryView: View {
     @FocusState private var typing: Bool
     @Environment(\.libraryWays) private var ways
 
-    init(client: any EngineClient, strip: Bool = false, onFile: ((LibraryItem) -> Void)? = nil) {
+    init(client: any EngineClient, strip: Bool = false, onFile: ((LibraryItem) -> Void)? = nil, code: Bool = false,
+         session: String? = nil, search: String = "", computer: String? = nil, places: Set<String> = []) {
         self.client = client; self.strip = strip; self.onFile = onFile
-        _model = State(initialValue: LibraryModel(client: client))
+        self.code = code; self.session = session; self.places = places
+        _words = State(initialValue: search)
+        _computer = State(initialValue: computer)
+        _model = State(initialValue: LibraryModel(client: client, session: session))
     }
 
-    private var ask: LibraryAsk { LibraryAsk(words.trimmingCharacters(in: .whitespacesAndNewlines), kinds: kind?.asked ?? [], by: by, bot: from, sort: sort) }
+    private var ask: LibraryAsk {
+        LibraryAsk(words.trimmingCharacters(in: .whitespacesAndNewlines), kinds: fileType.map { [$0] } ?? kind?.asked ?? [],
+                   by: by, bot: from, sort: sort, session: session, computer: computer, origin: origin)
+    }
+    private var filters: Bool { by != nil || from != nil || sort != .newest || computer != nil || origin != nil || fileType != nil }
+    private func clearFilters() {
+        by = nil; from = nil; sort = .newest; computer = nil; origin = nil; fileType = nil; kind = nil
+    }
+    private var tab: Binding<Kind?> {
+        Binding(get: { kind }, set: { kind = $0; fileType = nil })
+    }
     private var narrowed: Bool { ask != LibraryAsk() }
 
     var body: some View {
         // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
-        let found = model.items, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(2 * columns)), rows = Array(found.dropFirst(tiles.count))
+        let found = model.items
+        let mode = letters.isAccessibilitySize ? nil : grid
+        let tiles = mode == true || (mode == nil && kind == .pictures) ? found : mode == false || narrowed ? [] : Array(found.prefix(2 * columns))
+        let rows = Array(found.dropFirst(tiles.count))
         ScrollViewReader { page in ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTabs(items: [(nil, phoneText("All"))] + Kind.allCases.map { ($0, phoneText($0.rawValue)) }, picked: $kind, small: strip).padding(.bottom, 14)
-                if by != nil || from != nil || sort != .newest { chips.padding(.bottom, 14) }
+                PageTabs(items: [(nil, phoneText("All"))] + Kind.allCases.map { ($0, phoneText($0.rawValue)) }, picked: tab, small: strip).padding(.bottom, 14)
+                if filters { chips.padding(.bottom, 14) }
                 if let said = model.errorText { Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
                 if !tiles.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
@@ -121,7 +174,27 @@ struct LibraryView: View {
         }
         .background(strip ? Color.clear : Color.cardsPage)
         .safeAreaBar(edge: .bottom, spacing: 0) { if strip { bar.padding(.trailing, 8).padding(.bottom, 16) } else { PhoneBar { bar.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } } }
-        .quickLookPreview($shown)
+        .modifier(MadeFilePreview(file: $shown, enabled: code))
+        .task { if code && session == nil { creates = await model.canCreate() } }
+        .toolbar {
+            if creates {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(phoneText("New file"), moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
+                }
+            }
+        }
+        .sheet(isPresented: $newFile, onDismiss: {
+            guard let file = made else { return }
+            made = nil
+            Task { shown = await model.kept.fetch(file.id, kept: false, name: file.name, at: .library(id: file.id)) }
+        }) {
+            NewLibraryDocument(model: model) { file in
+                clearFilters()
+                words = ""
+                made = file
+                newFile = false
+            }
+        }
         .modifier(AsksBeforeLarge(kept: model.kept, here: zoom.shown == nil))
         .zoomsFiles(zoom)
         .alert("Couldn’t open it", isPresented: Binding(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost) { _ in Button("OK") {} } message: { Text($0) }
@@ -158,8 +231,9 @@ struct LibraryView: View {
                         }.pickerStyle(.menu)
                     }
                     Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(phoneText(Self.orders[$0]!)).tag($0) } }.pickerStyle(.inline)
+                    if code { codeOptions }
                 } label: {
-                    let on = by != nil || from != nil || sort != .newest
+                    let on = filters
                     MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                         .frame(width: 46, height: 46).background(on ? Theme.inverse : Color.clear, in: .circle).contentShape(.circle)
                 }
@@ -168,9 +242,43 @@ struct LibraryView: View {
             }
         }
     }
+    @ViewBuilder private var codeOptions: some View {
+        let computers = places.union(model.computers)
+        if computers.count > 1 || computer != nil {
+            Picker("Environment", selection: $computer) {
+                Text("All environments").tag(String?.none)
+                ForEach(computers.sorted(), id: \.self) { on in Text(verbatim: Sealed.visible(on)).tag(String?.some(on)) }
+            }.pickerStyle(.menu)
+        }
+        if session == nil {
+            Picker("Source", selection: $origin) {
+                Text("All sources").tag(String?.none)
+                Text("My files").tag(String?.some("own"))
+                Text("Sessions").tag(String?.some("sessions"))
+            }.pickerStyle(.menu)
+        }
+        Picker("File type", selection: Binding(get: { fileType }, set: { fileType = $0; kind = nil })) {
+            Text("All types").tag(String?.none)
+            ForEach(["page", "document", "sheet", "slides", "picture", "video", "sound", "file"], id: \.self) { value in
+                Label(value == "file" ? phoneText("Other files") : phoneText(value.capitalized), moss: LibraryModel.icon(value)).tag(String?.some(value))
+            }
+        }.pickerStyle(.menu)
+        if !letters.isAccessibilitySize {
+            Picker("View", selection: $grid) {
+                Text("Automatic").tag(Bool?.none)
+                Label(phoneText("List"), moss: .list).tag(Bool?.some(false))
+                Label(phoneText("Grid"), moss: .grid).tag(Bool?.some(true))
+            }.pickerStyle(.menu)
+        }
+        if filters || kind != nil { Button("Clear filters") { clearFilters() } }
+    }
+
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
         ScrollView(.horizontal) { HStack(spacing: 8) {
+            if let computer { chip(Sealed.visible(computer)) { self.computer = nil } }
+            if let origin { chip(origin == "own" ? phoneText("My files") : phoneText("Sessions")) { self.origin = nil } }
+            if let fileType { chip(fileType == "file" ? phoneText("Other files") : phoneText(fileType.capitalized)) { self.fileType = nil } }
             if let by { chip(phoneText(Self.whose[by]!)) { self.by = nil } }
             if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
             if sort != .newest { chip(phoneText(Self.orders[sort]!)) { sort = .newest } }

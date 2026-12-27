@@ -54,7 +54,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
-import { OwnBrowser, connectionSaid, extensionName, extensionPicture, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
+import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore, openskyPicture } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
@@ -231,6 +231,8 @@ import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, plugin
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
 import { talkApi, talkMethods } from "./talks/doors";
+import { phoneTalkMethods } from "./talks/phone";
+import { phoneSimulatorMethods } from "./sessions/phone-simulator";
 import { placeOf, Talks } from "./talks/service";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import { modelApi } from "./plugin-host/api/model";
@@ -368,7 +370,7 @@ import { managesSettings, settingsTools, type SettingsTools } from "./settings-l
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
-import { EXTENSION_ROW } from "./settings-list/entries";
+import { isOpenskyRow } from "./approvals/opensky-rows";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -4509,7 +4511,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
-    appIcon: (row) => (row === EXTENSION_ROW ? extensionPicture(partsRegistry?.registry.get(openskyPlugin)) : row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
+    appIcon: (row) => (isOpenskyRow(row) ? openskyPicture(partsRegistry?.registry.get(openskyPlugin)) : row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
     ownBrowser: async () => {
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
@@ -4671,6 +4673,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
+  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () =>
+    (pluginHostForProxy()?.registry.list() ?? []).filter((r) =>
+      topPluginIdOf(r.id) === BUNDLED_ROOT_PLUGIN && grantsInForce(r).includes("user.send")).map((r) => r.id)));
+  Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
+    const plugin = pluginHostForProxy();
+    const view = daemonParts?.bots?.host.get(id);
+    if (process.platform !== "darwin" || !plugin ||
+        view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name) return undefined;
+    const panels = plugin.registry.list().filter((r) => r.enabled && RUNNING_STATES.has(r.state) &&
+      r.manifest?.contributes?.ui?.some((part) => part.spot === "panel" && part.key === "preview"));
+    if (panels.length !== 1) return undefined;
+    const pluginId = panels[0]!.id;
+    const call = (handler: "status" | "phoneOpen" | "close", args: Record<string, string>) =>
+      plugin.host.invoke({ pluginId, handler, ui: true, args, caller: { kind: "core" }, timeoutMs: 20_000 });
+    return {
+      pluginId, hub: plugin.streams, status: () => call("status", {}),
+      open: (owner, udid) => call("phoneOpen", { owner, udid }), close: (owner) => call("close", { owner }),
+    };
+  }));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
@@ -4958,6 +4979,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     localDevice: () => liveDeviceId,
     // A paired phone starts a session here only while its record says it is a phone with an answer key (and not revoked).
     phoneMayStart: (device) => mayStartSessions(ownDevices?.get(device)),
+    phoneChats: () => daemonParts?.bots?.privateChats,
     startOptions,
     looks: (ids) => backendLooks.ofAll(ids),
     definitions: () => daemonParts?.agentDefinitions?.() ?? [],

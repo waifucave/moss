@@ -65,13 +65,15 @@ public struct LinkCardOutcome: Sendable, Equatable {
 /// or end (the one status line), a question, or something the phone doesn't draw.
 public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
-    /// The active tool's drawing only. A matching result retires the drawing.
-    case toolActivity(callId: String, icon: MossIcon?)
+    /// The active tool's drawing and the step it updates. A matching result retires the drawing.
+    case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
     case drew(ChatMessage)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64])
+    case turnStarted(messages: [UInt64], at: Int64? = nil)
     case turnEnded
+    /// A failed turn is distinct from an interruption and an ordinary status update.
+    case turnFailed(ChatMessage)
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
@@ -225,7 +227,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func environmentStates() async throws -> [CodeEnvironment]
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
+    func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String]
     func options(session: String) async throws -> SessionOptions
     func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
@@ -278,6 +283,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// The core's typed calls for a value the person typed: sent once on the live link, and a failure repeats nothing.
     func secretSave(name: String, purpose: String, value: String) async throws
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
+    func providerBrowser(plugin: String, index: Int) async throws -> String?
     func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching
@@ -301,7 +307,10 @@ public extension ConnectionLink {
     func environmentStates() async throws -> [CodeEnvironment] { [] }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
+    func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
@@ -331,6 +340,7 @@ public extension ConnectionLink {
     func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
     func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func providerBrowser(plugin: String, index: Int) async throws -> String? { throw NotSaved() }
     func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
 }
 

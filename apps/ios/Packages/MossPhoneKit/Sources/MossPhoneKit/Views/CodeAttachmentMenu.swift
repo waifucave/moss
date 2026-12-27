@@ -12,6 +12,9 @@ struct CodeAttachmentMenu: View {
     let choose: (ComposerMode) -> Void
     /// The menu opened: the system says so only by drawing its rows.
     var opened: () -> Void = {}
+    var commands: (() -> Void)? = nil
+    var panels: (() -> Void)? = nil
+    var permissions: (() -> Void)? = nil
 
     var body: some View {
         Menu {
@@ -33,6 +36,9 @@ struct CodeAttachmentMenu: View {
                         }
                     } label: { Label(phoneText("Plugins"), moss: .plugin, size: CodeMark.menuSide) }
                 }
+                if let commands { Button(phoneText("Commands"), menu: .list, action: commands) }
+                if let panels { Button(phoneText("Folders and panels"), menu: .folder, action: panels) }
+                if let permissions { Button(phoneText("Permission mode"), menu: .controls, action: permissions) }
                 if !offers.modes.isEmpty {
                     Section {
                         ForEach(offers.modes, id: \.self) { mode in
@@ -68,6 +74,9 @@ struct CodeAttachmentCard: View {
     let files: () -> Void
     let command: (PluginCommand) -> Void
     let choose: (ComposerMode) -> Void
+    var commands: (() -> Void)? = nil
+    var panels: (() -> Void)? = nil
+    var permissions: (() -> Void)? = nil
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -91,6 +100,9 @@ struct CodeAttachmentCard: View {
                 }
                 if offers.files { row(phoneText("Files"), .paperclip, detail: offers.fileKeptDays.map { phoneText("Kept {0} days", $0) }, action: files) }
                 if !offers.commands.isEmpty { row(phoneText("Plugins"), .plugin, opens: true) { withAnimation(.snappy(duration: 0.2)) { showsPlugins = true } } }
+                if let commands { row(phoneText("Commands"), .list, action: commands) }
+                if let panels { row(phoneText("Folders and panels"), .folder, action: panels) }
+                if let permissions { row(phoneText("Permission mode"), .controls, action: permissions) }
                 ForEach(offers.modes, id: \.self) { mode in
                     // The mode in use wears a check at its end, and is read out as selected.
                     row(mode.name, mode.id.lowercased().contains("plan") ? .checklist : .controls, end: mode.selected ? .check : nil) { choose(mode) }

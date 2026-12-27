@@ -196,10 +196,23 @@ class CoreEngineClient(
      */
     private suspend fun <T> io(f: suspend () -> T): T = withContext(Dispatchers.IO) { f() }
 
-    private val calls = EngineCalls({ method, params ->
+    private val calls = EngineCalls({ method, params -> io {
         val text = try { c().call(method, params.toString()) } catch (e: CoreException.Rpc) { throw EngineRpcError(e.code, e.computersWords) }
         Decode.parse(text)
-    }, clean)
+    } }, clean)
+    override val code: CodeTools get() = calls
+    @Volatile private var voiceConnection = Any()
+    override suspend fun phoneTalk(): PhoneTalk? {
+        if (app != PhoneApp.code || !calls.controls.value.offersTalk) return null
+        val epoch = voiceConnection
+        val link = connection() ?: return null
+        return TalkCalls { method, params -> io {
+            check(epoch === voiceConnection && link === conn && state == ConnectionState.Connected)
+            val result = link.call(method, params.toString())
+            check(epoch === voiceConnection && link === conn)
+            Decode.parse(result)
+        } }
+    }
 
     init {
         // A network change or a wake: the core re-dials at once instead of waiting out its backoff.
@@ -372,6 +385,11 @@ class CoreEngineClient(
     private fun setState(s: ConnectionState) {
         if (s == state) return
         state = s
+        if (s != ConnectionState.Connected) {
+            voiceConnection = Any()
+            calls.controls.value = PhoneControls()
+            calls.terminalText.value = emptyMap()
+        }
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
     }
@@ -392,6 +410,7 @@ class CoreEngineClient(
         if (e is ConnEvent.Up || e is ConnEvent.Down || e is ConnEvent.Unpaired || e is ConnEvent.Revoked) keepLog()
         when (e) {
             is ConnEvent.Up -> {
+                voiceConnection = Any()
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
@@ -404,6 +423,10 @@ class CoreEngineClient(
                     }
                 }
                 if (app == PhoneApp.moss) events.tryEmit(EngineEvent.SecretPromptsChanged)
+                if (app == PhoneApp.code) scope.launch {
+                    val controls = try { calls.phoneFeatures() } catch (e: CancellationException) { throw e } catch (_: Exception) { PhoneControls() }
+                    if (gen == generation && state == ConnectionState.Connected) calls.controls.value = controls
+                }
                 scope.launch { if (gen == generation) { afterUp(); learnEnvironments() } }
             }
             is ConnEvent.Connecting -> if (e.attempt > 0u) setState(ConnectionState.Unreachable(lastUp))
@@ -482,6 +505,7 @@ class CoreEngineClient(
                     synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
                     events.tryEmit(EngineEvent.SecretPromptsChanged)
                 }
+                if (type == "terminal_output" && app == PhoneApp.code) calls.terminalEvent(event)
                 if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
                 if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
                 if (type?.startsWith("device_") == true) {
@@ -585,7 +609,7 @@ class CoreEngineClient(
         synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
         val end = i.kind as? ItemKind.TurnEnded
         if (end != null) {
-            events.tryEmit(EngineEvent.StatusLine(i.session, null))
+            events.tryEmit(EngineEvent.StatusLine(i.session, null, i.seq.toLong().takeUnless { i.late }, end.reason == "error"))
             val bot = synchronized(this) { bots.values.firstOrNull { it.mainSession == i.session } }
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
@@ -689,7 +713,8 @@ class CoreEngineClient(
         }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
         val stretch = PageReach.Read(p.items, p.hasMore) { it.seq.toLong() }
-        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high)
+        return MessagePage(p.session, msgs, p.hasMore, stretch.low, stretch.high,
+            if (app == PhoneApp.code && again != null) Typed.lastFailure(p.items) else null)
     }
 
     /** Looks back at most two older pages for the questions answered on this page (bounded, never looping). */
@@ -1307,9 +1332,27 @@ class CoreEngineClient(
     }
 
     override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
+    override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> = io {
+        check(app == PhoneApp.code && confirmed)
+        try { c().deleteCodingSession(id, confirmed) }
+        catch (e: CoreException.Rpc) {
+            if (e.code != -32603L && e.computersWords.isNotBlank()) throw EnvironmentRefused(visibleText(e.computersWords, true))
+            throw e
+        }
+    }
     override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
     override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
+    override suspend fun work(id: String) = io { calls.work(id) }
+    override suspend fun taskPrint(id: String, task: String) = io { calls.taskPrint(id, task) }
+    override suspend fun taskSteps(id: String, task: String) = io { calls.taskSteps(id, task) }
+    override suspend fun labels(id: String, of: List<String>, make: Boolean) = io { calls.labels(id, of, make) }
+    override suspend fun stopTask(id: String, task: String?) = io { calls.stopTask(id, task) }
+    override suspend fun clearTasks(id: String) = io { calls.clearTasks(id) }
+    override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = io { calls.answerProposal(id, proposal, start) }
+    override suspend fun outputs(id: String) = io { calls.outputs(id) }
+    override suspend fun pins(id: String) = io { calls.pins(id) }
+    override suspend fun pin(id: String, seq: Long, on: Boolean) = io { calls.pin(id, seq, on) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
@@ -1504,7 +1547,9 @@ class CoreEngineClient(
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
         val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
         ReadBack.afterUncertain(
-            { (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
+            { if (request.worktree != null) {
+                try { calls.startWorktree(request) } catch (e: EngineRpcError) { throw EnvironmentRefused(visibleText(e.words, true)) }
+            } else (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
             ::uncertain,
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }
@@ -1583,7 +1628,7 @@ class CoreEngineClient(
         }.let { FilePiece(it.size.toLong(), it.bytes, it.next?.toLong()) }
     }
     override suspend fun library(ask: LibraryAsk, cursor: String?): LibraryPage = io {
-        val page = c().libraryList(com.waifucave.moss.phonecore.LibraryAsk(ask.words, ask.kinds, ask.by?.name, ask.bot, ask.sort.asked), cursor)
+        val page = c().libraryList(com.waifucave.moss.phonecore.LibraryAsk(ask.words, ask.kinds, ask.by?.name, ask.bot, ask.sort.asked, ask.session, ask.computer, ask.origin), cursor)
         LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.session, it.chat, it.bot, it.attached, it.own, it.kept) }, page.next, page.asking)
     }
     override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }

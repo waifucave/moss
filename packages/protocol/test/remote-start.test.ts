@@ -56,6 +56,16 @@ const AS_AT_A_COMPUTER = ["usage.rows", "usage.plans",
  *  is still being copied; deleting them. */
 const KEPT_FILES = ["library.files", "library.space", "library.remove", "library.list", "library.read", "library.preview"];
 /** The person's devices as one group: a paired phone leaves it, reads the environments it may link with (each checks its key itself), and says which of its keys are one phone and which it had before it was paired anew. */
+const CODE_CONTROLS = [
+  "agent.listOutside", "agent.adoptOutside", "archive.list", "archive.history", "session.closePrivate", "session.connectorSignIn",
+  "terminal.open", "terminal.join", "terminal.write", "terminal.resize", "terminal.close", "terminal.runLine",
+  "plugin.get", "plugin.settings.get", "plugin.connector.list", "plugin.auth.signOut", "plugin.install", "plugin.update",
+  "plugin.pin", "plugin.setScope", "plugin.setComputers", "plugin.setOptedOut", "plugin.index.search", "plugin.index.list",
+  "plugin.index.add", "plugin.index.remove", "agent.startPrivate", "session.phoneFeatures", "session.toolPreview",
+  "session.findFiles", "library.create", "session.delete",
+  "talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd",
+  "session.simulators", "session.watchSimulator", "session.simulatorFrames", "session.stopSimulator",
+];
 const ONE_GROUP = ["device.leave", "device.environments", "device.samePhone", "device.replacesPhone"];
 /** The person's reaction to a message of a bot's, and a thread of replies. */
 const BOT_MESSAGES = ["session.react", "session.thread"];
@@ -66,6 +76,52 @@ const MOVE_AND_ANEW = ["session.move", "session.moveStatus", "session.moveGo", "
 const MEMORY = ["memory.list", "memory.read"];
 
 describe("the remote role's calls", () => {
+  test("a phone opens its session's terminal and uses the existing plugin confirmation cards", () => {
+    for (const name of CODE_CONTROLS) expect([name, peerCallVerdict(name, "remote", { kind: "user" })]).toEqual([name, "refused"]);
+    const takes = (m: string, p: unknown): boolean => paramsFor(MOSS_METHODS.get(m)!, "remote").safeParse(p).success;
+    const size = { session: "s_one", computer: "Studio", rows: 24, cols: 80 };
+    expect(takes("terminal.open", size)).toBe(true);
+    expect(takes("terminal.open", { computer: "Studio", rows: 24, cols: 80 })).toBe(false);
+    expect(takes("terminal.open", { ...size, cwd: "home/Studio/code" })).toBe(false);
+    expect(takes("terminal.join", { session: "s_one", terminalId: "tab", watch: false })).toBe(true);
+    expect(takes("terminal.join", { terminalId: "tab", watch: false })).toBe(false);
+    expect(allowedEvents("remote").has("terminal_output")).toBe(true);
+    expect(takes("session.closePrivate", {})).toBe(false);
+    expect(takes("session.closePrivate", { id: "s_one" })).toBe(true);
+    const search = { id: "s_one", query: "Report", mode: "both" };
+    expect(takes("session.findFiles", search)).toBe(true);
+    expect(takes("session.findFiles", { ...search, root: "home/Studio" })).toBe(false);
+    expect(takes("session.findFiles", { ...search, limit: 31 })).toBe(false);
+    const blank = { name: "Report", extension: "docx" };
+    expect(takes("library.create", blank)).toBe(true);
+    expect(takes("library.create", { ...blank, bytes: "AA==" })).toBe(false);
+    expect(takes("library.create", { ...blank, extension: "sh" })).toBe(false);
+    expect(takes("talk.phoneOpen", { session: "s_one" })).toBe(true);
+    expect(takes("talk.phoneOpen", { session: "s_one", plugin: "other" })).toBe(false);
+    expect(takes("talk.phoneWrite", { id: "one", pcm: "A".repeat(32_001) })).toBe(false);
+    expect(allowedMethods("remote").has("talk.open")).toBe(false);
+    const preview = { id: "s_one", udid: "12345678-1234-1234-1234-123456789012" };
+    expect(takes("session.watchSimulator", preview)).toBe(true);
+    expect(takes("session.watchSimulator", { ...preview, input: "tap" })).toBe(false);
+    expect(takes("plugin.auth.signIn", { id: "notes", index: 0, browser: true })).toBe(true);
+    for (const [name, params] of [["plugin.auth.signOut", { id: "notes", index: 0 }], ["plugin.update", { id: "notes" }], ["plugin.index.remove", { url: "https://example.com/index" }]] as const) {
+      expect(takes(name, params)).toBe(false);
+      expect(takes(name, { ...params, card: true })).toBe(true);
+    }
+    expect(takes("plugin.install", { source: { from: "index", id: "notes" } })).toBe(true);
+    expect(takes("plugin.install", { source: { from: "folder", path: "notes" } })).toBe(false);
+    for (const name of ["bot.delete", "account.delete", "home.erase", "plugin.logs", "browser.cdp", "main.handOver", "signins.renewHere"]) expect(allowedMethods("remote").has(name)).toBe(false);
+  });
+  test("only the app, terminal and a paired phone can ask for deletion and a phone must confirm the exact session", () => {
+    const spec = MOSS_METHODS.get("session.delete")!;
+    expect([spec.roles, spec.userOnly, spec.change]).toEqual([["app", "cli", "remote"], true, "sensitive"]);
+    const phone = paramsFor(spec, "remote");
+    const id = "s_one";
+    expect(phone.safeParse({ id, confirm: true }).success).toBe(true);
+    for (const params of [{ id }, { id, confirm: false }, { id, confirm: true, all: true }, { confirm: true }]) expect(phone.safeParse(params).success).toBe(false);
+    expect(paramsFor(spec, "app").safeParse({ id }).success).toBe(true);
+    expect(paramsFor(spec, "cli").safeParse({ id, confirm: true }).success).toBe(true);
+  });
   test("phone.push is a versioned state exchange for a paired phone only", () => {
     const method = MOSS_METHODS.get("phone.push")!;
     expect([...method.roles]).toEqual(["remote"]);
@@ -76,8 +132,8 @@ describe("the remote role's calls", () => {
   });
   test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.create`, `routine.edit`, `routine.remove`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group, and the two of a bot's messages (a reaction, a thread of replies), and a bot's memory, to read (the controller's ruling of 2026-12-24)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...BOT_MESSAGES, "mcpApp.open", "mcpApp.request", ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.looks", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.create", "routine.edit", "routine.remove", "routine.runNow"].sort());
-    expect(allowedMethods("remote").size).toBe(195);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...CODE_CONTROLS, ...BOT_MESSAGES, "mcpApp.open", "mcpApp.request", ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.looks", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.create", "routine.edit", "routine.remove", "routine.runNow"].sort());
+    expect(allowedMethods("remote").size).toBe(236);
   });
 
   test("bot.instructions.set is the person's own call from a paired phone: one bot's instructions, nothing else, no longer than the desktop's", () => {
@@ -178,9 +234,9 @@ describe("the remote role's calls", () => {
   // The two exceptions by name: a phone may delete a bot's routine for good, "with a check" (the owner, 2026-12-26), and make one by hand ("routines add a
   // plus on each so user can create new ones manually", 2026-12-25). Nothing else follows from them.
   const ROUTINES_BY_HAND = ["routine.remove", "routine.create"];
-  test("nothing that creates, pairs, installs or configures is on the phone's list, but for Settings' own pages and making and removing a routine", () => {
+  test("only the named code and settings controls and making and removing a routine extend the phone list in these areas", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m) && !ROUTINES_BY_HAND.includes(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m) && !CODE_CONTROLS.includes(m) && !ROUTINES_BY_HAND.includes(m));
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
   });

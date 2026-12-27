@@ -27,7 +27,7 @@ export function coreUsageApi(core: Pick<CoreClient, "call">): UsageApi {
   const call = core.call as unknown as (method: string, params?: unknown) => Promise<any>;
   return {
     rows: (query) => call("usage.rows", query),
-    plans: async () => (await call("usage.plans", {})).readings,
+    plans: () => call("usage.plans", {}),
     summary: async (query) => (await call("usage.summary", query)).groups,
     watch: () => () => undefined,
   };

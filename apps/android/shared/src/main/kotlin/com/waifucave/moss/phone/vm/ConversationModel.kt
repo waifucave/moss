@@ -107,6 +107,34 @@ class ConversationModel(
     var failedSend by mutableStateOf<Pair<String, String>?>(null)
         private set
     private var failedWaits = false
+    private var failedTurn by mutableStateOf<Long?>(null)
+    private var retriedThrough = -1L
+    var retryingTurn by mutableStateOf(false)
+        private set
+    var retryNotice by mutableStateOf<String?>(null)
+        private set
+    val canRetryTurn: Boolean get() {
+        val row = currentSession ?: return false
+        return row.kind == "coding" && row.sideOf == null && row.bot == null && row.archived != true &&
+            row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && sending == 0 &&
+            box?.waiting.isNullOrEmpty() && messages.lastOrNull()?.shortenChat != true && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
+    }
+
+    /** The environment identifies the original input. Never replay a phone draft or any attachments. */
+    suspend fun retryTurn() {
+        val at = failedTurn ?: return
+        if (!canRetryTurn) return
+        retryingTurn = true
+        retryNotice = null
+        try {
+            val seq = client.code.resend(sessionID)
+            retriedThrough = maxOf(at, seq)
+            if (failedTurn == at) failedTurn = null
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            if (failedTurn == at) retryNotice = "The environment couldn’t retry this turn. Check the conversation before sending again."
+        } finally { retryingTurn = false }
+    }
     private val draftSessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
@@ -236,20 +264,6 @@ class ConversationModel(
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     var shortenedAfter by mutableStateOf<String?>(null)
         private set
-    var retriedAfter by mutableStateOf<String?>(null)
-        private set
-    suspend fun retryTurn(after: String) {
-        val last = messages.lastOrNull() ?: return
-        if (source is Source.OfBot || !canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
-        pressInFlight = true
-        try {
-            client.act(sessionID, BoxAct.Resend)
-            retriedAfter = after
-            errorText = null
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.")
-        } finally { pressInFlight = false }
-    }
     suspend fun shortenChat(after: String) {
         val last = messages.lastOrNull() ?: return
         if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return
@@ -301,6 +315,8 @@ class ConversationModel(
             else -> kept.take(kept.indexOfFirst { it.id == first }.coerceAtLeast(0))
         }
         sessionID = p.session
+        failedTurn = p.failedTurn?.takeIf { it > retriedThrough }
+        retryNotice = null
         kept = ChatMessage.named(foldQuestions(before + if (coming) withComing(p.messages) else p.messages))
         if (before.isEmpty()) { hasEarlier = p.hasMore; low = from }
         whole = to
@@ -525,6 +541,10 @@ class ConversationModel(
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> { setBack = low ?: setBack; reread() }
                     else -> {
                         whole?.let { if (place != null && place > it && !behind) whole = place }
+                        if (m.role == MessageRole.user || m.role == MessageRole.agent) {
+                            failedTurn = null
+                            retryNotice = null
+                        }
                         hear(m)
                         if (isRunning) m.action?.let {
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
@@ -555,6 +575,10 @@ class ConversationModel(
             is EngineEvent.Corrected -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.corrected(event.text) else it }
             is EngineEvent.Reacted -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.reacted(event.mine, event.piece, event.emoji) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                if (event.completed != null || event.line != null) {
+                    failedTurn = event.completed?.takeIf { event.failed && it > retriedThrough }
+                    retryNotice = null
+                }
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
                 else if (!heard) { heard = true; think { step("Thinking", it) } }
@@ -736,6 +760,8 @@ class ConversationModel(
             val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
             if (waits) client.sendWaiting(sessionID, text, id, images, files)
             else if (answered != null) client.send(sessionID, text, id, images, files, answered, on) else client.send(sessionID, text, id, images, files)
+            failedTurn = null
+            retryNotice = null
             if (answering == to) { answering = null; answeringOn = null }
             sentRevision++
             if (draft.trim() == body) draft = ""
@@ -862,6 +888,36 @@ class ConversationModel(
     private var hintsSeen = emptyList<BoxHint>()
     /** What a command opens: the composer's sheets, or a panel of the session's. */
     var opens by mutableStateOf<BoxPanel?>(null)
+    var page by mutableStateOf<CodePage?>(null)
+    var turnInfo by mutableStateOf(TurnInfo())
+    var terminal by mutableStateOf<String?>(null)
+    private val watch = Mutex()
+    /** On a quick return, the preceding pause must finish before joining again. A close is a separate, explicit action. */
+    internal suspend fun watchTerminal(tab: String, ready: () -> Unit): Unit = watch.withLock {
+        val session = sessionID
+        try {
+            client.code.joinTerminal(session, tab)
+            ready()
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            withContext(NonCancellable) {
+                try { client.code.pauseTerminal(session, tab) }
+                catch (_: Exception) { /* Already closed or disconnected. */ }
+            }
+        }
+    }
+    var shells by mutableStateOf(emptyList<String>())
+    var requestedPanel by mutableStateOf<PanelRequest?>(null)
+    var targetSeq by mutableStateOf<Long?>(null)
+    internal val engine get() = client
+    suspend fun reloadBox() { box = client.messageBox(sessionID) }
+    suspend fun compactNow() { client.act(sessionID, BoxAct.Compact); reloadBox() }
+    suspend fun suggestions(): List<String> {
+        val place = currentSession?.computer ?: return emptyList()
+        val entry = client.settingsList(place).firstOrNull { it.computer == place }?.entries
+            ?.firstOrNull { it.id == "plugin:moss/composer.nextMessages" } ?: return emptyList()
+        return if ((entry.value as? SettingValue.Bool)?.value == true) client.code.suggestions(sessionID) else emptyList()
+    }
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
 
@@ -890,7 +946,8 @@ class ConversationModel(
     fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
     fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
 
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }) }.orEmpty().filter { !isChat || it.name != "diff" } }
+    var terminalOffered by mutableStateOf(false)
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }, opensSessions && !gone, isChat, terminalOffered) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -953,6 +1010,8 @@ class ConversationModel(
         command.off?.let { errorText = it; return false }
         try {
             when (val does = command.does) {
+                is SlashCommand.Does.Show -> page = does.page
+                SlashCommand.Does.Plan -> if (!isChat && offers?.plans == true) setPermission(PermissionLevel.Plan) else return false
                 SlashCommand.Does.Model -> opens = BoxPanel.Model
                 SlashCommand.Does.Permissions -> opens = BoxPanel.Permissions
                 SlashCommand.Does.Changes -> opens = BoxPanel.Changes
@@ -992,7 +1051,7 @@ class ConversationModel(
     private var browserOn: String? = null
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
-    suspend fun refreshBrowser() {
+    suspend fun refreshBrowser(prefer: String? = null) {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
         var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
@@ -1002,12 +1061,13 @@ class ConversationModel(
         if (tabs == null && on != null) { on = null; tabs = list() }
         if (tabs == null) { browserTab = null; return }
         browserOn = on
-        val mine = tabs.firstOrNull { t ->
+        val owned = tabs.filter { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
                 is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
             }
         }
+        val mine = owned.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: owned.firstOrNull()
         if (mine != browserTab) browserTab = mine
     }
 

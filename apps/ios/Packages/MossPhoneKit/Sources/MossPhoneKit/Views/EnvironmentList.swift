@@ -168,6 +168,8 @@ struct FolderHeading: View {
     let first: Bool
     var label: String?
     var action: (() -> Void)?
+    var folded: Bool? = nil
+    var fold: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 25, relativeTo: .title3).frame(width: 24).accessibilityHidden(true)
@@ -177,6 +179,11 @@ struct FolderHeading: View {
             }
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
+            if let folded, let fold {
+                Button(action: fold) {
+                    MossGlyph(folded ? .chevronRight : .chevronDown, size: 17).frame(width: 44, height: 44).contentShape(.rect)
+                }.buttonStyle(.plain).accessibilityLabel(phoneText(folded ? "Show sessions in {0}" : "Hide sessions in {0}", name))
+            }
             if let action {
                 Button(action: action) {
                     MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)

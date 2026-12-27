@@ -10,6 +10,7 @@ import {
   inWords,
   planLevel,
   planRows,
+  quietRows,
   rangeOf,
   sourceTitle,
   startOfDay,
@@ -19,7 +20,7 @@ import {
   type UsageGroup,
 } from "../src/model/usage";
 import { memoryUsage } from "../src/fake";
-import { NOW, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
+import { NOW, LAST_KNOWN, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
 import { UsageTab } from "../src/ui/UsageTab";
 import { UsageView } from "../src/ui/UsageView";
 import { UsageHostContext, UsageSection, UsageTabEntry } from "../src/ui/host";
@@ -85,6 +86,22 @@ describe("plans", () => {
       ["MOSS Cloud · Free", "Everyone, this month", "81% used", "Resets in 3 h", cloud.note],
     ]);
     expect(planRows([{ ...cloud, window: "other@1440", readAt: NOW - 7 * 3_600_000 }], NOW)[0]!.note).toBeUndefined();
+  });
+
+  test("the last known one says its age beside its reset, from an hour on", () => {
+    const at = (readAt: number) => planRows([{ ...SAMPLE_PLANS[1]!, readAt }], NOW)[0]!.detail;
+    expect([at(NOW - 59 * 60_000), at(NOW - 3 * 3_600_000), at(NOW - 7 * 3_600_000)]).toEqual(["Resets in 3 days", "Resets in 3 days · Read 3 h ago", "Read 7 h ago"]);
+  });
+
+  test("a window that is over is what it was and when, an app never read says so; an engine that tells neither has no such rows", () => {
+    expect(quietRows(LAST_KNOWN, NOW, "UTC").map((r) => [r.title, r.side, r.status])).toEqual([
+      ["Codex · Pro", "5-hour", "80% at 13:20"],
+      ["Antigravity", undefined, "Not read yet"],
+    ]);
+    expect(quietRows({ readings: [], last: [{ ...LAST_KNOWN.last![0]!, readAt: NOW - 16 * 3_600_000 }] }, NOW, "UTC")[0]!.status).toBe("80% on Nov 4, 23:20");
+    expect(quietRows({ readings: SAMPLE_PLANS }, NOW)).toEqual([]);
+    // Nothing read of any app is the page's one line, not one for each.
+    expect(quietRows({ readings: [], unread: ["codex", "antigravity"] }, NOW)).toEqual([]);
   });
 
   test("readings from two environments name the environment", () => {
@@ -215,6 +232,28 @@ describe("the island's Usage tab", () => {
     await settle();
     expect(screen.getByText("Usage could not be read")).toBeTruthy();
   });
+});
+
+test("the page and the island's tab draw a window that is over and an app never read as words, without a bar", async () => {
+  const api = memoryUsage(sampleRows(), LAST_KNOWN.readings, LAST_KNOWN);
+  const page = render(<UsageView api={api} now={() => NOW} timeZone="UTC" />);
+  await settle();
+  const plans = [...page.container.querySelectorAll(".cl-usage__plan")];
+  expect(plans.map((p) => p.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"))).toEqual(["46", "23", undefined, undefined]);
+  expect(plans.slice(2).map((p) => p.textContent)).toEqual(["Codex · Pro · 5-hour80% at 13:20", "AntigravityNot read yet"]);
+  expect(page.container.textContent).not.toContain("No plans read yet");
+  page.unmount();
+  const tab = render(<UsageTab api={api} now={() => NOW} timeZone="UTC" />);
+  await settle();
+  expect(tab.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
+  // Its age stands there at rest, as a stale one's does.
+  expect(tab.getByText("Resets in 3 days · Read 2 h ago")).toBeTruthy();
+  expect([...tab.container.querySelectorAll('.clv-row[data-quiet="true"]')].map((r) => r.textContent)).toEqual(["Codex · Pro5-hour80% at 13:20", "AntigravityNot read yet"]);
+  tab.unmount();
+  const none = render(<UsageView api={memoryUsage([], [], { unread: ["codex", "antigravity"] })} now={() => NOW} />);
+  await settle();
+  expect(none.getByText("No plans read yet")).toBeTruthy();
+  expect(none.container.querySelectorAll(".cl-usage__plan")).toHaveLength(0);
 });
 
 describe("the Usage section of Settings", () => {
