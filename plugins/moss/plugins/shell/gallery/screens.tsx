@@ -434,7 +434,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
   "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
-  "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
+  "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-connect": ".cl-conv__unit[data-pending]", "chrome-add": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
   "browser-servers": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
