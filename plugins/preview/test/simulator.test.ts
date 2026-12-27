@@ -5,6 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { keyOf, type Pace } from "../host/simulator";
+import { fieldShows } from "../host/screen";
 import { serveSimulator, tools } from "../host/tools";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../shared/protocol";
 import { fakeRun, IPAD, simctlAnswer, SIMCTL_LIST, UDID, type RunCall, type Reply } from "./fake-tool";
@@ -25,7 +26,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, format: (text: string) => text };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -51,7 +52,7 @@ function form() {
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
     }
     if (line.type === "paste" && s.board-- > 0) return { ok: false, error: "xcrun simctl pasteboard command exited 60" };
-    if (line.type === "type" || line.type === "paste") { s.field = (s.chosen ? "" : s.field) + line.text; s.chosen = false; }
+    if (line.type === "type" || line.type === "paste") { s.field = s.format((s.chosen ? "" : s.field) + line.text); s.chosen = false; }
     if (line.type === "key" && line.code === "KeyA") s.chosen = true;
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
@@ -404,7 +405,29 @@ describe("touching and typing", () => {
   test("a swipe that begins on the very edge is the system's own", async () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
-    expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+    const touches = t.s.lines.filter(l => String(l.type).startsWith("touch1"));
+    expect(touches[0]).toMatchObject({ type: "touch1-down", x: 0, edge: "left" });
+    expect(touches[1]!.x as number).toBeLessThanOrEqual(2);
+    expect(touches.at(-1)).toMatchObject({ type: "touch1-up", x: 300, edge: "left" });
+    expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
+  });
+
+  test("field readback allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {
+    expect(fieldShows("Zoë ’s   notes", "Zoe\u0308 's notes", true)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", false)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", true)).toBe(false);
+    expect(fieldShows("luna", "Luna", true)).toBe(false);
+    const t = make();
+    t.s.format = text => text.normalize("NFD").replace("'", "’");
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë's", clear: true, then: "read" });
+    expect(result.text).toStartWith('Pasted 5 characters into field id "name-field".\n\n');
+    expect(result.text).toContain("Zoe\u0308’s");
+    t.s.format = text => text.toUpperCase();
+    const formatted = await t.use({ do: "type", name: "name-field", value: "Luna", clear: true, then: "read" });
+    expect(formatted.failed).toBe(false);
+    expect(formatted.text).toContain("Check it before typing again");
+    expect(formatted.text).toContain('= "LUNA"');
+    expect(t.s.lines.filter(l => l.type === "type")).toHaveLength(1);
   });
 
   test("typing goes by keys, or over the pasteboard for other letters; into a field by its name, emptied first", async () => {
@@ -442,7 +465,16 @@ describe("touching and typing", () => {
     expect((await t.use({ do: "key", ...one, value: "Tab", times: 2 })).text).toBe("Pressed Tab 2 times.");
     expect((await t.use({ do: "button", value: "home" })).text).toBe("Pressed the home button.");
     expect((await t.use({ do: "button", value: "siri" })).text).toStartWith('do: "button" takes one of these in value: home, lock');
-    expect(t.s.lines.filter((l) => l.type !== "describe_ui")).toEqual([{ type: "key", code: "Tab" }, { type: "key", code: "Tab" }, { type: "button", button: "home" }]);
+    expect(t.s.lines.filter((l) => l.type !== "describe_ui")).toEqual([{ type: "key", code: "Tab" }, { type: "key", code: "Tab" }, { type: "button", button: "home", duration: 0.08 }]);
+  });
+
+  test("Home reports a foreground app that stayed, without a second press", async () => {
+    const t = make();
+    const r = await t.use({ do: "button", ...one, value: "home", then: "read" });
+    expect(r.text).toContain("The same app is still in front");
+    expect(t.s.lines.filter(l => l.type === "button")).toHaveLength(1);
+    await t.use({ do: "button", value: "home", hold: 0.4 });
+    expect(t.s.lines.at(-1)).toMatchObject({ type: "button", button: "home", duration: 0.4 });
   });
 
   test("the panel is told where an agent's finger is, as parts of the picture, until it is up", async () => {

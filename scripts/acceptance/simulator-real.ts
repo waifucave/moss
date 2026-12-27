@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
 import { runSimulator } from "../../plugins/preview/host/tools";
+import { fieldShows } from "../../plugins/preview/host/screen";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
 import { onRunner, readManifest } from "./preview-device-step";
@@ -141,6 +142,34 @@ const use = async (args: Record<string, unknown>) => {
   return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
 };
 
+// Sample has one field. Compare its entire value, independently of its label, position and focus.
+function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boolean {
+  const value = /^field .*? = ("(?:[^"\\]|\\.)*") /m.exec(result.text)?.[1];
+  return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
+}
+
+async function tablet(runtime: string): Promise<void> {
+  const pad = (await host.devices()).devices.find(d => d.name.startsWith("iPad") && d.runtime === runtime && d.state === "Shutdown");
+  if (!pad) throw new Error(`No stopped iPad for ${runtime}`);
+  const start = await use({ do: "start", simulator: pad.udid });
+  check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
+  if (start.failed) return;
+  try {
+    const opened = await use({ do: "open", value: app, then: "read" });
+    const size = /, (\d+)x(\d+) (?:portrait|landscape)/.exec(opened.text);
+    check("iPad reads the app at tablet size", !opened.failed && opened.text.includes('button "Greet"') && !!size && Math.min(Number(size[1]), Number(size[2])) >= 700, opened.text);
+    const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
+    check("iPad types by field name", entered(typed, "Luna"), typed.text);
+    const greeted = await use({ do: "tap", name: "Greet", then: "read" });
+    check("iPad taps by name", !greeted.failed && greeted.text.includes('text "Hello, Luna"'), greeted.text);
+    const home = await use({ do: "button", value: "home", then: "read" });
+    check("iPad Home leaves the app", !home.failed && !home.text.includes('app "Sample"') && !home.text.includes('button "Greet"'), home.text);
+  } finally {
+    const stopped = await use({ do: "stop", simulator: pad.udid });
+    check("it stops the iPad", !stopped.failed && (await host.devices()).devices.some(d => d.udid === pad.udid && d.state === "Shutdown"), stopped.text);
+  }
+}
+
 try {
   const none = await use({ do: "read" });
   check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
@@ -149,7 +178,7 @@ try {
   if (started.failed) throw new Error("no simulator to go on with");
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
+  const { udid, runtime } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone"))!;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -164,7 +193,7 @@ try {
   const field = await use({ do: "tap", name: "Your name", then: "read" });
   check("an open keyboard is one line", field.text.includes("\nkeyboard ") && !field.text.includes('button "q"'), field.text);
   const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
-  check("it types into the field by its name", /field .*= "Luna"/.test(typed.text), typed.text);
+  check("it types into the field by its name", entered(typed, "Luna"), typed.text);
   events.length = 0;
   const greeted = await use({ do: "tap", name: "Greet", then: "read" });
   check("a tap by name changes the app", greeted.text.includes('text "Hello, Luna"'), greeted.text);
@@ -172,7 +201,7 @@ try {
   const touch = events.find((e) => e.touch?.up === false);
   if (touch !== undefined) await panelPictures((await host.devices()).devices.find((d) => d.udid === udid)!, touch);
   const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
-  check("other alphabets, in place of what was there", /field .*= "Zoë 日"/.test(other.text), other.text);
+  check("other alphabets, in place of what was there", entered(other, "Zoë 日"), other.text);
   await use({ do: "key", value: "Enter" });
   const two = await use({ do: "tap", name: "Delete" });
   check("two of one name tap nothing and are both said", two.failed && two.text.startsWith('2 elements are named "Delete"'), two.text);
@@ -213,7 +242,7 @@ try {
   const wide = await use({ do: "rotate", value: "landscape-left", then: "read" });
   check("it turns, and the app with it", /, (\d+)x(\d+) landscape-left/.test(wide.text) && Number(/, (\d+)x/.exec(wide.text)![1]) > 600, wide.text);
   const more = await use({ do: "tap", name: "Greet", then: "read" });
-  check("a tap by name lands on the turned screen", !more.failed && more.text.includes('text "Hello, Zoë 日"'), more.text);
+  check("a tap by name lands on the turned screen", !more.failed && more.text.normalize("NFC").includes('text "Hello, Zoë 日"'), more.text);
   const wideShot = await use({ do: "picture" });
   const w = /picture (\d+)x(\d+)/.exec(wideShot.text);
   check("the turned picture is wide", w !== null && Number(w[1]) > Number(w[2]), wideShot.text);
@@ -236,6 +265,18 @@ try {
   check("Home leaves the app", !home.failed && !home.text.includes('button "Greet"') && !home.text.includes('app "Sample"'), home.text);
   const again = await use({ do: "open", value: "com.waifucave.moss.sample", then: "read" });
   check("it opens an app again by its bundle id", again.text.includes('app "Sample"'), again.text);
+  // Nine more independent trips. A miss fails the job even when all later trips work.
+  for (let i = 2; i <= 10; i++) {
+    const page = await use({ do: "tap", name: "More", then: "read" });
+    check(`trip ${i} opens the second page`, !page.failed && page.text.includes('"Size as it was"'), page.text);
+    const swipe = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
+    check(`trip ${i} edge goes back`, !swipe.failed && swipe.text.includes('button "Greet"'), swipe.text);
+    const left = await use({ do: "button", value: "home", then: "read" });
+    check(`trip ${i} Home leaves the app`, !left.failed && !left.text.includes('app "Sample"') && !left.text.includes('button "Greet"'), left.text);
+    const returned = await use({ do: "open", value: "com.waifucave.moss.sample", then: "read" });
+    check(`trip ${i} returns to the app`, !returned.failed && returned.text.includes('button "Greet"'), returned.text);
+    if (!returned.text.includes('button "Greet"')) break;
+  }
   const times: number[] = [];
   for (let i = 0; i < 5; i++) times.push((await use({ do: "tap", name: "Greet" })).ms);
   row(`a tap by name takes ms=${times.join(",")}`);
@@ -243,6 +284,7 @@ try {
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
+  if (!stopped.failed) await tablet(runtime);
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {
   await host.dispose();

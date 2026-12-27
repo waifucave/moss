@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_EVENT, BAGUETTE, NO_ANSWER, PLUTIL, SIPS, TYPE_MAX, XCRUN, type AgentEvent, type Device, type Done, type ToolState } from "../shared/protocol";
 import { Input, type Answer } from "./input";
-import { at, called, line, lines, named, notOne, readTree, sameKey, seenSize, toPanel, type Element, type Glass, type Point, type Reading } from "./screen";
+import { at, called, fieldShows, line, lines, named, notOne, readTree, sameKey, seenSize, toPanel, type Element, type Glass, type Point, type Reading } from "./screen";
 import type { SpawnOutside } from "./stream-source";
 
 /** The manifest's processes for agents: one for each simulator in use at the same time. */
@@ -278,22 +278,27 @@ export class Simulators {
   }
 
   /** The screen once it is at rest: two equal readings a little apart, after a change from `before` or when none came. */
-  async #rest(d: Device, before?: Reading): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  async #rest(d: Device, before?: Reading, leavingApp = false): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
     let last: { reading: Reading; key: string; since: number } | undefined;
-    let changed = false;
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
       const now = Date.now();
-      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) { last = undefined; changed = true; }
+      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) last = undefined;
       else {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };
-        if (key !== was) changed = true;
-        if (now - last.since >= this.#pace.quiet && (changed || now - from >= this.#pace.patience)) return { reading, changed: key !== was, still: true };
+        // An empty frame followed by the old screen isn't a change. During Home even a changed
+        // keyboard or a closing sheet can still be the app we just left.
+        const changed = key !== was;
+        const sameApp = leavingApp && before?.app && reading.app === before.app;
+        if (now - last.since >= this.#pace.quiet && ((changed && !sameApp) || now - from >= this.#pace.patience)) return { reading, changed, still: true };
       }
-      if (now - from >= this.#pace.limit && n >= 4) return { reading: last?.reading ?? await this.#read(d), changed, still: false };
+      if (now - from >= this.#pace.limit && n >= 4) {
+        const latest = last?.reading ?? await this.#read(d);
+        return { reading: latest, changed: sameKey(latest) !== was, still: false };
+      }
       await sleep(this.#pace.poll);
     }
   }
@@ -423,7 +428,15 @@ export class Simulators {
       stop = { x: way.x === 0 ? start.x : inside(start.x + way.x * far.x, size.width), y: way.y === 0 ? start.y : inside(start.y + way.y * far.y, size.height) };
     }
     const hold = (a.hold ?? 0) * 1000;
-    await this.#fingers(d, reading.glass, [[{ ...start, ms: 0 }, ...(hold > 0 ? [{ ...start, ms: hold }] : []), { ...stop, ms: hold + 300 }]]);
+    // Keep the first move of a back swipe in the edge band. At full speed even one frame
+    // can put it 18 points inside the page, or twice that when the Mac misses a frame.
+    const edge = start.x <= 2 && stop.x - start.x > 32 && Math.abs(stop.y - start.y) < stop.x - start.x;
+    const lead = edge ? 32 : 0;
+    const way = [{ ...start, ms: 0 }];
+    if (hold > 0) way.push({ ...start, ms: hold });
+    if (edge) way.push({ x: 2, y: start.y, ms: hold + lead });
+    way.push({ ...stop, ms: hold + lead + 300 });
+    await this.#fingers(d, reading.glass, [way]);
     const r = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
     return { say: `Swiped from ${r(start)} to ${r(stop)}`, before: reading };
   }
@@ -443,14 +456,15 @@ export class Simulators {
     const text = a.value ?? "";
     if (text === "" && a.clear !== true) refuse('do: "type" takes the text in value.');
     if (text.length > PASTE_MAX) refuse(`The text has ${text.length} characters; the most at one time is ${PASTE_MAX}.`);
-    let into = "";
     let before: Reading | undefined;
+    let active: Reading | undefined;
     if (a.name !== undefined || a.x !== undefined) {
       const tapped = await this.#tap(d, { ...a, hold: undefined, times: 1 } as Args);
-      const el = a.name !== undefined ? (await this.#rest(d)).reading.elements.find((e) => e.states.includes("focused")) : undefined;
-      into = el === undefined ? "" : ` into ${called(el)}`;
+      active = (await this.#rest(d)).reading;
       before = tapped.before;
-    } else if (a.then !== undefined) before = await this.#read(d);
+    } else if (a.then !== undefined) active = before = await this.#read(d);
+    const el = active?.elements.find((e) => e.states.includes("focused"));
+    const into = a.name === undefined || el === undefined ? "" : ` into ${called(el)}`;
     // What is chosen is replaced by what comes: a text that doesn't come leaves the old one.
     if (a.clear === true) await this.#send(d, { type: "key", code: "KeyA", modifiers: ["command"] });
     if (text === "") await this.#send(d, { type: "key", code: "Backspace" });
@@ -458,7 +472,16 @@ export class Simulators {
     const keys = text.length <= TYPE_MAX && /^[\t\n\x20-\x7e]*$/.test(text);
     if (text !== "" && keys) await this.#send(d, { type: "type", text }, text.length * 100);
     if (!keys) await this.#paste(d, text);
-    return { say: text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} character${text.length === 1 ? "" : "s"}${into}`, before };
+    const say = text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} character${text.length === 1 ? "" : "s"}${into}`;
+    if (el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
+    // Acknowledgement means sent. Check the same field once at rest, never enter the text again.
+    // A field may format its own text, so a difference is information, not a failed call.
+    const after = await this.#rest(d, active).catch(() => undefined);
+    if (!after) return { say: `${say}. The field could not be read back. Check it before typing again`, before };
+    const fields = after.reading.elements.filter((e) => e.kind === "field" && (el.id !== undefined ? e.id === el.id : e.name === el.name && e.states.includes("focused")));
+    const field = fields.length === 1 && after.reading.app === active?.app ? fields[0] : undefined;
+    const differs = field && (!fieldShows(field.value ?? "", text, a.clear === true) || (a.clear !== true && field.value === el.value));
+    return { say: differs ? `${say}. The field shows different or unchanged text. Check it before typing again` : say, before: active, after };
   }
 
   /** baguette fills the simulator's pasteboard first and presses paste only then: while the pasteboard is what failed, nothing has happened yet. */
@@ -548,8 +571,12 @@ export class Simulators {
       case "button": {
         const button = BUTTONS[value.toLowerCase()] ?? refuse(`do: "button" takes one of these in value: ${Object.keys(BUTTONS).join(", ")}.`);
         const seen = await looked();
-        for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "button", button, ...(a.hold !== undefined ? { duration: a.hold } : {}) }, (a.hold ?? 0) * 1000);
-        return { say: `Pressed the ${value.toLowerCase()} button`, ...seen };
+        const home = button === "home" && (a.times ?? 1) === 1 && a.hold === undefined;
+        const duration = home ? 0.08 : a.hold;
+        for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "button", button, ...(duration !== undefined ? { duration } : {}) }, (duration ?? 0) * 1000);
+        const after = home && seen.before?.app ? await this.#rest(d, seen.before, true) : undefined;
+        const stayed = after && after.reading.app === seen.before?.app;
+        return { say: `Pressed the ${value.toLowerCase()} button${stayed ? ". The same app is still in front" : ""}`, ...seen, ...(after ? { after } : {}) };
       }
       case "rotate": {
         const to = TURN_VALUES[value.toLowerCase()] ?? refuse(`do: "rotate" takes one of these in value: ${Object.keys(TURN_VALUES).join(", ")}.`);
