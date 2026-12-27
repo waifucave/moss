@@ -372,7 +372,7 @@ export async function run(ctx: Day): Promise<void> {
       });
       if (await shown(pending)) await allow();
       else {
-        const history = await rpc.request<{ events: { type: string; isError?: boolean; output?: string }[] }>("session.history", { id });
+        const history = await rpc.request<{ events: { type: string; isError?: boolean; output?: string }[] }>("session.history", { id, limit: 500 });
         const results = history.events.filter(e => e.type === "tool_result");
         console.log("Connector diagnostics", J({ received: connector.seen.includes("tools/call:ReviewHarvestNotes"), results: results.map(r => ({ failed: !!r.isError, listed: !!r.output?.includes("ReviewHarvestNotes"), loaded: !!r.output?.includes(added.id) })) }));
       }
@@ -490,7 +490,7 @@ export async function run(ctx: Day): Promise<void> {
       await until("the original request after the summary", async () => model.asked().some(m => m.kind === "turn" && m.said === job));
       const requests = model.asked().filter(m => m.kind === "summary" || m.said === job && m.kind === "turn").map(m => m.kind);
       if (requests.join(",") !== "summary,turn") throw new Error("The new message did not follow one summary");
-      const events = (await rpc.request<{ events: { warning?: string; preTokens?: number }[] }>("session.history", { id: next })).events.filter(e => e.warning === "compacted");
+      const events = (await rpc.request<{ events: { warning?: string; preTokens?: number }[] }>("session.history", { id: next, limit: 500 })).events.filter(e => e.warning === "compacted");
       const n = events[0]?.preTokens;
       if (events.length !== 1 || !n || n < count || await shown(compact + " .cl-conv-chevron")) throw new Error("Missing or repeated context size");
       await both("compaction", async () => {
