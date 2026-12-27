@@ -26,6 +26,11 @@ final class BotScreenUITests: XCTestCase {
     func testTakeOverOpensTheBotsScreenAndGiveBackReturnsToItsPage() {
         open()
         XCTAssertTrue(identified("bot-screen-picture").waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Juniper’s screen"].firstMatch.exists, "the page says whose it is")
+        let take = app.buttons["screen-take-over"].firstMatch, line = identified("bot-screen-line")
+        XCTAssertTrue(take.waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(take.frame.minY, line.frame.maxY, "the button covers neither the line nor the picture")
+        XCTAssertGreaterThanOrEqual(take.frame.height, 45)
         takeOver()
         XCTAssertTrue(app.navigationBars["Juniper"].exists, "it is titled with the bot")
         let back = app.buttons["screen-done"].firstMatch
@@ -62,6 +67,11 @@ final class BotScreenUITests: XCTestCase {
             open(dark)
             XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
             try shot("page")
+            if pad, app.buttons["side-full"].firstMatch.exists {
+                app.buttons["side-full"].firstMatch.tap()
+                try shot("page-full")
+                app.buttons["side-full"].firstMatch.tap()
+            }
             takeOver()
             try shot("taken")
             if !pad {
@@ -72,6 +82,10 @@ final class BotScreenUITests: XCTestCase {
                 }
                 for (name, more) in [("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]), ("sign", ["-giveBackSign"])] {
                     open(dark + more)
+                    if name == "largest" {
+                        XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 60))
+                        try shot("page-largest")
+                    }
                     takeOver()
                     if name == "largest" { try shot("taken-largest") }
                     XCUIDevice.shared.orientation = .landscapeLeft

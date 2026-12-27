@@ -40,6 +40,29 @@ import UIKit
         #expect(m.title == "Using Notes")
     }
 
+    @Test func takeOverIsOfferedOnlyWhereThereIsAScreen() async {
+        let (c, bot) = await client(), m = BotScreenModel(bot: bot, client: c)
+        await m.look()
+        #expect(!m.canTakeOver)
+        await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
+        await m.look()
+        await until { m.canTakeOver }
+        #expect(m.canTakeOver)
+        await c.setBotScreen(nil, bot: bot.id)
+        await m.look()
+        #expect(!m.canTakeOver)
+        let none = FakeEngineClient(scenario: .conversation), other = try! await none.bots()[0], there = BotScreenModel(bot: other, client: none)
+        await none.setBotScreen(BotScreenNow(app: "Notes"), bot: other.id)
+        await there.look()
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(there.now != nil && !there.canTakeOver)
+    }
+
+    @Test func thePageIsHeadedWithWhoseItIs() {
+        #expect(BotScreenPage.title(Bot(id: "e", name: "Ember", mainSession: "s")) == "Ember’s screen")
+        #expect(BotScreenPage.title(Bot(id: "i", name: "Iris", mainSession: "s")) == "Iris’s screen")
+    }
+
     @Test func anEnvironmentThatIsAwayIsSaid() async {
         let c = FakeEngineClient(scenario: .settingsOff), bot = Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha")
         let m = BotScreenModel(bot: bot, client: c)

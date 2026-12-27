@@ -247,10 +247,12 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
     if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
-    PlacePage(phoneText("Screen"), nav) { pad ->
+    // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
+    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
         val tab = model.browserTab
-        if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BotAtWork(screen) { taken = screen.takeOver() }
+        val under = maxOf(pad.calculateBottomPadding(), LocalTabSpace.current) + 20.dp
+        if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BotAtWork(screen)
         } else if (!screen.read) Unit
         else if (tab == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
@@ -267,9 +269,9 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     }
 }
 
-/** The bot's own picture with its pointer, what it does, and Take over. */
+/** The bot's own picture with its pointer, and what it does. */
 @Composable
-internal fun BotAtWork(screen: BotScreenModel, onTake: () -> Unit) {
+internal fun BotAtWork(screen: BotScreenModel) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(12.dp)
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
@@ -288,9 +290,14 @@ internal fun BotAtWork(screen: BotScreenModel, onTake: () -> Unit) {
             // What it works the screen with.
             Image(painterResource(R.drawable.opensky), "OpenSky", Modifier.size(28.dp))
         }
-        Box(Modifier.padding(top = 18.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
-            Text(phoneText("Take over"), style = MossType.body, color = c.text)
-        }
+    }
+}
+
+@Composable
+internal fun TakeOver(onTake: () -> Unit) {
+    val c = MossTheme.colors
+    Box(Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
+        Text(phoneText("Take over"), style = MossType.body, color = c.onInverse)
     }
 }
 

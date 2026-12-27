@@ -32,11 +32,16 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     /** The environment whose screen it is, by its name, where that isn't the one the phone is connected to. */
     var on by mutableStateOf<String?>(null)
         private set
+    /** There is a screen to take over there. One that is refused counts as well: the page it opens says why. */
+    var canTakeOver by mutableStateOf(false)
+        private set
+    private var learned = false
     private var number: Long? = null
     private var asking = false
 
     /** Follows it for as long as the page is looked at: at once when the environment says that something changed, and by asking, as another environment's word doesn't come here. */
     suspend fun follow() = coroutineScope {
+        launch { while (true) { if (now != null && !learned) learn(); delay(500) } }
         launch { client.events().collect { if (it is EngineEvent.BotScreenChanged && it.bot == bot.id) look() } }
         while (true) {
             look()
@@ -60,18 +65,25 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
                 catch (e: ScreenNotOffered) { reached = true; null } catch (e: ScreenRefused) { reached = true; null } catch (e: Exception) { null }
                 if (found != null) { show(found, p); return }
             }
-            now = null; picture = null; number = null; on = null
+            now = null; picture = null; number = null; on = null; canTakeOver = false; learned = false
             away = !reached; read = true
         } finally { asking = false }
     }
 
     private suspend fun show(found: BotScreenNow, place: String?) {
         val new = found.picture?.let { decode(it) }
-        if (place != on) { picture = null; number = null }
+        if (place != on) { picture = null; number = null; canTakeOver = false; learned = false }
         on = place
         if (new != null) { picture = new; number = found.number }
         now = found
         away = false; read = true
+    }
+
+    /** Asked once for as long as the bot is at work there; again when it couldn't be asked. */
+    suspend fun learn() {
+        val place = on
+        val can = try { client.computerDisplays(place).displays.isNotEmpty() } catch (e: CancellationException) { throw e } catch (e: ScreenNotOffered) { false } catch (e: ScreenRefused) { true } catch (e: Exception) { return }
+        if (now != null && on == place) { canTakeOver = can; learned = true }
     }
 
     /** The screen it works on, as the person takes it over. */

@@ -17,6 +17,10 @@ final class BotScreenModel {
     /// The environment whose screen it is, by its name, where that isn't the one the phone is connected to.
     private(set) var on: String?
 
+    /// There is a screen to take over there. One that is refused counts as well: the page it opens says why.
+    private(set) var canTakeOver = false
+    @ObservationIgnored private var learned = false
+
     @ObservationIgnored let bot: Bot
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var number: UInt64?
@@ -64,16 +68,25 @@ final class BotScreenModel {
             } catch is ScreenNotOffered { reached = true } catch is ScreenRefused { reached = true } catch { continue }
         }
         guard !Task.isCancelled else { return }
-        now = nil; image = nil; number = nil; on = nil
+        now = nil; image = nil; number = nil; on = nil; canTakeOver = false; learned = false
         away = !reached; read = true
     }
 
     private func show(_ found: BotScreenNow, on place: String?) {
-        if place != on { image = nil; number = nil }
+        if place != on { image = nil; number = nil; canTakeOver = false; learned = false }
         on = place
         if let data = found.picture, let new = UIImage(data: data) { image = new; number = found.number }
         now = found
         away = false; read = true
+        if !learned { learned = true; Task { await learn(place) } }
+    }
+
+    /// Asked once for as long as the bot is at work there; again when it couldn't be asked.
+    private func learn(_ place: String?) async {
+        var can: Bool?
+        do { can = !(try await client.computerDisplays(on: place)).displays.isEmpty } catch is ScreenNotOffered { can = false } catch is ScreenRefused { can = true } catch {}
+        guard now != nil, on == place else { return }
+        if let can { canTakeOver = can } else { learned = false }
     }
 
     /// The screen it works on, as the person takes it over.

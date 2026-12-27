@@ -86,6 +86,12 @@ struct BotScreenPage: View {
             } else { Color.clear }
         }
         .background(strip ? Color.clear : Color.cardsPage)
+        // Whose it is; in the iPad's strip its head says it. (Its block and the strip's entry are called "Screen".)
+        .toolbar { if !strip { ToolbarItem(placement: .principal) { Text(verbatim: Self.title(bot)).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader) } } }
+        // Where the message box stands on the chat's page, and as large; the page scrolls free of it.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if screen.canTakeOver, !strip { PhoneBar { takeOver.padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) } }
+        }
         .task(id: bot.id) { await screen.follow() }
         .task(id: bot.id) {
             // Looked at again while the page is open: the bot may begin or end with a tab.
@@ -105,6 +111,8 @@ struct BotScreenPage: View {
         }
     }
 
+    static func title(_ bot: Bot) -> String { phoneText("{0}’s screen", bot.name) }
+
     private var looks: Looks? {
         if screen.now != nil { return Looks(title: screen.title, address: "", live: false) }
         return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") }
@@ -113,7 +121,7 @@ struct BotScreenPage: View {
     @ViewBuilder private var atWork: some View {
         if full {
             ScrollView {
-                VStack(spacing: 0) { picture(radius: 0); takeOver.frame(maxWidth: 420).padding(.horizontal, 20).padding(.bottom, 20) }
+                VStack(spacing: 0) { picture(radius: 0); if screen.canTakeOver { takeOver.frame(maxWidth: 420).padding(.horizontal, 20).padding(.vertical, 18) } }
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         } else {
@@ -121,12 +129,13 @@ struct BotScreenPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     picture(radius: 12)
                     HStack(spacing: 12) {
-                        Text(verbatim: screen.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(verbatim: screen.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
                         // What it works the screen with.
                         Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(verbatim: "OpenSky"))
                     }
                     .padding(.top, 12).padding(.horizontal, 4)
-                    takeOver
+                    // In the iPad's strip it stays under the picture.
+                    if strip, screen.canTakeOver { takeOver.padding(.top, 18) }
                 }
                 .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
@@ -136,9 +145,10 @@ struct BotScreenPage: View {
 
     private var takeOver: some View {
         Button { taken = Taken(displays: screen.takeOver()) } label: {
-            Text(phoneText("Take over")).frame(maxWidth: .infinity, minHeight: 46).background(Theme.softButton, in: .capsule).contentShape(.capsule)
+            Text(phoneText("Take over")).foregroundStyle(Color(uiColor: .systemBackground)).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
         }
-        .buttonStyle(.plain).hoverEffect(.highlight).padding(.top, 18).accessibilityIdentifier("screen-take-over")
+        // White glass with black words; on a light page the other way round, where white would not be seen.
+        .buttonStyle(.plain).glassEffect(.regular.tint(Color.primary.opacity(0.92)).interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
     }
 
     /// The bot's own picture with its pointer; before there is one, its room.

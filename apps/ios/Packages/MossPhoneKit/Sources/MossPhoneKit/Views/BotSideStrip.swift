@@ -51,7 +51,7 @@ struct BotSideStrip: View {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow(phoneText("All files"), id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.name ?? phoneText(entry.rawValue)).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? (entry == .screen ? BotScreenPage.title(bot) : phoneText(entry.rawValue))).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
                             if looks.live {

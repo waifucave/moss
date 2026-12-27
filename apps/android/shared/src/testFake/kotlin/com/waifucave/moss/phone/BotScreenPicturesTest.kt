@@ -3,8 +3,6 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -54,8 +52,8 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
             Themed(dark, if (largest) 2f else 1f) {
                 if (kind != "taken") {
                     val screen = remember { BotScreenModel(bot, client) }
-                    LaunchedEffect(screen) { screen.look() }
-                    Column(Modifier.fillMaxSize().background(MossTheme.colors.background).verticalScroll(rememberScrollState()).padding(horizontal = 19.dp, vertical = 40.dp)) { BotAtWork(screen) {} }
+                    LaunchedEffect(screen) { screen.look(); screen.learn() }
+                    Column(Modifier.fillMaxSize().background(MossTheme.colors.background).padding(horizontal = 19.dp, vertical = 40.dp)) { BotAtWork(screen); Spacer(Modifier.weight(1f)); if (screen.canTakeOver) TakeOver {} }
                 } else ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {}
             }
         }
@@ -83,4 +81,11 @@ class BotScreenPicturesUprightTest(kind: String, dark: Boolean, largest: Boolean
 @Config(sdk = [35], qualifiers = "w915dp-h412dp-land-xxhdpi")
 class BotScreenPicturesSideTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "side") {
     companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("taken")) }
+}
+
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi")
+class BotScreenPicturesSmallTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "small") {
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page")) }
 }
