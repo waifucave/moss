@@ -90,7 +90,7 @@ import {
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
   type Compacted,
 } from "../contracts/session-host";
-import { letters, saidOf } from "./wire";
+import { EARLIER_ON, letters, saidOf } from "./wire";
 import type { InputHint } from "./input-question";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
@@ -732,7 +732,7 @@ function holdLate(late: LateHeld, r: SessionRecord): void {
 /** The core note that goes before a run of another computer's records, there and where they wait to be copied. */
 function earlierNote(computer: string): { from: "note"; by: { kind: "core" }; label: string; text: string } {
   return {
-    from: "note", by: { kind: "core" }, label: `Earlier on ${computer}`.slice(0, 120),
+    from: "note", by: { kind: "core" }, label: `${EARLIER_ON}${computer}`.slice(0, 120),
     text: `What follows happened on ${computer} before it followed this conversation here. It is kept after the rest, marked late.`,
   };
 }

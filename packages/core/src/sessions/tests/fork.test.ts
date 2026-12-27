@@ -145,17 +145,17 @@ describe("a fork: the main's log wins, and the other environment's records go af
     expect(tail.some((r) => r.type === "driver" && r.event.type === "session_grant_copied")).toBe(true);
     const grants = new SessionGrants({ host: studio, approvals: { request: async () => ({ allowed: false, by: "card" }) } });
     expect(grants.has("b_alpha", USER_BROWSER_PARTITION_GRANT)).toBe(false);
-    // Clients see the note and the laptop's messages after the main's own.
+    // Clients see the laptop's messages after the main's own, and no line about it (the owner, 2026-12-27).
     const wire = projectRecords(studio.history("b_alpha"), { kind: "bot" });
     const texts = wire.filter((e) => e.type === "user_message" || e.type === "note").map((e) => (e.type === "note" ? `note:${String(e.label)}` : String(e.text)));
-    expect(texts).toEqual(["one", "three", "busy", "note:Earlier on Laptop", "two"]);
+    expect(texts).toEqual(["one", "three", "busy", "two"]);
     // On the wire they say so (review S1), through the protocol's own schemas; the main's own events don't.
     const lateWire = wire.filter((e) => e.late === true);
-    expect(lateWire.map((e) => e.type)).toContain("note");
+    expect(lateWire.map((e) => e.type)).not.toContain("note");
     expect(lateWire.map((e) => e.type)).toContain("user_message");
     expect(wire.filter((e) => e.type === "user_message" && e.text !== "two").every((e) => e.late === undefined)).toBe(true);
     expect(SessionEvent.parse(lateWire.find((e) => e.type === "user_message")).late).toBe(true);
-    expect(MossSessionEvent.parse(lateWire.find((e) => e.type === "note")).late).toBe(true);
+    expect(MossSessionEvent.parse(projectRecords(studio.history("b_alpha"), { kind: "bot", botsOwn: true }).find((e) => e.type === "note" && e.late === true)).late).toBe(true);
     // History only: nothing runs, the status stays.
     studio.resume();
     await flush();
@@ -236,7 +236,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const notes = studio.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "note");
     expect(notes).toHaveLength(2);
     expect(projectRecords(studio.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "user_message" || e.type === "note").map((e) => (e.type === "note" ? "note" : String(e.text))))
-      .toEqual(["one", "three", "note", "two", "five", "note", "four"]);
+      .toEqual(["one", "three", "two", "five", "four"]);
   });
 
   test("a crash after the meta lists a run but before the cut: set aside again, appended once", async () => {
