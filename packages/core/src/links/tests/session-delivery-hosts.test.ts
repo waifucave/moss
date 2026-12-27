@@ -18,7 +18,7 @@ import { LinkOutbox } from "../outbox";
 import { MainLease } from "../../lease/lease";
 import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
-import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { allowedMethods, LINK_FEATURE_SUMMARY, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
 import { givenTo } from "../../sessions/get-file-tool";
 import { sendWithNotice } from "../../sessions/send-message";
@@ -55,8 +55,8 @@ async function twoComputers() {
 }
 
 /** `windowMs`: how long a message or a stop is tried for a computer out of reach (short here; 30 s in MOSS). */
-async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; lease?: Record<N, Pick<MainLease, "fence" | "isStale">>; pairOnly?: readonly (readonly [N, N])[] } = {}) {
-  const c = await makeLinkCluster(names, { clock: wall, pairAll: o.pairOnly === undefined, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; lease?: Record<N, Pick<MainLease, "fence" | "isStale">>; pairOnly?: readonly (readonly [N, N])[]; /** What each names in its hello. */ features?: readonly string[] } = {}) {
+  const c = await makeLinkCluster(names, { clock: wall, pairAll: o.pairOnly === undefined, transport: { failFastMs: 100, dialTimeoutMs: 200, ...(o.features === undefined ? {} : { features: [...o.features] }) } });
   for (const [a, b] of o.pairOnly ?? []) await c.pair(a, b);
   stops.push(() => c.close());
   const clock = new FakeClock();
@@ -130,6 +130,13 @@ describe("a session's message to a session another environment runs", () => {
     await w.studio.host.deliver("b_alpha", { from: "session", session: "c_project1", text: `Here is ${back}`, depth: 2 });
     await until(() => givenTo(w.laptop.host.history("b_alpha"), back));
     expect(givenTo(w.laptop.host.history("b_alpha"), back)).toBe(true);
+  });
+
+  test("its one line arrives where the MOSS there names a place for it", async () => {
+    const w = await computers(["Studio", "Laptop"], { features: [LINK_FEATURE_SUMMARY] });
+    await w.laptop.host.deliver("c_project1", { ...fromAlpha("Read the plan."), summary: "The plan" } as DeliveredInput);
+    await flush();
+    expect(w.driver.turns[0]!.input).toMatchObject({ text: "Read the plan.", summary: "The plan" });
   });
 
   test("the notice of a session there comes once its copy here has rested from the turn that took the message, whatever the MOSS there knows of notices", async () => {
