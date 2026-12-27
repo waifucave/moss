@@ -247,7 +247,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public static func note(id: String, label: String, text: String, at: Int64) -> ChatMessage {
         var note = ChatMessage(id: id, role: .note, text: text, at: at)
         note.forBot = ["Browser", "Not delivered", "Agent report", "Message from your agent", "Approval needed", "Tools loading", "Tools not read again",
-                        "Connected", "Its agent waits", "Project"].contains(label)
+                        "Connected", "Its agent waits", "Project", "Routine paused"].contains(label)
             || ["Background task", "Moved to ", "Getting ready to move"].contains { label.hasPrefix($0) }
         return note
     }
@@ -266,6 +266,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
+        // What became of a command the person answered: the card was theirs to answer, the bot says what matters of the rest.
+        self.forBot = approval != nil
         self.delivery = delivery
         self.files = files
         self.replyCaption = replyCaption

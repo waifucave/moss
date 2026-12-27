@@ -181,9 +181,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
   }
   if (e.type === "note") {
-    // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
+    // What became of a command the person answered: the card was theirs to answer, and no line in the chat follows it (the owner, 2026-12-27).
     const answered = approvalNote(e.approval, owner);
-    if (answered !== undefined) return { id, from: "note", text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
+    if (answered !== undefined) return { id, from: "note", forBot: true, text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
