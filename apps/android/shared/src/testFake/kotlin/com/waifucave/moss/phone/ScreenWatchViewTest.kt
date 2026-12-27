@@ -247,6 +247,20 @@ class ScreenWatchViewTest {
         picture("side-keys")
     }
 
+    @Config(qualifiers = "w915dp-h412dp-land-xxhdpi")
+    @Test fun whatIsTypedInStaysInSightWhenTheKeysTakeTheirRoom() {
+        open()
+        rule.onNodeWithTag("screen-touches").performTouchInput { down(Offset(width / 2f, height * 0.97f)); up() }
+        rule.waitForIdle()
+        val clicked = (watch.inputs.last() as ScreenInput.Up).y / 900
+        rule.onNodeWithContentDescription("Keyboard").performClick()
+        rule.waitForIdle()
+        val picture = rule.onNodeWithTag("screen-picture").fetchSemanticsNode(); val room = rule.onNodeWithTag("screen-touches").fetchSemanticsNode()
+        assertTrue("the keys took room", room.size.height < picture.size.height)
+        val y = picture.positionInRoot.y + picture.size.height * clicked
+        assertTrue("$y within ${room.boundsInRoot}", y <= room.boundsInRoot.bottom)
+    }
+
     @Config(qualifiers = "w640dp-h360dp-land-xhdpi")
     @Test fun whereThePictureNeedsTheWholePhoneTheButtonsGoWhileHeWorksAndComeBackAtTheEdge() {
         client.screens.displays = listOf(client.screens.displays[1].copy(id = 1, main = true))

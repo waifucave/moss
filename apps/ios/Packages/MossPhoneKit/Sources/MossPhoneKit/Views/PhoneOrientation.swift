@@ -29,9 +29,14 @@ import UIKit
         ask(for: scene.effectiveGeometry.interfaceOrientation.isPortrait ? .landscapeRight : .portrait)
     }
 
+    /// While the app starts, its scene is in front and not yet active: it has to hear of a page that may turn all the same.
     private static var scene: UIWindowScene? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        let all = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return all.first { $0.activationState == .foregroundActive } ?? all.first { $0.activationState == .foregroundInactive }
     }
+
+    /// Has iOS ask again which ways the app may be held: what was said before the app was active may not have been heard.
+    static func tell() { ask(for: nil) }
 
     private static func ask(for mask: UIInterfaceOrientationMask?) {
         guard let scene else { return }
