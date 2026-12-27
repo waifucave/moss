@@ -113,8 +113,9 @@ export async function sessionsCall(raw: unknown, o: {
   begin?(p: SessionBegin, task: string): Promise<{ session: string; unsaid?: string; silent?: true } | { refused: string }>;
   /** Leaves a card for the person in the conversation. Without it none is proposed here. */
   propose?(p: SessionBegin, task: string): Promise<{ refused: string } | undefined>;
-  /** Hears once when that session is done; false: it is at rest already, or (`off`) wasn't watched. Without it none is watched here. */
-  watch?(session: string, off?: true): boolean;
+  /** Hears once when that session is done; false: it is at rest already, or (`off`) wasn't watched; refused: the exchange has gone far enough
+   *  without the person. Without it none is watched here. */
+  watch?(session: string, off?: true): boolean | { refused: string };
   /** What this session proposed, and what became of each. */
   proposed?(): readonly { title: string; state: "open" | "started" | "dismissed"; session?: string }[];
 }): Promise<{ text: string; isError: boolean }> {
@@ -199,7 +200,9 @@ export async function sessionsCall(raw: unknown, o: {
       if (id === o.self) return no("That is your own session.");
       if (o.watch === undefined) return no("Sessions can't be watched here.");
       if (doing === "unwatch") return o.watch(id, true) ? yes(`${named} isn't watched any more.`) : no(`You don't watch ${named}.`);
-      return o.watch(id) ? yes(`You get a message when ${named} is done. Don't wait for it.`) : no(`${named} is at rest already: read it.`);
+      const watched = o.watch(id);
+      if (typeof watched === "object") return no(watched.refused);
+      return watched ? yes(`You get a message when ${named} is done. Don't wait for it.`) : no(`${named} is at rest already: read it.`);
     }
     if (o.readOnly) return no("This session is set to read only, so it changes no session.");
     const organize = async (edit: Record<string, unknown>, said: string) => { await o.ask("session.organize", { id, edit }); return yes(said); };

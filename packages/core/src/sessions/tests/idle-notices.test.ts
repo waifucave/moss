@@ -259,6 +259,22 @@ test("a notice counts as an answer: two that wake each other stop at the limit, 
   expect(w.host.depths.depthOf("c_docs")).toBe(6);
 });
 
+test("a session watched with `Sessions` counts as a notice asked for alone: its message takes the exchange one further", async () => {
+  const w = await world();
+  w.session("c_docs"); w.session("c_tests");
+  await w.person("c_docs");
+  const depths: number[] = [];
+  while (depths.length < 10 && !(await w.send("c_docs", { to: "c_tests", message: "again" })).isError) {
+    expect(w.box.watches!.watch("c_docs", "c_tests", w.host.depths.depthOf("c_docs") + 1)).toBe(true);
+    if (w.driver("c_docs").running) await w.end("c_docs");
+    await w.later(1_000);
+    await w.end("c_tests");
+    depths.push(w.host.depths.depthOf("c_docs"));
+  }
+  expect(depths).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(w.notices("c_docs").map((n) => n.depth)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
 test("it can wait for so many at once; one more is refused before anything is sent", async () => {
   const w = await world();
   w.session("c_docs");
