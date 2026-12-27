@@ -862,6 +862,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
+                "notice-nw2" -> compose.onNodeWithTag(it).performClick()
                 "hold-link" -> {
                     compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-s2").fetchSemanticsNodes().isNotEmpty() }
                     // The first line of its first bubble, on the link's words.
