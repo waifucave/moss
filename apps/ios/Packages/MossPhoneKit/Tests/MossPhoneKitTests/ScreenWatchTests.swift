@@ -45,6 +45,7 @@ final class ScreenWatchTests: XCTestCase {
         let m = ScreenWatchModel(display: main, client: c)
         m.start()
         await until("pictures shown") { m.framesShown == 2 }
+        XCTAssertTrue(m.seen, "a still picture is to be seen the moment it is there")
         let w = await c.screenWatches
         return (m, w[0])
     }

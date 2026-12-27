@@ -51,6 +51,7 @@ final class ScreenOnEngineUITests: XCTestCase {
 
         // Pictures that move: the card's code is another one each time, and the page counts them.
         let shape = picture.frame
+        print("IW screen: images on the page: \(app.images.allElementsBoundByIndex.prefix(12).map { "'\($0.identifier)' '\($0.label)' \($0.frame)" }.joined(separator: "; "))")
         try must(abs(shape.width / shape.height - display.width / display.height) < 0.02, "the runner's own screen: \(picture.label) \(shape)")
         // What the computer has on its screen at that time, beside what the phone shows of it.
         let own = try await harness.run("screenNow")

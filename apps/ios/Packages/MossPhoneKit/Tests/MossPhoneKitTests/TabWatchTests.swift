@@ -457,6 +457,20 @@ final class TabWatchTests: XCTestCase {
         let unasked = await H264TabDecoder(attributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]).decode(annexB: first.data, key: true, timestampUs: 0)
         print("IW video: a decoder that isn't asked gives a picture \(try XCTUnwrap(unasked).surface ? "in an IOSurface" : "in plain memory")")
         let picture = await H264TabDecoder().decode(annexB: first.data, key: true, timestampUs: 0)
+        // Whether the layer then has something to show, on the page and off it.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        window.isHidden = false
+        for (memory, image) in [("unasked", try XCTUnwrap(unasked)), ("asked", try XCTUnwrap(picture))] {
+            for onPage in [true, false] {
+                let view = TabVideoView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+                if onPage { window.addSubview(view) }
+                view.show(image, timestampUs: 0)
+                let began = Date()
+                while !view.seen, Date().timeIntervalSince(began) < 3 { try await Task.sleep(for: .milliseconds(20)) }
+                print("IW video: \(memory), \(onPage ? "on the page" : "off it"): \(view.seen ? "to be seen after \(Int(Date().timeIntervalSince(began) * 1000)) ms" : "nothing to see after 3 s"), layer status \(view.displayLayer.status.rawValue)")
+                view.removeFromSuperview()
+            }
+        }
         XCTAssertTrue(try XCTUnwrap(picture).surface)
     }
 

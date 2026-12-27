@@ -194,7 +194,14 @@ public final class TabVideoView: UIView {
         super.init(frame: frame)
         displayLayer.videoGravity = .resizeAspect
         backgroundColor = .clear
+        NotificationCenter.default.addObserver(self, selector: #selector(readyChanged), name: .AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: displayLayer)
     }
+
+    /// There is something to see: before this the layer is empty, whatever it was handed.
+    var seen: Bool { displayLayer.isReadyForDisplay }
+    /// Called when `seen` may have changed.
+    var onSeen: (() -> Void)?
+    @objc nonisolated private func readyChanged() { Task { @MainActor [weak self] in self?.onSeen?() } }
     public required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     /// Shows a picture now.

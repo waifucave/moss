@@ -84,6 +84,8 @@ public final class ScreenWatchModel {
     /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
     public private(set) var framesShown = 0
+    /// A picture can be seen. `framesShown` counts what was handed to the video layer, which shows its first one a moment later: until then the page is still opening.
+    public private(set) var seen = false
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
     public var directTouch = true { didSet { pointer.direct = directTouch } }
     /// What the person chose for it, kept on this phone; nil: they never did.
@@ -179,7 +181,7 @@ public final class ScreenWatchModel {
     /// Watches again after an end or a failure.
     public func retry() {
         stop()
-        picture = nil; showsVideo = false; framesShown = 0; controlNote = nil; computerNotice = nil
+        picture = nil; showsVideo = false; framesShown = 0; seen = false; controlNote = nil; computerNotice = nil
         start()
     }
 
@@ -533,6 +535,7 @@ public final class ScreenWatchModel {
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)
+                look()
             } else if !waiting || key {
                 watch.requestKeyframe()
             }
@@ -541,9 +544,24 @@ public final class ScreenWatchModel {
             if let image {
                 picture = image
                 shown(timestamp, since: began)
+                seen = true
             }
         case .vp8, nil:
             break
+        }
+    }
+
+    /// Whether the layer shows what it was handed: asked at each picture and when the layer says so (a screen that stands still sends one picture and no more).
+    private func look() {
+        guard !seen, framesShown > 0 else { return }
+        if video.seen { seen = true; return }
+        video.onSeen = { [weak self] in self?.look() }
+        // A layer that never says so keeps nobody waiting: what it was handed is shown anyway.
+        guard framesShown == 1 else { return }
+        let g = generation
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if let self, g == self.generation { self.seen = true }
         }
     }
 

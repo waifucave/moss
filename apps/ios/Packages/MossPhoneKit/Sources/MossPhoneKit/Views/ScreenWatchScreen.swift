@@ -96,14 +96,14 @@ public struct ScreenWatchScreen: View {
 
     public var body: some View {
         GeometryReader { page in
-            let wide = (shown || model.framesShown > 0) && page.size.width > page.size.height + 80
+            let wide = (shown || model.seen) && page.size.width > page.size.height + 80
             Group {
-                if !shown, model.framesShown == 0 { opening } else if wide { lying(page) } else { upright(page.size) }
+                if !shown, !model.seen { opening } else if wide { lying(page) } else { upright(page.size) }
             }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
-        .onChange(of: model.framesShown > 0, initial: true) { _, came in
+        .onChange(of: model.seen, initial: true) { _, came in
             // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
             if came, !shown { shown = true; PhoneOrientation.tell() }
         }
@@ -128,6 +128,8 @@ public struct ScreenWatchScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The video's layer is on the page before its first picture, as a speck: it says there when it has something to show.
+        .background { if model.showsVideo { TabVideoRepresentable(view: model.video).frame(width: 2, height: 2).accessibilityHidden(true).allowsHitTesting(false) } }
     }
 
     /// The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
@@ -252,7 +254,6 @@ public struct ScreenWatchScreen: View {
                     .background(Color.black)
                     .overlay { cursorLayer }
                     .offset(x: zoom.origin.x, y: zoom.origin.y)
-                    .accessibilityIdentifier("screen-picture")
                 ScreenTouchSurface(active: model.canControl, zooms: model.framesShown > 0, onGesture: { g, _ in
                     onWork()
                     model.handle(zoom.onPicture(g), in: zoom.size)
@@ -305,9 +306,11 @@ public struct ScreenWatchScreen: View {
             // (A video says nothing of itself: read out as the still pictures are.)
             TabVideoRepresentable(view: model.video)
                 .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("Live view of {0}'s screen", computerName)).accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("screen-picture")
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
                 .accessibilityLabel(phoneText("Live view of {0}'s screen", computerName))
+                .accessibilityIdentifier("screen-picture")
         } else {
             Color.clear
         }
