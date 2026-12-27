@@ -49,6 +49,9 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
     override val relayed: Boolean get() = w.relayed()
     override fun ack(timestamp: Long) { try { w.ack(timestamp) } catch (e: Exception) {} }
     override fun requestKeyframe() { w.requestKeyframe() }
+    override suspend fun takeFrom(bot: String) = withContext(Dispatchers.IO) {
+        try { w.takeFrom(bot) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
     override val canControl: Boolean get() = w.canControl()
     override fun sendInput(input: ScreenInput) { w.sendInput(input.json) }
 

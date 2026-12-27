@@ -1,0 +1,87 @@
+import XCTest
+
+/// A bot's Screen page by touch: what it does shows with its own picture; Take over opens the screen titled with the bot, live, and stops it; Give back lets it go on.
+@MainActor
+final class BotScreenUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var wide: Bool { app.frame.width > app.frame.height }
+    private func identified(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func wait(_ what: String, _ time: TimeInterval = 20, _ holds: @escaping () -> Bool) {
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate { _, _ in holds() }, evaluatedWith: nil)], timeout: time), .completed, what)
+    }
+
+    private func open(_ more: [String] = [], scenario: String = "everything") {
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-screen", "conversation", "-scenario", scenario, "-open", "juniper", "-settingsTab", "screen", "-stillMotion", "-moss.phone.screen.directTouch", "YES"] + more
+        app.launch()
+    }
+    private func takeOver() {
+        let take = app.buttons["screen-take-over"].firstMatch
+        XCTAssertTrue(take.waitForExistence(timeout: 60), app.debugDescription)
+        take.tap()
+        XCTAssertTrue(app.buttons["Keyboard"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+    }
+
+    func testTakeOverOpensTheBotsScreenAndGiveBackReturnsToItsPage() {
+        open()
+        XCTAssertTrue(identified("bot-screen-picture").waitForExistence(timeout: 60), app.debugDescription)
+        takeOver()
+        XCTAssertTrue(app.navigationBars["Juniper"].exists, "it is titled with the bot")
+        let back = app.buttons["screen-done"].firstMatch
+        XCTAssertEqual(back.label, "Give back")
+        guard !pad else { back.tap(); XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 20)); return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        wait("the wide page") { self.wide && back.exists }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(back.label, "Give back", "in words on its side too")
+        XCTAssertGreaterThanOrEqual(back.frame.minX, identified("screen-picture").frame.maxX - 1, "beside the picture")
+        XCTAssertLessThanOrEqual(back.frame.maxX, app.frame.maxX)
+        back.tap()
+        XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 20), "the bot's page again")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    func testWithNothingToShowOneLineSaysSo() {
+        open(scenario: "conversation")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'uses a tool that shows its work'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertFalse(app.buttons["screen-take-over"].exists)
+    }
+
+    /// For the picture job alone (Scripts/pictures.sh, `bot-screen`).
+    func testPictures() throws {
+        guard ProcessInfo.processInfo.environment["MOSS_SCREEN_PICTURES"] == "1" else { return }
+        continueAfterFailure = true
+        let device = ProcessInfo.processInfo.environment["MOSS_SCREEN_DEVICE"] ?? "iphone"
+        for look in ["light", "dark"] {
+            let dark = look == "dark" ? ["-dark"] : []
+            func shot(_ what: String) throws {
+                Thread.sleep(forTimeInterval: 2)
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-bot-screen-\(device)-\(what)-\(look).png"), options: .atomic)
+            }
+            open(dark)
+            XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+            try shot("page")
+            takeOver()
+            try shot("taken")
+            if !pad {
+                for (way, held) in [("side", UIDeviceOrientation.landscapeLeft), ("otherside", .landscapeRight)] {
+                    XCUIDevice.shared.orientation = held
+                    wait("the wide page") { self.wide }
+                    try shot("taken-" + way)
+                }
+                for (name, more) in [("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]), ("sign", ["-giveBackSign"])] {
+                    open(dark + more)
+                    takeOver()
+                    if name == "largest" { try shot("taken-largest") }
+                    XCUIDevice.shared.orientation = .landscapeLeft
+                    wait("the wide page") { self.wide }
+                    try shot("taken-side-" + name)
+                }
+            }
+            open(dark, scenario: "conversation")
+            try shot("nothing")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+}

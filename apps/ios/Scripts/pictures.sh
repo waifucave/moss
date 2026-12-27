@@ -854,6 +854,25 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
+# A bot's Screen page, and its screen taken over (UITests/MOSS/BotScreenUITests.swift), on the phone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    log="$DD/bot-screen-$device.log"
+    TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/BotScreenUITests > "$log" 2>&1 \
+      || { picture_failure=1; echo "@@FAIL a bot's screen on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-bot-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL a bot's screen on $device: no pictures"; }
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"

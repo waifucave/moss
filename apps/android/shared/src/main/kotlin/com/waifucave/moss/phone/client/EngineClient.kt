@@ -212,6 +212,11 @@ interface EngineClient {
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
     suspend fun watchScreenPictures(display: Long, on: String? = null): ScreenWatching = watchScreen(display, on)
 
+    /** What a bot does on an environment's screen ([on] as above), its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
+    suspend fun botScreen(bot: String, after: Long? = null, on: String? = null): BotScreenNow? = null
+    /** The bot has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
+    suspend fun giveBackScreen(bot: String, on: String? = null) {}
+
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()
     /** `notices.seen`: one notice, or every one when `id` is `null`. */

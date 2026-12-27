@@ -1573,18 +1573,33 @@ class FakeEngineClient(
 
     val screens = FakeScreens()
 
+    /** What the bots do on the screen, by bot, as a test or a picture sets it. */
+    private val botScreens = mutableMapOf<String, BotScreenNow>()
+    fun setBotScreen(bot: String, now: BotScreenNow?) { if (now == null) botScreens.remove(bot) else botScreens[bot] = now; emit(EngineEvent.BotScreenChanged(bot)) }
+    /** The number each ask came with, and the bots whose screen was given back. */
+    val botScreenAsks = mutableListOf<Long?>()
+    val givenBack = mutableListOf<String>()
+    override suspend fun botScreen(bot: String, after: Long?, on: String?): BotScreenNow? {
+        reaches(on)
+        botScreenAsks.add(after)
+        if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
+        val now = botScreens[bot] ?: return null
+        return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
+    }
+    override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
+
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
+        return if (scenario == Scenario.screenShare || botScreens.isNotEmpty()) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        if ((scenario != Scenario.screenShare && botScreens.isEmpty()) || screens.displays.none { it.id == display }) throw Failure("no such display")
         screens.asked.add(display)
         screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()

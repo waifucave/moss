@@ -199,9 +199,18 @@ public struct ScreenWatchScreen: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    #if DEBUG
+    /// For a picture beside the words' (`-giveBackSign`): a sign alone, read out in words.
+    private static let leavesWithSign = ProcessInfo.processInfo.arguments.contains("-giveBackSign")
+    #else
+    private static let leavesWithSign = false
+    #endif
+
     /// The cross; or its words, in two lines as the column is narrow. They grow a little with the person's letters, and are shown large when held.
     @ViewBuilder private var leaveButton: some View {
-        if let leave {
+        if let leave, Self.leavesWithSign {
+            control(.undo, leave, "screen-done") { dismiss() }
+        } else if let leave {
             Button { dismiss() } label: {
                 Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 44).frame(minHeight: 40)
