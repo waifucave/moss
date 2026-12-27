@@ -117,7 +117,6 @@ export async function boot(opts: {
   modelOffer?: (model: string) => "offered" | "starting" | "absent" | "not-running";
   refreshModels?: () => Promise<void>;
   movedOn?: BotSideOptions["movedOn"];
-  endedName?: BotSideOptions["endedName"];
   main?: MainComputer; relay?: BotRelay; compaction?: BotSideOptions["compaction"]; approvals?: BotSideOptions["approvals"];
   reattach?: BotSideOptions["reattach"];
   userHome?: string;
@@ -152,7 +151,6 @@ export async function boot(opts: {
     ...(opts.connectorTasks === undefined ? {} : { connectorTasks: opts.connectorTasks }),
     ...(opts.modelOffer === undefined ? {} : { modelOffer: opts.modelOffer }),
     ...(opts.movedOn === undefined ? {} : { movedOn: opts.movedOn }),
-    ...(opts.endedName === undefined ? {} : { endedName: opts.endedName }),
     ...(opts.refreshModels === undefined ? {} : { refreshModels: opts.refreshModels }),
     ...(opts.bundledChoice === undefined ? {} : { bundledChoice: opts.bundledChoice }),
     botSource: opts.botSource ?? "plugins",

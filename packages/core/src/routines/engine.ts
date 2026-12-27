@@ -1,7 +1,7 @@
 // The routine engine (spec §7). Owner: lane D. It reads this computer's routine files, keeps them live, fires their
 // triggers, and runs each fire in a side thread of the routine's bot (`BotService.runSideThread`), whose short result
 // goes to the bot's main conversation on the computer running it as a notification it writes up (the host forwards
-// it there, wherever that is), on the model its file names when it names one.
+// it there, wherever that is), on its bot's own model and effort as they are then.
 //
 // * **Live:** the files are read at start, on every change the folder watch sees, and once a minute besides. A new,
 //   changed or deleted file takes effect at once. A file without an id gets one written into it.
@@ -224,11 +224,11 @@ export interface RoutineEngineOptions {
     rule(): RoutineOffline;
     /** Whether the local model can run it. */
     local(): boolean;
-    none(bot: string, model: string | undefined): Promise<boolean>;
-    whenBack(bot: string, model: string | undefined, fn: () => void): void;
+    none(bot: string): Promise<boolean>;
+    whenBack(bot: string, fn: () => void): void;
   };
   /** Whether a routine its bot made by itself may run now (`bots/own-work.ts`: its switch, the plan): when not, that time is passed over. */
-  mayRunOwn?(bot: string, model: string | undefined): Promise<boolean>;
+  mayRunOwn?(bot: string): Promise<boolean>;
   /** A word for why none of a bot's own routines run now, while its switch is off. */
   ownOff?(bot: string): string | undefined;
   warn?: (message: string) => void;
@@ -519,7 +519,7 @@ export class RoutineEngine {
 
   /** The person's own new routine (`routine.create`, §7): its file in the bot's folder, written as the `Routine` tool writes one, then loaded. As there, a
    *  run begins as a copy of the conversation. A name another routine of the bot has is refused, and no file is written over. */
-  async create(bot: string, made: { name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: RoutineOffline }): Promise<RoutineView> {
+  async create(bot: string, made: { name: string; schedule: string; instructions: string; offline?: RoutineOffline }): Promise<RoutineView> {
     if (!this.#o.bots.has(bot)) throw new ContractError("not_found", `no bot ${bot} on this environment`);
     const name = made.name.trim(), body = made.instructions.trim();
     if (name === "") throw new ContractError("invalid", "a routine needs a name");
@@ -529,10 +529,10 @@ export class RoutineEngine {
     catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
     if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
-    const id = mintRoutineId(), model = made.model?.trim(), effort = made.effort?.trim();
+    const id = mintRoutineId();
     const text = serializeRoutine({
       id, name, missed: "run-once", body, chat: true, triggers: [{ type: "schedule", spec }],
-      ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(made.offline === undefined ? {} : { offline: made.offline }),
+      ...(made.offline === undefined ? {} : { offline: made.offline }),
     });
     const read = parseRoutine(text, name);
     if (!read.ok) throw new ContractError("invalid", read.reason);
@@ -1118,7 +1118,7 @@ export class RoutineEngine {
   /** The one run of a routine that waited for the connection, once it is back. */
   #whenBack(l: Loaded): void {
     const id = l.routine.id;
-    this.#o.internet?.whenBack(l.bot, l.routine.model, () => {
+    this.#o.internet?.whenBack(l.bot, () => {
       const owed = this.#state.waiting?.[id];
       const now = this.#loaded.get(id);
       if (owed === undefined || !this.#started) return;
@@ -1134,7 +1134,7 @@ export class RoutineEngine {
   async #withoutInternet(l: Loaded, why: string, extra: string | undefined, once: boolean, plugin?: string): Promise<RoutineRunView | undefined> {
     const id = l.routine.id;
     const waiting = this.#state.waiting?.[id] !== undefined;
-    if (this.#o.internet === undefined || !(await this.#o.internet.none(l.bot, l.routine.model))) return undefined;
+    if (this.#o.internet === undefined || !(await this.#o.internet.none(l.bot))) return undefined;
     const rule = this.offlineRule(id);
     if (rule === "local") return undefined;
     if (rule === "skip" && !once) return this.#record(l, { outcome: "missed", summary: "There was no internet; the routine skips a run then." });
@@ -1165,7 +1165,7 @@ export class RoutineEngine {
     try {
       const instead = await this.#withoutInternet(l, why, extra, once, plugin);
       if (instead !== undefined) return instead;
-      if (l.routine.own !== undefined && onSession === undefined && await this.#o.mayRunOwn?.(l.bot, l.routine.model) === false) {
+      if (l.routine.own !== undefined && onSession === undefined && await this.#o.mayRunOwn?.(l.bot) === false) {
         const now = this.#o.clock.now();
         return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: "Passed over: its bot starts nothing by itself just now." };
       }
@@ -1180,7 +1180,6 @@ export class RoutineEngine {
         routine: id, name: l.routine.name, text: words.length === 0 ? l.routine.body : `${l.routine.body.trimEnd()}\n\n${words.join("\n\n")}`,
         ...(l.routine.unasked === true ? { unasked: true as const } : {}), ...(l.routine.chat === true ? { chat: true } : {}), lately: () => this.#track(l), always: once && l.routine.own === undefined,
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
-        ...(l.routine.model === undefined ? {} : { model: l.routine.model }), ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       });
       const noted = this.#ended(id, run);
       if (once) ended = true;
@@ -1315,8 +1314,6 @@ export class RoutineEngine {
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.chat === true ? { chat: true as const } : {}),
       ...(l.routine.own === undefined ? {} : { own: l.routine.own }), ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
-      ...(l.routine.model === undefined ? {} : { model: l.routine.model }),
-      ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       ...(l.routine.offline === undefined ? {} : { offline: l.routine.offline }),
       ...(this.#state.waiting?.[l.routine.id] === undefined ? {} : { waitsForInternet: true as const }),
       ...(last === undefined ? {} : { lastRunAt: last }),

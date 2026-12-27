@@ -462,9 +462,6 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
-  model: utf16(256).optional(),
-  effort: utf16(128).optional(),
   /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
    *  setting's (`model.routinesOffline`). */
   offline: z.enum(["wait", "local", "skip"]).optional(),
@@ -1672,9 +1669,6 @@ export const SESSIONS_METHODS = {
       schedule: utf16(200, 1),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
-      /** The model its runs go on and their effort; absent: its bot's own. */
-      model: utf16(256, 1).optional(),
-      effort: utf16(128, 1).optional(),
       /** What a run does with no internet; absent: the setting's. */
       offline: z.enum(["wait", "local", "skip"]).optional(),
     }),
@@ -1696,9 +1690,8 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
-        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
-        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
         /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),

@@ -469,12 +469,6 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
-  const model = text(p.model, 256);
-  if (model !== undefined) out.model = model;
-  else if (p.model === null) out.model = null;
-  const effort = text(p.effort, 128);
-  if (effort !== undefined) out.effort = effort;
-  else if (p.effort === null) out.effort = null;
   if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
 }
@@ -483,7 +477,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
   if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.offline != null ? { offline: e.offline } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -496,8 +490,6 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(x.model !== undefined ? { model: x.model } : {}),
-    ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(x.offline !== undefined ? { offline: x.offline } : {}),
     ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),

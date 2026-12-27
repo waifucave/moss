@@ -52,16 +52,15 @@ export function everyMs(spec: WhenSpec): number | undefined {
   return spec.m.any ? 60_000 : 3_600_000 / Math.max(1, spec.m.values.size);
 }
 
-export function copyCostLine(o: { chat: number; prices?: TokenPrices; lifeMs: number; spec: WhenSpec; ownModel: boolean }): string | undefined {
+export function copyCostLine(o: { chat: number; prices?: TokenPrices; lifeMs: number; spec: WhenSpec }): string | undefined {
   const every = everyMs(o.spec);
   if (every === undefined || o.prices === undefined) return undefined;
   const size = `about ${Math.round(o.chat / 1_000)},000 tokens now`, times = (n: number): string => n.toFixed(n < 10 ? 1 : 0);
-  if (o.ownModel && every < o.lifeMs) {
+  if (every < o.lifeMs) {
     return o.chat < LONG_CHAT ? undefined
       : `This conversation is long (${size}), and every step of a run reads it again: even with a report a run costs about ${times(warmReportCost(o.chat, o.prices))} times one without it. If it needs nothing said here, change \`chat\` to false.`;
   }
   const quiet = quietCopyCost(o.chat, o.prices, o.lifeMs >= 3_600_000);
   if (quiet < WORTH_SAYING) return undefined;
-  // (A report makes up for the reading only where the conversation's own turn then finds it read: on its own model.)
-  return `Each run reads this conversation anew (${size}): a run that brings nothing costs about ${times(quiet)} times one without it, ${o.ownModel ? "one with a report about the same" : "and one with a report is dearer too, since your own model reads the conversation again for it"}. If most will bring nothing, or it needs nothing said here, change \`chat\` to false.`;
+  return `Each run reads this conversation anew (${size}): a run that brings nothing costs about ${times(quiet)} times one without it, one with a report about the same. If most will bring nothing, or it needs nothing said here, change \`chat\` to false.`;
 }

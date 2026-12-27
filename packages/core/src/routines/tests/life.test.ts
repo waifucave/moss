@@ -112,7 +112,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect((await call({ do: "read", id })).text).toContain("Look at the mail.");
     expect((await call({ do: "pause", id })).text).toContain(" · paused · ");
     expect((await call({ do: "change", id })).text).toContain(" · active · ");
-    expect(await call({ do: "change", id })).toEqual({ text: "Name what changes: name, schedule, instructions, chat, model or effort.", isError: true });
+    expect(await call({ do: "change", id })).toEqual({ text: "Name what changes: name, schedule, instructions or chat.", isError: true });
     expect((await call({ do: "read", id: "r_none" })).isError).toBe(true);
     expect((await call({ do: "remove", id })).text).toBe(`Removed the routine ${id} ("Morning") and its list of runs.`);
     expect((await call({ do: "list" })).text).toStartWith("You have no routine on this environment.");
@@ -186,17 +186,22 @@ describe("the Routine tool and the engine on the bot side", () => {
     await b.shutdown();
   });
 
-  test("the Routine tool's model and effort go in the file and its view; a bad one is refused", async () => {
-    const { b, routine } = await side();
-    const r = await routine().run({ name: "Deep check", instructions: "Check deeply.", schedule: "every 1d", model: "anthropic/claude-opus-5-5", effort: "high" });
-    expect(r.isError).toBe(false);
-    const file = routineFilePath(b.home, "alpha", "deep-check");
-    expect(readFileSync(file, "utf8")).toContain('model: "anthropic/claude-opus-5-5"');
-    expect(readFileSync(file, "utf8")).toContain('effort: "high"');
-    const [view] = b.side.routines!.list("alpha");
-    expect(view).toMatchObject({ name: "Deep check", model: "anthropic/claude-opus-5-5", effort: "high" });
-    expect((await routine().run({ name: "Bad model", instructions: "x", schedule: "every 1d", model: "" })).text).toContain("model tag");
-    expect((await routine().run({ name: "Bad effort", instructions: "x", schedule: "every 1d", effort: "   " })).text).toContain("effort is text");
+  test("a model and an effort the bot names out of habit make no difference: the routine is made or changed all the same, with a line that it runs on the bot's own", async () => {
+    const { b, clock, routine } = await side(), OWN = "A routine always runs on your own model and effort.";
+    const properties = (routine().inputSchema as { properties: Record<string, unknown> }).properties;
+    expect(["model" in properties, "effort" in properties, routine().description.includes("`model`")]).toEqual([false, false, false]);
+    const made = await routine().run({ name: "Deep check", instructions: "Check deeply.", schedule: "every 1d", model: "anthropic/claude-opus-5-5", effort: "high" });
+    expect([made.isError, made.text.includes(OWN)]).toEqual([false, true]);
+    const file = routineFilePath(b.home, "alpha", "deep-check"), text = readFileSync(file, "utf8");
+    expect(text).not.toMatch(/model|effort/);
+    const { id } = b.side.routines!.list("alpha")[0]!;
+    await b.host.sendUser("b_alpha", { text: "Every other day is enough.", device: "d_1", sentAt: clock.now(), clientMessageId: "m_1" });
+    await flush();
+    const changed = await routine().run({ do: "change", id, schedule: "every 2d", model: "x/y" });
+    expect([changed.isError, changed.text.includes(OWN), readFileSync(file, "utf8")]).toEqual([false, true, text.replace("every 1d", "every 2d")]);
+    const only = await routine().run({ do: "change", id, effort: "low" });
+    expect([only.isError, only.text.startsWith(`Nothing changed. ${OWN}`), only.text.includes("Deep check")]).toEqual([false, true, true]);
+    expect((await routine().run({ do: "change", id, schedule: "every 1d" })).text).not.toContain(OWN);
     await b.shutdown();
   });
 

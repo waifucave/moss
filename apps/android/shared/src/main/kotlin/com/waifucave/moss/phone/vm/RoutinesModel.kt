@@ -100,11 +100,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var moment by mutableStateOf(System.currentTimeMillis() / 60_000 * 60_000 + 3_600_000)
     var line by mutableStateOf("")
     var instructions by mutableStateOf("")
-    var model by mutableStateOf(first.model)
-    var effort by mutableStateOf(first.effort)
     var loaded by mutableStateOf<String?>(null)
-        private set
-    var models by mutableStateOf<List<ModelChoice>>(emptyList())
         private set
     var why by mutableStateOf<String?>(null)
         private set
@@ -124,15 +120,12 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
 
     suspend fun load() {
         why = null
-        if (models.isEmpty()) models = try { list.client.newBotOptions().models } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
         if (isNew) { loaded = ""; return }
         try {
             val got = list.client.host(HostCalls.routine(routine.id, list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
             if (got.routine.name != routine.name) name = got.routine.name
             if (got.routine.schedule != routine.schedule) got.routine.schedule?.let { take(RoutineSchedule.of(it)) }
-            if (got.routine.model != routine.model) model = got.routine.model
-            if (got.routine.effort != routine.effort) effort = got.routine.effort
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trim('\n', '\r'); loaded = instructions
         } catch (e: CancellationException) { throw e }
@@ -147,24 +140,18 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         Form.once -> RoutineSchedule.Once(moment)
         Form.written -> RoutineSchedule.Written(line)
     }
-    /** The efforts the picked model lists. */
-    val efforts: List<String> get() = models.firstOrNull { it.id == model }?.efforts.orEmpty()
     val patch: RoutinePatch get() {
         val had = routine.schedule
         val said = instructions.trim()
-        // An effort the picked model doesn't list goes with the model.
-        val kept = effort?.takeIf { models.isEmpty() || it in efforts }
         return RoutinePatch(
             name = name.trim().takeIf { it.isNotEmpty() && it != routine.name },
             schedule = schedule.spec.takeIf { had != null && it != had && schedule != RoutineSchedule.of(had) },
-            instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() },
-            model = if (model != routine.model) RoutinePatch.Pick(model) else null,
-            effort = if (kept != routine.effort) RoutinePatch.Pick(kept) else null)
+            instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() })
     }
     /** Something was written or chosen that isn't kept yet. */
     val changed: Boolean get() = if (isNew) name.isNotBlank() || instructions.isNotBlank() else !patch.isEmpty
     /** A new one as it is made: all of it. */
-    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim(), model = model?.let(RoutinePatch::Pick), effort = effort?.takeIf { model != null && it in efforts }?.let(RoutinePatch::Pick))
+    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim())
     val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete)
 
     /** True once it is kept. */
