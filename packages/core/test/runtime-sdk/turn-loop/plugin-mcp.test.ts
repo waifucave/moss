@@ -87,6 +87,28 @@ function fakeRegistry(entries: Contribution[], folders: Record<string, string>, 
 const entry = (pluginId: string, name: string, value: Record<string, unknown>, state: Contribution["state"] = "active"): Contribution =>
   ({ point: "mcpServers", pluginId, ref: `mcpServers/${name}`, entryId: name, value: { name, ...value }, state }) as Contribution;
 
+test("listing cleanup reads overlap and their results are applied in order", async () => {
+  const registry = fakeRegistry(["first", "next"].map(id => entry("moss", id, { type: "host" })), { moss: "/nonexistent" });
+  const hold = Promise.withResolvers<void>(), both = Promise.withResolvers<void>();
+  const applied: number[] = [];
+  let reads = 0;
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", prepareListed: async () => {
+    const n = ++reads;
+    if (n === 1) await hold.promise;
+    else both.resolve();
+    return () => { applied.push(n); };
+  } });
+  try {
+    const complete = mcp.refresh();
+    await both.promise;
+    expect(applied).toEqual([]);
+    hold.resolve();
+    await complete;
+    expect(applied).toEqual([1, 2]);
+    expect(mcp.servers("coding")).toHaveLength(2);
+  } finally { hold.resolve(); mcp.close(); }
+});
+
 test("a host server's tools are listed with their loading and instructions, placed remote (saveTo) or here, and scoped", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
   temps.push(folder);

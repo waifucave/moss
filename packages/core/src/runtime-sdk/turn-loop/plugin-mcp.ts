@@ -1334,9 +1334,12 @@ export class PluginMcp {
           if (listed === undefined || this.#closed || this.#want.get(key) === undefined) return;
           const published = listed, word = this.#wordOf(key);
           if (word !== undefined) published.asks = word;
+          // Read the settings while earlier listings publish. The callback
+          // checks their revision again before any change, in publication order.
+          const prepared = this.#o.prepareListed === undefined ? undefined
+            : during("plugin MCP: prepare listing cleanup", this.#o.prepareListed).catch(() => this.#o.onListed);
           await this.#onPublishTurn(async () => {
-            const onListed = this.#o.prepareListed === undefined ? this.#o.onListed
-              : await during("plugin MCP: prepare listing cleanup", this.#o.prepareListed).catch(() => this.#o.onListed);
+            const onListed = prepared === undefined ? this.#o.onListed : await prepared;
             if (this.#closed || this.#want.get(key) === undefined) return;
             blocking("plugin MCP: a listing published", () => {
               const tries = this.#retries.get(key)?.n ?? 0;

@@ -12,7 +12,7 @@ if [ "$1" = prepare ]; then
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
   # Same code for the loader experiment. For a product change compare against
   # the shared version that already has the measured window improvements.
-  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first|catalog|checkout|preparation|rest)$ ]]; then
+  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first|catalog|checkout|preparation|rest|tools)$ ]]; then
     NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
     before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
     after=$GITHUB_SHA
@@ -70,7 +70,7 @@ if [ "$1" = prepare ]; then
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
     cp scripts/check-idle-wakeups.ts "$at/scripts/"
-    if [ "$FULL_WINDOW_SCENES" = compare-preparation ]; then
+    if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(preparation|tools)$ ]]; then
       # One launch with a new sign-in, one with the same provider already
       # signed in. Time the two branches of the same Promise.all separately.
       (cd "$at" && bun -e '
@@ -105,6 +105,9 @@ if [ "$1" = prepare ]; then
       ')
     fi
     (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-tools ] && [ "$side" = after ]; then
+      (cd "$at/packages/core" && unset NODE_AUTH_TOKEN && bun test ./test/runtime-sdk/turn-loop/plugin-mcp.test.ts -t 'listing cleanup reads overlap|each server lists on its own')
+    fi
     if [ "$FULL_WINDOW_SCENES" = compare-conversation ] && [ "$side" = after ]; then
       (cd "$at/plugins/moss/plugins/shell" && unset NODE_AUTH_TOKEN && bun run typecheck &&
         bun test ./test/shell.test.tsx -t 'the unchanged sidebar uses|a page that edits a file asks|closing the shown tab from the sidebar')
@@ -145,7 +148,7 @@ for round in 1 2 3 4 5; do
       if [ "$FULL_WINDOW_SCENES" = compare-rest ]; then export MEASURE_INSTANT=1 MEASURE_POINTS=1; fi
       echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
       result=0
-      if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(checkout|preparation)$ ]]; then
+      if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(checkout|preparation|tools)$ ]]; then
         bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts
         exit $?
       fi
