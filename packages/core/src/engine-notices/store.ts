@@ -9,6 +9,7 @@
 // * The same notice said again (same `kind`, same where) is the same notice: its count goes up, its time moves, it is
 //   unseen again and its sentence is the newest one. Never a flood.
 // * Dismiss removes; the same thing said later is a new notice. Seen keeps it in the list.
+// * A condition (`stand`) is said once for as long as it lasts, dismissed or not, a restart included; `ended` takes it away.
 // * Every sentence and every `where` is cleaned and cut here: the sources are the engine's own, but a computer's name
 //   and a folder come from another computer.
 import { randomUUID } from "node:crypto";
@@ -28,7 +29,13 @@ export interface NoticeInput {
   /** A plain sentence for the person (never JSON, never more than one path). */
   text: string;
   where?: { computer?: string; folder?: string; file?: string; bot?: string };
+  /** A bot's warning: `text` is its few words, `said` the sentence under them (`bots/warnings.ts`). */
+  warning?: EngineNotice["warning"];
+  said?: string;
 }
+
+/** What a notice of a condition is about, and when it is over by itself. */
+export interface Standing { of: string; until?: number }
 
 export interface EngineNoticeStoreOptions {
   home: string;
@@ -48,6 +55,8 @@ export interface EngineNoticeStoreOptions {
  *  evicts one for the sake of per-event notices. */
 export const STANDING_KINDS: ReadonlySet<string> = new Set(["two-relays", "windows-local-ports"]);
 
+const stays = (n: EngineNotice): boolean => STANDING_KINDS.has(n.kind) || n.warning !== undefined;
+
 const KIND = /^[a-z][a-z0-9._-]*$/;
 // Control, zero-width and bidirectional marks become a space: they draw nothing and could pad or reorder words.
 const UNSHOWN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff]+/g;
@@ -59,11 +68,14 @@ function clean(s: unknown, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
 }
 
+/** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */
+export const noticeFolderName = (path: string): string => clean(path, 300);
+
 function whereOf(w: NoticeInput["where"]): EngineNotice["where"] {
   if (w === undefined) return undefined;
   const out: NonNullable<EngineNotice["where"]> = {};
   const computer = clean(w.computer, 200);
-  const folder = clean(w.folder, 300);
+  const folder = noticeFolderName(w.folder ?? "");
   const bot = clean(w.bot, 128);
   const file = clean(w.file, 300);
   if (computer !== "") out.computer = computer;
@@ -88,6 +100,8 @@ export class EngineNoticeStore {
   readonly #minMs: number;
   /** Newest first. */
   #list: EngineNotice[] = [];
+  /** The conditions that last, by kind. */
+  #standing = new Map<string, Standing>();
 
   constructor(o: EngineNoticeStoreOptions) {
     this.#path = noticesPath(o.home);
@@ -109,7 +123,10 @@ export class EngineNoticeStore {
       return;
     }
     try {
-      const raw = JSON.parse(text) as { notices?: unknown };
+      const raw = JSON.parse(text) as { notices?: unknown; standing?: unknown };
+      for (const [kind, s] of Object.entries((raw?.standing ?? {}) as Record<string, Partial<Standing> | null>)) {
+        if (KIND.test(kind) && typeof s?.of === "string") this.#standing.set(kind, { of: s.of, ...(typeof s.until === "number" ? { until: s.until } : {}) });
+      }
       const items = Array.isArray(raw?.notices) ? raw.notices : [];
       const kept: EngineNotice[] = [];
       const keys = new Set<string>();
@@ -133,7 +150,7 @@ export class EngineNoticeStore {
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ v: 1, notices: this.#list })}\n`, { mode: 0o600 });
+      writeFileSync(tmp, `${JSON.stringify({ v: 1, notices: this.#list, ...(this.#standing.size === 0 ? {} : { standing: Object.fromEntries(this.#standing) }) })}\n`, { mode: 0o600 });
       renameSync(tmp, this.#path);
     } catch (e) {
       this.#log(`[notices] the notices couldn't be saved: ${(e as Error).message}`);
@@ -200,16 +217,18 @@ export class EngineNoticeStore {
     const text = clean(input.text, 400);
     if (!KIND.test(kind) || kind.length > 64 || text === "") return undefined;
     const where = whereOf(input.where);
+    const said = clean(input.said, 500);
+    const more = { ...(input.warning === undefined ? {} : { warning: input.warning }), ...(said === "" ? {} : { said }) };
     const now = this.#now();
     const key = keyOf(kind, where);
     const at = this.#list.findIndex((n) => keyOf(n.kind, n.where) === key);
     let notice: EngineNotice;
     if (at >= 0) {
       const old = this.#list[at]!;
-      notice = { ...old, text, at: Math.max(now, old.at), count: old.count + 1, seen: false };
+      notice = { ...old, ...more, text, at: Math.max(now, old.at), count: old.count + 1, seen: false };
       this.#list.splice(at, 1);
     } else {
-      notice = { id: `n-${randomUUID().slice(0, 12)}`, kind, text, ...(where === undefined ? {} : { where }), first: now, at: now, count: 1, seen: false };
+      notice = { id: `n-${randomUUID().slice(0, 12)}`, kind, text, ...(where === undefined ? {} : { where }), first: now, at: now, count: 1, seen: false, ...more };
     }
     this.#list.unshift(notice);
     const dropped = [...this.#foldComputer(notice), ...this.#trim()];
@@ -217,14 +236,60 @@ export class EngineNoticeStore {
     return notice;
   }
 
+  /** A condition that holds: a notice at its beginning. Said again while it lasts, only its words follow, and only where it still stands. */
+  stand(input: NoticeInput, s: Standing): void {
+    const before = this.#standing.get(input.kind);
+    this.#standing.set(input.kind, s);
+    if (before?.of !== s.of) {
+      this.drop(input.kind);
+      this.add(input);
+      return;
+    }
+    const text = clean(input.text, 400), said = clean(input.said, 500), old = this.#list.find((n) => n.kind === input.kind);
+    if (old !== undefined && text !== "" && (old.text !== text || (old.said ?? "") !== said)) {
+      const { said: _said, ...rest } = old, now: EngineNotice = { ...rest, text, ...(said === "" ? {} : { said }) };
+      this.#list = this.#list.map((n) => (n === old ? now : n));
+      this.#changed([now], []);
+    } else if (before?.until !== s.until) this.#save();
+  }
+
+  stands(kind: string): Standing | undefined { return this.#standing.get(kind); }
+
+  /** Takes the notices of a kind away. */
+  drop(kind: string): boolean {
+    const gone = this.#list.filter((n) => n.kind === kind);
+    if (gone.length === 0) return false;
+    this.#list = this.#list.filter((n) => n.kind !== kind);
+    this.#changed([], gone);
+    return true;
+  }
+
+  /** A condition is over: its notice goes, and the next time it is said anew. */
+  ended(kind: string): void {
+    if (this.#standing.delete(kind) && !this.drop(kind)) this.#save();
+  }
+
+  /** Ends the conditions whose time has passed; the next time one is over, if any. */
+  endPassed(now: number): number | undefined {
+    let next: number | undefined;
+    for (const [kind, { until }] of [...this.#standing]) {
+      if (until === undefined) continue;
+      if (until <= now) this.ended(kind); else next = Math.min(next ?? until, until);
+    }
+    return next;
+  }
+
+  /** The conditions alone changed: written with the next change of the list, or now. */
+  #save(): void { if (!this.#dirty) this.#write(); }
+
   /** Cuts the list to the cap. Dismissed ones are already gone; of the rest the oldest seen goes first, then the oldest
    *  per-event notice, and a standing notice only when nothing else is left to drop. Returns the removed ones. */
   #trim(): EngineNotice[] {
     const removed: EngineNotice[] = [];
     while (this.#list.length > this.#max) {
       const oldest = (pick: (n: EngineNotice) => boolean) => { for (let i = this.#list.length - 1; i >= 0; i--) if (pick(this.#list[i]!)) return i; return -1; };
-      let i = oldest((n) => !STANDING_KINDS.has(n.kind) && n.seen);
-      if (i < 0) i = oldest((n) => !STANDING_KINDS.has(n.kind));
+      let i = oldest((n) => !stays(n) && n.seen);
+      if (i < 0) i = oldest((n) => !stays(n));
       if (i < 0) i = this.#list.length - 1;
       removed.push(...this.#list.splice(i, 1));
     }

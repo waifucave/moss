@@ -8,7 +8,7 @@ import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
 import { giveKeyboard } from "./keyboard";
-import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { EMPTY_STRINGS, setWindowStrings, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
@@ -68,7 +68,7 @@ function connecting() {
       settings(devices) {
         afterConnection = devices ? "day-devices" : "day-settings";
         const detail = host.querySelector("p");
-        if (detail) detail.textContent = devices ? "Devices opens as soon as MOSS Code has started." : "Settings opens as soon as MOSS Code has started.";
+        if (detail) detail.textContent = t(devices ? "root.devices-next" : "root.settings-next");
       },
     });
   }
@@ -328,6 +328,7 @@ function onMessage(m: LayerMessage): void {
   if (m.type === "tokens" && m.tokens[info.mount] !== undefined) applyTokens(m.tokens[info.mount]!);
   if (m.type === "strings") {
     strings = m.strings;
+    setWindowStrings(strings);
     document.documentElement.lang = strings.lang;
     drawBanner();
     if (shown === undefined) void render();
@@ -420,6 +421,7 @@ async function start(): Promise<void> {
   if (document.getElementById("moss-start") !== null) connecting();
   info = await bridge.describe();
   strings = info.strings ?? EMPTY_STRINGS;
+  setWindowStrings(strings);
   document.documentElement.lang = strings.lang;
   applyTokens(info.tokens);
   document.documentElement.dataset.material = info.context.material;

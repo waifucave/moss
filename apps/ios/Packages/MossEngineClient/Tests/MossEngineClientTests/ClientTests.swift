@@ -142,6 +142,11 @@ final class KeychainMappingTests: XCTestCase {
 // MARK: The client over a fake link
 
 final class FakeConnection: ConnectionLink, @unchecked Sendable {
+    var libraryRequest: (LibraryAsk, String?)?
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
+        libraryRequest = (ask, cursor)
+        return LibraryPage(items: [], next: "next")
+    }
     var answers: [String: String] = [:]
     var calls: [(String, String)] = []
     var answered: [(ShownCard, String)] = []
@@ -216,6 +221,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var reactions: [String] = []
     func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64 { replies.append((text, message, on)); return 1 }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { reactions.append("\(message) \(piece) \(emoji ?? "-") \(words)") }
+    func openPage(session: String, call: String) async throws -> ConnectorPage { ConnectorPage(html: "<p>\(call)</p>", csp: "default-src 'none'", maxHeight: 1_200) }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { ConnectorPageReply(messages: []) }
     func thread(session: String, message: String) async throws -> LinkPage {
         LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
     }
@@ -604,6 +611,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
     }
 
+    func testLibraryAskReachesTheLinkWithItsFiltersAndCursor() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let engine: any EngineClient = c
+        let query = LibraryAsk("notes", kinds: ["document"], by: .bots, bot: "alpha", sort: .oldest)
+        let page = try await engine.library(query, cursor: "here")
+        XCTAssertEqual(conn.libraryRequest?.0, query)
+        XCTAssertEqual(conn.libraryRequest?.1, "here")
+        XCTAssertEqual(page.next, "next")
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()
@@ -619,6 +637,10 @@ final class ClientTests: XCTestCase {
         try await c.act(session: "c1", .compact)
         XCTAssertEqual([words, chat, none], ["then this", "c9", nil])
         XCTAssertEqual(conn.calls.map(\.0), ["session.offers", "session.context", "session.takeBack", "session.sideChat", "session.sendWaiting", "session.compact"])
+        try await c.act(session: "c1", .resend)
+        XCTAssertEqual(conn.calls.last?.0, "session.resend")
+        let payload = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: payload), ["session": "c1"])
         try await c.sendWaiting(session: "c1", text: "later", clientMessageId: "m1", images: [], files: [])
         try await c.send(session: "c1", text: "now", clientMessageId: "m2", images: [], files: [])
         XCTAssertEqual(conn.sent.map(\.1), ["later", "now"]); XCTAssertEqual(conn.waits, ["later"])

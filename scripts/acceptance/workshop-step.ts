@@ -141,7 +141,6 @@ export function waitingProblems(o: { cardLine: boolean; state?: string; granted:
   return out;
 }
 
-type Ev = Record<string, unknown> & { type?: string; seq?: number };
 export interface Card { id: string; kind: string; change?: string; session?: string; pluginId?: string }
 export interface TurnResult { called?: string; result?: { text: string; isError: boolean }; pressed: Card[]; raised: Card[] }
 
@@ -328,7 +327,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       const s = await ok(ctx, session, "AppScreenshot", { target: "plugins", size });
       const head = `plugins drawn at ${w}x${h} (${size})`;
       if (!s.result.text.startsWith(head)) fail(`AppScreenshot ${size} answered "${s.result.text.slice(0, 200)}"`);
-      const file = /^Saved: (.+\.png)$/m.exec(s.result.text)?.[1];
+      const file = /^Saved: (.+\.png)(?: \(file_[0-9a-f]{32}\))?$/m.exec(s.result.text)?.[1];
       if (file === undefined || !underFolder(file, join(scratch, "shots"))) fail(`AppScreenshot ${size} saved nothing under her scratch's shots/ ("${s.result.text.slice(0, 300)}")`);
       const png = (() => { try { return readFileSync(file!); } catch { return undefined; } })();
       if (png === undefined || png.length < 1000 || png.readUInt32BE(0) !== 0x89504e47) fail(`${file} isn't a PNG (${png?.length ?? 0} bytes)`);
@@ -493,7 +492,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     const anchor = readFileSync(hostFile, "utf8").split("\n").find((l) => l.startsWith("import "));
     if (anchor === undefined) fail("the plugin's host code has no import line to put the throw after");
     const broken = `${anchor}\nthrow new Error("acceptance crash: the workshop's step 7");`;
-    const before = Math.max(0, ...(await ctx.history(session)).map((e: Ev) => (typeof e.seq === "number" ? e.seq : 0)));
+    const before = ctx.requests().length;
     await ok(ctx, session, "Read", { file_path: hostFile });
     await ok(ctx, session, "Edit", { file_path: hostFile, old_string: anchor!, new_string: broken });
     let last: string | undefined;
@@ -501,11 +500,11 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       last = (await pluginOf(ctx, WORKSHOP_ID))?.state;
       return last === "stopped" || last === "crashed" ? true : undefined;
     }, async () => `it is ${last ?? "gone"}`).catch(() => undefined);
-    const told = await until("Alpha told it stopped", 90_000, async () => {
-      const text = JSON.stringify((await ctx.history(session)).filter((e: Ev) => typeof e.seq === "number" && e.seq > before));
-      return text.includes(`PluginStatus ${WORKSHOP_ID} has the log`) ? text : undefined;
-    }, async () => `its state is ${(await pluginOf(ctx, WORKSHOP_ID))?.state ?? "gone"}`);
-    if (!told.includes("stopped:")) fail("the notice in her conversation doesn't say it stopped");
+    // The notice is hers and not in the person's chat: it is read in what her model is sent.
+    await until("Alpha told it stopped", 90_000, async () => (ctx.requests().slice(before).some((r) => {
+      const sent = JSON.stringify(r.body ?? r.lastUserText);
+      return sent.includes(" stopped: ") && sent.includes(`PluginStatus ${WORKSHOP_ID} has the log`);
+    }) ? true : undefined), async () => `its state is ${(await pluginOf(ctx, WORKSHOP_ID))?.state ?? "gone"}`);
     // Her fix: the throw edited back out (read again first: the runtime edits only what this session read).
     await ok(ctx, session, "Read", { file_path: hostFile });
     await ok(ctx, session, "Edit", { file_path: hostFile, old_string: broken, new_string: anchor! });
@@ -525,7 +524,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       await sleep(3_000);
     }
     if (!answer.includes(answerFor(GREETING.second))) fail(`after her fix its tool answered "${answer.slice(0, 200)}"`);
-    done.push("7 a throw edited in: stopped by the crash rules, Alpha told in her conversation; her fix: running again with no card, tool answered");
+    done.push("7 a throw edited in: stopped by the crash rules, Alpha told; her fix: running again with no card, tool answered");
   }));
 
   // 8. The drop: a plugin she moves into the plugins folder with her shell is found, its OK card names her; OK'd, it runs.

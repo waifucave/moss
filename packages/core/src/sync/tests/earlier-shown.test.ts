@@ -173,7 +173,7 @@ const laptopTwo = (w: Awaited<ReturnType<typeof together>>) => async () => {
 };
 
 describe("what an environment set aside stays in the person's view until it is copied back (lane G3)", () => {
-  test("a runner that keeps refusing them (an older MOSS): the laptop shows its own records, late, behind 'Earlier on Laptop', and search finds them; nothing is lost", async () => {
+  test("a runner that keeps refusing them (an older MOSS): the laptop shows its own records, late, after the others and without a line (the owner, 2026-12-27), and search finds them; nothing is lost", async () => {
     const w = await together({ olderStudio: true });
     await w.fork(laptopTwo(w));
     const before = conversation(w.host("Laptop"));
@@ -182,7 +182,7 @@ describe("what an environment set aside stays in the person's view until it is c
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("three"));
     await waitFor("a refusal said with why", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this environment set aside \(refused\); trying again: .+; kept and shown here meanwhile/.test(l)));
     // The cut log holds only the studio's; the person's conversation holds both, theirs after a note, each once.
-    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "two"]);
     expect(conversation(w.host("Laptop"), 1)).toEqual(conversation(w.host("Laptop"), 500));
     expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
     expect(w.host("Laptop").earlier("b_alpha")[0]?.delivered).toBeUndefined();
@@ -203,7 +203,7 @@ describe("what an environment set aside stays in the person's view until it is c
       await waitFor(`more ${i} copied`, () => conversation(laptop).includes(`more ${i}`));
     }
     expect(live.texts().filter((t) => t === "more 19")).toEqual(["more 19"]);
-    expect(conversation(laptop).slice(-2)).toEqual(["note:Earlier on Laptop", "two"]);
+    expect(conversation(laptop).slice(-1)).toEqual(["two"]);
     expect(laptop.earlierFileReads).toBe(1);
   }, 30_000);
 
@@ -322,8 +322,8 @@ describe("what an environment set aside stays in the person's view until it is c
     w.hear();
     await waitFor("the laptop's records at the end of the studio's log", () => conversation(w.host("Studio")).includes("two"));
     await waitFor("one log on both", () => w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
-    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
-    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "two"]);
+    expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "two"]);
   }, 30_000);
 
   test("delivered: shown on the laptop before, during and after; the late copies replace what was shown, never twice, in the page and in a live client", async () => {
@@ -336,7 +336,7 @@ describe("what an environment set aside stays in the person's view until it is c
     await w.meet();
     await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this environment set aside \(busy\); trying again: a turn/.test(l)));
     // During: the laptop's log is the studio's now, and its own records are still in the conversation, late, after a note.
-    const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
+    const during = ["one", "three", "four", "two"];
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("four"));
     expect(conversation(w.host("Laptop"))).toEqual(during);
     expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
@@ -363,7 +363,7 @@ describe("what an environment set aside stays in the person's view until it is c
     await w.host("Studio").sendUser("b_alpha", user("four", "studio", 4));
     await flush();
     await w.meet();
-    const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
+    const during = ["one", "three", "four", "two"];
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).join() === during.join());
     const live = client(w.host("Laptop"));
     // Looked at in every turn of the engine from here to the end, and a client opened in each: always all of it, each once.
@@ -404,7 +404,7 @@ describe("what an environment set aside stays in the person's view until it is c
     w.restart("Studio");
     await w.meet();
     await waitFor("the laptop's records on the studio", () => conversation(w.host("Studio")).includes("two"), 15_000);
-    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(w.host("Studio"))).toEqual(["one", "three", "two"]);
     await waitFor("the run marked delivered", () => w.host("Laptop").earlier("b_alpha")[0]?.delivered !== undefined);
   }, 30_000);
 
@@ -414,7 +414,7 @@ describe("what an environment set aside stays in the person's view until it is c
     await w.meet();
     await waitFor("set aside", () => w.host("Laptop").earlier("b_alpha").length === 1 && conversation(w.host("Laptop")).includes("three"));
     const laptop = w.restart("Laptop");
-    expect(conversation(laptop)).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(conversation(laptop)).toEqual(["one", "three", "two"]);
     expect(search(laptop, "two")).toEqual(["two"]);
   }, 30_000);
 

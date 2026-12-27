@@ -94,21 +94,16 @@ final class RoutineTests: XCTestCase {
         let saved = await e.save()
         XCTAssertTrue(saved)
         XCTAssertEqual(m.routines![0].schedule, "every 2h")
-        // A model of its own, then the bot's again.
-        let again = RoutineEditModel(m.routines![0], in: m)
-        await again.load()
-        let model = again.models[0].id
-        again.model = model
-        XCTAssertEqual(again.patch, RoutinePatch(model: .set(model)))
-        _ = await again.save()
-        XCTAssertEqual(m.routines![0].model, model)
-        let back = RoutineEditModel(m.routines![0], in: m)
-        await back.load(); back.model = nil
-        XCTAssertEqual(back.patch, RoutinePatch(model: .bots))
-        _ = await back.save()
-        XCTAssertNil(m.routines![0].model)
         let last = await fake.hostCalls.last
-        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"model":null}}"#)
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"instructions":"Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.\nBe brief.","schedule":"every 2h"}}"#)
+    }
+
+    /// An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it.
+    func testAModelAnOlderEnvironmentNamesIsPassedOver() throws {
+        let old = #"{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}"#
+        let routine = try JSONDecoder().decode(PhoneRoutine.self, from: Data(old.utf8))
+        XCTAssertEqual([routine.name, routine.schedule], ["Brief", "every 6h"])
+        XCTAssertTrue(RoutineEditModel(routine, in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet))).patch.isEmpty)
     }
 
     func testARefusedEditKeepsWhatWasTypedAndSaysWhy() async {
@@ -120,6 +115,30 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(saved)
         XCTAssertEqual(e.why, "the schedule \u{201C}whenever\u{201D} doesn't read"); XCTAssertEqual(e.line, "whenever")
         XCTAssertEqual(m.routines![0].schedule, "0 9 * * 1-5")
+    }
+
+    func testOneMadeByHandIsTheEnginesOwnCallAndStandsWithTheOthers() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = await loaded(fake)
+        let e = RoutineEditModel(newIn: m)
+        await e.load()
+        XCTAssertEqual(e.schedule, .at(hour: 9, minute: 0, days: RoutineSchedule.everyDay))
+        XCTAssertFalse(e.canSave, "it needs a name and what it does")
+        e.name = "Water the plants"; e.instructions = "Remind me."
+        XCTAssertTrue(e.canSave)
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.method, "routine.create")
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Remind me.","name":"Water the plants","schedule":"0 9 * * *"}"#)
+        XCTAssertEqual(m.routines?.map(\.name), ["Morning summary", "Weekly review", "Water the plants"])
+        // An environment whose MOSS doesn't make one from here yet says so in the form, which keeps what was written.
+        await fake.setOlderSettings(true)
+        let late = RoutineEditModel(newIn: m)
+        await late.load(); late.name = "Later"; late.instructions = "Do it."
+        let refused = await late.save()
+        XCTAssertFalse(refused)
+        XCTAssertEqual(late.why, "Update MOSS on Studio to make a routine here. Until then, ask Alpha."); XCTAssertEqual(late.name, "Later")
     }
 
     func testAnOlderEnvironmentIsAskedThroughTheBot() async {

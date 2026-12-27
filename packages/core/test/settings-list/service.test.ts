@@ -1,4 +1,5 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
+import { deskLevelFrom } from "../../src/notify/desk-notices";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -8,7 +9,8 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { agentsPerBotFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -463,10 +465,11 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
-  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+  test("the script choice stays the person's and Settings explains when this environment lacks its Windows worker", async () => {
+    const windows = process.platform === "win32";
     const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
     expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
-      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+      .toEqual([[true, true, false], [true, true, false], [windows, windows, false]]);
     for (const os of ["macos", "windows"] as const) {
       const w = world();
       const self = w.sources.self;
@@ -474,19 +477,67 @@ describe("settings.set on this environment", () => {
       w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
       w.sources.setToolType = async () => {};
       const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
-      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+      expect([os, row.value, row.help?.includes("MOSS uses normal tools")]).toEqual([os, "script", os === "windows" && !windows]);
     }
+  });
+
+  test("a Windows environment without the worker says what runs instead for a bot and for coding", async () => {
+    const w = world();
+    const self = w.sources.self;
+    w.sources.self = () => ({ ...self(), os: "windows" });
+    w.sources.botsHere = async () => [{ id: "alpha", name: "Alpha" } as never];
+    w.sources.toolType = () => "script";
+    w.sources.setToolType = async () => {};
+    try {
+      setRuntimeVersionForTestsOnly("0.0.160");
+      const entries = (await w.list.list(phone, "Studio"))[0]!.entries;
+      for (const id of ["coding.toolType", "bot:alpha.toolType"]) {
+        const row = entries.find((e) => e.id === id)!;
+        expect(row.value).toBe("script");
+        expect(row.help).toEndWith("This Windows environment can't start the isolated script worker, so MOSS uses normal tools.");
+      }
+    } finally { setRuntimeVersionForTestsOnly(undefined); }
   });
 
   test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
     const w = world();
     let view: "short" | "standard" | "all" = "standard";
-    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; } };
+    let labels = false;
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; }, statusLabels: () => labels, setStatusLabels: async (on) => { labels = on; } };
+    expect((await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.statusLabels")).toMatchObject({ kind: "toggle", value: false, apps: ["moss-code"] });
+    await w.list.set(phone, { computer: "Studio", id: "coding.statusLabels", value: true });
+    expect(labels).toBe(true);
     const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.transcript");
     expect(await read()).toMatchObject({ section: "coding", kind: "choice", value: "standard", apps: ["moss-code"], change: "yes" });
     await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
     expect([(await read())?.value, view]).toEqual(["all", "all"]);
     await expect(w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "none" })).rejects.toThrow();
+  });
+
+  test("Tell me about coding sessions: needs me and done until changed, one of three, on MOSS Code's Notifications page", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => deskLevelFrom(settings), setNotices: async (notices) => { settings = { ...settings, coding: { ...settings.coding, notices } }; } };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.notices");
+    expect(await read()).toMatchObject({ section: "notifications", kind: "choice", value: "all", apps: ["moss-code"], change: "yes" });
+    expect((await read())!.choices?.map((c) => c.value)).toEqual(["all", "needs", "none"]);
+    for (const value of ["needs", "none", "all"]) { await w.list.set(phone, { computer: "Studio", id: "coding.notices", value }); expect((await read())?.value).toBe(value); }
+    await expect(w.list.set(phone, { computer: "Studio", id: "coding.notices", value: "loud" })).rejects.toThrow();
+    // A word a later MOSS wrote reads as the usual.
+    expect(deskLevelFrom({ coding: { notices: "sometimes" } })).toBe("all");
+  });
+
+  test("the shared helper limit is live on a phone and the desktop and leaves Agents at once alone", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3, botAgents: { perBot: 5 } });
+    w.sources.helperLimit = () => helperLimitFrom(settings);
+    w.sources.setHelperLimit = async (helpers) => { settings = { ...settings, botAgents: { ...settings.botAgents, helpers } }; };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.helperLimit");
+    expect(await read()).toMatchObject({ kind: "number", value: 60, belongs: "computer", apps: ["moss", "moss-code"] });
+    await w.list.set(app, { computer: "Studio", id: "bots.helperLimit", value: 18 });
+    expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([18, 5]);
+    for (const value of [0, 201, 2.5]) await expect(w.list.set(phone, { computer: "Studio", id: "bots.helperLimit", value })).rejects.toThrow();
+    expect(helperLimitFrom(settings)).toBe(18);
   });
 
   test("Agents at once: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {

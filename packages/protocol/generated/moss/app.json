@@ -7,7 +7,8 @@
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -66,6 +67,11 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 1200
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           }
         },
         "required": [
@@ -81,7 +87,8 @@
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2611,7 +2618,7 @@
             ]
           },
           "images": {
-            "maxItems": 4,
+            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "object",
@@ -2927,6 +2934,32 @@
         "additionalProperties": false
       }
     },
+    "app.atDesk": {
+      "doc": "Whether somebody uses this computer now, by the system's own idle time and lock: a notification its desktop shows then isn't pushed to the person's phones as well.",
+      "owner": "G",
+      "direction": "from-daemon",
+      "roles": [
+        "app"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "additionalProperties": false
+      }
+    },
     "notices.list": {
       "doc": "The engine's notices for the person, newest first. The person's own window and paired phone only: never a plugin, a bot, the web companion or another computer.",
       "owner": "E",
@@ -3012,6 +3045,21 @@
                 },
                 "seen": {
                   "type": "boolean"
+                },
+                "warning": {
+                  "type": "string",
+                  "enum": [
+                    "waiting_for_internet",
+                    "local_model",
+                    "waiting_for_allowance",
+                    "plan",
+                    "model_ended"
+                  ]
+                },
+                "said": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [
@@ -3594,6 +3642,21 @@
                 },
                 "seen": {
                   "type": "boolean"
+                },
+                "warning": {
+                  "type": "string",
+                  "enum": [
+                    "waiting_for_internet",
+                    "local_model",
+                    "waiting_for_allowance",
+                    "plan",
+                    "model_ended"
+                  ]
+                },
+                "said": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [

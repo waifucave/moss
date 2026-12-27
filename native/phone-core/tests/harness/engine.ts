@@ -224,6 +224,22 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       coding.set(id, agent);
       return { id };
     }
+    case "packingList": {
+      // The test agent's frames go through the running session's log and live stream, including shapes from older logs.
+      const id = cmd.session as string, agent = coding.get(id)!;
+      const host = daemon.mossParts.bots()!.host;
+      await until("the packing turn", () => agent.running);
+      agent.emit({ type: "compaction", phase: "ended", reason: "user", outcome: "compacted" });
+      agent.emit({ type: "bg_task_exited", taskId: "scales", exitCode: 0, killed: false });
+      host.retrying(id, { attempt: 3, maxRetries: 8, retryDelayMs: 1200, status: null, message: "network" });
+      host.taskStarted(id, "baskets", { title: "Weigh the baskets", kind: "command" });
+      host.taskEnded(id, "baskets", true);
+      host.compacted(id, 317_842);
+      agent.emit({ type: "agent_text_end", text: "The packing list is ready." });
+      agent.end();
+      await until("the finished packing turn", () => host.history(id).some((r: { type: string }) => r.type === "turn_ended"));
+      return true;
+    }
     case "agentGot": {
       // What began each of the agent's turns, once it has had so many.
       const agent = coding.get(cmd.session as string)!;

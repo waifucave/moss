@@ -90,14 +90,14 @@ function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPa
   const at = useRef(row);
   at.current = row;
   useEffect(() => {
-    if (!open || row.many === true) return;
+    if (!open || row.many === true || props.away) return;
     let live = true;
     const go = () => void read.current(at.current).then((got) => { if (live) setInside(got); }, () => undefined);
     go();
     if (over) return () => { live = false; };
     const timer = setInterval(() => { if (document.visibilityState !== "hidden") go(); }, row.output === true ? OUTPUT_EVERY_MS : INSIDE_EVERY_MS);
     return () => { live = false; clearInterval(timer); };
-  }, [open, over, props.turn, row.many, row.output]);
+  }, [open, over, props.turn, row.many, row.output, props.away]);
   const state = row.status === "running" || row.status === "completed" || (row.status === "failed" && row.failed) ? undefined : S.agentStatus[row.status];
   return (
     <li ref={card} className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
@@ -108,7 +108,7 @@ function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPa
           <span className="cl-tasks__push" />
           {row.failed ? <span className="cl-tasks__failed">{S.failedSteps(row.failed)}</span> : null}
           {state !== undefined && <span className="cl-session__meta" data-status={row.status}>{state}</span>}
-          {row.startedAt !== undefined && <Elapsed from={row.startedAt} to={row.endedAt} />}
+          {row.startedAt !== undefined && (!props.away || over) && <Elapsed from={row.startedAt} to={row.endedAt} />}
         </button>
         {row.canStop && props.onStop && <Stop title={row.title} onStop={() => props.onStop!(row)} />}
       </div>
@@ -120,7 +120,8 @@ function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPa
   );
 }
 
-export function TasksPanel(props: TasksPanelProps) {
+export function TasksPanel(input: TasksPanelProps) {
+  const props = input.away ? { ...input, onStop: undefined, onStopAll: undefined, onClear: undefined, onOpenAddress: undefined } : input;
   const [picked, setFolded] = useState<boolean | undefined>(undefined);
   const [drawn, setDrawn] = useState(DRAWN);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(props.initiallyOpen === undefined ? [] : [props.initiallyOpen]));
@@ -136,14 +137,16 @@ export function TasksPanel(props: TasksPanelProps) {
   useEffect(() => { if (ended >= 0) { setFolded(false); setDrawn((d) => Math.max(d, ended + 1)); } }, [ended >= 0, asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const row = (t: SessionTaskRow) => <Row key={t.id} row={t} props={props} open={open.has(t.id)} onOpen={(on) => show(t.id, on)} />;
   const bin = props.onClear && over.length > 0 && <button type="button" className="cl-tasks__stop" aria-label={S.clearTasks} title={S.clearTasks} onClick={props.onClear}><IconTrash /></button>;
-  if (props.tasks.length === 0) return <div className="cl-tasks"><p className="cl-tasks__none">{S.noTasks}</p></div>;
+  const heading = props.away ? S.lastRunning : S.running(Math.max(running.length, props.running ?? 0));
+  if (props.tasks.length === 0) return <div className="cl-tasks"><p className="cl-tasks__none">{props.away ? S.tasksAway(props.away) : S.noTasks}</p></div>;
   return (
     <div className="cl-tasks">
+      {props.away && <p className="cl-session__note" role="status">{S.tasksAway(props.away)}</p>}
       {props.tools && bin && createPortal(bin, props.tools)}
       {running.length > 0 && (
-        <section aria-label={S.running(running.length)}>
+        <section aria-label={heading}>
           <div className="cl-tasks__head">
-            <h3>{S.running(Math.max(running.length, props.running ?? 0))}</h3>
+            <h3>{heading}</h3>
             {props.onStopAll && <button type="button" className="cl-tasks__act" onClick={props.onStopAll}>{S.stopTasks}</button>}
           </div>
           <ul className="cl-session__list cl-tasks__list">{running.map(row)}</ul>

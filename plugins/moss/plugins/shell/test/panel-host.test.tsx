@@ -176,18 +176,29 @@ describe("the row, the options page and the host", () => {
     }
   });
 
+  test("the list at the end of a narrow row names and selects the open tabs in their order", () => {
+    const onFront = mock((_id: string) => undefined);
+    widthed(182, row({ onFront }));
+    fireEvent.click(screen.getByRole("button", { name: "Panel tabs" }));
+    const items = screen.getAllByRole("menuitemradio");
+    expect(items.map((e) => [e.querySelector(".cl-menu__label")?.textContent, e.getAttribute("aria-checked")])).toEqual([["Terminal", "false"], ["Files", "true"]]);
+    fireEvent.click(items[0]!);
+    expect(onFront).toHaveBeenCalledWith("terminal");
+    expect(document.querySelectorAll(".cl-panel-tabs__list")).toHaveLength(0);
+  });
+
   test("a row too narrow for every name draws the rest as icons, one pill at a time", () => {
-    // Five tabs in 450 px: (450 - 52 - 5 x 2) holds two readable names and three icons (2 x 120 + 3 x 44 = 372).
+    // Five tabs in 450 px, including the list button: 450 - 52 - 5 x 2 - 32 leaves 356 px.
     let five = T.EMPTY_TABS;
     for (const kind of ["terminal", "diff", "files", "browser", "office#sheets"]) five = T.openTab(five, kind);
     five = T.front(five, five.tabs[3]!.id);
     widthed(450, <PanelTabRow model={five} look={(t) => ({ title: `Tab ${t.kind}`, icon: <i /> })} onFront={none} onClose={none} onNew={none} />);
     const pills = [...document.querySelectorAll(".cl-panel-tabs [data-panel-tab]")];
     const frontAt = five.tabs.findIndex((t) => t.id === five.front);
-    // Two names (the front tab's and the first other's), three icons.
-    expect(pills.filter((p) => p.hasAttribute("data-compact"))).toHaveLength(3);
+    // One name (the front tab's) and four icons. One more name would need 372 px.
+    expect(pills.filter((p) => p.hasAttribute("data-compact"))).toHaveLength(4);
     expect(pills[frontAt]!.hasAttribute("data-compact")).toBe(false);
-    expect(pills.map((p) => p.hasAttribute("data-compact"))).toEqual(five.tabs.map((_, i) => layoutFor(450, 5, frontAt).icons.includes(i)));
+    expect(pills.map((p) => p.hasAttribute("data-compact"))).toEqual(five.tabs.map((_, i) => layoutFor(450, 5, frontAt, FULL_SLOT).icons.includes(i)));
   });
 
   test("the room kept for the window's own buttons is no room of the tabs': a narrow panel's one tab is its icon there, and keeps its name without them", () => {

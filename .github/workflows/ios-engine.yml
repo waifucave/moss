@@ -20,8 +20,12 @@ on:
         description: "true: a newer run of this workflow on the branch does not end this one"
         type: boolean
         default: false
+      only:
+        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; empty: everything"
+        type: string
+        default: ""
 
-run-name: ${{ inputs.keep && 'iOS apps on the real engine · kept' || '' }}
+run-name: ${{ (inputs.keep || inputs.only) && format('iOS apps on the real engine{0}{1}', inputs.only && format(' · only {0}', inputs.only) || '', inputs.keep && ' · kept' || '') || '' }}
 
 permissions:
   contents: read
@@ -118,6 +122,7 @@ jobs:
   # The Swift-only client needs no Rust: a Swift error shows here in minutes.
   client:
     name: the engine client's own tests
+    if: ${{ inputs.only != 'screen' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -132,6 +137,7 @@ jobs:
 
   binding:
     name: the binding's own rows
+    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 30
@@ -164,12 +170,14 @@ jobs:
         working-directory: apps/ios
         run: |
           Scripts/real-project.sh project-real.yml
-          for s in MOSSEngineTests MOSSCodeEngineTests; do
+          # (The engine tests lie in the app they are hosted in: whatever else builds that app comes before them, or it is left without them.)
+          for s in MOSSPageUITests MOSSEngineTests MOSSCodeEngineTests; do
             xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
             test ${PIPESTATUS[0]} -eq 0
           done
           cd "$RUNNER_TEMP/dd/Build/Products"
           ls -1
+          ls -d Debug-iphonesimulator/MOSS.app/PlugIns/MOSSEngineTests.xctest "Debug-iphonesimulator/MOSS Code.app/PlugIns/MOSSCodeEngineTests.xctest" Debug-iphonesimulator/MOSSPageUITests-Runner.app
           tar -czf "$RUNNER_TEMP/built.tgz" --exclude='*.swiftmodule' --exclude='*.o' --exclude='*.dSYM' ./*.xctestrun Debug-iphonesimulator
           ls -lh "$RUNNER_TEMP/built.tgz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -182,6 +190,7 @@ jobs:
 
   release:
     name: the Release builds
+    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -218,6 +227,7 @@ jobs:
 
   push:
     name: the opt-in Release builds
+    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -241,6 +251,7 @@ jobs:
   # Each part on a Mac, a simulator and an engine of its own.
   hosted:
     name: ${{ matrix.name }} · real engine · simulator
+    if: ${{ inputs.only != 'screen' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
@@ -252,34 +263,44 @@ jobs:
           - { part: timing, name: "MOSS, the way back", results: timing }
           - { part: again, name: "MOSS, installed again", results: again1 again2 }
           - { part: code, name: MOSS Code, results: code }
+          - { part: page, name: "MOSS, a connector's page", results: page }
     steps:
       - *checkout
       - *xcode
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         shell: bash
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - &the-link
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: moss-link
           path: native/link/target/release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - &the-apps
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: built-for-testing
           path: ${{ runner.temp }}
-      - name: The built apps and their tests
+      - &unpacked
+        name: The built apps and their tests
         run: |
           chmod +x native/link/target/release/moss-link
           mkdir "$RUNNER_TEMP/built"
           tar -xzf "$RUNNER_TEMP/built.tgz" -C "$RUNNER_TEMP/built"
           ls -1 "$RUNNER_TEMP/built"
       # (Its start takes most of the runner: over before the engine and its app talk to each other.)
-      - name: Start the simulator
+      - &simulator
+        name: Start the simulator
         run: xcrun simctl bootstatus "$SIM" -b | tail -1
+      - name: Stage the pinned OpenSky js runtime for the phone browser
+        if: matrix.part == 'moss' || matrix.part == 'code'
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
       - name: Start the engine
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
@@ -338,6 +359,20 @@ jobs:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      # The app a person runs, driven from outside: the page's button takes a touch.
+      - name: A bot's message with a connector's page, drawn and used (UI test)
+        if: matrix.part == 'page'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          status=0
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/ConnectorPageOnEngineUITests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/page.xcresult" > "$RUNNER_TEMP/page.log" 2>&1 || status=$?
+          # (What it types is the pairing code: only these lines are shown.)
+          grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/page.log" | grep -v "Type '" | cut -c1-400 || true
+          echo "How far the page came:"; xcrun simctl spawn "$SIM" log show --style compact --last 10m --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "page"' 2>&1 | cut -c1-200 | tail -20 || true
+          png="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp/moss-engine-page.png"
+          if [ -f "$png" ]; then echo "@@BEGIN after moss-engine-page.png $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END moss-engine-page.png"; fi
+          exit "$status"
       - name: No test was skipped
         if: always()
         run: |
@@ -354,9 +389,64 @@ jobs:
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
           echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" 2>/dev/null || true
 
-  # The run's one verdict: every part ran and passed.
+  # The phone watches and drives this Mac's own screen over the real connection: the real capture program under the engine, and on the screen a window that
+  # moves and says what came to it (EngineTests/harness/screen.ts).
+  screen:
+    name: MOSS, the runner's screen watched and driven · real engine · simulator
+    needs: [apps, link]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *xcode
+      - *bun
+      - *install
+      - *the-link
+      - *the-apps
+      - *unpacked
+      - name: Build the capture program and the window that says what came
+        timeout-minutes: 15
+        run: swift build -c release --package-path native/screen/macos 2>&1 | tail -3 ; test ${PIPESTATUS[0]} -eq 0
+      - *simulator
+      - name: Start the engine
+        env:
+          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
+          MOSS_E2E_SCREEN_HELPER: ${{ github.workspace }}/native/screen/macos/.build/release/moss-screen
+          MOSS_E2E_SCREEN_CARD: ${{ github.workspace }}/native/screen/macos/.build/release/screen-harness
+        run: |
+          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
+          cat "$RUNNER_TEMP/engine.log"
+          grep -q "engine ready" "$RUNNER_TEMP/engine.log"
+      - *load
+      - name: The runner's screen, watched and driven from the phone (UI test)
+        timeout-minutes: 14
+        env:
+          TEST_RUNNER_MOSS_IW_SCREEN: "1"
+        run: |
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/ScreenOnEngineUITests -destination "id=$SIM" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -resultBundlePath "$RUNNER_TEMP/screen.xcresult" > "$RUNNER_TEMP/screen.log" 2>&1
+      - name: How far it came, and its pictures
+        if: always()
+        run: |
+          # (What it types is the pairing code: only these lines are shown.)
+          grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/screen.log" | grep -v "Type '" | cut -c1-600 || true
+          at="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp"
+          for png in "$at"/moss-screen-on-engine*.png "$RUNNER_TEMP"/moss-screen-on-engine-computer.png; do
+            [ -f "$png" ] || continue
+            n="$(basename "$png")"; echo "@@BEGIN after $n $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END $n"
+          done
+      - name: The row ran and wasn't skipped
+        if: always()
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/screen.xcresult" > "$RUNNER_TEMP/screen.json"
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print("passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/screen.json"
+      - name: Logs
+        if: always()
+        run: cat "$RUNNER_TEMP/engine.log" || true
+
+  # The run's one verdict: every part ran and passed (a run of one part alone: that part, and what it needs).
   ios-engine:
-    needs: [core, link, client, binding, apps, release, push, hosted]
+    needs: [core, link, client, binding, apps, release, push, hosted, screen]
     # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
     # "cancelled", never "skipped".)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
@@ -366,6 +456,8 @@ jobs:
       - name: Every part passed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          ONLY: ${{ inputs.only }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          if [ "$ONLY" = screen ]; then RESULTS="$(echo "$RESULTS" | jq '{core, link, apps, screen}')"; fi
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { TOOLS as CREATIVE } from "../../../../../plugins/creative/host/tools";
 import { TOOLS as MEDIA } from "../../../../../plugins/media/host/tools";
 import { TOOLS as OFFICE } from "../../../../../plugins/office/host/tools";
+import { TOOLS as WHITEBOARD } from "../../../../../plugins/whiteboard/host/tools";
 import { FileFormStream, filesInWords, takeFileForms } from "../../../src/bots/file-forms";
 import type { PluginRegistry } from "../../../src/contracts/plugin-registry";
 import { glossaryTool, RUNTIME_LOAD_KEY, stillAfterWait } from "../../../src/runtime-sdk/turn-loop/glossary";
@@ -14,7 +15,7 @@ import { mcpBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
 import type { BotMcpServer } from "../../../src/runtime-sdk/turn-loop/servers";
 
 const PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
-const EDITORS = [["office", OFFICE], ["creative", CREATIVE], ["media", MEDIA]] as const;
+const EDITORS = [["office", OFFICE], ["creative", CREATIVE], ["media", MEDIA], ["whiteboard", WHITEBOARD]] as const;
 const manifestOf = (id: string) => JSON.parse(readFileSync(join(PLUGINS, id, "moss.json"), "utf8")) as { name: string; description: string; contributes: { mcpServers: Record<string, { tools: Record<string, string> }> } };
 const servers: BotMcpServer[] = EDITORS.map(([id, tools]) => ({
   server: id, plugin: id, instructions: readFileSync(join(PLUGINS, id, "host", "instructions.md"), "utf8"),
@@ -39,7 +40,17 @@ describe("the editors, on demand", () => {
     expect(block).toContain("load it by its name with Glossary");
     expect(block).toContain("- office: Documents, Sheets and Slides panels beside a session");
     expect(block).not.toContain("OfficeStatus");
+    expect(block).toContain("- whiteboard: Draw whiteboards and diagrams");
+    expect(block).not.toContain("DataPageEdit");
     expect(block.length).toBeLessThan(1_200);
+  });
+
+  test("a bot loads both editors by the plugin's name, including their instructions without a panel", async () => {
+    const loaded = await glossary().run({ load: "whiteboard" });
+    expect(loads(loaded)).toEqual(WHITEBOARD.map(t => `mcp__whiteboard__${t.name}`));
+    expect(loaded.text).toContain("WhiteboardRead");
+    expect(loaded.text).toContain("DataPageEdit");
+    expect(loaded.text).toContain("without a window");
   });
 
   test("\"make me a slide deck\": the office tools come with one load by name, and a search for it names them first", async () => {

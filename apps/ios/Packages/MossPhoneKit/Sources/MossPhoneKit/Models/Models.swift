@@ -226,6 +226,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var device: String?
     /// A file the message carries, drawn as its own card.
     public var file: ChatFile?
+    /// A connector's page a bot sent with it (`ConnectorPageView`).
+    public var page: SentPage? = nil
     /// A question asked here (`role == .question`), with how it ended.
     public var question: AskedQuestion?
     /// The person's message is their answer to (or skip of) this question (its `callId`).
@@ -242,6 +244,49 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
+    /// Only a classified failure of this conversation can offer the action.
+    public var shortenChat = false
+    public var retryTurn = false
+    public var failureCode: String?
+    public var failureDetails: String?
+    public var error = false
+
+    public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
+        m.error = true
+        return m
+    }
+
+    public static func interrupted(id: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: DeliveryWords.interrupted, at: at)
+        m.forBot = true
+        return m
+    }
+
+    /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
+    public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var warning: Warning?
+    public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text, at: at)
+        m.warning = warning
+        return m
+    }
+    /// An engine's or a plugin's note. An older engine still sends the person two that only its bot needs.
+    public static func note(id: String, label: String?, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text, at: at)
+        m.forBot = label == "Plugin stopped" || label?.hasPrefix("Earlier on ") == true
+        return m
+    }
+
+    /// Whose room it takes: an error or a warning stands where the bot's answer would.
+    var stands: MessageRole { isCard ? .bot : role }
+    var isCard: Bool { error || warning != nil }
+    /// The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands.
+    static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
+        guard all.contains(where: \.isCard) else { return all }
+        let said = all.lastIndex { $0.role == .user || $0.role == .bot } ?? -1
+        return all.enumerated().filter { i, m in !m.isCard || i > said && !all[(i + 1)...].contains { $0.isCard && $0.warning == m.warning } }.map(\.element)
+    }
     /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?
     /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
@@ -264,7 +309,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
-    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    /// Something only the bot is told (an agent's end or message, another session's, bot's or plugin's words, those of a connector's page with it): its chat doesn't show it.
     public internal(set) var forBot = false
     /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
     var opened: String?
@@ -308,6 +353,13 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return message
     }
 
+    /// A plugin's words, plain as it wrote them.
+    public static func fromPlugin(id: String, text: String, at: Int64) -> ChatMessage {
+        var message = ChatMessage(id: id, role: .note, text: text, at: at)
+        message.forBot = true
+        return message
+    }
+
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
@@ -322,6 +374,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
+        // What became of a command the person answered: the card was theirs to answer, the bot says what matters of the rest.
+        self.forBot = approval != nil
         self.delivery = delivery
         self.files = files
         self.replyCaption = replyCaption
@@ -433,6 +487,10 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
     var isBots: Bool { bot != nil && kind == "agent" }
+    /// A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open.
+    var isTask: Bool { kind == "side-thread" && backend == "fork" }
+    /// What a bot has at work beside its chat: its coding agents, and the tasks that go on.
+    var isBotsWork: Bool { bot != nil && (kind == "agent" || kind == "coding" || (isTask && status != .stopped && status != .failed)) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.
@@ -519,16 +577,13 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
         public let type: String?
         public init(summary: String, type: String? = "schedule") { self.summary = summary; self.type = type }
         /// In words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it.
-        public var words: String { type == "schedule" ? RoutineSchedule(summary).words() : summary }
+        public var words: String { type == "schedule" ? RoutineSchedule(summary).words(locale: PhoneWords.current.locale) : summary }
     }
     public let id, bot, name, state: String
     public let triggers: [Trigger]
     public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    /// The model its runs go on and its effort; none: its bot's own.
-    public let model: String?
-    public let effort: String?
     /// Its bot made it by itself: why, in the bot's words.
     public let own: String?
     /// Its runs of the last 30 days, and how many brought something.
@@ -539,8 +594,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                model: String? = nil, effort: String? = nil, own: String? = nil, lately: Lately? = nil) {
-        self.model = model; self.effort = effort; self.own = own; self.lately = lately
+                own: String? = nil, lately: Lately? = nil) {
+        self.own = own; self.lately = lately
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }

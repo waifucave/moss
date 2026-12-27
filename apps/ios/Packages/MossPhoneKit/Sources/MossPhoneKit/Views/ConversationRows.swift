@@ -308,11 +308,19 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
+                    if m.error {
+                        TurnFailure(message: m, model: model, card: chat)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.piece(m.rowID, 0), $0) } }
+                            .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil))
+                    } else if let warning = m.warning {
+                        WarningCard(words: m.text, red: warning == .modelEnded)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
+                            .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: room))
+                    } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
                         AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
                     } else {
                         if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.disabled(m.message == nil).modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }
-                        if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
+                        if m.takenBack { TakenBack(who: m.role == .user ? phoneText("You") : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
@@ -332,7 +340,7 @@ struct ConversationRows: View, Equatable {
                         if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                     }
                     #endif
-                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
+                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: chat ? prev?.stands : prev?.role, before: chat ? m.stands : m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }

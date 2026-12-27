@@ -11,6 +11,7 @@ import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
 import com.waifucave.moss.phonecore.CommandApproval as CApproval
 import com.waifucave.moss.phonecore.AgentEnd as CEnd
 import com.waifucave.moss.phonecore.VariantOf as CVariant
+import com.waifucave.moss.phonecore.WarningKind as CWarning
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
 import com.waifucave.moss.phonecore.BackendOptions as COptions
 import com.waifucave.moss.phonecore.Bot as CBot
@@ -51,7 +52,7 @@ object Typed {
 
     /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
-        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen)
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said)
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 
@@ -122,7 +123,7 @@ object Typed {
     private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
-                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed, page = action.page))
         }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
@@ -137,7 +138,7 @@ object Typed {
             is ItemKind.Assistant -> {
                 val files = k.files.map { replyFile(it) }
                 if (k.text.isEmpty() && files.isEmpty()) null
-                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files, page = k.page?.let { SentPage(it.call, it.from) })
             }
             is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
                 ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)
@@ -147,16 +148,22 @@ object Typed {
             is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
             is ItemKind.FromBot -> ChatMessage.report(i.id, k.bot?.let { "From bot $it" } ?: "From another bot", k.text, i.at)
             is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
-            is ItemKind.FromPlugin -> note(k.text)
+            // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
+            is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
             is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
-            // A command that waited for the person carries its outcome: the screen says it in the person's words; the label and words stay for a note it can't read.
+            // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
-                val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.let {
+                    // An older engine still sends the person two that only its bot needs.
+                    if (bot && (k.label == "Plugin stopped" || k.label?.startsWith("Earlier on ") == true)) it.copy(forBot = true) else it
+                }
             }
+            // A card in a bot's chat; a coding session keeps its line.
+            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
-            is ItemKind.TurnError -> note(k.text)
-            is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
+            is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text.ifBlank { "Something went wrong." }, i.at,
+                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details, failureCode = k.code)
+            is ItemKind.TurnEnded -> if (k.reason == "aborted" && !bot) note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
             // A coding agent the bot started is up: its session's block.
@@ -231,6 +238,14 @@ object Typed {
             CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
+    }
+
+    fun warning(w: CWarning): Warning = when (w) {
+        CWarning.WAITING_FOR_INTERNET -> Warning.internet
+        CWarning.LOCAL_MODEL -> Warning.localModel
+        CWarning.WAITING_FOR_ALLOWANCE -> Warning.allowance
+        CWarning.PLAN -> Warning.plan
+        CWarning.MODEL_ENDED -> Warning.modelEnded
     }
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */

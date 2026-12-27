@@ -57,7 +57,7 @@ internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(3.dp).height(28.dp).background(c.secondary, RoundedCornerShape(2.dp)))
         FadingText(text, MossType.footnote, c.text, Modifier.weight(1f).padding(10.dp), maxLines = 2)
-        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, if (edits) "Cancel edit" else "Cancel reply", tint = c.text) }
+        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, if (edits) phoneText("Cancel edit") else phoneText("Cancel reply"), tint = c.text) }
     }
 }
 
@@ -81,8 +81,8 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     val context = androidx.compose.ui.platform.LocalContext.current
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
     Box(Modifier.semantics {
-            customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction("Edit") { e(); true } }, CustomAccessibilityAction("Reply") { startReply(message); true },
-                CustomAccessibilityAction("Copy") { copy(); true }, ask?.let { a -> CustomAccessibilityAction(SideAsk.ABOUT) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(Branches.TITLE) { b(); true } })
+            customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction(phoneText("Edit")) { e(); true } }, CustomAccessibilityAction(phoneText("Reply")) { startReply(message); true },
+                CustomAccessibilityAction(phoneText("Copy")) { copy(); true }, ask?.let { a -> CustomAccessibilityAction(phoneText(SideAsk.ABOUT)) { a(); true } }, branch?.let { b -> CustomAccessibilityAction(phoneText(Branches.TITLE)) { b(); true } })
         }
         .then(if (holds) Modifier else Modifier.pointerInput(message.id, message.text, "menu") {
             awaitEachGesture {
@@ -122,11 +122,11 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
         }) {
         Box(Modifier.graphicsLayer { translationX = offset }) { CompositionLocalProvider(LocalHeldPlaces provides places) { content() } }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (edit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit() })
-            DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
-            DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
-            if (ask != null) DropdownMenuItem(text = { Text(SideAsk.ABOUT) }, onClick = { menu = false; ask() })
-            if (branch != null) DropdownMenuItem(text = { Text(Branches.TITLE) }, onClick = { menu = false; branch() })
+            if (edit != null) DropdownMenuItem(text = { Text(phoneText("Edit")) }, onClick = { menu = false; edit() })
+            DropdownMenuItem(text = { Text(phoneText("Reply")) }, onClick = { menu = false; startReply(message) })
+            DropdownMenuItem(text = { Text(phoneText("Copy")) }, onClick = { menu = false; copy() })
+            if (ask != null) DropdownMenuItem(text = { Text(phoneText(SideAsk.ABOUT)) }, onClick = { menu = false; ask() })
+            if (branch != null) DropdownMenuItem(text = { Text(phoneText(Branches.TITLE)) }, onClick = { menu = false; branch() })
         }
     }
 }
@@ -135,7 +135,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
 internal fun copyMessage(context: android.content.Context, words: String, mine: Boolean) {
     val page = if (mine) null else MarkdownTables.page(words)
     context.getSystemService(android.content.ClipboardManager::class.java)
-        ?.setPrimaryClip(if (page == null) android.content.ClipData.newPlainText("Message", words) else android.content.ClipData.newHtmlText("Message", words, page))
+        ?.setPrimaryClip(if (page == null) android.content.ClipData.newPlainText(phoneText("Message"), words) else android.content.ClipData.newHtmlText(phoneText("Message"), words, page))
 }
 
 /** Under a message with versions: which of them is shown, with an arrow to each side. */
@@ -148,12 +148,12 @@ internal fun VersionsLine(place: ChatVersions.Place, open: (String) -> Unit) {
     }
     Column(Modifier.fillMaxWidth().testTag("versions"), horizontalAlignment = Alignment.End) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            arrow(MossIcon.ChevronLeft, "Version before", place.now - 1)
+            arrow(MossIcon.ChevronLeft, phoneText("Version before"), place.now - 1)
             Text("${place.now + 1} / ${place.ids.size}", style = MossType.footnote, color = c.secondary,
-                modifier = Modifier.semantics { contentDescription = "Version ${place.now + 1} of ${place.ids.size}" })
-            arrow(MossIcon.ChevronRight, "Version after", place.now + 1)
+                modifier = Modifier.semantics { contentDescription = phoneText("Version {0} of {1}", place.now + 1, place.ids.size) })
+            arrow(MossIcon.ChevronRight, phoneText("Version after"), place.now + 1)
         }
-        if (place.files) Text("The files in this chat are as they are now, with what was changed after this message.", style = MossType.footnote, color = c.secondary,
+        if (place.files) Text(phoneText("The files in this chat are as they are now, with what was changed after this message."), style = MossType.footnote, color = c.secondary,
             textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(start = 44.dp, bottom = 8.dp))
     }
 }

@@ -12,6 +12,7 @@
 // for it; and in a turn, when the provider's first try got no answer of any kind and its host can't be reached.
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { BotSessionContext, DriverFactory } from "../bots/service";
+import type { SayWarning } from "../bots/warnings";
 import { ContractError } from "../contracts/common";
 import { isLocalModel, localModelGone, type LocalModelPresence } from "./address";
 import { caughtUp, type Meanwhile } from "./meanwhile";
@@ -40,6 +41,8 @@ export interface LocalAwareDeps {
   offline: Pick<Offline, "likely" | "none" | "decide" | "hold">;
   /** What a routine's turns do then: its own choice, else the setting. */
   routine(id: string): RoutineOffline;
+  /** Puts what is said here behind the bell too (`bots/warnings.ts`). */
+  tell?: SayWarning;
   /** A test's: how long the provider may stay silent. */
   silentMs?: number;
   log?(line: string): void;
@@ -165,12 +168,14 @@ class LocalAwareDriver implements SessionDriver {
     }
     if (this.#d.offline.decide({ session, endpoint, asks: input.from === "user" }) === "local") return this.#answerLocally(local, input, ctl);
     ctl.record({ type: "continuity_warning", threadId: session, warning: WAITING_NOTE, text: WAITING_TEXT });
+    this.#d.tell?.({ warning: WAITING_NOTE, title: "No internet", said: "What you write is sent when the connection is back." });
     return { reason: "interrupted", held: true };
   }
 
   async #answerLocally(local: LocalModelPresence, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     this.#d.log?.(`session ${this.#ctx.sessionId}: no connection to its model's provider; the local model answers this turn`);
     ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: LOCAL_MODEL_NOTE, text: localModelNoteText(local.name) });
+    this.#d.tell?.({ warning: LOCAL_MODEL_NOTE, title: "The local model answers", said: `No internet: ${local.name} answers on this environment. Your own model is back when the connection is.` });
     const end = await this.#onLocal(input, ctl);
     const asked = "text" in input && typeof input.text === "string" ? input.text : "";
     if (end.reason === "end_turn" && end.text !== undefined) this.#meanwhile.add({ asked, answered: end.text });
@@ -189,6 +194,8 @@ class LocalAwareDriver implements SessionDriver {
     if (list.length === 0 || !("text" in input) || typeof input.text !== "string") return input;
     return { ...input, text: caughtUp(list, input.text) } as TurnInput;
   }
+
+  goesOn(): boolean { return this.#own.goesOn?.() === true || this.#small?.goesOn?.() === true; }
 
   async interrupt(): Promise<void> {
     await (this.#running ?? this.#own).interrupt();

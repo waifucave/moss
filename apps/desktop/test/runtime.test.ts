@@ -309,6 +309,29 @@ describe("the themes' CSS (§5.5's stack, E-M2)", () => {
 });
 
 describe("each document's strings (§5.5's translations)", () => {
+  test("the installed sidebar and settings entries follow language changes without renaming the plugins", () => {
+    const s = setup();
+    // The general fake intentionally supplies no locale files. Exercise
+    // these entries with the declarations shipped in their manifests.
+    s.rt.setRegistry(s.rt.registry.map(plugin => {
+      if (plugin.topId !== "moss") return plugin;
+      const manifest = JSON.parse(readFileSync(join(plugin.assetBase, "moss.json"), "utf8"));
+      return { ...plugin, locales: manifest.contributes?.locales ?? [] };
+    }));
+    const shell = mountShell(s);
+    const settings = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "settings").items[0]!;
+    const titles = () => s.rt.entries(shell.shellFrame, settings.mount, "settings.section").map(e => e.fields.title);
+    const archive = () => s.rt.appButtons().find(e => e.id === "archive")?.title;
+    expect(archive()).toBe("Archive");
+    expect(titles()).toEqual(expect.arrayContaining(["Voice", "Usage", "Avatar", "Other apps"]));
+    s.rt.setChoices({ picks: [], lists: [], language: "ja-JP" });
+    expect(archive()).toBe("アーカイブ");
+    expect(titles()).toEqual(expect.arrayContaining(["音声", "使用量", "アバター", "他のアプリ"]));
+    s.rt.setChoices({ picks: [], lists: [], language: "en-US" });
+    expect(archive()).toBe("Archive");
+    expect(titles()).toContain("Usage");
+  });
+
   test("the core root reads the core's own; a layer reads its plugin's keys; a new language reaches every document", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-locale-"));
     writeFileSync(join(dir, "fr.json"), JSON.stringify({ locale: 1, lang: "fr", strings: { "moss.core.root.reload": "Recharger", "fixture-composer.send": "Envoyer" } }));
@@ -621,6 +644,26 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
     return { s, shell, conv };
   }
   const refs = (v: { items: readonly object[] }) => v.items.map((i) => (i as { ref?: string }).ref?.split("#")[0]).sort();
+
+  test("a session start in the conversation shows the explanatory note once and keeps the folder and the source rows", () => {
+    const { s, shell, conv } = conversationPart();
+    const store = s.rt.sealed = new SealedFrames();
+    const note = "It works in its own session.";
+    const card: SealedCard = {
+      id: "card_copy", kind: "tool", computer: "Studio", origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64),
+      fields: { what: { type: "text", text: note }, source: { type: "rows", rows: [{ label: "Begins with", value: "This whole conversation" }] }, host: { type: "code", code: "home/Studio/work" } },
+      say: { ask: "This coding session wants to start another session on Studio", labels: {}, said: [] },
+      options: [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
+    };
+    store.fromCore(card);
+    const field = (name: string) => s.rt.sealedFrameOf(shell.shellFrame, conv.mount, card.id, "field:" + name);
+    const summary = new URL(field("summary")!).searchParams.get("token")!;
+    expect(s.rt.serveSeal(summary)?.html).toContain(note);
+    expect(field("what")).toBe("");
+    for (const name of ["source", "host"]) expect(field(name)).toStartWith("moss-sealed://card/");
+    store.fromCore({ ...card, id: "card_code", fields: { what: { type: "code", code: "mcp__notes__Read" } } });
+    expect(s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_code", "field:what")).toStartWith("moss-sealed://card/");
+  });
 
   test("the conversation part (the moss layer) says the session's kind: a code session's add-ons come from sessions.read plugins only, a bot's from conversation.read ones only, an archived one's from neither", () => {
     const { s, shell, conv } = conversationPart();

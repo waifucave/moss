@@ -122,6 +122,8 @@ public actor FakeEngineClient: EngineClient {
         case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation.
+        case warnings
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
@@ -311,7 +313,7 @@ public actor FakeEngineClient: EngineClient {
         case .keptFiles:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = SampleData.keptConversation
+            conversations["s_alpha"] = ProcessInfo.processInfo.arguments.contains("-chatPhotos") ? SampleData.photoConversation : SampleData.keptConversation
         case .fileStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -364,6 +366,23 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
+            if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
+            if replyPage == "provider-words" || replyPage == "provider-words-long" {
+                let long = replyPage == "provider-words-long"
+                let text = long ? "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call."
+                    : "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
+                var failure = ChatMessage.turnError(id: "s_alpha#4", text: text, at: SampleData.ago(10))
+                if !long { failure.failureDetails = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." }
+                failure.failureCode = long ? "billing" : "malformed_request"
+                failure.shortenChat = !long
+                conversations["s_alpha"] = [
+                    ChatMessage(id: "s_alpha#1", role: .user, text: "Check the receipts for April.", at: SampleData.ago(90)),
+                    ChatMessage(id: "s_alpha#2", role: .bot, text: "I found six receipts in the April folder.", at: SampleData.ago(80)),
+                    ChatMessage(id: "s_alpha#3", role: .user, text: "Which ones are still missing?", at: SampleData.ago(20)),
+                    failure,
+                ]
+            }
             if let replyPage, replyPage.hasPrefix("widgets-") {
                 let key = String(replyPage.dropFirst("widgets-".count))
                 if let example = CodeReplySamples.pages[key] {
@@ -492,11 +511,11 @@ public actor FakeEngineClient: EngineClient {
         case .everything:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList += SampleData.botAgents
-            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
             }
             replyFileBytes = SampleData.foundBytes
-            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
             }
             libraryItems = []
@@ -504,7 +523,7 @@ public actor FakeEngineClient: EngineClient {
                 for message in SampleData.found(for: bot.id) + SampleData.more(for: bot.id) where message.role != .user {
                     for file in message.files {
                         let id = "s." + message.id.replacingOccurrences(of: "#", with: ".") + ".\(file.n)"
-                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name))
+                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name, bot: bot.id))
                         libraryBytes[id] = replyFileBytes["\(message.id)#\(file.n)"]
                     }
                 }
@@ -563,6 +582,11 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .warnings:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.warningConversation()
+            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -986,9 +1010,18 @@ public actor FakeEngineClient: EngineClient {
     public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
-        if scenario == .everything, bot != "alpha" { return RoutineListing(routines: SampleData.routines(for: bot), away: routinesAway) }
+        if scenario == .everything, bot != "alpha" {
+            // Kept with the others once they were asked for, so that what is changed on them stays changed.
+            let own = withHost { host in
+                if !host.routines.contains(where: { $0.bot == bot }) {
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                }
+                return host.routines.filter { $0.bot == bot }.map(\.view)
+            }
+            return RoutineListing(routines: own, away: routinesAway)
+        }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
-        return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
+        return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
     }
 
     public func looks(session: String) async throws -> OwnWorkListing {
@@ -1325,7 +1358,7 @@ public actor FakeEngineClient: EngineClient {
         switch act {
         case .takeBack(let seq): return try leaves(seq, .takenBack).text
         case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
-        case .compact: return nil
+        case .compact, .resend: return nil
         case .folder(let path, let on):
             if let refusal { throw EnvironmentRefused(words: refusal) }
             addedFolders[session, default: []].removeAll { $0 == path }
@@ -1469,7 +1502,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var keptAsked: [[String]] = []
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
         keptAsked.append(ids)
-        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
+        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: $0.hasPrefix("o.photo.") ? .ready : .none) }
     }
     /// The small pictures of sent ones, by their id, as the message carries it.
     public var smallPictures: [String: Data] = SampleData.smallPictures
@@ -1493,7 +1526,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         previewsAsked.append(id)
         if smallFails { throw Failure("off") }
-        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+        return libraryBytes[id] ?? SampleData.photo(id) ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
     }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
@@ -1502,15 +1535,28 @@ public actor FakeEngineClient: EngineClient {
         switch at {
         case .reply(let session, let seq, let n):
             if offset == 0 { replyFileRequests.append((session, seq, n)) }
-            data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+            if session == "s_tansy", (seq == 8 && n == 0) || (seq == 42 && n == 1) { data = try await sampleFilm() } else { data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8) }
         case .attached(let session, let seq, let file):
             if offset == 0 { attachedRequests.append((session, seq, file)) }
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-            data = Data("attached".utf8)
-        case .library(let id): data = libraryBytes[id] ?? Data("library \(id)".utf8)
+            data = SampleData.photo(file) ?? Data("attached".utf8)
+        case .library(let id):
+            // (What a film's sample holds is its still.)
+            if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
+            else if let had = libraryBytes[id] ?? SampleData.photo(id) { data = had }
+            else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
         return FilePiece(size: said ?? Int64(data.count), bytes: data.subdata(in: from..<to), next: to < data.count ? Int64(to) : nil)
+    }
+    /// The sample's film, made once: its pieces belong together.
+    private var filmed: Data?
+    private func sampleFilm() async throws -> Data {
+        if let filmed { return filmed }
+        let made = try await SampleData.film()
+        if let filmed { return filmed }
+        filmed = made
+        return made
     }
     public var libraryItems = SampleData.libraryShown
     public private(set) var removed: [[String]] = []
@@ -1518,11 +1564,16 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
-    public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+    public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
-        let words = query.lowercased().split(separator: " ")
-        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        let words = ask.words.lowercased().split(separator: " ")
+        func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
+        var all = libraryItems.filter { i in
+            words.allSatisfy { i.name.lowercased().contains($0) } && (ask.kinds.isEmpty || ask.kinds.contains(i.kind)) && (ask.by == nil || ask.by == by(i)) && (ask.bot == nil || ask.bot == i.bot)
+        }
+        switch ask.sort { case .newest: break; case .oldest: all.sort { $0.at < $1.at }; case .name: all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
     public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }
@@ -1619,6 +1670,9 @@ public actor FakeEngineClient: EngineClient {
     /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
     private var offersScreen = true
     public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The displays the computer lists, in its order; nil: the sample's.
+    private var screenDisplays: [ComputerDisplay]?
+    public func setScreenDisplays(_ all: [ComputerDisplay]) { screenDisplays = all }
     /// The computer refuses the next watches in these words (empty: with none).
     private var screenRefusal: String?
     public func setScreenRefusal(_ words: String?) { screenRefusal = words }
@@ -1630,15 +1684,15 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
-        return ComputerDisplays(displays: FakeScreenSamples.displays, away: FakeScreenSamples.away)
+        return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
     public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if let words = screenRefusal { throw ScreenRefused(words: words) }
-        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
-        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
+        if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
                                 copies: ProcessInfo.processInfo.arguments.contains("-screen") ? "The numbers from the sheet" : nil)
         screenWatches.append(w)
@@ -1711,7 +1765,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
+        let m = ChatMessage.interrupted(id: "stop-\(stopped.count)", at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))
@@ -1788,6 +1842,8 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
+        // For tests (`-slowStart`): an environment that takes its time.
+        if ProcessInfo.processInfo.arguments.contains("-slowStart") { try await Task.sleep(for: .seconds(3)) }
         return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches, sideChats: $0.sideChats) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {

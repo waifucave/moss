@@ -1199,6 +1199,26 @@ describe("the shell", () => {
     expect([screen.queryByRole("alertdialog"), title() === "A present", asked()]).toEqual([null, false, [{ id: "own" }, { id: "own" }]]);
   });
 
+  test("the unchanged sidebar uses the current window handler without redrawing the session list", async () => {
+    let draws = 0;
+    COMPONENTS.Sidebar = ({ props }) => {
+      draws++;
+      return <button type="button" onClick={() => props.onOpenWindow("code-1")}>open code window</button>;
+    };
+    try {
+      const old = mock((_request: unknown) => {}), now = mock((_request: unknown) => {});
+      const page = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], SESSIONS, undefined, { onWindow: old });
+      const first = draws;
+      await page.send({ onWindow: now });
+      expect(draws).toBe(first);
+      fireEvent.click(screen.getByRole("button", { name: "open code window" }));
+      expect(old).not.toHaveBeenCalled();
+      expect(now).toHaveBeenCalledWith({ op: "open", session: "code-1" });
+      await page.send({ onWindow: now, elsewhere: ["code-0"] });
+      expect(draws).toBeGreaterThan(first);
+    } finally { COMPONENTS.Sidebar = SidebarStub; }
+  });
+
   test("a page that edits a file asks before another one takes its place", async () => {
     await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
     await hold(true);
@@ -1999,6 +2019,18 @@ describe("the side panel's kept width", () => {
     };
   };
   const code = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+
+  test("Session beside a narrow conversation puts the panel away and keeps its open tabs", async () => {
+    await mount(code);
+    const main = document.querySelector<HTMLElement>(".cl-window__main")!;
+    main.getBoundingClientRect = () => ({ width: 590 } as DOMRect);
+    fireEvent.click(document.querySelector('.cl-window__toggles button[aria-label="Session"]')!);
+    await act(() => settle(20));
+    expect([!!document.querySelector(".cl-panel"), !!document.querySelector("[data-side-panel]")]).toEqual([false, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(document.querySelector('[data-panel-tab="terminal"] [role=tab]')?.getAttribute("aria-selected")).toBe("true");
+  });
 
   test("is read back at the start, and a double click on the edge clears it", async () => {
     lay(1440);

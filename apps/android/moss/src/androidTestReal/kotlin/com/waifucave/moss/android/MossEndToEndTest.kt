@@ -323,8 +323,8 @@ class MossEndToEndTest {
             assertArrayEquals(png, conv.fetchReplyFile(sent.files[0], sent, dir)?.readBytes())
             Log.i(TAG, "both came back from the library")
             // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
-            eventually("the library lists it") { client.library("note", null).items.any { sent.files[1].file in it.kept } }
-            val listed = client.library("note", null).items.first { sent.files[1].file in it.kept }
+            eventually("the library lists it") { client.library(com.waifucave.moss.phone.model.LibraryAsk("note"), null).items.any { sent.files[1].file in it.kept } }
+            val listed = client.library(com.waifucave.moss.phone.model.LibraryAsk("note"), null).items.first { sent.files[1].file in it.kept }
             assertEquals("note.txt", listed.name)
             assertTrue(client.librarySpace().bytes > 0)
             val piece = client.filePiece(com.waifucave.moss.phone.model.FileAt.Library(listed.id), 6)
@@ -465,6 +465,7 @@ class MossEndToEndTest {
             delay(2_000)
             assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
+            ConnectorPageOnEngine(compose).drawnAndUsed { conv.draft = "show me the page"; assertTrue("asked for the page: ${conv.errorText}", conv.send()) }
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
 

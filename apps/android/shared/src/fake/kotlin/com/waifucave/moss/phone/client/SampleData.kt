@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import com.waifucave.moss.phone.model.*
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /** Sample data shaped like the engine's payloads: the iPhone fake's, value for value. Not real people, bots or paths. */
 object SampleData {
@@ -202,6 +203,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     private fun fenced(program: String) = "```openui-lang\n$program\n```"
 
     /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    /** Every warning there is, in the engine's words. */
+    fun warningConversation(): List<ChatMessage> {
+        fun card(id: String, at: Long, warning: Warning, text: String) = ChatMessage(id, MessageRole.note, text, at, warning = warning)
+        return listOf(
+            ChatMessage("w1", MessageRole.bot, "The 9:40 leaves from platform 3.", ago(900)),
+            ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
+            card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
+            card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always."),
+            card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
+            card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
+        )
+    }
+
     /**
      * Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the ones
      * written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
@@ -263,6 +278,15 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         extra,
     )
 
+    /** The warnings behind the bell, one of each for all the bots. */
+    val warningNotices: List<EngineNotice> = listOf(
+        EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
+        EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "Your bots start nothing on their own until it is new (18:00). They answer you as always."),
+        EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
+        EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
+    )
+
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),
@@ -299,7 +323,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             delivery = Delivery.NotDelivered("its turn failed")),
         ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
             delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
-        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
+        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100), forBot = true),
         ChatMessage.agentNotStarted("d7", "codex", "The tool was refused: the person declined it.", ago(60)),
     )
 
@@ -498,6 +522,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val CONNECT_ICONS = mapOf("connector:apple-calendar" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABUElEQVR42u3XwY3DIBAFULfgarjntKKEHFINRVDOlMNhC/ABiRBpvPJa8QSyGyXM/MO/JfL8h4Fk+v46TZYzAQAAXV9wNaGGalJNrilvTuZZiGdzrwDw/IAySIhn/heAOFDxfeJfAObBVl16G+ZnADSU3yJ0AURF5cXtcHTgFaXxLQCkGIAeATjF5dc4CSAYAAgSABkAIAkgGQBIEkA2AJAlgGIkAAAAABhgWZZtipH8dAYAAAAAAAD0ApzPl1/5lM8AAAAAwCEIAAAAAAC4BQAAAADgEAQAAAAAANwCAAAAADoBsoEDMEsAyQBAkgDIAABJAMEAQJAAnAEAJwE0bYOBbwHa970H4BWvvm8BuCUqLB/vdT0C0HYj0FFPCWBWgkDcpRtAw3aIj/q1AKwHIw226r6lWyvA9ndC4AekD/nvkHkW4tlcT6deAHUBgHWAK+E9ITvbNaqBAAAAAElFTkSuQmCC",
         "connector:imessage-history" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABLElEQVR42u3bwQ2DMAxAUVZgmtx7ZIaOwxAZx4cOwxBINIcgVZVIC60TJ/mWfESNX1sEiT3cHveh5xwAAODUBS7kHFJCLiHXkFvhXONaJK7NaQBM8QO2SlLimv8C4Csq/D39LwBjZd966tcwXgFoofhXhFMAvqHik3+Hoxve1mhO3wBIwwDyCcA1XPyeLgUwdwAwpwCkAwBJASwdACwpAJVn+6uh+O5wCGCi8AwQugBaYR4gV5gEyB2mAEqFCYDSURTASgBQAsBaAJATwGoAAAAAAAAAAM8BAPAuAAD7AewIsSfIrnCDAN2eC1RzMnS0eGNng7pHY5kKAMA8gPEeAV2ACpok8jZIGMuVFhmapGiTo1GSVlmapWmXZ2CCkRmGphibY3CS0VkAOgd4AhcKVs/8rnoAAAAAAElFTkSuQmCC")
     /** A made-up app's icon: a page with lines, 64 px. */
+    /** OpenSky's logo as an environment answers it, from the plugin's own folder where the tests run in the repository; none in the installed stand-in app. */
+    val openSkyLogo: String? by lazy { File("../../../plugins/moss/plugins/opensky/assets/icon.png").takeIf { it.isFile }?.let { java.util.Base64.getEncoder().encodeToString(it.readBytes()) } }
     const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
 
     /**

@@ -31,6 +31,9 @@ class MessageBoxCallsTest {
         assertEquals(listOf("""session.offers {"id":"c1"}""", """session.context {"id":"c1"}""", """session.takeBack {"id":"c1","seq":7}""",
             """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
         asked.clear()
+        assertNull(calls.act("c1", BoxAct.Resend))
+        assertEquals(listOf("""session.resend {"session":"c1"}"""), asked)
+        asked.clear()
         assertEquals("c10", calls.act("c1", BoxAct.Branch(4, BranchPlace.worktree)))
         assertEquals("c10", calls.act("c1", BoxAct.Branch(null, BranchPlace.folder)))
         assertEquals(listOf("""session.branch {"id":"c1","place":"worktree","seq":4}""", """session.branch {"id":"c1","place":"folder"}"""), asked)

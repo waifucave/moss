@@ -47,6 +47,8 @@ export interface MethodContext {
   by?: { session: string; atMost: Level };
   /** An agent chose what it starts with and its name, so it isn't what the person started last. Neither is ever taken from a connection here. */
   named?: { title?: string };
+  /** A session of the person's whose whole conversation this start begins with (`agents/begins-knowing.ts`). The engine's own word too, never a connection's. */
+  copyOf?: string;
   /** The start's own id, from the environment it was pressed at (`Lives.once`): asked again under it, also after this engine started again, it is the
    *  same session. */
   once?: string;
@@ -54,6 +56,9 @@ export interface MethodContext {
   sent?: SentFrom;
   /** It was made in a window of MOSS Code, here or on the environment that carried it (`mcp-apps/window-words.ts`). */
   window?: true;
+  /** The window or phone it was made in, or was carried from, can show a tool's page (MCP Apps): MOSS's own window, MOSS Code's, or a phone that says
+   *  so (`mcp-pages`). A server is told only of the person's own turn from one (`WindowWords`). */
+  pages?: true;
   /** A message of the person's own: the environment that carried it here took it from them itself, never from a bot, a session or a plugin. Read from
    *  the one door alone (`KeptAct.person`), never from a connection here. */
   person?: true;

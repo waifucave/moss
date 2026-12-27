@@ -30,7 +30,7 @@ struct MoveSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom) { VStack(spacing: 8) { if model.loaded { answers } }.padding(.horizontal, 20).padding(.vertical, 12).disabled(model.busy) }
-            .navigationTitle(model.computer.isEmpty || model.isOff ? (chat ? "Move chat" : "Move session") : "Move to " + model.computer)
+            .navigationTitle(model.computer.isEmpty || model.isOff ? (chat ? phoneText("Move chat") : phoneText("Move session")) : phoneText("Move to ") + model.computer)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -51,10 +51,10 @@ struct MoveSheet: View {
     private func show(_ id: String) { dismiss(); open(id) }
 
     @ViewBuilder private var off: some View {
-        Text("\(model.row.computer) is off. A copy has what was said, without the files: they are on \(model.row.computer) and stay there.")
+        Text(phoneText("{0} is off. A copy has what was said, without the files: they are on {1} and stay there.", model.row.computer, model.row.computer))
     }
     @ViewBuilder private var choice: some View {
-        if model.others.isEmpty { quiet("There is no other environment to move it to.") } else {
+        if model.others.isEmpty { quiet(phoneText("There is no other environment to move it to.")) } else {
             Text(name).font(.headline).fadesWhenLong(wrapLines: 2)
             VStack(spacing: 0) {
                 ForEach(model.others, id: \.name) { e in
@@ -76,37 +76,37 @@ struct MoveSheet: View {
     @ViewBuilder private var stand: some View {
         let to = model.computer, s = model.stand
         switch s?.state {
-        case nil: if !chat { Text("Its agent is asked first what it still needs on \(to). Nothing is copied before you say so.") }
+        case nil: if !chat { Text(phoneText("Its agent is asked first what it still needs on {0}. Nothing is copied before you say so.", to)) }
         case .packing:
-            Text(chat ? "Looking at how large the chat is" : "Getting ready to move to \(to)")
-            if s?.asking == true { quiet("Its agent is asked now what it needs.") }
+            Text(chat ? phoneText("Looking at how large the chat is") : phoneText("Getting ready to move to {0}", to))
+            if s?.asking == true { quiet(phoneText("Its agent is asked now what it needs.")) }
         case .ready:
-            Text(chat ? "The whole chat goes to \(to), with every file in its folder." : "It will lie on \(to) in \(MoveStand.placeWords(s?.place ?? ""))." + (s?.worktree == true ? " That is a worktree of the clone there." : ""))
-            if let size = s?.size, let free = s?.free { quiet("\(MoveStand.words(size)), of \(MoveStand.words(free)) free there") }
+            Text(chat ? phoneText("The whole chat goes to {0}, with every file in its folder.", to) : phoneText("It will lie on {0} in {1}.", to, MoveStand.placeWords(s?.place ?? "")) + (s?.worktree == true ? phoneText(" That is a worktree of the clone there.") : ""))
+            if let size = s?.size, let free = s?.free { quiet(phoneText("{0}, of {1} free there", MoveStand.words(size), MoveStand.words(free))) }
             if !model.stays.isEmpty {
                 let names = model.stays.map { $0.split(separator: "/").last.map(String.init) ?? $0 }
-                Text(names.count == 1 ? "The folder you added, \(names[0]), stays where it is: the chat can't open it from there."
-                     : "The folders you added, \(names.joined(separator: ", ")), stay where they are: the chat can't open them from there.")
+                Text(names.count == 1 ? phoneText("The folder you added, {0}, stays where it is: the chat can't open it from there.", names[0])
+                     : phoneText("The folders you added, {0}, stay where they are: the chat can't open them from there.", names.joined(separator: ", ")))
             }
             ForEach(s?.left ?? [], id: \.self) { Text($0) }
-            if s?.agent == "silent" { quiet("Its agent didn't answer, so this list is from the record.") }
+            if s?.agent == "silent" { quiet(phoneText("Its agent didn't answer, so this list is from the record.")) }
             if let note = s?.note, !note.isEmpty {
-                fold("What its agent says", $noted)
+                fold(phoneText("What its agent says"), $noted)
                 if noted { quiet(note) }
             }
             things(s?.things ?? [])
-            if !chat { quiet("The folder on \(model.row.computer) stays as it is.") }
+            if !chat { quiet(phoneText("The folder on {0} stays as it is.", model.row.computer)) }
         case .moving:
-            Text(s?.step == "reading" ? "Reading the folder" : s?.step == "placing" ? "Putting it in place on \(to)" : "Copying to \(to)")
+            Text(s?.step == "reading" ? phoneText("Reading the folder") : s?.step == "placing" ? phoneText("Putting it in place on {0}", to) : phoneText("Copying to {0}", to))
             ProgressView(value: Double(s?.percent ?? (s?.step == "placing" ? 100 : 0)), total: 100).tint(Theme.accent)
-            quiet("If you stop, nothing is left there.")
+            quiet(phoneText("If you stop, nothing is left there."))
         case .waiting:
-            Text("\(to) can't be reached. Whether it has the \(chat ? "chat" : "session") is known when it is back.")
-            if s?.copy == nil { quiet("\(to) may have gone on with it. You can go on with a copy.") }
+            Text(phoneText("{0} can't be reached. Whether it has the {1} is known when it is back.", to, chat ? phoneText("chat") : phoneText("session")))
+            if s?.copy == nil { quiet(phoneText("{0} may have gone on with it. You can go on with a copy.", to)) }
         case .done:
-            Text("It is on \(to) now.")
+            Text(phoneText("It is on {0} now.", to))
             if !chat, let root = s?.root { quiet(MoveStand.placeWords(root)) }
-        case .failed: Text(s?.why ?? "That didn't work.")
+        case .failed: Text(s?.why ?? phoneText("That didn't work."))
         case .stopped: Text("Not moved.")
         }
     }
@@ -114,14 +114,14 @@ struct MoveSheet: View {
         Button { on.wrappedValue.toggle() } label: {
             HStack(spacing: 6) { Text(words); MossGlyph(on.wrappedValue ? .chevronDown : .chevronRight, size: 16) }.frame(minHeight: 44).contentShape(.rect)
         }
-        .buttonStyle(.plain).foregroundStyle(Theme.subtle).accessibilityValue(on.wrappedValue ? "Shown" : "Hidden")
+        .buttonStyle(.plain).foregroundStyle(Theme.subtle).accessibilityValue(on.wrappedValue ? phoneText("Shown") : phoneText("Hidden"))
     }
     @ViewBuilder private func things(_ list: [MoveStand.Thing]) -> some View {
         let main = list.filter { !$0.folded }, rest = list.filter(\.folded)
         if !list.isEmpty { Text("Goes along with the folder").font(.headline).accessibilityAddTraits(.isHeader) }
         ForEach(main) { thing($0) }
         if !rest.isEmpty {
-            fold(rest.count == 1 ? "1 more it only read or named" : "\(rest.count) more it only read or named", $all)
+            fold(rest.count == 1 ? phoneText("1 more it only read or named") : phoneText("{0} more it only read or named", rest.count), $all)
             if all { ForEach(rest) { thing($0) } }
         }
     }
@@ -142,25 +142,25 @@ struct MoveSheet: View {
     }
 
     @ViewBuilder private var answers: some View {
-        let s = model.stand, kind = chat ? "chat" : "session"
-        if model.isOff { answer("Go on with a copy", main: true) { if let id = await model.copy() { show(id) } } }
+        let s = model.stand, kind = chat ? phoneText("chat") : phoneText("session")
+        if model.isOff { answer(phoneText("Go on with a copy"), main: true) { if let id = await model.copy() { show(id) } } }
         else if s == nil, model.to != nil {
-            if chat { if model.refused != nil { answer("Try again", main: true) { await model.begin(asks: false) } } }
+            if chat { if model.refused != nil { answer(phoneText("Try again"), main: true) { await model.begin(asks: false) } } }
             else {
-                answer("Continue", main: true) { await model.begin(asks: true) }
-                answer("Continue without asking") { await model.begin(asks: false) }
+                answer(phoneText("Continue"), main: true) { await model.begin(asks: true) }
+                answer(phoneText("Continue without asking")) { await model.begin(asks: false) }
             }
         } else {
             switch s?.state {
-            case .packing, .moving: answer("Stop") { await model.stop() }
+            case .packing, .moving: answer(phoneText("Stop")) { await model.stop() }
             case .ready:
-                answer("Move to \(model.computer)", main: true) { await model.go() }
-                answer("Cancel") { await model.stop(); dismiss() }
+                answer(phoneText("Move to {0}", model.computer), main: true) { await model.go() }
+                answer(phoneText("Cancel")) { await model.stop(); dismiss() }
             case .waiting:
-                if let copy = s?.copy { answer("Open the copy", main: true) { show(copy) } }
-                else { answer("Go on with a copy", main: true) { if let id = await model.copy() { show(id) } } }
-            case .done: answer("Open the \(kind)", main: true) { show(model.row.id) }
-            case .failed, .stopped: answer("Try again", main: true) { await model.begin(asks: !chat) }
+                if let copy = s?.copy { answer(phoneText("Open the copy"), main: true) { show(copy) } }
+                else { answer(phoneText("Go on with a copy"), main: true) { if let id = await model.copy() { show(id) } } }
+            case .done: answer(phoneText("Open the {0}", kind), main: true) { show(model.row.id) }
+            case .failed, .stopped: answer(phoneText("Try again"), main: true) { await model.begin(asks: !chat) }
             case nil: EmptyView()
             }
         }

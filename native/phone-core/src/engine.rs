@@ -516,6 +516,25 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
     }
 }
 
+/// What a bot can't say itself: no internet (the message waits, or the model MOSS runs answered), an allowance or a plan used up, a model that has ended.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum WarningKind { WaitingForInternet, LocalModel, WaitingForAllowance, Plan, ModelEnded }
+
+fn warning_kind(v: &Value) -> Option<WarningKind> {
+    Some(match raw_str(v, "warning")? {
+        "waiting_for_internet" => WarningKind::WaitingForInternet,
+        "local_model" => WarningKind::LocalModel,
+        "waiting_for_allowance" => WarningKind::WaitingForAllowance,
+        "model_ended" => WarningKind::ModelEnded,
+        _ => return None,
+    })
+}
+
+/// The engine's own note that the person's plan is nearly used up.
+fn is_plan_note(v: &Value) -> bool {
+    raw_str(v, "label") == Some("Paused by itself") && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+}
+
 /// What one event of a session's log is, for a conversation. Kinds a conversation doesn't draw (tool calls, deltas,
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -527,7 +546,8 @@ pub enum ItemKind {
     /// `files`: what they attached, drawn as a reply's files are, with the state `attached`; fetched by `file` (`attached_file`).
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
-    Assistant { text: String, files: Vec<ReplyFile> },
+    /// `page`: a connector's page a bot sent with it (`open_page`); `text` says what matters where it can't be shown.
+    Assistant { text: String, files: Vec<ReplyFile>, page: Option<crate::pages::SentPage> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
     ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
@@ -546,8 +566,10 @@ pub enum ItemKind {
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
+    /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
+    Warning { warning: WarningKind, text: String },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String },
+    TurnError { text: String, shorten: bool, retry: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -736,6 +758,9 @@ pub struct ReplyFile {
     /// How large a picture the person sent is shown, when its message says it: its place has that shape before `library_preview` answers.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The sender's own words for this one, shown with it.
+    pub title: Option<String>,
+    pub caption: Option<String>,
 }
 
 /// A file's id in the library (`KeptFileId`).
@@ -802,11 +827,25 @@ pub struct LibraryItem {
     pub off: bool,
     /// What it is of: a session's title or a bot's name.
     pub of: Option<String>,
+    /// The session it leads to, a chat or not; and the bot whose conversation or agent it is of, by its id.
+    pub session: Option<String>,
+    pub chat: bool,
+    pub bot: Option<String>,
     /// The person sent it; the person made it in the library.
     pub attached: bool,
     pub own: bool,
     /// Its ids among the files the library keeps: only such a one can be deleted there.
     pub kept: Vec<String>,
+}
+/// What of the library is asked for: words of a name, kinds, whose (`bots`, `sessions` or `person`), one bot's by its id, and the order (`oldest` or
+/// `name`; none: newest first).
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct LibraryAsk {
+    pub words: String,
+    pub kinds: Vec<String>,
+    pub by: Option<String>,
+    pub bot: Option<String>,
+    pub sort: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LibraryPage {
@@ -823,9 +862,18 @@ pub struct LibrarySpace {
     pub waiting: u32,
 }
 
-pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
+/// Whose a listed file is: what the person sent or made, a session's or an agent's, or a bot's.
+fn library_by(i: &LibraryItem) -> &'static str {
+    if i.attached || i.own { "person" } else if i.bot.is_some() && i.session.is_none() { "bots" } else { "sessions" }
+}
+
+pub async fn library_list(c: &impl Caller, ask: &LibraryAsk, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
     let mut p = json!({ "limit": 60 });
-    let words: String = query.trim().chars().take(100).collect();
+    if !ask.kinds.is_empty() { p["kinds"] = json!(ask.kinds); }
+    if let Some(by) = &ask.by { p["by"] = json!(by); }
+    if let Some(bot) = &ask.bot { p["bot"] = json!(bot); }
+    if let Some(sort) = &ask.sort { p["sort"] = json!(sort); }
+    let words: String = ask.words.trim().chars().take(100).collect();
     if !words.is_empty() { p["query"] = json!(words); }
     if let Some(at) = cursor { p["cursor"] = json!(at); }
     let r = c.call_json("library.list", p).await?;
@@ -841,11 +889,17 @@ pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) ->
             on: text(i, "computer", 64)?,
             off: boolean(i, "off") == Some(true),
             of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
+            session: raw_str(i, "session").filter(|s| !s.is_empty() && s.len() <= 256).map(str::to_string),
+            chat: boolean(i, "chat") == Some(true),
+            bot: get(i, "bot").and_then(|b| raw_str(b, "id")).filter(|b| !b.is_empty() && b.len() <= 128).map(str::to_string),
             attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
             own: get(i, "own").is_some(),
             kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),
         })
-    }).collect();
+    })
+    // (An older engine passes over whose and which bot's: what it answers beyond that is left out here.)
+    .filter(|i: &LibraryItem| ask.by.as_deref().is_none_or(|by| by == library_by(i)) && ask.bot.as_ref().is_none_or(|b| i.bot.as_ref() == Some(b)))
+    .collect();
     let next = raw_str(&r, "cursor").filter(|_| boolean(&r, "more") == Some(true)).map(str::to_string);
     Ok(LibraryPage { items, next, asking: boolean(&r, "asking") == Some(true) })
 }
@@ -883,7 +937,7 @@ fn attached(v: &Value) -> Vec<ReplyFile> {
                 let name = attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?);
                 let (width, height) = side(f, "width").zip(side(f, "height")).unzip();
                 let file = raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string);
-                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height })
+                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height, title: None, caption: None })
             })
             .collect::<Vec<_>>()
     };
@@ -905,6 +959,7 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
                 return None;
             }
+            let said = |k: &str, max| text(f, k, max).filter(|t| !t.trim().is_empty());
             Some(ReplyFile {
                 n,
                 name,
@@ -915,6 +970,8 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
                 file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
                 width: None,
                 height: None,
+                title: said("title", 200),
+                caption: said("caption", 500),
             })
         })
         .collect()
@@ -1118,6 +1175,8 @@ pub struct ToolAction {
     pub parent_call_id: Option<String>,
     pub name: Option<String>,
     pub failed: Option<bool>,
+    /// The result names a page the engine holds for this call (`open_page`).
+    pub page: bool,
 }
 
 fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
@@ -1132,7 +1191,7 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
     let parent = call_id(v, "parentCallId", 256)
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, page: kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v) })
 }
 
 /// One event of a session's log.
@@ -1227,7 +1286,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::sent_page(v) },
         "reply_files" => {
             let files = reply_files(v);
             if files.is_empty() {
@@ -1246,10 +1305,16 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             text: msg("text").unwrap_or_default(),
         },
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
+        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
-        // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
-        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
-        "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
+        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
+        "agent_error" => ItemKind::TurnError {
+            code: text(v, "code", 128),
+            text: text(v, "message", 2000).unwrap_or_default(),
+            shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
+            retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),
+            details: if matches!(raw_str(v, "code"), Some("malformed_request" | "history_still_invalid")) { text(v, "detail", 300) } else { None },
+        },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
         "question_resolved" => ItemKind::QuestionResolved {
@@ -2372,6 +2437,9 @@ pub struct Notice {
     /// How many times it was said (1 for once).
     pub count: u32,
     pub seen: bool,
+    /// What a bot can't say itself: `text` is its few words, `said` the sentence under them.
+    pub warning: Option<WarningKind>,
+    pub said: Option<String>,
 }
 
 /// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
@@ -2433,7 +2501,9 @@ pub fn notice(v: &Value) -> Option<Notice> {
     let names = names.filter(|n| !n.is_empty()).map(|n| n.join(" \u{b7} "));
     let more = int(v, "more").filter(|m| *m >= 1).map(|m| m.min(u32::MAX as i64) as u32);
     let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
-    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false) })
+    let warning = if raw_str(v, "warning") == Some("plan") { Some(WarningKind::Plan) } else { warning_kind(v) };
+    let said = crate::engine::text(v, "said", 500).filter(|t| !t.trim().is_empty());
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said })
 }
 
 /// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
@@ -2491,7 +2561,7 @@ pub async fn notices_dismiss(c: &impl Caller, id: Option<String>) -> Result<u32,
 
 impl Notice {
     pub fn size(&self) -> usize {
-        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + 5 * FIELD
+        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + opt(&self.said) + 6 * FIELD
     }
 }
 
@@ -2889,8 +2959,8 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
-            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } | ItemKind::Warning { text, .. } => text.len(),
+            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len) + opt(&f.title) + opt(&f.caption)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>

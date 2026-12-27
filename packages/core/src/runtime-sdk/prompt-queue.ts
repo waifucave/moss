@@ -1,5 +1,5 @@
 /**
- * **The host-owned prompt queue** — the `AsyncIterable<string>` every MOSS session is opened with
+ * **The host-owned prompt queue** — an async stream of user turns (strings unless a session takes pictures)
  * (G-15 / P8b-6), and the ONLY way a host pushes a later user turn onto the MOSS leg.
  *
  * Surface map §2.5 is the whole rationale. A `string` prompt sends one `user` frame then
@@ -13,10 +13,10 @@
  * Closing the queue is also how a session ENDS cleanly (§2.5 way 1): `close()` → the iterable
  * completes → `end_input` → the child finishes its last turn and EOFs stdout.
  */
-export interface HostPromptQueue extends AsyncIterable<string> {
+export interface HostPromptQueue<T = string> extends AsyncIterable<T> {
   /** Append a turn. Throws once the queue is closed — a push nobody will ever read is a bug in the
    *  caller, not something to swallow. */
-  push(text: string): void;
+  push(text: T): void;
   /** End the stream. Items already pushed are still drained first; idempotent. */
   close(): void;
   readonly closed: boolean;
@@ -24,19 +24,19 @@ export interface HostPromptQueue extends AsyncIterable<string> {
   readonly pending: number;
 }
 
-export function createHostPromptQueue(): HostPromptQueue {
-  const items: string[] = [];
+export function createHostPromptQueue<T = string>(): HostPromptQueue<T> {
+  const items: T[] = [];
   // Parked `next()` calls, in arrival order. FIFO is load-bearing, not incidental: two concurrent
   // readers must be served in the order they asked, or a turn can overtake an earlier one.
-  const waiters: Array<(r: IteratorResult<string>) => void> = [];
+  const waiters: Array<(r: IteratorResult<T>) => void> = [];
   let closed = false;
 
   const settleAllWaiters = (): void => {
     while (waiters.length) waiters.shift()!({ value: undefined, done: true });
   };
 
-  const queue: HostPromptQueue = {
-    push(text: string): void {
+  const queue: HostPromptQueue<T> = {
+    push(text: T): void {
       if (closed) throw new Error("prompt queue closed");
       // A parked reader takes the item directly — never through the buffer, so `pending` stays an
       // honest count of what is waiting for a reader rather than of what has been handed on.
@@ -57,9 +57,9 @@ export function createHostPromptQueue(): HostPromptQueue {
     get closed(): boolean { return closed; },
     get pending(): number { return items.length; },
 
-    [Symbol.asyncIterator](): AsyncIterator<string> {
+    [Symbol.asyncIterator](): AsyncIterator<T> {
       return {
-        next(): Promise<IteratorResult<string>> {
+        next(): Promise<IteratorResult<T>> {
           if (items.length) return Promise.resolve({ value: items.shift()!, done: false });
           if (closed) return Promise.resolve({ value: undefined, done: true });
           return new Promise((resolve) => { waiters.push(resolve); });
@@ -70,7 +70,7 @@ export function createHostPromptQueue(): HostPromptQueue {
          * would go on accepting pushes forever — each one silently dropped into a buffer nothing
          * will ever read, which is the worst shape a "message delivered" can take.
          */
-        return(): Promise<IteratorResult<string>> {
+        return(): Promise<IteratorResult<T>> {
           queue.close();
           return Promise.resolve({ value: undefined, done: true });
         },

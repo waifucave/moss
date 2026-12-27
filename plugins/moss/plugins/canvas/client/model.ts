@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The canvas's model: the blocks and the lines from the sessions as the engine shows them (spec revision 20, §9.5), and
 // nothing else. Pure.
 //
@@ -180,7 +181,7 @@ export function buildModel(
     add({
       id: s.id, type: "main", session: s.id, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(parent !== undefined && parent !== s.id ? { parent } : {}),
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
-      meta: metaLine([s.project && (s.id === s.project.id ? "Project lead" : s.project.name), look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
+      meta: metaLine([s.project && (s.id === s.project.id ? windowText("moss.canvas.dynamic.lead") : s.project.name), look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), ...(waitsForPerson(s) ? { needsYou: true as const } : {}), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
       environment: s.computer, shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),

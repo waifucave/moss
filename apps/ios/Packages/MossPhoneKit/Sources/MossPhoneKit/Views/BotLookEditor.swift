@@ -85,10 +85,10 @@ struct BotLookEditor: View {
                 }.scrollIndicators(.hidden)
             }
             if let failure {
-                Text(failure).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(phoneText(failure)).font(.footnote).foregroundStyle(Theme.subtle)
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
-            if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: "Opening the bot’s look", compact: true, retry: { await model.reloadSettings() }); Spacer() }
+            if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: phoneText("Opening the bot’s look"), compact: true, retry: { await model.reloadSettings() }); Spacer() }
             else if only {
                 #if DEBUG
                 if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
@@ -112,14 +112,14 @@ struct BotLookEditor: View {
             }
         }
         .background(Color.cardsPage)
-        .navigationTitle(only ? "Customize" : name)
+        .navigationTitle(only ? phoneText("Customize") : name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
                     if instructions?.changed == true { asking = true } else { finish() }
                 }.disabled(saving || instructions?.saving == true)
-                .confirmationDialog("Save what \(name) should do?", isPresented: $asking, titleVisibility: .visible) {
+                .confirmationDialog(phoneText("Save what {0} should do?", name), isPresented: $asking, titleVisibility: .visible) {
                     Button("Save") { Task { if await instructions?.save() == true { finish() } else { tab = "instructions" } } }
                     Button("Don’t save", role: .destructive) { finish() }
                 }
@@ -157,7 +157,7 @@ struct BotLookEditor: View {
                             .disabled(field("name").map { !model.canEdit($0) } ?? true)
                     }
                     if changedName {
-                        Button("Save name", moss: .check) { saveName(close: false) }
+                        Button(phoneText("Save name"), moss: .check) { saveName(close: false) }
                             .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
                     }
                 }.padding(.vertical, 8)
@@ -225,7 +225,7 @@ struct BotLookEditor: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf16.count <= 80 else {
             draft = name
-            failure = "Use 1 to 80 characters."
+            failure = phoneText("Use 1 to 80 characters.")
             return
         }
         draft = text
@@ -245,7 +245,7 @@ struct BotLookEditor: View {
                 if close { onDone() }
             } else {
                 if key == "name" { draft = name }
-                failure = "Couldn’t save. Your previous look is back."
+                failure = phoneText("Couldn’t save. Your previous look is back.")
             }
         }
     }
@@ -260,18 +260,18 @@ private struct BotInstructionsForm: View {
         CardList {
             Section {
                 if model.saved != nil {
-                    TextField("What should \(name) do?", text: $model.draft, prompt: Text("What should \(name) do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(6...20).padding(.vertical, 8)
-                        .accessibilityLabel("What should \(name) do?").accessibilityIdentifier("bot-instructions")
+                    TextField(phoneText("What should {0} do?", name), text: $model.draft, prompt: Text(phoneText("What should {0} do?", name)).foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(6...20).padding(.vertical, 8)
+                        .accessibilityLabel(phoneText("What should {0} do?", name)).accessibilityIdentifier("bot-instructions")
                         .disabled(model.saving)
                 } else if model.note == nil {
-                    DaybreakConnecting(loading: "Reading the instructions", compact: true, retry: { await model.load() })
+                    DaybreakConnecting(loading: phoneText("Reading the instructions"), compact: true, retry: { await model.load() })
                 }
                 if model.saved != nil {
                     Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)
                 }
             } footer: {
-                if let note = model.note { Text(note).foregroundStyle(Theme.subtle).accessibilityIdentifier("bot-instructions-note").cardNote() }
-                else if model.saved != nil { Text("\(name) follows this from the next message.").foregroundStyle(Theme.subtle).cardNote() }
+                if let note = model.note { Text(phoneText(note)).foregroundStyle(Theme.subtle).accessibilityIdentifier("bot-instructions-note").cardNote() }
+                else if model.saved != nil { Text(phoneText("{0} follows this from the next message.", name)).foregroundStyle(Theme.subtle).cardNote() }
             }
         }
         .contentMargins(.top, 8, for: .scrollContent)
@@ -292,7 +292,7 @@ private struct MaterialSheet: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("Living bots · \(mood) · \(Int(size)) + 24").font(.headline)
+            Text(phoneText("Living bots · {0} · {1} + 24", mood, Int(size))).font(.headline)
             ForEach(choices) { choice in
                 HStack(spacing: 6) {
                     Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)

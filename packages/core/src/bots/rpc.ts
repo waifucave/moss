@@ -55,7 +55,7 @@ import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-d
 
 // The handler helpers are shared with every lane's methods (rpc/handler.ts, H-M1's ask).
 export { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
-import { windowWords } from "../mcp-apps/window-words";
+import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 
 export interface SessionsMethodsDeps {
@@ -137,6 +137,13 @@ const SHOWN_REPLAY_MAX = 500;
 const STEPS_BEHIND = 200;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
+
+/** Listing needs only the restored host. A phone that doesn't show side chats isn't told of one. */
+export function sessionListMethod(host: Pick<DurableSessionHost, "list">): MethodHandler {
+  return handler(SESSIONS_METHODS.sessionList, async ({ kinds, bot }, ctx) => ({
+    sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
+  }));
+}
 
 export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, MethodHandler> {
   const { bots, host } = deps;
@@ -471,10 +478,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
-    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
-      // A phone app that doesn't show side chats isn't told of one (`session_changed` neither, ipc/core-events.ts).
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
-    })),
+    [M.sessionList.name]: sessionListMethod(host),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
       // A bot listed from its record while its conversation's copy is on the way: shown from what is known here.
@@ -599,7 +603,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     // (One carried here from another environment is checked as that: its device's signature, and which environment brought it.)
     [M.sessionSend.name]: async (raw, ctx) => {
-      if (ctx.window === true) { const said = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId; if (typeof said === "string") windowWords.heard(said); }
+      const place = pagePlaceOf(ctx), written = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId;
+      if (place !== undefined && typeof written === "string") windowWords.heard(written, place);
       if (ctx.from === undefined) return send(raw, ctx);
       if (deps.sentThere === undefined) throw new ContractError("refused", "This environment takes no message from another one yet. Try again in a moment.");
       return deps.sentThere(raw, ctx);

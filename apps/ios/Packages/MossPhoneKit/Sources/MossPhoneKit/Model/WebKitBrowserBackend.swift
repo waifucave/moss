@@ -20,7 +20,17 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         var held = false
         var loaded: CheckedContinuation<Void, Error>?
         var onChange: (Tab) -> Void = { _ in }
-        init(id: String, web: WKWebView) { self.id = id; self.web = web; super.init(); web.navigationDelegate = self }
+        private var titleObservation: NSKeyValueObservation?
+        init(id: String, web: WKWebView) {
+            self.id = id; self.web = web; super.init()
+            web.navigationDelegate = self
+            // WebKit can deliver the title after didFinish, and a page can change it without navigating.
+            titleObservation = web.observe(\.title) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    if let self { self.onChange(self) }
+                }
+            }
+        }
 
         var view: PhoneTab {
             PhoneTab(id: id, url: web.url?.absoluteString ?? "", title: web.title ?? "", loading: web.isLoading, canGoBack: web.canGoBack, canGoForward: web.canGoForward)
@@ -64,7 +74,10 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         if let url, !PhoneBrowserRules.allowed(url: url) { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }
         if let id, tabs[id] != nil { throw PhoneBrowserError("bad_args", "A tab \(id) is already open.") }
         let tab = makeTab(id: id)
-        if let url { try await load(tab) { $0.load(URLRequest(url: URL(string: url)!)) } }
+        if let url {
+            do { try await load(tab) { $0.load(URLRequest(url: URL(string: url)!)) } }
+            catch { await abandon(tabs: [tab.id]); throw error }
+        }
         return tab.view
     }
 
@@ -201,7 +214,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     func load(_ tab: Tab, _ start: (WKWebView) -> Void) async throws {
         tab.settle(CancellationError())
         let timeout = Task { [weak tab] in
-            try? await Task.sleep(for: Self.loadTimeout)
+            do { try await Task.sleep(for: Self.loadTimeout) } catch { return }
             tab?.settle(PhoneBrowserError("timeout", "The page took too long to load."))
         }
         defer { timeout.cancel() }

@@ -12,7 +12,7 @@ import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isForkedTask, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
@@ -44,6 +44,7 @@ import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
 import type { Offline } from "../local-model/offline";
 import { routineMethods } from "../routines/rpc";
 import { routineToolDef, type RoutineToolDeps } from "../routines/tool";
+import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
 import { readUiSettings } from "../plugin-host/ui-settings";
 import { workshopToolDefs, type PluginWorkshop } from "../registry/workshop";
@@ -60,8 +61,9 @@ import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
-import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
+import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import type { EnvironmentNames } from "../tree/environment-names";
+import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
@@ -144,6 +146,8 @@ export interface BotSideOptions {
   /** Lane H's lease, as main-computer.ts reads it; without it this computer always runs its bots. */
   main?: MainComputer;
   relay?: BotRelay;
+  /** What sessions and bots asked to hear of with `SendMessage` (`notifyWhenIdle`), once the engine keeps it. */
+  notices?: () => (IdleNotices & Pick<SessionWatches, "undelivered">) | undefined;
   reattach?: BotServiceOptions["reattach"];
   /** Lane K's agents over this side's host (the daemon passes `(d) => createAgents({ ...its options, host: d.host,
    *  levelOf: d.levelOf })` with its `manager.sessionHooks()`). Their hooks win over `reattach`. */
@@ -155,7 +159,7 @@ export interface BotSideOptions {
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
   /** What the bots do by themselves (own-work.ts), where the routines run; absent: nothing, and every new bot opens with its written greeting. */
-  ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf" | "onAccount" | "usedUp">;
+  ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf" | "onAccount" | "usedUp" | "tell">;
   /** This computer's routines (§7): the engine runs when given. */
   routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
@@ -172,7 +176,7 @@ export interface BotSideOptions {
    *  update closes it (update-gate.ts). */
   updateGate?: UpdateGateLike;
   /** What holds a session's messages while there is no internet (`local-model/offline.ts`), and the routines' part in it. */
-  offline?: Pick<Offline, "mayStart"> & { routines: RoutineEngineOptions["internet"] };
+  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; routines: RoutineEngineOptions["internet"] };
   userHome?: string;
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
@@ -202,7 +206,6 @@ export interface BotSideOptions {
   hasKeyFor?: BotServiceOptions["hasKeyFor"];
   modelOffer?: BotServiceOptions["modelOffer"];
   movedOn?: BotServiceOptions["movedOn"];
-  endedName?: BotServiceOptions["endedName"];
   refreshModels?: BotServiceOptions["refreshModels"];
   bundledChoice?: BotServiceOptions["bundledChoice"];
   assetUrl?: BotServiceOptions["assetUrl"];
@@ -247,7 +250,7 @@ export interface BotSide {
   /** A key or a sign-in changed (own-work.ts: a bot still to begin asks for its model again). */
   modelsChanged(): void;
   /** Starts the bots (`BotService.start`). */
-  start(): Promise<void>;
+  start(restored?: () => void): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
   close(): Promise<void>;
 }
@@ -313,6 +316,11 @@ export { AGENT_REPORT_LABEL };
 export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string; engine?: boolean } | undefined): DeliveredInput | undefined {
   if (meta?.engine !== true || input.from !== "task-notification") return undefined;
   const agent = host.get(input.agent);
+  // A copy's task that ended after its bot had moved: the environment that runs the bot now knows that session as no agent's.
+  if (agent !== undefined && isForkedTask(agent) && !host.runsElsewhere(agent.id)) {
+    const text = formatTurnInput(input, "bot", undefined, () => ({ title: agent.title, environment: computer }));
+    return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;
+  }
   if (agent === undefined || agent.kind === "bot" || agent.computer.toLowerCase() === computer.toLowerCase() || host.runsElsewhere(agent.id)) return undefined;
   const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
   const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
@@ -339,7 +347,7 @@ export function placedAgentMessage(host: Pick<DurableSessionHost, "get" | "runsE
  *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
  *  arrive. */
-export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
+export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void, undelivered?: (sender: string, session: string) => void): OutboxHooks {
   return {
     route: (session) => {
       const v = host.get(session);
@@ -389,6 +397,7 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
       const v = sender === undefined ? undefined : host.get(sender);
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
+      undelivered?.(sender, entry.session);
       // The host's own words for a message that wasn't delivered (one wording for every cause), as a notice: the sender
       // hears it at once. Taken once by its id.
       host.deliver(sender, {
@@ -413,6 +422,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
+    forkReport: (id, text, goesOn) => (botsUp === undefined ? (goesOn ? undefined : text) : botsUp.forkReport(id, text, goesOn)),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
@@ -421,6 +431,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,
+    ...(o.offline?.waits === undefined ? {} : { waits: (view) => o.offline!.waits!(view.id) }),
     // A bot's conversation lives on the runner: what arrives here for it goes there (review S1).
     runsHere: () => main.runsHere(),
     ...(relay === undefined ? {} : {
@@ -464,7 +475,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     }),
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
-  relay?.attach?.(outboxHooks(host, main, o.computer, o.warn));
+  relay?.attach?.(outboxHooks(host, main, o.computer, o.warn, (sender, session) => o.notices?.()?.undelivered(sender, session)));
   // The lease moved (here, or away): what waits for a bot's conversation goes now, before a sender's later message can
   // land first, never only at the next backoff.
   const offRunnerKick = relay?.flush === undefined ? undefined : main.watch(() => relay.flush!());
@@ -519,7 +530,6 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.hasKeyFor === undefined ? {} : { hasKeyFor: o.hasKeyFor }),
     ...(o.modelOffer === undefined ? {} : { modelOffer: o.modelOffer }),
     ...(o.movedOn === undefined ? {} : { movedOn: o.movedOn }),
-    ...(o.endedName === undefined ? {} : { endedName: o.endedName }),
     ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
     ...(o.bundledChoice === undefined ? {} : { bundledChoice: o.bundledChoice }),
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
@@ -538,7 +548,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       note: async (id, label, text) => { await bots.deliverTo(id, { from: "note", label, text, by: { kind: "core" } }); },
     },
     ...(o.offline?.routines === undefined ? {} : { internet: o.offline.routines }),
-    mayRunOwn: async (id, model) => (await ownWork?.mayRunOwn(id, model)) ?? ownWorkOn(records?.get(id)),
+    mayRunOwn: async (id) => (await ownWork?.mayRunOwn(id)) ?? ownWorkOn(records?.get(id)),
     ownOff: (id) => (records?.get(id) === undefined || ownWorkOn(records.get(id)) ? undefined : "\"Starts things by itself\" is off for this bot"),
     ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),
@@ -582,7 +592,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         if (model === "" || isLocalModel(model) || offer === "absent" || offer === "not-running" || o.hasKeyFor?.(model) === false) return false;
         const row = rowForTag(model);
         if (row !== undefined && toolsRefusedFor(row)) return false;
-        return (await o.offline?.routines?.none(id, undefined)) !== true;
+        return (await o.offline?.routines?.none(id)) !== true;
       },
       lightOf: o.ownWork.lightOf ?? ((model) => {
         const light = lightForLook(activeCatalog(), model);
@@ -603,10 +613,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
     home: o.home, computer: o.computer, routines, ...(o.environments === undefined ? {} : { environments: o.environments }),
-    copyCost: (bot: string, spec: WhenSpec, model: string | undefined) => {
-      const mine = bots.effective(bot).model, runsOn = model ?? mine, p = rowForTag(runsOn)?.pricing?.value;
+    copyCost: (bot: string, spec: WhenSpec) => {
+      const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
       return copyCostLine({
-        chat: compaction.contextOf(bots.mainSession(bot)), spec, ownModel: runsOn === mine, lifeMs: cacheLifeMs(mine),
+        chat: compaction.contextOf(bots.mainSession(bot)), spec, lifeMs: cacheLifeMs(mine),
         ...(p?.inputPerMTokUsd === undefined || p.cacheReadPerMTokUsd === undefined ? {} : { prices: { input: p.inputPerMTokUsd, output: p.outputPerMTokUsd ?? 0, cacheRead: p.cacheReadPerMTokUsd, ...(p.cacheWritePerMTokUsd === undefined ? {} : { cacheWrite: p.cacheWritePerMTokUsd }) } }),
       });
     },
@@ -635,12 +645,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(grants === undefined ? {} : { grants }),
     questions,
     tools: (sessionId) => {
-      const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
+      const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
       if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, {
         bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)),
         person: () => host.turnInputs(sessionId, sentOffNow(sessionId)).some((i) => isUserTurn(originOf(i))),
       }));
+      // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
+      if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
       if (o.workshop !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") {
         const shop = workshopToolDefs(o.workshop, { bot, sessionId });
@@ -734,12 +746,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => unaskedTurn(host, id, sentOffNow(id)),
-    start: async () => {
+    start: async (restored) => {
       // Private chats never outlive the engine they were written in.
       await privateChats.clearLeft();
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+      // The local session views are ready. Reattaching every agent can take much longer.
+      restored?.();
       await bots.start();
       compaction.rearm();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.

@@ -1,3 +1,4 @@
+import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // The panel's own question before a folder or a file is picked. MOSS opens its picker only for the page the person's press
 // landed in, and the editor's menus are in a frame of their own: so the panel asks, and the press on its button opens the picker.
 // It comes when the folder is needed, so a render that took a minute can't be too late for it either.
@@ -47,7 +48,7 @@ export function AskCard({ asking, tokens }: { asking: Asking; tokens: Readonly<R
       >
         <p style={{ margin: "0 0 14px" }}>{asking.text}</p>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button type="button" onClick={asking.no} style={{ ...button, background: ink("field"), color: ink("text") }}>Cancel</button>
+          <button type="button" onClick={asking.no} style={{ ...button, background: ink("field"), color: ink("text") }}>{viewText("moss.kit.editor.cancel")}</button>
           <button ref={yes} type="button" onClick={asking.yes} style={{ ...button, background: ink("main"), color: ink("main-ink"), fontWeight: 600 }}>{asking.button}</button>
         </div>
       </div>

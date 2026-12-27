@@ -26,7 +26,12 @@ export const GONE_BOT_TOOLS: Readonly<Record<string, string>> = {
 };
 
 /** The same for a bot that messages the person with a tool (`bots/messages/`). */
-export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_TOOLS, send_file: "send_file is gone: send files with MessagePerson, in its files." };
+export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_TOOLS, send_file: "send_file is gone: put the file into the library with UploadFiles and send its id with MessagePerson, in attachmentIds." };
+
+/** Answers, before anything is asked about it, what a copy of a conversation may not use and what would show a card or cost a start: by its plain name, or the one
+ *  it has on the core's server. The rest says so itself when it runs. */
+export const notInACopyHook = (not: Readonly<Record<string, string>>): HookCallbackMatcher =>
+  goneToolsHook(Object.fromEntries(["AskUserQuestion", "Fork", "Agent"].flatMap((name) => (not[name] === undefined ? [] : [[name, not[name]!], [`mcp__moss_core__${name}`, not[name]!]]))));
 
 /** Answers a call to a tool of `gone` that the session doesn't have (`has`). */
 export function goneToolsHook(gone: Readonly<Record<string, string>>, has: (name: string) => boolean = () => false): HookCallbackMatcher {

@@ -168,7 +168,7 @@ private fun StartPage(app: PhoneApp, stage: StartStage, calm: Boolean, time: () 
     val leaving = stage.step == StartStage.Step.Leaving
     val level = startLevel(stage.resting || leaving)
     val last = remember { mutableFloatStateOf(StartLight.LOW) }
-    val block = if (leaving) Modifier else Modifier.semantics { contentDescription = "Connecting" }.pointerInput(Unit) {
+    val block = if (leaving) Modifier else Modifier.semantics { contentDescription = phoneText("Connecting") }.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
     }
     Box(Modifier.fillMaxSize().then(block).graphicsLayer {

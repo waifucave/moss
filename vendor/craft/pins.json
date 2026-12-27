@@ -22,7 +22,9 @@
       "0015-sentence-case.patch": "a3588d17e612424e9b8b69d89115a4717a3a9e680ffdeff239b05b0a14676726",
       "0016-hosted-task-bar.patch": "9d18ab7b46b540ee99204b0eb0d7520752b4a27b615d4c013d22eed61d7367dc",
       "0017-layer-rows-and-page-shadow.patch": "278cba83a343f3754ea27e0adc80f067718dfbeb786265789e9826b34cadfb85",
-      "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b"
+      "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b",
+      "0019-brush-tip.patch": "c9c737f318b9d906cc850007e369bf2cdfd6b26dae16b0e50f42bafe7b57b8d2",
+      "0020-photo-pdf-name.patch": "7a0e7cdd7bd2ab389c1b7223d01b8ea719235dfbb6eaa9a76876a2b556652e61"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -66,7 +68,8 @@
         "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624",
         "0005-moss-icons.patch": "180c3f35f4a0b106bdb9c192e5d93cb1ae3decf5868ece97798348690813d451",
         "0006-moss-symbols.patch": "1763b6b4e50c29440de53a57ed19f357ed4ea0fe3a951fc2743ffb00463656b6",
-        "0007-quiet.patch": "1acf4595885c162cb9aed29c7c91583b4c795a4812bfe42713da55586210673f"
+        "0007-quiet.patch": "1acf4595885c162cb9aed29c7c91583b4c795a4812bfe42713da55586210673f",
+        "0008-pdf-cell-faces.patch": "cd73587572e66ee21cebe749d90c31184a3a0aae0ba35b23bccba14fb9f0fb57"
       },
       "assets": {
         "repo": "google/fonts",
@@ -239,7 +242,8 @@
         "0001-names-out.patch": "5811e1a19b8655107313d9f4b7e590bdc2a9ef13a5123b4e0db1176428d30c3b",
         "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
         "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e",
-        "0004-quiet.patch": "8b4c8590eaaa1f1874f73bdcc558dd7cec646cbd6c98c0bbc134bc1a202ec983"
+        "0004-quiet.patch": "8b4c8590eaaa1f1874f73bdcc558dd7cec646cbd6c98c0bbc134bc1a202ec983",
+        "0005-comment-authors.patch": "26a2b330d186ccfbab94954d3cc2688033f3ba9b6f9381bc2ea8002b533d18c9"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -338,7 +342,9 @@
         "0015-sentence-case.patch",
         "0016-hosted-task-bar.patch",
         "0017-layer-rows-and-page-shadow.patch",
-        "0018-bar-lines.patch"
+        "0018-bar-lines.patch",
+        "0019-brush-tip.patch",
+        "0020-photo-pdf-name.patch"
       ],
       "patches": {
         "0001-the-page-keeps-the-documents.patch": "f886fd605b16acc521d0caf0e8be0bc8697ea98be2d2f6d56357dbae3f2d5f01",
@@ -350,7 +356,9 @@
         "0007-names-out.patch": "83cff2b8d9e053c965c9b3727f1340dbeb60a0ac9fda68d0740a0b5279b7edb3",
         "0008-quiet-mends.patch": "4771fb5b7af1dceb95fd70b0c7d99db3dc6a880bae2d6d095219d4decc863b49",
         "0009-quiet-details.patch": "554f6c9510a6d0e4c7e080190c1413cc6e66617305b30be1322be22a674f3a0f",
-        "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48"
+        "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48",
+        "0011-brush-tip.patch": "53a073d4ea860b253594cf5a6dac6c44ceec4acea0d948800bba7f5982b685de",
+        "0012-editable-pdfs.patch": "16b2e2e89f6000e2d1484e6a67bb46c79c11ba3a609615eca19f5426ab59b5ff"
       }
     }
   },

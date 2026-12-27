@@ -119,7 +119,7 @@ describe("MOSS connections (C-M1)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
+  async function boot(opts: { earlyList?: boolean; peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
     // A plugin's record as the registry holds it (on and running unless a test says otherwise), read on every call.
     const records = opts.records ?? Object.fromEntries(Object.entries(opts.grants ?? {}).map(([id, granted]) => [id, { enabled: true, state: "running" as PluginState, granted }]));
     const home = mkdtempSync(join(tmpdir(), "moss-conns-"));
@@ -190,7 +190,9 @@ describe("MOSS connections (C-M1)", () => {
     // The test process says hello as the app: no peer-image check unless a test asks for one (`opts.appPeer`).
     const logs: string[] = [];
     const appPeer = opts.appPeer === "default" ? {} : { appPeer: opts.appPeer ?? ("none" as const) };
+    if (opts.earlyList) delete laneHandlers["session.list"];
     moss = createMossServer({ tokens, processes, serverVersion: "test", deviceId: "d".repeat(32), pair, appToken, ...appPeer,
+      ...(opts.earlyList ? { lateDoors: async () => { await Bun.sleep(10); }, restoredList: { ready: Promise.resolve(), current: () => () => ({ sessions: [] }) } } : {}),
       ...(opts.grants || opts.records ? { pluginCapabilities: (id: string) => grantsInForce(records[id]) } : {}),
       hostPidOf: (hp) => (hp === "shared" ? PEER_PID : undefined), linkPid: () => PEER_PID,
       ...(opts.realPeer ? {} : { probe: () => peer }), ...(bridge ? { bridge } : {}), handlers: { ...bridgeHandlers, ...laneHandlers, "app.capture": appCaptureHandler({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }), ...appOpenHandlers({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }) },
@@ -199,6 +201,16 @@ describe("MOSS connections (C-M1)", () => {
     stop = () => { moss.dispose(); pair.dispose(); server.stop(); store.close(); };
     return { logs, socketPath, appToken, legacy, tokens, processes, pair, stops, quits, killed, killedVia, calls, unfollowed, moss, setPeer: (p: PeerFacts) => { peer = p; } };
   }
+
+  test("the restored list answers the app's coding list while a mixed list waits for the full service", async () => {
+    const b = await boot({ earlyList: true });
+    const c = await Client.connect(b.socketPath);
+    await c.hello("app", b.appToken, { features: ["app.show", "app.quit", "layers"] });
+    expect((await c.request("session.list", { kinds: ["coding", "agent"] })).result).toEqual({ sessions: [] });
+    expect((await c.request("session.list", { kinds: ["coding", "bot"] })).error.code).toBe(ERR.METHOD_NOT_FOUND);
+    expect((await c.request("session.list", {})).error.code).toBe(ERR.METHOD_NOT_FOUND);
+    c.close();
+  });
 
   test("command.run over the socket: args that fit reach the handler; args that don't answer invalid_args with the path", async () => {
     const b = await boot();
@@ -347,8 +359,8 @@ describe("MOSS connections (C-M1)", () => {
     const host = await Client.connect(b.socketPath);
     expect((await host.hello("app", b.appToken, { surface: "host" })).result?.surface).toBe("host");
     const before = b.calls.filter((c) => c.method === "routine.get").length;
-    for (const method of ["routine.get", "routine.edit", "routine.remove"]) {
-      const r = await host.request(method, method === "routine.get" ? { bot: "alpha", id: "r_abcdefgh" } : { bot: "alpha", id: "r_abcdefgh", patch: { paused: true } });
+    for (const method of ["routine.get", "routine.create", "routine.edit", "routine.remove"]) {
+      const r = await host.request(method, method === "routine.create" ? { bot: "alpha", name: "Brief", schedule: "every 1d", instructions: "Do it." } : method === "routine.get" ? { bot: "alpha", id: "r_abcdefgh" } : { bot: "alpha", id: "r_abcdefgh", patch: { paused: true } });
       expect(r.error).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
       expect(String(r.error?.message)).toContain("the host draws only on the screen");
     }

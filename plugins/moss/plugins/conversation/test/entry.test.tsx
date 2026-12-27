@@ -1,6 +1,6 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
 import { GATHER } from "../client/live-output";
-import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, card, deviceView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
@@ -17,6 +17,23 @@ let seq = 0;
 const ev = (type: string, extra: Record<string, unknown> = {}): CoreEvent => ({ type, seq: ++seq, ts: 1_000 + seq, ...extra });
 
 describe("project", () => {
+  test("the latest history failure offers shortening instead of sending again", () => {
+    const round = (code: string) => [ev("turn_started"), ev("agent_error", { code, message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    for (const code of ["malformed_request", "context_overflow"]) {
+      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", failureCode: code, shorten: true }]);
+      expect(project(round(code)).items[0]).not.toHaveProperty("retry");
+    }
+    for (const note of project([...round("malformed_request"), ...round("history_still_invalid")]).items) {
+      expect(note).not.toHaveProperty("retry");
+      expect(note).not.toHaveProperty("shorten");
+    }
+    expect(project(round("network")).items[0]).toMatchObject({ retry: true, failureCode: "network" });
+    const late = project([ev("turn_started"), ev("turn_completed", { stopReason: "error" }), ev("agent_error", { code: "future", message: "provider text" })]);
+    expect(late.items[0]).toMatchObject({ failureCode: "future", text: "provider text" });
+    expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
+    const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
+    expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
+  });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
     expect(lines([ev("user_message", { text: "go" }), ev("turn_started"), ev("hook_notice", { text: "The provider said: credit balance too low", level: "notice" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The provider said: credit balance too low"]);
@@ -149,6 +166,16 @@ describe("project", () => {
     expect(project(events).items[0]).toMatchObject({ from: { name: "agent_Mw" } });
   });
 
+  test("a message's own line stands on its row, at the receiver and on the sender's step; without one both are as before", () => {
+    const p = project([
+      ev("session_message", { fromSession: "c_1", text: "The API moved to v2.", summary: "API v2\nis out" }),
+      ev("bot_message", { from: "luna", text: "Done." }),
+      ev("tool_call", { callId: "s1", name: "mcp__moss_0123456789abcdef__SendMessage", argsJson: JSON.stringify({ to: "c_2", message: "Please update the client.", summary: "Update the client" }) }),
+      ev("tool_call", { callId: "s2", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", message: "Hi." }) }),
+    ]);
+    expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", undefined]);
+  });
+
   test("questions, reports from bots, agents and plugins, finished agents, routines and notes", () => {
     const p = project([
       ev("question_asked", { callId: "q1", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B", description: "the second" }], multiSelect: false }] }),
@@ -225,10 +252,11 @@ describe("the conversation entry", () => {
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
+      devices: { list: async () => [deviceView("d1", "Studio", { isThis: true })], watch: () => () => undefined },
       sessions: {
         list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
-        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
+        get: async (session: string) => ({ ...extra.sessions?.find((s) => s.id === session), id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
         follow: extra.follow ?? ((_s, l) => {
           listener = l;
@@ -307,6 +335,20 @@ describe("the conversation entry", () => {
     expect(await says()).toEqual(["Sent off many agents", undefined, false]);
   });
 
+  test("a remote command leads to its live output even when the viewing environment counts no local tasks", async () => {
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c", name: "Bash", argsJson: JSON.stringify({ command: "sleep 30", run_in_background: true }) }), ev("tool_result", { callId: "c", output: "ok" })];
+    const opened: string[] = [];
+    const remote = { id: "s_alpha", kind: "coding", computer: "Laptop" };
+    mount({ kind: "coding", sessions: [remote], liveHistory: async () => ({ events, hasMore: false }),
+      calls: { "session.tasks": () => ({ tasks: [{ id: "t", step: "c", state: "running", output: true }] }) },
+      props: { sessionKind: "coding", onOpenTask: (id: string) => opened.push(id) },
+    });
+    await act(() => settle());
+    await act(async () => { await Bun.sleep(GATHER.ms + 40); await settle(); });
+    fireEvent.click(screen.getByRole("button", { name: "View live output" }));
+    expect(opened).toEqual(["t"]);
+  });
+
   test("a step whose command still runs in the background says so and leads to that very task, by the keyboard too; once it is over, or where nobody names its step, it is a step like any other", async () => {
     const before = GATHER.ms;
     GATHER.ms = 1;
@@ -356,6 +398,17 @@ describe("the conversation entry", () => {
     const plain = mount({ kind: "coding", calls, props: { sessionKind: "coding" } });
     await act(() => settle());
     expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
+  });
+
+  test("a computer use step keeps its moving sign, though OpenSky has a picture among the session's connectors", async () => {
+    const { tried, stop } = picturesTried();
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c1", name: "mcp__opensky__js", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "ok" }), ev("assistant_message", { text: "One." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "moss/opensky", name: "OpenSky computer use", needSignIn: false, icon: true, servers: ["opensky"] }] }) } as never;
+    mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    expect(tried).toEqual([]);
+    expect(document.querySelector(".cl-conv-tools__summary .cl-conv-tools__icon[data-icon='computer-use'] svg")).not.toBeNull();
   });
 
   test("a question at the end shows the pill, a press finds it further back and a dismissal names only that reply", async () => {

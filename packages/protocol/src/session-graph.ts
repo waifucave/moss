@@ -33,6 +33,12 @@ export const SessionStarter = z.discriminatedUnion("kind", [
 ]);
 export type SessionStarter = z.infer<typeof SessionStarter>;
 
+/** What stands in an agent's place for a task a bot gave to a copy of itself (`Fork`): in its session, where it begins (`agent_opened`) and in its report. */
+export const FORK_BACKEND = "fork";
+
+/** Whether a session is such a task: a side thread of the bot's, beside those its routines run in. */
+export const isForkedTask = (s: { kind: string; backend?: string | undefined }): boolean => s.kind === "side-thread" && s.backend === FORK_BACKEND;
+
 // -------------------------------------------------------------------------------------------------
 // Waiting
 // -------------------------------------------------------------------------------------------------
@@ -99,6 +105,9 @@ export type SessionSubagent = z.infer<typeof SessionSubagent>;
 // -------------------------------------------------------------------------------------------------
 // Links: a message from one session to another
 // -------------------------------------------------------------------------------------------------
+
+/** The longest `summary` of a message between sessions (`SendMessage`): the rest is cut. */
+export const SEND_SUMMARY_MAX = 120;
 
 /** What crossed: an ordinary message (`SendMessage`, a bot's message to its agent, the person's message), a spawn's
  *  first prompt (`spawn`: the starter's words that began the session), or a final report (`report`: a background

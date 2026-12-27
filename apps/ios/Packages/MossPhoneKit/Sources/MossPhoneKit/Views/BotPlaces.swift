@@ -5,7 +5,7 @@ import SwiftUI
 enum BotPlace: String, CaseIterable, Identifiable {
     case plugins, routines, computer, agents, library, screen
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { phoneText(rawValue.capitalized) }
     var icon: MossIcon {
         switch self {
         case .plugins: .plugin
@@ -15,6 +15,29 @@ enum BotPlace: String, CaseIterable, Identifiable {
         case .library: .library
         case .screen: .monitor
         }
+    }
+}
+
+/// The other app on this device. Its link only brings it to the front: it carries nothing.
+enum MossCodeApp {
+    static let scheme = "mosscode"
+    static let link = URL(string: scheme + "://open")!
+    static func isLink(_ url: URL) -> Bool { url.scheme?.lowercased() == scheme }
+    /// What the note says without that app.
+    static func missing(pad: Bool) -> String { pad ? phoneText("MOSS Code isn’t on this iPad") : phoneText("MOSS Code isn’t on this phone") }
+}
+
+/// Brings MOSS Code to the front; without it a note says so. The iPhone's block and the iPad's row both wear it.
+struct OpensMossCode<Look: View>: View {
+    @ViewBuilder let look: () -> Look
+    @Environment(\.openURL) private var openURL
+    @State private var none = false
+    var body: some View {
+        Button { openURL(MossCodeApp.link) { if !$0 { none = true } } } label: { look() }
+            .accessibilityLabel("MOSS Code").accessibilityHint(phoneText("Opens the MOSS Code app")).accessibilityIdentifier("open-moss-code")
+            .alert(MossCodeApp.missing(pad: UIDevice.current.userInterfaceIdiom == .pad), isPresented: $none) { Button("OK", role: .cancel) {} } message: {
+                Text(phoneText("Install it to work with your coding agents from here."))
+            }
     }
 }
 
@@ -42,12 +65,14 @@ struct BotPlacesPage: View {
     let bar: BotPlacesBar
     @Environment(\.botControls) private var controls
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var ordering = false
     @State private var dragged: BotPlace?
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
+            // (One in a row at the accessibility sizes: beside each other their names broke in the middle of a word.)
+            LazyVGrid(columns: letters.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
                 ForEach(bar.order) { place in
                     if ordering {
                         block(place)
@@ -64,7 +89,10 @@ struct BotPlacesPage: View {
                 }
             }
             .padding(.horizontal, 22).padding(.top, 14)
-            Text(ordering ? "Drag a block to move it" : "Tap and hold a block to pin it to the tab bar")
+            OpensMossCode { codeBlock }
+                .buttonStyle(BlockPress()).disabled(ordering).opacity(ordering ? 0.35 : 1)
+                .padding(.horizontal, 22).padding(.top, 7)
+            Text(ordering ? phoneText("Drag a block to move it") : phoneText("Tap and hold a block to pin it to the tab bar"))
                 .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 32)
         }
         .background(Color.cardsPage)
@@ -85,6 +113,23 @@ struct BotPlacesPage: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// The other app: under the bot's own blocks, as wide as two, with the sign of what leaves this app.
+    private var codeBlock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("MOSS Code").font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                MossGlyph(.arrowUpRight, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            Spacer(minLength: 12)
+            MossGlyph(.code, size: 26).foregroundStyle(Color.primary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(19)
+        .background(Theme.botBubble, in: .rect(cornerRadius: 26, style: .continuous))
+        .contentShape(.rect(cornerRadius: 26, style: .continuous))
+    }
+
     private func block(_ place: BotPlace) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(place.title).font(.body.weight(.medium)).foregroundStyle(Color.primary)
@@ -102,8 +147,8 @@ struct BotPlacesPage: View {
 
     @ViewBuilder private func menu(_ place: BotPlace) -> some View {
         let on = bar.pinned.contains(place)
-        Button { withAnimation(.snappy(duration: 0.25)) { ordering = true } } label: { Label("Reorder", moss: .swapVertical) }
-        Button { bar.toggle(place) } label: { Label(on ? "Unpin from tab bar" : "Pin to tab bar", moss: on ? .unpin : .pin) }
+        Button { withAnimation(.snappy(duration: 0.25)) { ordering = true } } label: { Label(phoneText("Reorder"), moss: .swapVertical) }
+        Button { bar.toggle(place) } label: { Label(on ? phoneText("Unpin from tab bar") : phoneText("Pin to tab bar"), moss: on ? .unpin : .pin) }
             .disabled(!on && bar.pinned.count >= BotPlacesBar.most)
     }
 
@@ -130,7 +175,7 @@ private struct SearchPill: View {
     var body: some View {
         Button(action: open) {
             Text("Search").foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, minHeight: 46)
-                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).padding(.leading, 14) }
+                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 14) }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -160,7 +205,7 @@ struct BotPlacePage: View {
             case .library: LibraryView(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
-            case .agents: SideAgents(client: client, cards: cards, hostID: hostID, drafts: conversation.draftStore).padding(.horizontal, 20).background(Color.cardsPage)
+            case .agents: SideAgents(client: client, cards: cards, hostID: hostID, drafts: conversation.draftStore).padding(.horizontal, 20).fadesUnderTabs(page: .cardsPage).background(Color.cardsPage)
             case .screen:
                 BotScreenPage(bot: bot, client: client)
             }
@@ -176,7 +221,7 @@ private struct PluginsPage: View {
     @State private var help: SettingsEntry?
     var body: some View {
         CardList { PluginsTab(model: model) }
-            .overlay { if !model.loadedSettings { DaybreakConnecting(loading: "Opening plugins", compact: true, retry: { await model.load() }) } }
+            .overlay { if !model.loadedSettings { DaybreakConnecting(loading: phoneText("Opening plugins"), compact: true, retry: { await model.load() }) } }
             .task { await model.load() }
             .task(id: model.hostRevision) { if model.hostRevision > 0, !model.olderMoss { await model.host.refresh() } }
             .navigationDestination(for: SettingsPage.self) { page in
@@ -187,7 +232,7 @@ private struct PluginsPage: View {
                 default: ModelPluginsPage(model: model)
                 }
             }
-            .alert(help?.title ?? "", isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }), presenting: help) { _ in Button("OK", role: .cancel) {} } message: { Text($0.help ?? "") }
+            .alert(phoneText(help?.title ?? ""), isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }), presenting: help) { _ in Button("OK", role: .cancel) {} } message: { Text(phoneText($0.help ?? "")) }
     }
 }
 
@@ -204,7 +249,7 @@ struct ComputersPage: View {
                             MossGlyph(.laptop, size: 24).frame(width: 28)
                             Text(c.computer)
                             Spacer(minLength: 8)
-                            Text(c.online ? "Online" : "Offline").foregroundStyle(Theme.subtle)
+                            Text(c.online ? phoneText("Online") : phoneText("Offline")).foregroundStyle(Theme.subtle)
                             MossGlyph(.chevronRight, size: 16).foregroundStyle(Theme.subtle)
                         }
                         .foregroundStyle(Color.primary).frame(minHeight: 44).contentShape(.rect)

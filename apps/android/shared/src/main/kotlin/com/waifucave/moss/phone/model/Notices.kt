@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 /**
  * The words of the engine's notices list, the desktop's `NOTICE_WORDS` (`apps/moss/src/shared/view.ts`), in one place. A row of
  * `NoticesTest` reads that file, so a word cannot drift. `{}` is where a count goes.
@@ -13,9 +15,9 @@ object NoticeWords {
     const val moreTemplate = "and {} more"
     const val unseenTemplate = "{} unseen"
 
-    fun repeats(n: Int) = repeatsTemplate.replace("{}", n.toString())
-    fun more(n: Int) = moreTemplate.replace("{}", n.toString())
-    fun unseen(n: Int) = unseenTemplate.replace("{}", n.toString())
+    fun repeats(n: Int) = phoneText(repeatsTemplate.replace("{}", "{0}"), n)
+    fun more(n: Int) = phoneText(moreTemplate.replace("{}", "{0}"), n)
+    fun unseen(n: Int) = phoneText(unseenTemplate.replace("{}", "{0}"), n)
 }
 
 /**
@@ -33,12 +35,18 @@ data class EngineNotice(
     /** How many times it was said (1 for once). */
     val count: Int = 1,
     val seen: Boolean = false,
+    /** What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them. */
+    val warning: Warning? = null,
+    val said: String? = null,
 ) {
     /** The small line under the sentence: the names, "said N times" when more than once, "and N more" when folded; null for none. */
     val detail: String?
         get() = listOfNotNull(names, if (count > 1) NoticeWords.repeats(count) else null, more?.takeIf { it > 0 }?.let { NoticeWords.more(it) })
             .joinToString(" · ").ifEmpty { null }
 }
+
+/** Warnings before what MOSS has to say otherwise. */
+internal val List<EngineNotice>.warningsFirst: List<EngineNotice> get() = filter { it.warning != null } + filter { it.warning == null }
 
 /** The list after a `notice_changed`: `gone` removes them by id; otherwise each replaces its own or is added. Newest first. */
 fun List<EngineNotice>.applying(changed: List<EngineNotice>, gone: Boolean): List<EngineNotice> {

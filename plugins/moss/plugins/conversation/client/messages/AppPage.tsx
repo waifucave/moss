@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { IconCross, IconLarger } from "../icons";
 import { S } from "../strings";
-import { connectorName, splitPluginTool } from "../tool-phrases";
+import { bridgeLabel, connectorName, splitPluginTool } from "../tool-phrases";
 
 /** How much of the conversation's lower end its waiting cards take, while a page lies over it. */
 function useWaiting(over: HTMLElement | null): number {
@@ -44,7 +44,7 @@ export function AppPage({ session, callId, tool }: { session: string; callId: st
     was.current = over !== null;
   }, [over]);
   const above = useWaiting(over);
-  const name = connectorName(splitPluginTool(tool)?.namespace ?? tool);
+  const name = connectorName(splitPluginTool(tool)?.namespace ?? bridgeLabel(tool) ?? tool);
   return (
     <div className="cl-conv-app" ref={here}>
       {can && (

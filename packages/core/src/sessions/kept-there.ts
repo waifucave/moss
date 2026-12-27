@@ -34,6 +34,8 @@ export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z
   sent: DEVICES_METHODS.peerSessionDeliver.params.pick({ device: true, sentAt: true, spoken: true }).optional(),
   /** The person made it in a window of MOSS Code (`MethodContext.window`). An older MOSS leaves it out. */
   window: z.literal(true).optional(),
+  /** The window or phone it was made from can show a tool's page (`MethodContext.pages`). An older MOSS leaves it out. */
+  pages: z.literal(true).optional(),
   /** The person's message, taken there from themselves: in a window, on the command line or from a phone (`MethodContext.person`). What a plugin passes on
    *  of a talk, or the engine says for them, goes without it; an older MOSS leaves it out. */
   person: z.literal(true).optional(),
@@ -106,6 +108,9 @@ export class KeptThere {
 
   /** The other environment that runs the bots now, for a bot's conversation; undefined where it runs here. */
   botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? (v.bot === undefined ? undefined : this.o.botOn?.(v.bot)) ?? v.computer : undefined; }
+
+  /** The same by the bot's own name, for what is made there for it. */
+  runsBot(bot: string): string | undefined { const at = this.o.botOn?.(bot)?.toLowerCase(); return at === undefined ? undefined : this.others().find((c) => c.toLowerCase() === at); }
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
@@ -210,7 +215,7 @@ const orderOf = (host: object): InOrder => { let l = ORDER.get(host); if (l === 
 
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by, once, startedBy, named, sent, window, person } = KeptAct.parse(raw);
+  const { method, params, phone, by, once, startedBy, named, sent, window, pages, person } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -236,7 +241,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     const at = standing(method, params);
     const act = (goes?: Goes): Promise<unknown> => doneOnce(o.host).run(once, async () => { const doing = run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }), ...(person === undefined ? {} : { person }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }), ...(pages === undefined ? {} : { pages }), ...(person === undefined ? {} : { person }),
       ...(goes === undefined || at?.says !== true ? {} : { stands: goes.stands }),
     }); goes?.begun(); return doing; });
     return await (at === undefined ? act() : orderOf(o.host).run(at, act));

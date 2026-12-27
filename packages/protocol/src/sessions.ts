@@ -20,7 +20,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
-import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
+import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
@@ -462,9 +462,6 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
-  model: utf16(256).optional(),
-  effort: utf16(128).optional(),
   /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
    *  setting's (`model.routinesOffline`). */
   offline: z.enum(["wait", "local", "skip"]).optional(),
@@ -1662,6 +1659,22 @@ export const SESSIONS_METHODS = {
     params: z.object({ bot: BotId, id: utf16(128, 1) }), result: z.object({}),
     doc: "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window and their paired phone only, each after asking them once more.",
   }),
+  routineCreate: defineMethod({
+    name: "routine.create", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { not: "A bot asked for a routine makes it with its own Routine tool." },
+    params: z.object({
+      bot: BotId,
+      name: utf16(200, 1),
+      /** As `routine.edit`'s: `every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once. */
+      schedule: utf16(200, 1),
+      /** What it does, the file's body. */
+      instructions: utf16(60_000, 1),
+      /** What a run does with no internet; absent: the setting's. */
+      offline: z.enum(["wait", "local", "skip"]).optional(),
+    }),
+    result: z.object({ routine: RoutineView }),
+    doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
+  }),
   routineEdit: defineMethod({
     name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: { action: "routine.edit" },
@@ -1677,9 +1690,8 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
-        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
-        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
         /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
@@ -1837,6 +1849,8 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   effort: utf16(32, 1).optional(),
   /** In a git worktree of its own, made at the start. */
   worktree: z.literal(true).optional(),
+  /** It would begin with the whole conversation of this session, as it is at the start; without it, with the task alone. */
+  conversation: z.literal(true).optional(),
   session: SessionId.optional(),
 });
 
@@ -1853,14 +1867,16 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
 });
 
+/** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */
+const summary = { summary: utf16(SEND_SUMMARY_MAX, 1).optional() };
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
-export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
  *  another of the person's code sessions): the sending session and the words. A message between a bot's sessions stays
  *  `bot_message` / `agent_message`. */
-export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent's `SendMessage` to its bot while it works (§9.3). Shown as `agent-report` (§5.5). */
-export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...delivered });
+export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent finished: the task notification, with the final text unchanged (spike S5 §8). */
 export const AgentFinishedEvent = sessionEvent("agent_finished", {
   agent: SessionId,
@@ -1926,6 +1942,8 @@ export const NoteEvent = sessionEvent("note", {
   text: utf16(100_000),
   /** The core's "Command approval" note only: how the command stands. */
   approval: CommandApprovalNote.optional(),
+  /** A Code background task's final report, shown inside the corresponding exit row. */
+  taskId: utf16(256, 1).optional(),
   ...delivered,
 });
 /** A message a plugin sends a bot: its `conversation.send` (with `conversation.post`), or an MCP Apps page's
@@ -2090,12 +2108,12 @@ export const SESSIONS_EVENTS = {
   }),
   replyFiles: defineEvent({
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
-    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok", title: "Version 2", caption: "For both kinds of Mac" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
   sessionProposal: defineEvent({
     type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
-    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true, conversation: true },
     doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({

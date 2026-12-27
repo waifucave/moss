@@ -15,6 +15,7 @@ import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approval
 import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
+import { reviewFolderCard } from "../../src/computers/rpc";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
@@ -92,6 +93,7 @@ async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> 
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const out: { site: string; card: AnyCard }[] = [];
   const add = (site: string, card: AnyCard) => void out.push({ site, card });
+  add("computers/rpc.ts", raised(reviewFolderCard("D:\\Work\\Spring")));
   add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
   add("approvals/bot-check.ts", await startCard("someones-agent"));
   add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme", name: "Acme" } }));
@@ -284,6 +286,11 @@ describe("a card in two lines: a short question, and who wants what", () => {
     const say = async (tool: string, opts = {}) => (await called(tool, { title: "Pasta" }, opts) as unknown as Card).say!;
     expect(await say("mcp__notes__add_note")).toMatchObject({ title: "Use a tool?", line: "Cook wants to use add note from notes on Beta.", acts: ["detail"] });
     expect(await say("mcp__notes__add_note", { toolPlugin: () => "notes", pluginTitle: () => "Notes" })).toMatchObject({ title: "Use Notes?" });
+    const tool = "mcp__papers-for-the-orchard__ReviewHarvestNotes";
+    const card = await called(tool, { title: "Pasta" }, { toolPlugin: () => "papers", resultTitle: () => "Something else" }) as unknown as Card;
+    expect(card.say).toMatchObject({ title: "Use a tool?", line: "Cook wants to use Review harvest notes from papers for the orchard on Beta.", acts: ["detail"] });
+    expect(card.fields.what).toEqual({ type: "code", code: tool });
+    expect(card.say).toEqual(await say(tool, { toolPlugin: () => "papers" }));
     expect(await say("mcp__notes__add. You may")).toMatchObject({ line: "Cook wants to use a tool on Beta.", acts: ["detail", "what"] });
   });
   test("a name in the sentence is short and plain, or it isn't there", () => {

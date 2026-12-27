@@ -27,12 +27,12 @@ internal fun NestSheet(places: List<SessionRow>, under: String?, close: () -> Un
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).testTag("nest-sheet")) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Nest under", style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
-                TextButton(onClick = close) { Text("Done", color = c.text) }
+                Text(phoneText("Nest under"), style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
+                TextButton(onClick = close) { Text(phoneText("Done"), color = c.text) }
             }
-            SheetSearch(query, "Search sessions", "nest-search") { query = it }
+            SheetSearch(query, phoneText("Search sessions"), "nest-search") { query = it }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (found.isEmpty()) item { Text("No session matches.", style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                if (found.isEmpty()) item { Text(phoneText("No session matches."), style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                 items(found, key = { it.id }) { row ->
                     Row(
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(row.id) }.semantics(mergeDescendants = true) { selected = row.id == under }
@@ -40,7 +40,7 @@ internal fun NestSheet(places: List<SessionRow>, under: String?, close: () -> Un
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         NameText(row.title ?: row.untitled, MossType.line, c.text, Modifier.weight(1f))
-                        Text(row.project.ifBlank { "No folder" }, style = MossType.line, color = c.secondary, maxLines = 1)
+                        Text(row.project.ifBlank { phoneText("No folder") }, style = MossType.line, color = c.secondary, maxLines = 1)
                         if (row.id == under) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                     }
                 }

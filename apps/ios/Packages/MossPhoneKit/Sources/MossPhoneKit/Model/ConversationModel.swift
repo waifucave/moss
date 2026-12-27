@@ -164,6 +164,8 @@ public final class ConversationModel {
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
+    /// The connectors' pages open in this conversation (`ConnectorPageView`).
+    @ObservationIgnored private(set) lazy var pages = ConnectorPages(client: client, session: sessionID)
     @ObservationIgnored private(set) var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String
@@ -207,6 +209,31 @@ public final class ConversationModel {
     /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
+    public private(set) var shortenedAfter: String?
+    public private(set) var retriedAfter: String?
+    public func retryTurn(after id: String) async {
+        guard kind != .bot, canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.act(session: sessionID, .resend)
+            retriedAfter = id
+            errorText = nil
+        } catch { errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.") }
+    }
+    public func shortenChat(after id: String) async {
+        guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.act(session: sessionID, .compact)
+            shortenedAfter = id
+            errorText = nil
+            refreshBox()
+        } catch {
+            errorText = phoneText("MOSS couldn't shorten this chat. Send a shorter message or use a new chat.")
+        }
+    }
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
@@ -456,6 +483,7 @@ public final class ConversationModel {
             think { $0.step(text, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
+            if first, kind == .bot { held.removeAll(where: \.isCard) }
             if first, comingEnded { held.removeAll(where: \.coming) }
             comingEnded = false
             if let i = held.lastIndex(where: \.coming) {
@@ -522,7 +550,11 @@ public final class ConversationModel {
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
-    private func shown(_ all: [ChatMessage]) -> [ChatMessage] { kind == .bot ? all.filter { !$0.forBot } : AgentReport.named(all) }
+    private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
+        if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
+        // A coding session keeps them as lines.
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
+    }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
     private func hear(_ message: ChatMessage) {

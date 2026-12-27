@@ -24,7 +24,10 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 
 - The engine checks everything a source answers, prices the records and stores them in one transaction, together with the source's own progress.
 - It keeps each plan's last good reading, so a program that fails or is slow doesn't empty the page. The reading keeps its own time, and says when it is stale.
+- `usage.plans` keeps apart what runs now (`readings`) from the last known windows that are over (`last`) and the programs never read (`unread`). Whatever decides by a plan (a bot's own work, the side bar's ring, the composer's note) reads `readings` alone; the page and the island show the other two as words, with the time and without a bar.
+- A source's log lines are written once while they stay the same, again when they change, and once more when the plan is read again. Codex's refusals name the method, its error code and, for the known cases, what it was about; never its own text.
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
+- A program that ran out of time may ask for a pause (`retryAfterMs`; Antigravity: an hour). The pause ends early when the links' network watch sees a wake or a new address (`networkBack`): then it is asked once at the next read.
 - Reading happens when someone looks, not all the time. Plans are also read every half hour, and more often while an alarm is set.
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
@@ -41,7 +44,9 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 
 ### Amazon Bedrock
 
-The provider catalog has AWS's prices since agent runtime 0.0.157, but for Claude 3.5 Sonnet v2, which AWS's price list no longer names: Usage shows its tokens only. A row holds one rate. For Nova and gpt-oss-120b that is N. Virginia's, and most other regions cost more. A `us.` or `eu.` id of Claude is not in the catalog and shows no cost.
+The catalog in runtime 0.0.161 includes prices for Claude's geographic profiles, including `us.` and `eu.`. Where global routing is available, a commercial geographic or single-Region request costs 10% more than the global rate. GovCloud's regional rate is 20% above global. Haiku 5.5 has a higher rate above 100,000 prompt tokens. See [AWS pricing](https://aws.amazon.com/bedrock/pricing/).
+
+Usage shows tokens only for Claude 3.5 Sonnet v2, which AWS no longer prices. Nova and gpt-oss-120b still use Northern Virginia's rate, which can understate cost elsewhere.
 
 ## Plan alarms
 

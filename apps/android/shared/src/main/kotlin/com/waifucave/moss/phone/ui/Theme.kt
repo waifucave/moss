@@ -8,7 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,13 @@ data class MossColors(
     /** A file's sign, and the square it stands on. */
     val fileInk: Color,
     val fileGround: Color,
+    val errorInk: Color,
+    val errorRim: Color,
+    val errorGround: Color,
+    /** The same card in orange. */
+    val warningInk: Color,
+    val warningRim: Color,
+    val warningGround: Color,
 )
 
 val Ink = Color(0xFF1B1D2B)
@@ -69,6 +79,8 @@ val Ink = Color(0xFF1B1D2B)
 internal val WaitingFill = Color(0xFFB24F00)
 
 private val Light = MossColors(
+    errorInk = Color(0xFFB02018), errorRim = Color(0xFFD7261C).copy(alpha = .5f), errorGround = Color(0xFFD7261C).copy(alpha = .07f),
+    warningInk = Color(0xFF8F4A00), warningRim = Color(0xFFD97A00).copy(alpha = .55f), warningGround = Color(0xFFE68200).copy(alpha = .09f),
     dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF5C5C5C), tertiary = Color(0xFFC4C4C7),
     userBubble = Color(0xFF121212), userBubbleText = Color.White, botBubble = Color(0xFFF0F0F0),
     inverse = Color(0xFF121212), onInverse = Color.White, softButton = Color(0xFFF3F3F3),
@@ -77,6 +89,8 @@ private val Light = MossColors(
     quiet = Color(0xFF5C5C5C), cardGround = Color.White, fileInk = Color(0xFFC9382A), fileGround = Color(0x17C9382A),
 )
 private val Dark = MossColors(
+    errorInk = Color(0xFFFFA69E), errorRim = Color(0xFFFF453A).copy(alpha = .6f), errorGround = Color(0xFFFF453A).copy(alpha = .13f),
+    warningInk = Color(0xFFFFC88A), warningRim = Color(0xFFFF9F0A).copy(alpha = .55f), warningGround = Color(0xFFFF9F0A).copy(alpha = .12f),
     dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFFADADAD), tertiary = Color(0xFF48484A),
     userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF212121),
     inverse = Color(0xFFEDEDED), onInverse = Color(0xFF121212), softButton = Color(0xFF2B2B2B),
@@ -103,6 +117,9 @@ fun nowMs(): Long = LocalNow.current ?: System.currentTimeMillis()
 
 @Composable
 fun MossTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val system = LocalConfiguration.current.locales[0].toLanguageTag()
+    remember(context, system) { PhoneWords.bind(context, system) }
     val c = if (dark) Dark else Light
     val scheme = if (dark) darkColorScheme(
         primary = c.text, onPrimary = c.background, primaryContainer = c.softButton, onPrimaryContainer = c.text,
@@ -151,26 +168,26 @@ fun hex(s: String): Color {
 /** The times the screens write, as the iPhone's `TimeText`. The zone and locale are the phone's own unless given. */
 object TimeText {
     private fun zoned(at: Long, zone: ZoneId) = Instant.ofEpochMilli(at).atZone(zone)
-    private fun clock(locale: Locale) = DateTimeFormatter.ofPattern("h:mm a", locale)
+    private fun clock(locale: Locale) = DateTimeFormatter.ofPattern(if (locale.language == "ja") "H:mm" else "h:mm a", locale)
 
     /** The list's stamp: the time today ("8:41 AM"), "Yesterday", the weekday, then the date. */
-    fun stamp(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun stamp(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val d = zoned(at, zone); val today = zoned(now, zone).toLocalDate()
         if (d.toLocalDate() == today) return d.format(clock(locale))
-        if (d.toLocalDate() == today.minusDays(1)) return "Yesterday"
+        if (d.toLocalDate() == today.minusDays(1)) return phoneText("Yesterday")
         if (now - at < 6 * 86_400_000L) return d.format(DateTimeFormatter.ofPattern("EEEE", locale))
-        return d.format(DateTimeFormatter.ofPattern("MMM d", locale))
+        return d.format(DateTimeFormatter.ofPattern(if (locale.language == "ja") "M月d日" else "MMM d", locale))
     }
     /** The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today. */
-    fun divider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun divider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val d = zoned(at, zone); val t = d.format(clock(locale))
         if (d.toLocalDate() == zoned(now, zone).toLocalDate()) return t
         return stamp(at, now, zone, locale) + " " + t
     }
     /** The same in a bot's conversation, which names today too: "Today 8:41 AM". */
-    fun chatDivider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun chatDivider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val today = zoned(at, zone).toLocalDate() == zoned(now, zone).toLocalDate()
-        return (if (today) "Today " else "") + divider(at, now, zone, locale)
+        return (if (today) phoneText("Today ") else "") + divider(at, now, zone, locale)
     }
     /** "2 hours ago", "in 5 minutes". */
     fun relative(at: Long, now: Long): String {
@@ -178,10 +195,18 @@ object TimeText {
         val past = s >= 0
         val a = kotlin.math.abs(s)
         val (n, unit) = when {
-            a < 60 -> return if (past) "just now" else "in a moment"
+            a < 60 -> return phoneText(if (past) "just now" else "in a moment")
             a < 3600 -> a / 60 to "minute"
             a < 86400 -> a / 3600 to "hour"
             else -> a / 86400 to "day"
+        }
+        if (PhoneWords.language == "ja") {
+            val text = when (unit) {
+                "minute" -> if (past) "{0} minutes ago" else "in {0} minutes"
+                "hour" -> if (past) "{0} hours ago" else "in {0} hours"
+                else -> if (past) "{0} days ago" else "in {0} days"
+            }
+            return phoneText(text, n)
         }
         val words = "$n $unit" + if (n == 1L) "" else "s"
         return if (past) "$words ago" else "in $words"

@@ -39,7 +39,7 @@ struct BotQuestionView: View {
                 }
             }
         }
-        .accessibilityElement(children: .contain).accessibilityLabel("\(asker) asks")
+        .accessibilityElement(children: .contain).accessibilityLabel(phoneText("{0} asks", asker))
         .onAppear { QuestionRun.open = run }
         .onDisappear { if QuestionRun.open === run { QuestionRun.open = nil } }
     }
@@ -82,7 +82,7 @@ private struct QuestionBubble<Foot: View>: View {
                         Text(verbatim: o.label).fixedSize(horizontal: false, vertical: true)
                         if let pv = o.preview {
                             ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
-                                .frame(maxHeight: 96).accessibilityLabel("Preview: \(pv)")
+                                .frame(maxHeight: 96).accessibilityLabel(phoneText("Preview: {0}", pv))
                         }
                     }
                 }

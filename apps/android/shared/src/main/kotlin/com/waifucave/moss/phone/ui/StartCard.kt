@@ -65,7 +65,7 @@ internal fun StartSheet(words: StartWords?, up: (Boolean) -> Unit = {}) {
                 Spacer(Modifier.height(20.dp))
                 said.actions()
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { RoundButton(MossIcon.Close.vector, "Close", onClick = close) }
+            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = close) }
         }
     }
 }

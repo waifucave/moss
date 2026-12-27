@@ -28,10 +28,10 @@ struct BotMemoryPage: View {
                             }
                             .buttonStyle(.plain).accessibilityIdentifier("memory-file")
                         }
-                    } footer: { Text("\(name) keeps this itself. Tell it in the chat what to forget or change.").foregroundStyle(Theme.subtle).cardNote() }
+                    } footer: { Text(phoneText("{0} keeps this itself. Tell it in the chat what to forget or change.", name)).foregroundStyle(Theme.subtle).cardNote() }
                 }
                 .contentMargins(.top, 12, for: .scrollContent)
-            } else if files != nil { EmptyLine(failed ? "Your environment can’t be reached right now." : "What \(name) remembers about you and your work shows up here.").frame(maxHeight: .infinity) }
+            } else if files != nil { EmptyLine(failed ? phoneText("Your environment can’t be reached right now.") : phoneText("What {0} remembers about you and your work shows up here.", name)).frame(maxHeight: .infinity) }
             else { Color.clear }
         }
         .task(id: bot) {
@@ -42,7 +42,7 @@ struct BotMemoryPage: View {
     private func press(_ file: BotMemoryFile) {
         if open.contains(file.id) { withAnimation(.smooth(duration: 0.25)) { _ = open.remove(file.id) }; return }
         Task {
-            let words = (try? await client.memoryText(bot: bot, path: file.path)) ?? "It can’t be read right now."
+            let words = (try? await client.memoryText(bot: bot, path: file.path)) ?? phoneText("It can’t be read right now.")
             texts[file.id] = words
             withAnimation(.smooth(duration: 0.25)) { _ = open.insert(file.id) }
         }
@@ -55,15 +55,28 @@ struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
     var strip = false
+    /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
+    var full = false
+    var onLooks: ((Looks?) -> Void)?
+    /// What stands on it, in the head's words.
+    struct Looks: Equatable { let title, address: String }
     @State private var now: BotScreenNow?
     @State private var read = false
     @State private var watched: TabWatchModel?
     var body: some View {
         Group {
             if let watched {
-                ScrollView { TabWatchScreen(model: watched, within: true).id(ObjectIdentifier(watched)).frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, 2) }
-            } else if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
                 ScrollView {
+                    TabWatchScreen(model: watched, within: true, filled: full).id(ObjectIdentifier(watched))
+                        .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, full ? 0 : 2)
+                }
+                .scrollIndicators(full ? .hidden : .automatic)
+            } else if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
+                if full {
+                    ScrollView { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
+                        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).ignoresSafeArea(edges: .bottom)
+                        .accessibilityLabel(Text(verbatim: phoneText("{0}'s screen: {1}", bot.name, now.title)))
+                } else { ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
                             .clipShape(.rect(cornerRadius: strip ? 18 : 24, style: .continuous)).cardRim(strip ? 18 : 24)
@@ -72,13 +85,13 @@ struct BotScreenPage: View {
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize()
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
-                        Text(verbatim: "Browser · \(now.address)").font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
+                        Text(verbatim: phoneText("Browser · {0}", now.address)).font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
-                }
+                } }
             } else if read {
-                let line = "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here."
+                let line = phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name)
                 if strip { SideNone(more: line) } else { EmptyLine(line).frame(maxHeight: .infinity) }
             } else { Color.clear }
         }
@@ -91,6 +104,7 @@ struct BotScreenPage: View {
                 guard !Task.isCancelled else { return }
                 if found?.tab.id != watched?.tab.id { watched = found.map { TabWatchModel(tab: $0.tab, client: client, on: $0.on) } }
                 read = true
+                onLooks?(found.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") } ?? now.map { Looks(title: $0.title, address: $0.address) })
                 try? await Task.sleep(for: .seconds(4))
             }
         }

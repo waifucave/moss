@@ -68,9 +68,11 @@ describe("moss.json", () => {
     expect(manifest.host.outside?.spawns).toContainEqual(SPAWNS_ENTRY);
   });
 
-  test("its words are in locales/en.json", () => {
-    expect(manifest.contributes.locales).toEqual([{ lang: "en", file: "locales/en.json" }]);
+  test("its English and Japanese tables have the same keys", () => {
+    expect(manifest.contributes.locales).toEqual([{ lang: "en", file: "locales/en.json" }, { lang: "ja", file: "locales/ja.json" }]);
     const en = JSON.parse(readFileSync(join(root, "locales/en.json"), "utf8")) as { strings: Record<string, string> };
+    const ja = JSON.parse(readFileSync(join(root, "locales/ja.json"), "utf8")) as { strings: Record<string, string> };
+    expect(Object.keys(ja.strings).sort()).toEqual(Object.keys(en.strings).sort());
     expect(Object.keys(en.strings).length).toBeGreaterThan(10);
     for (const k of Object.keys(en.strings)) expect(k.startsWith("preview.")).toBe(true);
   });

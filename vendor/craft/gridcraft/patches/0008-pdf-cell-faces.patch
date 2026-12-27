@@ -1,0 +1,420 @@
+diff --git a/crates/pdf/src/lib.rs b/crates/pdf/src/lib.rs
+--- a/crates/pdf/src/lib.rs
++++ b/crates/pdf/src/lib.rs
+@@ -20,2 +20,4 @@
+ mod arabic;
++mod cell_faces;
++pub use cell_faces::CellFace;
+ mod metrics;
+@@ -129,2 +131,3 @@
+     Symbol,
++    Cell(CellFace),
+ }
+@@ -132,3 +135,3 @@
+ /// How many fonts a document can use.
+-const FONT_COUNT: usize = 13;
++const FONT_COUNT: usize = 19;
+ 
+@@ -157,2 +160,8 @@
+         Font::Symbol,
++        Font::Cell(CellFace::Regular),
++        Font::Cell(CellFace::Bold),
++        Font::Cell(CellFace::Italic),
++        Font::Cell(CellFace::BoldItalic),
++        Font::Cell(CellFace::Inter),
++        Font::Cell(CellFace::InterBold),
+     ];
+@@ -174,2 +183,3 @@
+             Font::Symbol => "Symbol",
++            Font::Cell(face) => face.name(),
+         }
+@@ -220,2 +230,5 @@
+     pub fn char_width(self, c: char) -> u16 {
++        if let Font::Cell(face) = self {
++            return face.width(c);
++        }
+         if self == Font::Symbol {
+@@ -314,2 +327,5 @@
+ fn font_objects(slot: usize) -> u32 {
++    if let Some(count) = cell_faces::object_count(slot) {
++        return count;
++    }
+     if slot == CID_FONT {
+@@ -362,2 +378,3 @@
+         Font::CourierBoldOblique => (99, "-57 -250 869 801", -12.0, 629, -157, 562, 106),
++        Font::Cell(face) => return face.descriptor(),
+         Font::Symbol => (4, "-180 -293 1090 1010", 0.0, 1010, -293, 1010, 85),
+@@ -1204,2 +1221,8 @@
+         let mut next = 4u32;
++        // An extended encoding shares its face's descriptor and TrueType program.
++        for (i, face) in Font::ALL.iter().enumerate() {
++            if matches!(face, Font::Cell(_)) && used[EXT_FONT + i] {
++                used[i] = true;
++            }
++        }
+         let mut font_ids = [0u32; FONT_SLOTS];
+@@ -1246,3 +1269,11 @@
+                 if let Some(face) = i.checked_sub(EXT_FONT).and_then(|f| Font::ALL.get(f)) {
+-                    write_ext_font(&mut out, *id, *face)?;
++                    if let Font::Cell(cell) = face {
++                        cell.write(&mut out, *id, Some(font_ids[face.index()]))?;
++                    } else {
++                        write_ext_font(&mut out, *id, *face)?;
++                    }
++                    continue;
++                }
++                if let Some(Font::Cell(cell)) = Font::ALL.get(i) {
++                    cell.write(&mut out, *id, None)?;
+                     continue;
+diff --git a/crates/pdf/src/arabic.rs b/crates/pdf/src/arabic.rs
+--- a/crates/pdf/src/arabic.rs
++++ b/crates/pdf/src/arabic.rs
+@@ -48,2 +48,3 @@
+         font,
++        Font::Cell(crate::CellFace::Bold | crate::CellFace::BoldItalic | crate::CellFace::InterBold) |
+         Font::HelveticaBold | Font::HelveticaBoldOblique | Font::TimesBold | Font::TimesBoldItalic | Font::CourierBold | Font::CourierBoldOblique
+@@ -54,3 +55,4 @@
+         font,
+-        Font::HelveticaOblique
++        Font::Cell(crate::CellFace::Italic | crate::CellFace::BoldItalic)
++            | Font::HelveticaOblique
+             | Font::HelveticaBoldOblique
+diff --git a/crates/pdf/src/cell_faces.rs b/crates/pdf/src/cell_faces.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/pdf/src/cell_faces.rs
+@@ -0,0 +1,152 @@
++//! The same sans faces as the web grid. Only used styles enter the PDF, once across all pages.
++use std::sync::OnceLock;
++use skrifa::{FontRef, MetadataProvider, instance::{LocationRef, Size}};
++use super::{Error, EXT_FONT, Family, Font, CID_WIDTH, ext_code, metrics, needs_cid, win_ansi};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
++pub enum CellFace { Regular, Bold, Italic, BoldItalic, Inter, InterBold }
++
++impl Font {
++    /// Resolve a workbook cell as the panel does, without consulting the exporting machine's fonts.
++    pub fn cell(name: &str, bold: bool, italic: bool) -> Self {
++        let family = Self::family_for(name);
++        if family != Family::Sans {
++            return Self::styled(family, bold, italic);
++        }
++        use CellFace::*;
++        Self::Cell(match (bold, italic) {
++            (false, false) if name.trim().eq_ignore_ascii_case("Inter") => Inter,
++            (true, false) if name.trim().eq_ignore_ascii_case("Inter") => InterBold,
++            (false, false) => Regular,
++            (true, false) => Bold,
++            (false, true) => Italic,
++            (true, true) => BoldItalic,
++        })
++    }
++
++    /// Choose once before wrapping so that measurement and drawing use the same face.
++    pub fn covering(self, text: &str) -> Self {
++        let Self::Cell(cell) = self else { return self };
++        let Some(backup) = cell.backup() else { return self };
++        let Some(face) = cell.face() else { return self };
++        if face.missing.iter().any(|&ch| text.contains(ch)) { Self::Cell(backup) } else { self }
++    }
++}
++
++pub(super) fn object_count(slot: usize) -> Option<u32> {
++    let index = slot.checked_sub(EXT_FONT).unwrap_or(slot);
++    matches!(Font::ALL.get(index), Some(Font::Cell(_))).then_some(if slot >= EXT_FONT { 1 } else { 3 })
++}
++
++struct Face {
++    ansi: [u16; 256],
++    extended: [u16; 128],
++    missing: Vec<char>,
++    descriptor: String,
++}
++
++impl CellFace {
++    fn source(self) -> (&'static str, &'static [u8]) {
++        macro_rules! face {
++            ($name:literal) => { ($name, include_bytes!(concat!("../../ui-egui/moss-fonts/", $name, ".ttf"))) };
++        }
++        match self {
++            Self::Regular => face!("Carlito-Regular"),
++            Self::Bold => face!("Carlito-Bold"),
++            Self::Italic => face!("Carlito-Italic"),
++            Self::BoldItalic => face!("Carlito-BoldItalic"),
++            Self::Inter => face!("Inter-Regular"),
++            Self::InterBold => face!("Inter-SemiBold"),
++        }
++    }
++
++    pub(super) fn name(self) -> &'static str { self.source().0 }
++
++    fn backup(self) -> Option<Self> {
++        match self {
++            Self::Inter => Some(Self::Regular),
++            Self::InterBold => Some(Self::Bold),
++            _ => None,
++        }
++    }
++
++    fn load(self) -> Option<Face> {
++        let font = FontRef::from_index(self.source().1, 0).ok()?;
++        let size = Size::new(1000.0);
++        let info = font.metrics(size, LocationRef::default());
++        let bounds = info.bounds?;
++        let metrics = font.glyph_metrics(size, LocationRef::default());
++        let mut ansi = [0; 256];
++        let mut extended = [0; 128];
++        for (code, glyph) in font.charmap().mappings() {
++            let Some(ch) = char::from_u32(code) else { continue };
++            let width = metrics.advance_width(glyph)?.round() as u16;
++            // The Differences table spans all of Extended-A, including letters also in WinAnsi.
++            if (0x100..=0x17f).contains(&code) {
++                extended[(code - 0x100) as usize] = width;
++            }
++            if ch == '?' || win_ansi(ch) != b'?' {
++                ansi[usize::from(win_ansi(ch))] = width;
++            }
++        }
++        // Inter omits some letters (for example U+0149). The web grid falls back to Carlito.
++        let mut missing = Vec::new();
++        if let Some(backup) = self.backup() {
++            for (i, width) in extended.iter_mut().enumerate() {
++                if *width == 0 {
++                    let ch = char::from_u32(0x100 + i as u32)?;
++                    missing.push(ch);
++                    *width = backup.width(ch);
++                }
++            }
++        }
++        let flags = if info.italic_angle == 0.0 { 32 } else { 96 };
++        let stem = if matches!(self, Self::Bold | Self::BoldItalic | Self::InterBold) { 140 } else { 80 };
++        let descriptor = format!(
++            "/Type /FontDescriptor /FontName /{} /Flags {flags} /FontBBox [{:.0} {:.0} {:.0} {:.0}] /ItalicAngle {} /Ascent {:.0} /Descent {:.0} /CapHeight {:.0} /StemV {stem}",
++            self.name(), bounds.x_min.floor(), bounds.y_min.floor(), bounds.x_max.ceil(), bounds.y_max.ceil(),
++            info.italic_angle, info.ascent, info.descent, info.cap_height.unwrap_or(info.ascent),
++        );
++        Some(Face { ansi, extended, missing, descriptor })
++    }
++
++    fn face(self) -> Option<&'static Face> {
++        static FACES: [OnceLock<Option<Face>>; 6] = [const { OnceLock::new() }; 6];
++        FACES.get(self as usize)?.get_or_init(|| self.load()).as_ref()
++    }
++
++    pub(super) fn width(self, ch: char) -> u16 {
++        if needs_cid(ch) { return CID_WIDTH; }
++        let Some(face) = self.face() else { return 0 };
++        match ext_code(ch) {
++            Some(byte) => face.extended[usize::from(byte - 128)],
++            None => face.ansi[usize::from(win_ansi(ch))],
++        }
++    }
++
++    pub(super) fn descriptor(self) -> String {
++        self.face().map(|face| face.descriptor.clone()).unwrap_or_default()
++    }
++
++    pub(super) fn write(self, out: &mut craft_pdf::classic::Writer, id: u32, base: Option<u32>) -> Result<(), Error> {
++        let face = self.face().ok_or_else(|| Error(format!("Invalid cell font: {}", self.name())))?;
++        let descriptor = base.unwrap_or(id) + 1;
++        let (first, encoding, widths) = if base.is_some() {
++            let names: Vec<_> = metrics::LATIN_EXT_A.iter().map(|(name, _)| *name).collect();
++            (128, format!("<< /Type /Encoding /Differences [128 /{}] /BaseEncoding /WinAnsiEncoding >>", names.join(" /")), &face.extended[..])
++        } else {
++            (32, "/WinAnsiEncoding".to_string(), &face.ansi[32..])
++        };
++        let widths = widths.iter().map(u16::to_string).collect::<Vec<_>>().join(" ");
++        out.object(id, &format!(
++            "<< /Type /Font /Subtype /TrueType /BaseFont /{} /Encoding {encoding} /FirstChar {first} /LastChar 255 /Widths [{widths}] /FontDescriptor {descriptor} 0 R >>", self.name()
++        ))?;
++        if base.is_none() {
++            let bytes = self.source().1;
++            let file = descriptor + 1;
++            out.object(descriptor, &format!("<< {} /FontFile2 {file} 0 R >>", super::font_descriptor(Font::Cell(self))))?;
++            out.stream(file, &format!("/Length1 {}", bytes.len()), bytes)?;
++        }
++        Ok(())
++    }
++}
+diff --git a/crates/pdf/src/tests.rs b/crates/pdf/src/tests.rs
+--- a/crates/pdf/src/tests.rs
++++ b/crates/pdf/src/tests.rs
+@@ -76,2 +76,33 @@
+ #[test]
++fn moss_cell_faces_and_widths() -> Result<(), Box<dyn Error>> {
++    let mut doc = PdfDoc::new();
++    for (name, bold, italic, expected) in [
++        ("Calibri", false, false, "Carlito-Regular"), ("Carlito", true, false, "Carlito-Bold"),
++        ("Missing face", false, true, "Carlito-Italic"), ("Calibri", true, true, "Carlito-BoldItalic"),
++        ("Inter", false, false, "Inter-Regular"), ("INTER", true, false, "Inter-SemiBold"),
++    ] {
++        let face = Font::cell(name, bold, italic);
++        assert_eq!(face.base_name(), expected);
++        assert!(face.char_width('W') > face.char_width('i') && face.char_width('i') > 0);
++        doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, face, [0; 3], "Café Łódź • €9");
++    }
++    let body = Font::cell("Calibri", false, false);
++    let inter = Font::cell("Inter", false, false);
++    assert_eq!(inter.covering("ŉ"), body);
++    assert_eq!(inter.covering("Łódź"), inter);
++    assert_eq!(inter.char_width('ŉ'), body.char_width('ŉ'));
++    assert_ne!(text_width(body, 11.0, "Total"), text_width(Font::Helvetica, 11.0, "Total"));
++    doc.add_page(320.0, 100.0).text(8.0, 16.0, 11.0, body, [0; 3], "Total");
++    assert_eq!(Font::cell("Georgia", true, false), Font::TimesBold);
++    assert_eq!(Font::cell("Consolas", false, true), Font::CourierOblique);
++    let pdf = doc.finish()?;
++    check_xref(&pdf)?;
++    let raw = String::from_utf8_lossy(&pdf);
++    assert_eq!(raw.matches("/FontFile2 ").count(), 6);
++    assert!(raw.contains("/BaseFont /Carlito-BoldItalic") && raw.contains("/BaseFont /Inter-Regular"));
++    assert!(!raw.contains("/BaseFont /Helvetica"));
++    Ok(())
++}
++
++#[test]
+ fn drawing_and_text() -> Result<(), Box<dyn Error>> {
+@@ -1402,4 +1433,8 @@
+         let name = face.base_name();
++        let prefix = match face {
++            Font::Cell(_) => "<< /Type /Font /Subtype /TrueType /BaseFont /",
++            _ => "<< /Type /Font /Subtype /Type1 /BaseFont /",
++        };
+         let dict = text
+-            .split("<< /Type /Font /Subtype /Type1 /BaseFont /")
++            .split(prefix)
+             .find(|d| d.starts_with(&format!("{name} /Encoding << /Type /Encoding /Differences")))
+@@ -1411,4 +1446,10 @@
+         assert!(widths.iter().all(|&w| w > 0), "{name}: {widths:?}");
+-        // Ĉ (U+0108) is set at its base letter's width.
+-        assert_eq!(widths[8], face.char_width('C'), "{name}");
++        // TrueType has its own advances. A standard face uses the base letter's.
++        let measured = if matches!(face, Font::Cell(_)) { 'Ĉ' } else { 'C' };
++        assert_eq!(widths[8], face.char_width(measured), "{name}");
++        for (i, &advance) in widths.iter().enumerate() {
++            if matches!(face, Font::Cell(_)) {
++                assert_eq!(advance, face.char_width(char::from_u32(0x100 + i as u32).unwrap()), "{name} at {i}");
++            }
++        }
+         let desc = dict.split("/FontDescriptor ").nth(1).and_then(|d| d.split(' ').next()).unwrap();
+diff --git a/crates/engine/src/cmd/print/text.rs b/crates/engine/src/cmd/print/text.rs
+--- a/crates/engine/src/cmd/print/text.rs
++++ b/crates/engine/src/cmd/print/text.rs
+@@ -144,3 +144,3 @@
+ fn font_for(style: &Style) -> Font {
+-    Font::styled(Font::family_for(&style.font.name), style.font.bold, style.font.italic)
++    Font::cell(&style.font.name, style.font.bold, style.font.italic)
+ }
+@@ -265,2 +265,3 @@
+     };
++    let font = font.covering(&text);
+     if !wrap {
+diff --git a/crates/engine/src/cmd/print/tests.rs b/crates/engine/src/cmd/print/tests.rs
+--- a/crates/engine/src/cmd/print/tests.rs
++++ b/crates/engine/src/cmd/print/tests.rs
+@@ -23,2 +23,16 @@
+ #[test]
++fn moss_sheet_prints_the_faces_of_its_cells() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["First"], ["Second"], ["ŉ"]]})).unwrap();
++    s.execute("home.fontName", json!({"range": "A2:A3", "name": "Inter"})).unwrap();
++    let (pdf, _) = pdf_of(&mut s, json!({}));
++    assert!(contains(&pdf, "/BaseFont /Carlito-Regular"));
++    assert!(contains(&pdf, "/BaseFont /Inter-Regular"));
++    assert!(contains(&pdf, "(First) Tj") && contains(&pdf, "(Second) Tj"));
++    if let Some(path) = std::env::var_os("MOSS_SHEET_PDF") {
++        std::fs::write(path, pdf).unwrap();
++    }
++}
++
++#[test]
+ fn right_to_left_sheets_mirror_link_rectangles_and_targets() {
+@@ -263,3 +277,3 @@
+     let (rtl, _) = pdf_of(&mut s, json!({}));
+-    let width = |label| gridcraft_pdf::text_width(Font::Helvetica, 11.0, label);
++    let width = |label| gridcraft_pdf::text_width(Font::cell("Calibri", false, false), 11.0, label);
+     let (left, right) = (width("LEFT"), width("RIGHT"));
+@@ -284,3 +298,4 @@
+         let font_size = if ["A", "B", "C", "D", "1", "2"].contains(&label) { 9.0 } else { 11.0 };
+-        let width = gridcraft_pdf::text_width(Font::Helvetica, font_size, label);
++        let face = if matches!(label, "FIRST" | "SECOND" | "MERGED") { Font::cell("Calibri", false, false) } else { Font::Helvetica };
++        let width = gridcraft_pdf::text_width(face, font_size, label);
+         assert!((left + right + width - 612.0).abs() < 0.01, "{label}: {left}, {right}, {width}");
+@@ -432,4 +447,3 @@
+ 
+-/// The content streams of an exported PDF's pages, in page order (pages without pictures are the
+-/// file's only streams).
++/// The content streams referenced by the PDF's pages, in page order.
+ fn pdf_pages(s: &mut Session) -> Vec<String> {
+@@ -437,3 +451,18 @@
+     let text = String::from_utf8_lossy(&pdf);
+-    let streams: Vec<String> = text.split("endstream").filter(|part| part.contains("stream\n")).map(str::to_string).collect();
++    // Embedded fonts have streams too. Follow the flat page tree and each page's Contents.
++    let object = |id: u32| {
++        let marker = format!("\n{id} 0 obj\n");
++        text.split_once(marker.as_str()).unwrap().1.split_once("endobj").unwrap().0
++    };
++    let kids = object(2).split_once("/Kids [").unwrap().1.split_once(']').unwrap().0;
++    let refs = kids.split_whitespace().collect::<Vec<_>>();
++    assert_eq!(refs.len() as u64, 3 * pages);
++    let streams: Vec<String> = refs.chunks_exact(3).map(|reference| {
++        assert_eq!(&reference[1..], &["0", "R"]);
++        let page = object(reference[0].parse().unwrap());
++        assert!(page.contains("/Type /Page "));
++        let contents = page.split_once("/Contents ").unwrap().1.split_once(" 0 R").unwrap().0;
++        let stream = object(contents.parse().unwrap());
++        stream.split_once("stream\n").unwrap().1.split_once("endstream").unwrap().0.to_string()
++    }).collect();
+     assert_eq!(streams.len() as u64, pages);
+@@ -648,3 +677,4 @@
+     assert!(contains(&pdf, "(Book1) Tj"));
+-    assert!(contains(&pdf, "/Helvetica-Bold"));
++    assert!(contains(&pdf, "/Subtype /TrueType /BaseFont /Carlito-Bold "));
++    assert!(contains(&pdf, "/FontFile2 "));
+     let cx = HfContext {
+diff --git a/crates/ui-egui/src/theme/font_setup.rs b/crates/ui-egui/src/theme/font_setup.rs
+--- a/crates/ui-egui/src/theme/font_setup.rs
++++ b/crates/ui-egui/src/theme/font_setup.rs
+@@ -73,2 +73,7 @@
+ pub fn cell_family(name: &str, bold: bool, italic: bool) -> FontFamily {
++    // The panel has two upright Inter faces as well as Carlito's four cell faces.
++    #[cfg(target_arch = "wasm32")]
++    if !italic && name.trim().eq_ignore_ascii_case("Inter") {
++        return FontFamily::Name(if bold { UI_BOLD } else { UI }.into());
++    }
+     let role = crate::fonts::role_key(name, bold, italic);
+diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
+--- a/crates/ui-egui/src/backstage/print.rs
++++ b/crates/ui-egui/src/backstage/print.rs
+@@ -113,24 +113,2 @@
+     });
+-}
+-
+-/// The face the printed page has for a cell's font. The PDF is written in the standard faces (`Font::family_for` of
+-/// `gridcraft-pdf`): Times for a serif, Courier for a monospaced one, Helvetica for every other. With it, how much closer
+-/// its letters stand, in parts of the size.
+-fn printed_family(name: &str, bold: bool, italic: bool) -> (egui::FontFamily, f32) {
+-    const SERIF: [&str; 10] = ["times", "cambria", "georgia", "garamond", "serif", "book", "palatino", "baskerville", "tinos", "caladea"];
+-    const MONO: [&str; 8] = ["courier", "consolas", "mono", "menlo", "lucida console", "cousine", "code", "typewriter"];
+-    let n = name.to_ascii_lowercase();
+-    if MONO.iter().any(|m| n.contains(m)) {
+-        return (theme::cell_family("Courier New", bold, italic), 0.0);
+-    }
+-    if SERIF.iter().any(|s| n.contains(s)) && !n.contains("sans") {
+-        return (theme::cell_family("Times New Roman", bold, italic), 0.0);
+-    }
+-    // Helvetica or its like where the panel has one, else the panel's own face, which is some 6 percent wider: its letters
+-    // stand that much closer.
+-    let own = if bold { theme::UI_BOLD } else { theme::UI };
+-    ["Helvetica", "Arial"]
+-        .iter()
+-        .find(|like| crate::fonts::is_bound(&crate::fonts::role_key(like, bold, italic)))
+-        .map_or_else(|| (egui::FontFamily::Name(own.into()), 0.03), |like| (theme::cell_family(like, bold, italic), 0.0))
+ }
+@@ -203,5 +181,4 @@
+             let size = (style.font.size * per_pt * print_scale).clamp(3.0, 60.0);
+-            let (family, tighter) = printed_family(&style.font.name, style.font.bold, style.font.italic);
+-            let mut face = egui::TextFormat::simple(egui::FontId::new(size, family), ink);
+-            face.extra_letter_spacing = -tighter * size;
++            let family = theme::cell_family(&style.font.name, style.font.bold, style.font.italic);
++            let face = egui::TextFormat::simple(egui::FontId::new(size, family), ink);
+             let text = gridcraft_engine::display::cell_text(wb, sh, cell);

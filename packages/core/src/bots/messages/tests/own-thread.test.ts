@@ -6,6 +6,12 @@ import { REACTION_SETTLES_MS } from "../../../sessions/durable-host";
 import { removeTemps } from "../../tests/fixtures";
 import { NO_HOOKS } from "../../../runtime-sdk/turn-loop/hooks";
 import { NEW_WAY } from "../lines";
+import { McpAppsService } from "../../../mcp-apps/service";
+import type { BotDriverDeps } from "../../../runtime-sdk/turn-loop/driver";
+import { botPageAgain, type PageCall } from "../../../mcp-apps/again";
+import { KeptPages } from "../../../mcp-apps/kept";
+import { tempDir } from "../../tests/fixtures";
+import { TOOL_USE_ID_META } from "../../../runtime-sdk/turn-loop/servers";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
 afterAll(removeTemps);
@@ -17,7 +23,7 @@ async function exchange(t: Talk, words: string, ...answers: string[]): Promise<v
   const turns = t.ended(), seen = t.model.seen.length;
   await t.tell(words);
   await until("the bot to have it", () => t.model.seen.length > seen);
-  for (const text of answers) await t.model.call("MessagePerson", { text });
+  for (const text of answers) await t.model.call("MessagePerson", { body: text });
   t.model.ends();
   await t.turnOver(turns + 1);
 }
@@ -28,8 +34,8 @@ describe("a bot's own thread", () => {
     await t.tell("are you there?");
     await until("the bot to have it", () => t.model.seen.length === 1);
     t.model.writes("They ask whether I am here. A short yes will do.");
-    const sent = await t.model.call("MessagePerson", { text: "Yes!" });
-    await t.model.call("MessagePerson", { text: "What is it?" });
+    const sent = await t.model.call("MessagePerson", { body: "Yes!" });
+    await t.model.call("MessagePerson", { body: "What is it?" });
     t.model.writes("Now I wait for what they want.");
     t.model.ends("Now I wait for what they want.");
     await t.turnOver(1);
@@ -43,6 +49,119 @@ describe("a bot's own thread", () => {
     // The turn's end carries what was sent, for a notification.
     expect(t.side.host.history(LUNA).findLast((r) => r.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn", text: "Yes!\n\nWhat is it?" } });
     await t.close();
+  });
+
+  test("after its last message it is asked once more and ends by itself: with nothing or a closing word, never shown, never sent, never asked again", async () => {
+    for (const closing of ["", "Done."]) {
+      const t = await talk({ follow: true });
+      await t.tell("is it raining?");
+      await until("the bot to have it", () => t.model.seen.length === 1);
+      expect((await t.model.call("MessagePerson", { body: "No, dry until six." })).ends).toBe(false);
+      if (closing !== "") t.model.writes(closing);
+      t.model.ends(closing);
+      await t.turnOver(1);
+      await Bun.sleep(30);
+      expect(said(t)).toEqual(["person: is it raining?", "bot: No, dry until six."]);
+      expect([t.model.seen.length, t.ended(), t.side.host.history(LUNA).filter((r) => r.type === "turn_started").length]).toEqual([1, 1, 1]);
+      expect(t.side.host.history(LUNA).findLast((r) => r.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn", text: "No, dry until six." } });
+      if (closing !== "") expect(JSON.stringify([t.side.host.history(LUNA), t.live])).not.toContain(closing);
+      await t.close();
+    }
+  });
+
+  test("what it writes by the names from before is understood: a message as it comes in, one it answers, a correction, one taken back", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("soup or salad?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const asked = String(t.page()[0]!["message"]), before = { reply_to: asked, text: "Soup.\n\nWith bread.", ends_turn: true };
+    const call = t.model.begins("MessagePerson", JSON.stringify(before));
+    await until("its first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    const r = await t.model.call("MessagePerson", before, call);
+    expect(r).toMatchObject({ isError: false, ends: false });
+    const id = /message (m\d+-\w{5})/.exec(r.text)![1]!, two = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: "Or both." })).text)![1]!;
+    expect(t.page().find((e) => e["message"] === id)!["replyTo"]).toMatchObject({ message: asked });
+    expect((await t.model.call("EditMessage", { message: id, text: "Soup, with bread." })).isError).toBe(false);
+    expect((await t.model.call("EditMessage", { message: two, take_back: true })).isError).toBe(false);
+    t.model.ends();
+    await t.turnOver(1);
+    expect(said(t).slice(0, 2)).toEqual(["person: soup or salad?", "bot: Soup, with bread."]);
+    expect(said(t).join()).not.toContain("both");
+    // None of them is offered.
+    const listed = JSON.stringify((t.model.options.mcpServers!["moss_core"] as { instance: { listTools(): { name: string }[] } }).instance.listTools().filter((x) => /Message|Conversation|UploadFiles/.test(x.name)));
+    expect(listed).not.toMatch(/reply_to|ends_?turn|take_back|files_title|"text"|"files"/i);
+    await t.close();
+  });
+
+  test("a page a tool drew reaches the person with the message the bot sends it in, by the id the tool's result gave", async () => {
+    const mcpApps = new McpAppsService({ version: "0", deliver: async () => {} }), told: unknown[] = [];
+    const server = { server: "acme-charts", plugin: "acme", tools: [{ name: "plot", inputSchema: { type: "object" }, load: "preload", ui: { resourceUri: "ui://acme/chart", visibility: ["model", "app"] } }, { name: "count", inputSchema: { type: "object" }, load: "preload" }], computers: ["Studio"], reachable: true };
+    const runner = { run: async (_s: string, _t: string, _i: unknown, c: { pages?: boolean }) => { told.push(c.pages === true); return { result: { content: [{ type: "text", text: "12 points" }] }, computer: "Studio" }; } };
+    const ui = { tools: () => server.tools, read: async () => [{ uri: "ui://acme/chart", mimeType: "text/html;profile=mcp-app", text: "<p>chart</p>" }] };
+    const t = await talk({ deps: { mcpApps, mcp: { servers: () => [server], runner, ui } as never } });
+    await t.tell("show me");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const plugin = (t.model.options.mcpServers!["acme-charts"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[] }> } }).instance;
+    const answer = async (tool: string, id: string) => (await plugin.callTool(tool, {}, { _meta: { [TOOL_USE_ID_META]: id } })).content.map((c) => c.text);
+    expect(await answer("count", "toolu_0")).toEqual(["12 points"]);
+    const said = await answer("plot", "toolu_1");
+    expect(said[0]).toBe("12 points");
+    const page = /page: "([^"]+)"/.exec(said[1]!)![1]!;
+    // Nobody said that this message came from where a page can be shown: the server isn't told that one can.
+    expect(told).toEqual([false, false]);
+    expect((await t.model.call("MessagePerson", { body: "The chart", page: "toolu_9" })).isError).toBe(true);
+    expect((await t.model.call("MessagePerson", { page })).text).toContain("needs a line of text");
+    expect((await t.model.call("MessagePerson", { body: "The chart", page })).isError).toBe(false);
+    t.model.ends();
+    await t.turnOver(1);
+    expect(t.page().filter((e) => e.type === "assistant_message").map((e) => [e.text, e.page])).toEqual([["The chart", { callId: page, from: "acme-charts" }]]);
+    expect((await mcpApps.open(LUNA, page)).html).toBe("<p>chart</p>");
+    await t.close();
+  });
+
+  test("a page the bot sent is drawn again after MOSS started again, before anybody said a word: as it was kept, or by the log", async () => {
+    const ui = { resourceUri: "ui://acme/chart", visibility: ["model", "app"] }, URI = "ui://acme/chart";
+    const acme = { server: "acme-charts", plugin: "acme", tools: [{ name: "plot", inputSchema: { type: "object" }, load: "preload", ui }] };
+    const result = { content: [{ type: "text", text: "12 points" }], structuredContent: { points: [1, 2] } };
+    const runner = { run: async () => ({ result, computer: "Studio" }) };
+    const mcp = (server: typeof acme) => ({ servers: () => [server], runner, ui: { tools: () => server.tools, read: async () => [{ uri: URI, mimeType: "text/html;profile=mcp-app", text: "<p>chart</p>" }] } }) as never;
+    const home = tempDir("own-thread-"), kept = new KeptPages({ home, may: () => true, secrets: async () => [] });
+    /** MOSS as it starts on this home: its bots' sessions, and the pages' service as the engine makes it. */
+    const start = async (server = acme, keeps = true) => {
+      const pagesAgain: NonNullable<BotDriverDeps["pagesAgain"]> = new Map();
+      let t: Awaited<ReturnType<typeof talk>>;
+      const mcpApps = new McpAppsService({ version: "0", deliver: async () => {}, ...(keeps ? { kept } : {}), again: (sid, callId, was) => botPageAgain(t.side.host, pagesAgain, sid, callId, was as PageCall | undefined) });
+      t = await talk({ home, deps: { mcpApps, pagesAgain, mcp: mcp(server) } });
+      /** The result the page is given as it starts. */
+      const given = async (callId: string) => {
+        expect((await mcpApps.open(LUNA, callId)).html).toBe("<p>chart</p>");
+        await mcpApps.request(LUNA, callId, { jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+        return (await mcpApps.request(LUNA, callId, { jsonrpc: "2.0", method: "ui/notifications/initialized" })).messages.find((m) => m["method"] === "ui/notifications/tool-result")?.["params"];
+      };
+      return { t, mcpApps, given };
+    };
+    const first = await start();
+    await first.t.tell("show me");
+    await until("the bot to have it", () => first.t.model.seen.length === 1);
+    const m = first.t.model, id = "toolu_1", input = { week: 2 };
+    m.frame({ type: "assistant", message: { id: "msg_1", role: "assistant", model: "m", content: [{ type: "tool_use", id, name: "mcp__acme-charts__plot", input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } });
+    const out = await (m.options.mcpServers!["acme-charts"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: unknown[] }> } }).instance.callTool("plot", input, { _meta: { [TOOL_USE_ID_META]: id } });
+    m.frame({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: out.content, is_error: false }] } });
+    expect((await m.call("MessagePerson", { body: "The chart", page: id })).isError).toBe(false);
+    m.ends();
+    await first.t.turnOver(1);
+    await first.t.close();
+
+    const again = await start();
+    expect([again.t.model.opened, await again.given(id)]).toEqual([0, result]);
+    await again.t.close();
+    // Nothing kept of it: the log has the call, with its result's words.
+    const bare = await start(acme, false);
+    expect(await bare.given(id)).toEqual({ content: [{ type: "text", text: expect.stringContaining("12 points") }] });
+    await bare.t.close();
+    // The connector is there no more, or its tool names another page.
+    const gone = await start({ ...acme, tools: [{ ...acme.tools[0]!, ui: { ...ui, resourceUri: "ui://acme/other" } }] });
+    await expect(gone.mcpApps.open(LUNA, id)).rejects.toThrow("can't be shown any more");
+    await gone.t.close();
   });
 
   test("a turn without a message ends without one, and nobody asks for it", async () => {
@@ -86,12 +205,12 @@ describe("a bot's own thread", () => {
     await t.tell("what should I cook?");
     await until("the bot to have it", () => t.model.seen.length === 1);
     const text = "Soup it is.\n\nWith \"good\" bread \u{1F35E}, and a caf\u00e9 after.\n\nShall I write the list?";
-    const call = t.model.begins("MessagePerson", JSON.stringify({ text, ends_turn: true }));
+    const call = t.model.begins("MessagePerson", JSON.stringify({ body: text }));
     await until("the first bubbles", () => t.live.filter((e) => e.type === "reply_bubble").length === 2);
     expect(said(t)).toEqual(["person: what should I cook?"]);
-    const r = await t.model.call("MessagePerson", { text, ends_turn: true }, call);
-    expect(r.ends).toBe(true);
-    t.model.ends("The turn ends with the message.", { terminal_reason: "hook_stopped" });
+    const r = await t.model.call("MessagePerson", { body: text }, call);
+    expect(r).toMatchObject({ isError: false, ends: false });
+    t.model.ends();
     await t.turnOver(1);
     const bubbles = t.live.filter((e) => e.type === "reply_bubble");
     expect(bubbles.map((e) => String(e["text"]).trim())).toEqual(["Soup it is.", "With \"good\" bread \u{1F35E}, and a caf\u00e9 after."]);
@@ -106,11 +225,11 @@ describe("a bot's own thread", () => {
     await t.tell("the trip?");
     await until("the bot to have it", () => t.model.seen.length === 1);
     const plan = '```moss-bot\n{"type":"files","items":["/nowhere/plan.pdf"]}\n```';
-    const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
+    const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
     const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
     expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
     expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
-    await t.model.call("EditMessage", { message: id, text: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
+    await t.model.call("EditMessage", { message: id, body: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
     expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
     t.model.ends();
     await t.turnOver(1);
@@ -122,7 +241,7 @@ describe("a bot's own thread", () => {
     await t.tell("what should I cook?");
     await until("the bot to have it", () => t.model.seen.length === 1);
     let there = false;
-    const sending = t.model.call("MessagePerson", { text: "Soup it is.\n\nWith bread.\n\nShall I write the list?" }).then((r) => { there = true; return r; });
+    const sending = t.model.call("MessagePerson", { body: "Soup it is.\n\nWith bread.\n\nShall I write the list?" }).then((r) => { there = true; return r; });
     await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
     expect(t.live.filter((e) => e.type === "reply_bubble")).toHaveLength(1);
     expect(there).toBe(false);
@@ -138,7 +257,7 @@ describe("a bot's own thread", () => {
     const t = await talk({ follow: true });
     await t.tell("what should I cook?");
     await until("the bot to have it", () => t.model.seen.length === 1);
-    const input = { text: "Soup it is.\n\nWith bread.\n\nShall I write the list?" };
+    const input = { body: "Soup it is.\n\nWith bread.\n\nShall I write the list?" };
     const call = t.model.begins("MessagePerson", JSON.stringify(input), 100_000);
     let there = false;
     const sending = t.model.call("MessagePerson", input, call).then(() => { there = true; });
@@ -147,7 +266,7 @@ describe("a bot's own thread", () => {
     for (let i = 0; i < 40 && !there; i++) { t.clock.advance(200); await new Promise((r) => setTimeout(r, 2)); }
     await sending;
     expect(t.live.filter((e) => e.type === "reply_bubble")).toHaveLength(2);
-    expect(said(t)).toEqual(["person: what should I cook?", `bot: ${input.text}`]);
+    expect(said(t)).toEqual(["person: what should I cook?", `bot: ${input.body}`]);
     t.model.ends();
     await t.turnOver(1);
     await t.close();
@@ -157,9 +276,9 @@ describe("a bot's own thread", () => {
     const t = await talk({ follow: true });
     await t.tell("hello");
     await until("the bot to have it", () => t.model.seen.length === 1);
-    const call = t.model.begins("MessagePerson", JSON.stringify({ text: "One.\n\nTwo.\n\nThree", files: 3 }));
+    const call = t.model.begins("MessagePerson", JSON.stringify({ body: "One.\n\nTwo.\n\nThree", attachmentIds: 3 }));
     await until("its first bubbles", () => t.live.some((e) => e.type === "reply_bubble"));
-    expect((await t.model.call("MessagePerson", { text: "One.\n\nTwo.\n\nThree", files: 3 }, call)).isError).toBe(true);
+    expect((await t.model.call("MessagePerson", { body: "One.\n\nTwo.\n\nThree", attachmentIds: 3 }, call)).isError).toBe(true);
     t.model.ends();
     await t.turnOver(1);
     expect(said(t)).toEqual(["person: hello"]);
@@ -172,7 +291,7 @@ describe("a bot's own thread", () => {
     await t.tell("tell me a story");
     await until("the bot to have it", () => t.model.seen.length === 1);
     t.model.writes("My own plan for the story.");
-    t.model.begins("MessagePerson", JSON.stringify({ text: "Once there was a fox.\n\nIt lived by the sea.\n\nOne day" }));
+    t.model.begins("MessagePerson", JSON.stringify({ body: "Once there was a fox.\n\nIt lived by the sea.\n\nOne day" }));
     await until("its first bubbles", () => t.live.filter((e) => e.type === "reply_bubble").length === 2);
     await t.tell("shorter please");
     await until("the bot to have the next one", () => t.model.seen.length === 2);
@@ -251,7 +370,7 @@ describe("replies", () => {
     expect(t.model.seen[1]).toContain("\"Monday is for the dentist.\"");
     const own = idOf(t, "at what time?");
     expect(t.model.seen[1]).toContain(`[Message ${own}, `);
-    await t.model.call("MessagePerson", { text: "At nine.", reply_to: own });
+    await t.model.call("MessagePerson", { body: "At nine.", replyTo: own });
     t.model.ends();
     await t.turnOver(2);
     const nine = t.page().find((e) => e["text"] === "At nine.")!;
@@ -272,13 +391,13 @@ describe("replies", () => {
     await until("the bot to have it", () => t.model.seen.length === 2);
     const own = idOf(t, "at what time?"), there = { message: own, thread: dentist, said: { by: "person", text: "at what time?" } };
     const text = "At nine.\n\nShall I remind you?\n\nIt is on Main Street.";
-    const call = t.model.begins("MessagePerson", JSON.stringify({ text }));
+    const call = t.model.begins("MessagePerson", JSON.stringify({ body: text }));
     await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
     expect(t.live.filter((e) => e.type === "reply_bubble").map((e) => e["replyTo"])).toEqual([there, undefined]);
     expect(t.live.filter((e) => e.type === "assistant_delta").some((e) => e["replyTo"] !== undefined)).toBe(false);
-    await t.model.call("MessagePerson", { text }, call);
+    await t.model.call("MessagePerson", { body: text }, call);
     // What has nothing to do with it goes beside it.
-    await t.model.call("MessagePerson", { text: "Your parcel is here.", reply_to: "chat" });
+    await t.model.call("MessagePerson", { body: "Your parcel is here.", replyTo: "chat" });
     t.model.ends();
     await t.turnOver(2);
     expect(t.page().find((e) => e["text"] === text)!["replyTo"]).toEqual(there);
@@ -286,14 +405,14 @@ describe("replies", () => {
     // A thumb up in the thread is their word there, so what follows from it stays in it.
     await t.tell("yes, remind me", idOf(t, text));
     await until("the bot to have it", () => t.model.seen.length === 3);
-    await t.model.call("MessagePerson", { text: "Shall I put it in?" });
+    await t.model.call("MessagePerson", { body: "Shall I put it in?" });
     t.model.ends();
     await t.turnOver(3);
     const last = idOf(t, "Shall I put it in?");
     await t.side.host.react(LUNA, { message: last, emoji: "\u{1F44D}", by: "person", device: "d_1" });
     t.clock.advance(REACTION_SETTLES_MS);
     await until("the bot to have it", () => t.model.seen.length === 4);
-    await t.model.call("MessagePerson", { text: "It is in." });
+    await t.model.call("MessagePerson", { body: "It is in." });
     t.model.ends();
     await t.turnOver(4);
     expect(t.page().find((e) => e["text"] === "It is in.")!["replyTo"]).toMatchObject({ message: last, thread: dentist });
@@ -312,9 +431,9 @@ describe("replies", () => {
     await until("the bot to have it", () => t.model.seen.length === 3);
     const answered = () => t.page().find((e) => e["text"] === "which platform?")!["replyTo"];
     expect(answered()).toEqual({ message: train, thread: train, said: { by: "bot", text: "It leaves at 9:14." } });
-    await t.model.call("EditMessage", { message: train, text: "It leaves at 9:40." });
+    await t.model.call("EditMessage", { message: train, body: "It leaves at 9:40." });
     expect(answered()).toMatchObject({ said: { text: "It leaves at 9:40." } });
-    await t.model.call("EditMessage", { message: train, take_back: true });
+    await t.model.call("EditMessage", { message: train, takeBack: true });
     expect(answered()).toEqual({ message: train, thread: train, said: { by: "bot", text: "", takenBack: true } });
     t.model.ends();
     await t.turnOver(3);
@@ -335,11 +454,11 @@ describe("replies", () => {
     expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: report }, on });
     expect((await t.model.call("ReadConversation", { message: idOf(t, "Yes, tonight after eight.") })).text).toContain(`answers "Can you sign in there today?" in ${message}`);
     // Corrected elsewhere the bubble still stands; with other words in it, it doesn't.
-    await t.model.call("EditMessage", { message, text: report.replace("new place", "new host") });
+    await t.model.call("EditMessage", { message, body: report.replace("new place", "new host") });
     expect(answered()).toMatchObject({ on });
-    await t.model.call("EditMessage", { message, text: "Your site runs at the new host now." });
+    await t.model.call("EditMessage", { message, body: "Your site runs at the new host now." });
     expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: "Your site runs at the new host now." } });
-    await t.model.call("EditMessage", { message, take_back: true });
+    await t.model.call("EditMessage", { message, takeBack: true });
     expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: "", takenBack: true } });
     t.model.ends();
     await t.turnOver(2);
@@ -352,17 +471,17 @@ describe("replies", () => {
     await t.tell(asks);
     await until("the bot to have it", () => t.model.seen.length === 1);
     const message = idOf(t, asks), on = { piece: "0", words: "what about Friday" };
-    const part = { text: "Yes, at nine.\n\nBring a jacket.", reply_to: `${message} "what about Friday"` };
-    const call = t.model.begins("MessagePerson", JSON.stringify({ reply_to: part.reply_to, text: part.text }));
+    const part = { body: "Yes, at nine.\n\nBring a jacket.", replyTo: `${message} "what about Friday"` };
+    const call = t.model.begins("MessagePerson", JSON.stringify({ replyTo: part.replyTo, body: part.body }));
     await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
     expect(t.live.find((e) => e.type === "reply_bubble")!["replyTo"]).toMatchObject({ message, on });
     await t.model.call("MessagePerson", part, call);
     // Words that aren't in it name no part of it; the message is answered as a whole.
-    await t.model.call("MessagePerson", { text: "It did.", reply_to: `${message} the letter` });
+    await t.model.call("MessagePerson", { body: "It did.", replyTo: `${message} the letter` });
     t.model.ends();
     await t.turnOver(1);
     const to = (text: string) => t.page().find((e) => e["text"] === text)!["replyTo"];
-    expect(to(part.text)).toEqual({ message, thread: message, said: { by: "person", text: asks }, on });
+    expect(to(part.body)).toEqual({ message, thread: message, said: { by: "person", text: asks }, on });
     expect(to("It did.")).toEqual({ message, thread: message, said: { by: "person", text: asks } });
     await t.close();
   });
@@ -371,7 +490,7 @@ describe("replies", () => {
     const t = await talk();
     await t.tell("hello", "m999-abcde");
     await until("the bot to have it", () => t.model.seen.length === 1);
-    const r = await t.model.call("MessagePerson", { text: "Hi.", reply_to: "m998-abcde" });
+    const r = await t.model.call("MessagePerson", { body: "Hi.", replyTo: "m998-abcde" });
     expect(r.isError).toBe(false);
     expect(r.text).toContain("It went as a message of its own");
     expect(t.page().filter((e) => e["replyTo"] !== undefined)).toEqual([]);
@@ -398,7 +517,7 @@ describe("reactions, corrections and taking back", () => {
     expect(t.model.seen[1]).toContain(`They reacted ${like} to message ${ask}: "Shall I book it?"`);
     // It is the person's word: the turn is theirs.
     expect(t.side.host.history(LUNA).findLast((r) => r.type === "turn_started")).toMatchObject({ origin: "user" });
-    await t.model.call("MessagePerson", { text: "Booked." });
+    await t.model.call("MessagePerson", { body: "Booked." });
     t.model.ends();
     await t.turnOver(2);
     expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like, pieces: { "0": like } });
@@ -448,7 +567,7 @@ describe("reactions, corrections and taking back", () => {
     const t = await talk();
     await t.tell("what should I cook?");
     await until("the bot to have it", () => t.model.seen.length === 1);
-    await t.model.call("MessagePerson", { text: "Soup.\n\nOr a salad." });
+    await t.model.call("MessagePerson", { body: "Soup.\n\nOr a salad." });
     const id = idOf(t, "Soup.\n\nOr a salad.");
     await t.side.host.recordReplyFiles(LUNA, [{ n: 1, name: "soup.pdf", kind: "file", state: "ok", written: "/x/soup.pdf" }], undefined, { of: id });
     t.model.ends();
@@ -508,17 +627,17 @@ describe("reactions, corrections and taking back", () => {
     await t.tell("the train?");
     await until("the bot to have it", () => t.model.seen.length === 1);
     const theirs = idOf(t, "the train?");
-    const one = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: "It leaves at 9:14." })).text)![1]!;
-    const two = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: "From platform 3." })).text)![1]!;
+    const one = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: "It leaves at 9:14." })).text)![1]!;
+    const two = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: "From platform 3." })).text)![1]!;
     expect((await t.model.call("ReactToMessage", { message: theirs, emoji: like })).isError).toBe(false);
     expect((await t.model.call("ReactToMessage", { message: one, emoji: like })).isError).toBe(true);
     expect((await t.model.call("ReactToMessage", { message: theirs, emoji: "ok" })).isError).toBe(true);
-    expect((await t.model.call("EditMessage", { message: one, text: "It leaves at 9:40." })).text).toContain("They hadn't seen it yet");
+    expect((await t.model.call("EditMessage", { message: one, body: "It leaves at 9:40." })).text).toContain("They hadn't seen it yet");
     // A correction is of the words; a new picture is a new message.
-    expect(await t.model.call("EditMessage", { message: one, text: "It leaves at 9:40. ![the board](/tmp/board.png)" })).toMatchObject({ isError: true, text: expect.stringContaining("new message") });
-    expect((await t.model.call("EditMessage", { message: two, take_back: true })).isError).toBe(false);
-    expect((await t.model.call("EditMessage", { message: theirs, text: "the bus?" })).isError).toBe(true);
-    expect((await t.model.call("EditMessage", { message: two, text: "Again" })).isError).toBe(true);
+    expect(await t.model.call("EditMessage", { message: one, body: "It leaves at 9:40. ![the board](/tmp/board.png)" })).toMatchObject({ isError: true, text: expect.stringContaining("new message") });
+    expect((await t.model.call("EditMessage", { message: two, takeBack: true })).isError).toBe(false);
+    expect((await t.model.call("EditMessage", { message: theirs, body: "the bus?" })).isError).toBe(true);
+    expect((await t.model.call("EditMessage", { message: two, body: "Again" })).isError).toBe(true);
     t.model.ends();
     await t.turnOver(1);
     expect(said(t)).toEqual(["person: the train?", "bot: It leaves at 9:40."]);

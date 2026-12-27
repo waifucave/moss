@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import type { BridgeHandlers } from "./handlers";
+import { bridgeMessage } from "../../sessions/send-message";
 import { RUNTIME_LOAD_KEY } from "../../runtime-sdk/turn-loop/glossary";
 import { CROSS_SESSION_TOOLS } from "@waifucave/moss-protocol";
 import { ASK_PERSON, GLOSSARY, glossaryResultText, listedBridgeTool, reachableSessionsText, type BridgeToolDef } from "./tools";
@@ -27,15 +28,19 @@ const result = (text: string, isError: boolean) => ({ content: [{ type: "text", 
 export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridgeOptions): Promise<McpSdkServerConfigWithInstance> {
   const { tools } = await h.tools(o.sessionId);
   const list: BridgeToolDef[] = [...tools];
+  const shown = new Map<string, string>();
   const instance: WinterMcpServerInstance = {
-    listTools: () => list.map(listedBridgeTool),
+    listTools: () => list.map((t) => {
+      if (t.preload && t.descriptionDigest) shown.set(t.name, t.descriptionDigest);
+      return listedBridgeTool(t);
+    }),
     async callTool(name, args) {
       if (!o.live()) return result("Not run: this agent's bridge was closed.", true);
       try {
         if (name === CROSS_SESSION_TOOLS.send) {
-          const text = String(args["message"] ?? args["text"] ?? "");
-          if (!text) return result("SendMessage needs a message.", true);
-          const sent = await h.sendMessage(o.sessionId, { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) });
+          const m = bridgeMessage(args);
+          if ("refused" in m) return result(m.refused, true);
+          const sent = await h.sendMessage(o.sessionId, m);
           return result(sent?.said ?? "Sent.", false);
         }
         if (name === CROSS_SESSION_TOOLS.list) return result(reachableSessionsText((await h.listSessions(o.sessionId)).sessions), false);
@@ -51,7 +56,7 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
           const load = (r.load ?? []).map((n) => (n === ASK_PERSON.name ? n : `mcp__${o.name}__${n}`));
           return { ...result(glossaryResultText(r), false), ...(load.length > 0 ? { _meta: { [RUNTIME_LOAD_KEY]: load } } : {}) };
         }
-        const r = await h.call(o.sessionId, { callId: randomUUID(), tool: name, input: args });
+        const r = await h.call(o.sessionId, { callId: randomUUID(), tool: name, input: args }, shown.get(name));
         return { content: r.content, isError: r.isError };
       } catch (err) {
         return result(err instanceof Error ? err.message : String(err), true);

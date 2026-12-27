@@ -354,7 +354,9 @@ async function runTurn(params: Record<string, unknown>): Promise<unknown> {
   const promptText = prompt.map((b) => b.text ?? "").join("");
   const pictures = prompt.filter((b) => b.type === "image").map((b) => b.data ?? "");
   report({ type: "prompt", text: promptText, ...(pictures.length === 0 ? {} : { pictures }) });
-  const steps = script.shift() ?? [];
+  // Past the script's end it answers like any agent. A turn that ends with no word at all has failed, and MOSS stops the agent until the next
+  // message: a row that says nothing of a later turn (a report that wakes the session) doesn't mean that. One that does writes `[]` for it.
+  const steps = script.shift() ?? [{ say: "Done." }];
   const t: TurnState = { cancelled: false };
   turn = t;
   const open = new Set<string>();

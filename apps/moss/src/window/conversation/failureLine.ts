@@ -10,11 +10,20 @@ export function oneFailureLine<M extends Line>(messages: M[]): M[] {
   const out: M[] = [];
   for (const m of messages) {
     const why = out.at(-1);
-    if (m.failed !== true || why?.why !== true) { out.push(m); continue; }
+    if (m.failed !== true || m.why === true || why?.why !== true) { out.push(m); continue; }
     const was = made.get(m);
-    const line = was?.why === why ? was.line : { ...m, text: why.text, key: why.key ?? why.id };
+    const line = was?.why === why ? was.line : { ...m, ...why, failed: true as const, key: why.key ?? why.id };
     if (was?.why !== why) made.set(m, { why, line });
     out[out.length - 1] = line as M;
   }
   return out;
+}
+
+/** The cards of a bot's chat, a failure and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands. */
+export function standingCards<M extends Line>(all: M[]): M[] {
+  if (!all.some((m) => m.failed || m.why || m.warning !== undefined)) return all;
+  const said = all.findLastIndex((m) => m.from === "user" || m.from === "bot");
+  // A delivery or continuity note can fall between the reason and the generic end.
+  const last = all.findLast((m, i) => i > said && m.why) ?? all.findLast((m, i) => i > said && m.failed);
+  return all.filter((m, i) => m.warning !== undefined ? i > said && !all.slice(i + 1).some((n) => n.warning === m.warning) : !(m.failed || m.why) || m === last);
 }

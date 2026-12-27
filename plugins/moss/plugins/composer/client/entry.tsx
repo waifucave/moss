@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -13,7 +14,7 @@
 //
 // Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
 // the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). PNG, JPEG and WebP
-// pictures ride a message to a session (`user.send`'s images), at most four; in a coding session any other file goes too
+// pictures ride a message to a session (`user.send`'s images), at most eight; in a coding session any other file goes too
 // (its files, at most eight). Their bytes are read when attached, the chips clear only when the send lands, and anything
 // else (a folder, a file over the bounds) is refused in a line by the box.
 //
@@ -191,7 +192,7 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
 
 /** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
 export const SESSION_PICTURES = 8;
-export const MAX_PICTURES = 4;
+export const MAX_PICTURES = SESSION_PICTURES;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
 
@@ -261,7 +262,7 @@ export function lastAnswer(events: readonly Record<string, unknown>[]): string |
 /** When a message was said, short: the time today, else the day. */
 const shortTime = (at: number): string => {
   const d = new Date(at);
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(windowLanguage(), { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(windowLanguage(), { day: "numeric", month: "short" });
 };
 
 /** Why a send didn't go, for the person: the engine's own sentence when the app marked one (a computer that is off, an older MOSS…), else
@@ -600,7 +601,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const backends = useLoad(() => (kind === "coding" ? core?.call("agent.backends", {}) : undefined), [core, kind]);
   const agentName = session?.backend === undefined || session.backend === "moss-code" ? undefined : backends?.backends?.find((b: { id: string }) => b.id === session.backend)?.name;
   // What went with a message that waits, while this window is open: it comes back with the words.
-  const went = useRef<{ session: string; words: string; files: readonly HeldFile[] }[]>([]);
+  const went = useRef<{ session: string; seq: number; words: string; files: readonly HeldFile[] }[]>([]);
   const [recent, setRecent] = useState(recentSkills);
   /** The person's words to the session, as they are (an agent's own command, a skill): a no puts them back in the box. */
   const say = (text: string, wait?: true): void => {
@@ -609,11 +610,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   const waiting: ComposerWaiting[] = (offers?.waiting ?? []).map((w) => {
     const attachments = w.images + w.files;
-    const words = wordsOf(w.text);
-    const kept = went.current.find((x) => x.session === id && x.words === words);
+    const kept = went.current.find((x) => x.session === id && x.seq === w.seq);
+    const words = kept?.words ?? (attachments === 0 ? w.text : wordsOf(w.text));
     const act = (method: "session.takeBack" | "session.sendWaiting", then?: () => void) => () => {
       setNotice(undefined);
-      core?.call(method, { id: props.session, seq: w.seq }).then(() => then?.(), (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
+      core?.call(method, { id: props.session, seq: w.seq }).then(() => {
+        if (kept) went.current = went.current.filter((x) => x !== kept);
+        then?.();
+      }, (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
     };
     return {
       id: String(w.seq), text: words === "" ? w.text : words, attachments,
@@ -621,7 +625,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onTakeBack: act("session.takeBack"),
       ...(attachments === 0 || kept !== undefined ? { onEdit: act("session.takeBack", () => {
         setDraft((d) => (d.trim() === "" ? words : `${words}\n\n${d}`));
-        if (kept !== undefined && kept.files.length > 0) held.current = [...kept.files, ...held.current];
+        // Sending released the old previews. Give each picture back its own live address.
+        if (kept !== undefined && kept.files.length > 0) held.current = [...kept.files.map((f) =>
+          f.mediaType === undefined || f.data === undefined ? f : { ...f, previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) }
+        ), ...held.current];
         if (shown.current === id) requestAnimationFrame(() => field.current?.focus());
       }) } : {}),
     };
@@ -1003,10 +1010,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
           return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();
-        // Files take a while to another environment: nothing is sent twice meanwhile, and what is typed or attached since stays.
-        if (going.length > 0) setSending(true);
-        if (running) went.current = [...went.current, { session: id, words: message.text.trim(), files: going }].slice(-20);
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ })).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+        // A text send can take time too. Only the acknowledged send owns these files, never a refusal or another window's words.
+        setSending(true);
+        const recorded = (seq: number) => {
+          if (running && going.length > 0) went.current = [...went.current, { session: id, seq, words: message.text, files: going }].slice(-20);
+        };
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
         });

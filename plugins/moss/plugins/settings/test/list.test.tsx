@@ -26,18 +26,22 @@ const ENTRIES: ListedSetting[] = [
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents at once", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
+  entry("bots.helperLimit", { title: "Helpers across bot sessions", kind: "number", min: 1, max: 200, value: 60 }),
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),
   entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),
+  entry("coding.statusLabels", { title: "Session status labels", kind: "toggle", value: false }),
   entry("coding.transcript", { title: "New sessions show", kind: "choice", choices: [{ value: "standard", title: "Standard" }, { value: "all", title: "Every step" }], value: "standard" }),
+  entry("coding.notices", { title: "Tell me about coding sessions", kind: "choice", choices: [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }], value: "all" }),
   entry("coding.branchPrefix", { title: "New branches start with", kind: "text", value: "moss/", belongs: "person" }),
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
   entry("computer.smallWindow", { title: "Small window while an agent uses your screen", kind: "toggle", value: true }),
+  entry("computer.attachedPointer", { title: "Show a pointer in attached apps", kind: "toggle", value: true }),
   entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
   entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),
@@ -137,6 +141,20 @@ describe("every place is a row", () => {
   }
 });
 
+test("what the desktop tells of coding sessions is one row of MOSS Code's Notifications page, and no row of MOSS's", async () => {
+  const { of } = mount("notifications");
+  await settle();
+  const choice = within(screen.getByRole("radiogroup", { name: "Tell me about coding sessions" }));
+  expect(choice.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Needs me and done", "true"], ["Needs me", "false"], ["None", "false"]]);
+  fireEvent.click(choice.getByRole("radio", { name: "None" }));
+  await settle();
+  expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.notices", value: "none" }]);
+  cleanup();
+  mount("notifications", { app: "moss" });
+  await settle();
+  expect(document.querySelector('[data-item="coding.notices"]')).toBeNull();
+});
+
 describe("the Coding agent page", () => {
   test("the person's instructions keep their lines; Save shows once they changed", async () => {
     const { of } = mount("coding");
@@ -228,6 +246,20 @@ describe("the Coding agent page", () => {
 
 describe("OpenSky's apps", () => {
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
+  for (const app of ["moss", "code"] as const) test(app + " can hide the pointer independently of the small window", async () => {
+    const { of } = mount("opensky", { app });
+    await settle();
+    const switches = screen.getAllByRole("switch");
+    const pointer = screen.getByRole("switch", { name: "Show a pointer in attached apps" });
+    const small = screen.getByRole("switch", { name: "Small window while an agent uses your screen" });
+    expect(switches.indexOf(pointer)).toBe(switches.indexOf(small) + 1);
+    expect(pointer.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(pointer);
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "computer.attachedPointer", value: false }]);
+    expect(small.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("each app with its icon, its name and its three answers, the mouse and keyboard first; a press sends the new answer", async () => {
     const { of } = mount("opensky");
     await settle();

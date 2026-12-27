@@ -4,6 +4,65 @@ import XCTest
 /// A coding session's message box on the phone: the commands of a typed `/`, the messages that wait, the side chat, and the hints.
 @MainActor
 final class MessageBoxTests: XCTestCase {
+    func testWarningsStandUntilTheNextMessageAndACodingSessionKeepsItsLines() async {
+        let client = FakeEngineClient(scenario: .warnings)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)
+        await m.load()
+        XCTAssertEqual(m.messages.compactMap(\.warning), [.modelEnded, .localModel, .plan, .allowance, .internet])
+        // Of each kind only the newest.
+        m.apply(.message(subject: "s_alpha", .warning(.internet, id: "again", text: "Again.", at: 5)))
+        XCTAssertEqual(m.messages.filter { $0.warning == .internet }.map(\.text), ["Again."])
+        // The person's next message takes them all away, and the bot's the one said since.
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 6)))
+        XCTAssertTrue(m.messages.allSatisfy { $0.warning == nil })
+        m.apply(.message(subject: "s_alpha", .warning(.internet, id: "more", text: "Still none.", at: 7)))
+        XCTAssertEqual(m.messages.last?.warning, .internet)
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "yes", role: .bot, text: "It is.", at: 8)))
+        XCTAssertTrue(m.messages.allSatisfy { $0.warning == nil })
+        let code = await model("c3", client)
+        code.apply(.message(subject: "c3", .warning(.internet, id: "line", text: "No internet.", at: 4)))
+        code.apply(.message(subject: "c3", ChatMessage(id: "on", role: .user, text: "Go on", at: 5)))
+        XCTAssertTrue(code.messages.contains { $0.text == "No internet." && $0.warning == nil })
+    }
+
+    func testOneFailureAtTheEndOfABotChatAndNoInterruptedLine() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)
+        let a = ChatMessage.turnError(id: "one", text: "First", at: 1)
+        var b = ChatMessage.turnError(id: "two", text: "Second", at: 2)
+        b.retryTurn = true
+        await client.setConversation("s_alpha", [a, b])
+        await m.load()
+        XCTAssertEqual(m.messages.map(\.text), ["Second"])
+        await m.retryTurn(after: b.id)
+        let acts = await client.acts
+        XCTAssertTrue(acts.isEmpty)
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 3)))
+        m.apply(.message(subject: "s_alpha", .interrupted(id: "stop", at: 4)))
+        XCTAssertEqual(m.messages.map(\.text), ["Hi"])
+        m.apply(.message(subject: "s_alpha", a))
+        XCTAssertEqual(m.messages.filter(\.error).map(\.text), ["First"])
+        m.apply(.replyBubble(subject: "s_alpha", text: "Here", first: true, answers: nil))
+        XCTAssertFalse(m.messages.contains(where: \.error))
+        let code = await model("c3", client)
+        code.apply(.message(subject: "c3", .interrupted(id: "stop", at: 4)))
+        XCTAssertEqual(code.messages.last?.text, "Interrupted")
+    }
+
+    func testShortenDoesNotResendOrReplaceTheDraft() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        var note = ChatMessage(id: "c3#1", role: .note, text: "Chat", at: 1)
+        note.shortenChat = true
+        await client.setConversation("c3", [note])
+        let m = await model("c3", client)
+        m.draft = "keep this"
+        for id in ["old", note.id, note.id] { await m.shortenChat(after: id) }
+        let acts = await client.acts, sent = await client.sent
+        XCTAssertEqual(acts, [.compact])
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(m.draft, "keep this")
+        XCTAssertEqual(m.shortenedAfter, note.id)
+    }
     private func model(_ id: String = "c1", _ client: FakeEngineClient) async -> ConversationModel {
         let model = ConversationModel(source: .session(SampleData.sessions.first { $0.id == id }!), client: client)
         await model.load()

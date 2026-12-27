@@ -153,7 +153,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
+  mossCode?: Pick<MossCodeDeps, "helperLimit" | "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -191,6 +191,7 @@ export interface AgentsOptions {
   sessionWatches?: AgentManagerOptions["sessionWatches"];
   /** `Suggest`, for the same sessions. */
   suggest?: AgentManagerOptions["suggest"];
+  getFile?: AgentManagerOptions["getFile"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -303,6 +304,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.terminals ? { terminals: o.terminals } : {}),
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.suggest ? { suggest: o.suggest } : {}),
+    ...(o.getFile ? { getFile: o.getFile } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {

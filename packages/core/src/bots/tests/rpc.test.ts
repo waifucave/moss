@@ -14,6 +14,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { WireEvent } from "../../sessions/wire";
 import { MossFence } from "../../fence/fence";
 import { personReadRules } from "../../fence/person-reads";
+import { windowWords } from "../../mcp-apps/window-words";
 import { botPaths } from "../paths";
 import { MethodError, sessionsMethods, type MethodContext } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
@@ -57,6 +58,15 @@ describe("the sessions area's methods", () => {
     expect((await call(M.botGet, { id: "alpha" })).bot).toMatchObject({ name: "Ally", effort: "high", userLayer: ["name", "effort"] });
     expect((await fails(M.botSetUserLayer, { id: "alpha", patch: { name: "Evil" } }, aBot)).code).toBe(MOSS_ERR.NOT_THE_USER);
     expect((await fails(M.botSetUserLayer, { id: "alpha", patch: { model: "not-a-model" } })).code).toBe(ERR.INVALID_PARAMS);
+    await b.shutdown();
+  });
+
+  test("session.send takes a message from each place that shows pages, and knows which it was", async () => {
+    const { b, call } = await setup();
+    const from = [["code", theUser, { window: true, pages: true }], ["moss", theUser, { pages: true }], ["phone", thePhone, { pages: true }], ["cli", theCli, {}]] as const;
+    const shows = (bot: boolean) => from.filter(([id]) => windowWords.from({ from: "user", text: "x", device: "d", sentAt: 1, clientMessageId: `page-${id}` }, bot)).map(([id]) => id);
+    for (const [id, caller, ctx] of from) await call(M.sessionSend, { id: "b_alpha", message: { text: `hi from ${id}`, clientMessageId: `page-${id}` } }, caller, ctx);
+    expect([shows(true), shows(false)]).toEqual([["code", "moss", "phone"], ["code", "phone"]]);
     await b.shutdown();
   });
 
@@ -254,10 +264,8 @@ describe("the sessions area's methods", () => {
     expect(b.drivers.for("b_alpha").turns.map((t) => [t.origin, t.input.from])).toEqual([["plugin", "plugin"]]);
     expect(b.drivers.for("b_alpha").turns[0]!.folded).toMatchObject([{ from: "note", label: "Forecast" }]);
     const { events } = await call(M.sessionHistory, { id: "b_alpha", limit: 10 });
-    // The note is the person's to read; the message is the bot's, who says what matters of it itself.
-    expect(events.filter((e) => e.type === "note" || e.type === "plugin_message")).toMatchObject([
-      { type: "note", from: { kind: "plugin", pluginId: "weather" }, label: "Forecast", text: "Rain after 4" },
-    ]);
+    // Both are the bot's to read, who says what matters of them itself (the owner, 2026-12-27).
+    expect(events.filter((e) => e.type === "note" || e.type === "plugin_message")).toEqual([]);
     expect((await fails(M.sessionPost, { id: "b_alpha", kind: "note", text: "x" }, theUser)).code).toBe(ERR.INVALID_REQUEST);
     await b.shutdown();
   });

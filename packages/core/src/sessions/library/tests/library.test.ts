@@ -26,8 +26,25 @@ function set(sessions: string[]) {
 }
 const settled = async (l: Library, q = {}) => { /* one that runs may have looked before the change */ await l.refresh(); await l.refresh(); return (await l.list(q)).items; };
 
+test("the library still opens familiar rows and remembers a newer row and its extra fields after a refresh", async () => {
+  const t = set(["s0"]), path = join(t.home, "library.json");
+  const before = { v: 1, extra: true, sessions: {
+    s0: { extra: 2, read: { to: 0, mark: "", extra: 3 }, shown: [] },
+    later: { next: ["another kind"] },
+  } };
+  writeFileSync(path, JSON.stringify(before));
+  writeFileSync(t.log("s0"), t.shows("home/Studio/one.txt", 5));
+  const older = t.library();
+  expect((await settled(older)).map((item) => item.name)).toContain("one.txt");
+  const end = Date.now() + 2_000;
+  while (Date.now() < end && (await Bun.file(path).json()).sessions.s0.read.to === 0) await Bun.sleep(10);
+  const saved = await Bun.file(path).json();
+  expect(saved.sessions.s0.read.to).toBeGreaterThan(0);
+  expect(saved).toMatchObject({ extra: true, sessions: { later: before.sessions.later, s0: { extra: 2, read: { extra: 3 } } } });
+});
+
 test("a file's kind is its name's", () => {
-  expect(["a.html", "a.MD", "a.xlsx", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
+  expect(["a.html", "a.MD", "a.whiteboard", "a.xlsx", "a.datapage", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "document", "sheet", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
 });
 
 test("what was shown and what was delivered, once each and newest first; shown again it moves up, a missing one is left out", async () => {
@@ -118,6 +135,54 @@ test("the list is there at once at the next start, and a deleted session's files
   expect((await next.list()).items.map((f) => f.name)).toEqual(["a.txt"]);
 });
 
+test("a local file appears while the main environment is still looking, then both are listed", async () => {
+  const t = set(["s0"]);
+  const out = outdirPath(t.home, "s0");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "report.md"), "x");
+  const remote = Promise.withResolvers<void>();
+  const l = t.library({
+    waits: { againMs: 60_000 },
+    kept: { list: async () => {
+      await remote.promise;
+      return { on: "Away", files: [{ id: "file_1", name: "notes.txt", sha: "one", by: "agent", at: 1, size: 1, bot: "b1" }] as never };
+    } },
+  });
+  const refresh = l.refresh();
+  try {
+    const until = Date.now() + 2_000;
+    let page = await l.list();
+    while (!page.items.length && Date.now() < until) { await Bun.sleep(5); page = await l.list(); }
+    expect(page.items.map(f => f.name)).toEqual(["report.md"]);
+    expect(page.asking).toBe(true);
+  } finally { remote.resolve(); await refresh; }
+  const page = await l.list();
+  expect(page.asking).toBe(false);
+  expect(page.items.map(f => f.name)).toEqual(["report.md", "notes.txt"]);
+});
+
+test("a cold page uses one view of its sessions and keeps files from every folder", async () => {
+  const t = set(Array.from({ length: 8 }, (_, i) => "s" + i));
+  let lists = 0;
+  for (const v of t.views) {
+    const dir = outdirPath(t.home, v.id);
+    mkdirSync(dir, { recursive: true });
+    for (let n = 0; n < 20; n++) writeFileSync(join(dir, v.id + "-" + n + ".txt"), "one");
+  }
+  const l = t.library({
+    host: { list: () => { lists++; return t.views; }, movedOf: () => undefined, runsElsewhere: () => false },
+    waits: { againMs: 60_000 }, kept: { list: async () => ({ files: [], on: "Studio" }) },
+  });
+  await l.refresh();
+  lists = 0;
+  const first = await l.list({ limit: 100 });
+  expect(lists).toBe(1);
+  const second = await l.list({ cursor: first.cursor, limit: 100 });
+  const all = [...first.items, ...second.items];
+  expect(new Set(all.map(f => f.id)).size).toBe(160);
+  expect(new Set(all.map(f => f.session)).size).toBe(8);
+});
+
 test("thousands of files come in pages, each once, while the engine does other things", async () => {
   const t = set(Array.from({ length: 50 }, (_, n) => `s${n}`));
   for (let s = 0; s < 50; s++) writeFileSync(t.log(`s${s}`), Array.from({ length: 200 }, (_, n) => t.shows(`/work/s${s}/file-${s}-${n}.md`, 1_000 + (n % 7))).join(""));
@@ -138,8 +203,37 @@ test("thousands of files come in pages, each once, while the engine does other t
 test("a word finds the files of a bot by its name too, together with words of the file's own", async () => {
   const { library } = set([]);
   const kept = (id: string, name: string, bot: string, at: number) => ({ id, name, sha: id, by: "agent", at, size: 1, bot });
-  const l = library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip plan.pdf", "b1", 3), kept("file_2", "Budget.xlsx", "b1", 2), kept("file_3", "Juniper berries.jpg", "b2", 1)] as never }), botName: (id) => ({ b1: "Juniper", b2: "Wren" })[id] } });
+  const l = library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip plan.pdf", "b1", 3), kept("file_2", "Budget.xlsx", "b1", 2), kept("file_3", "Juniper berries.jpg", "b2", 1)] as never }) }, botName: (id) => ({ b1: "Juniper", b2: "Wren" })[id] });
   await settled(l);
   const names = async (query: string) => (await l.list({ query })).items.map((i) => i.name);
   expect([await names("juniper"), await names("Juniper plan"), await names("wren")]).toEqual([["Trip plan.pdf", "Budget.xlsx", "Juniper berries.jpg"], ["Trip plan.pdf"], ["Juniper berries.jpg"]]);
+});
+
+test("a bot's conversation, a routine's run and an agent it started are in it as every session is, and each can be asked for by whose it is", async () => {
+  const t = set(["s0"]);
+  const view = (id: string, kind: string, bot: string) => ({ id, kind, bot, computer: "Studio", title: `${kind} title`, status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } }) as unknown as SessionView;
+  t.views.push(view("b_luna", "bot", "luna"), view("t_run", "side-thread", "luna"), view("agent_1", "agent", "luna"));
+  const log = (id: string, text: string) => { const p = sessionLogPath(t.home, "luna", id); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
+  writeFileSync(t.log("s0"), t.shows("/work/code.md", 1));
+  log("b_luna", t.shows("/me/old plan.pdf", 2));
+  log("t_run", t.shows("/me/digest.md", 3));
+  log("agent_1", t.shows("/work/fix.png", 4));
+  const kept = (id: string, name: string, by: string, at: number, session?: string) => ({ id, name, sha: id, by, at, size: 1, bot: "luna", ...(session === undefined ? {} : { session }) });
+  const l = t.library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip.pdf", "session", 6, "b_luna"), kept("file_2", "Ticket.pdf", "person", 5, "b_luna")] as never }) }, botName: (id) => (id === "luna" ? "Luna" : undefined) });
+  const all = await settled(l);
+  // One of a session leads there; one of a bot's names the bot.
+  expect(all.map((f) => [f.name, f.session, f.bot?.id, f.title])).toEqual([
+    ["Trip.pdf", undefined, "luna", "Luna"], ["Ticket.pdf", undefined, "luna", "Luna"], ["fix.png", "agent_1", "luna", "agent title"], ["digest.md", undefined, "luna", "Luna"], ["old plan.pdf", undefined, "luna", "Luna"], ["code.md", "s0", undefined, "Session 0"],
+  ]);
+  const names = async (q: object) => (await l.list(q)).items.map((f) => f.name);
+  expect(await names({ by: "bots" })).toEqual(["Trip.pdf", "digest.md", "old plan.pdf"]);
+  expect(await names({ by: "sessions" })).toEqual(["fix.png", "code.md"]);
+  expect(await names({ by: "person" })).toEqual(["Ticket.pdf"]);
+  expect(await names({ bot: "luna", kinds: ["picture"] })).toEqual(["fix.png"]);
+  expect((await names({ bot: "luna" })).includes("code.md")).toBe(false);
+  // A run that is over isn't read again; one that goes on is.
+  log("t_run", t.shows("/me/digest.md", 3) + t.shows("/me/second.md", 9));
+  expect((await settled(l, { by: "bots" })).map((f) => f.name)).not.toContain("second.md");
+  (t.views.find((v) => v.id === "t_run") as { updatedAt: number }).updatedAt = 2;
+  expect((await settled(l, { by: "bots" })).map((f) => f.name)).toContain("second.md");
 });

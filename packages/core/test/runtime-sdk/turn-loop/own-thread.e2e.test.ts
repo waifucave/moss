@@ -39,15 +39,15 @@ describeWithEmbeddedRuntime("a bot's own thread on the embedded runtime", (spawn
       };
       // With tools as a script the talking ones stay beside it, under the names of that way.
       const named = (calls: string) => (script ? calls.replaceAll("MessagePerson", "talk__message_person").replaceAll("SearchConversation", "talk__search_conversation") : calls);
-      await turn(1, named('CALL MessagePerson {"text":"Peonies it is."}\nCALL SearchConversation {"query":"peonies"}\nCALL MessagePerson {"text":"That is all.","ends_turn":true}\nCALL MessagePerson {"text":"Never written."}'));
+      await turn(1, named('CALL MessagePerson {"body":"Peonies it is."}\nCALL SearchConversation {"query":"peonies"}\nCALL MessagePerson {"body":"That is all."}'));
       const events = projectRecords(side.host.history(id), { kind: "bot", sealed: true });
       expect(events.filter((e) => e.type === "assistant_message").map((e) => e["text"])).toEqual(["Peonies it is.", "That is all."]);
       expect(events.filter((e) => e.type === "tool_call").map((e) => e["name"])).toEqual(["SearchConversation"]);
       expect(String(events.find((e) => e.type === "tool_result")!["content"] ?? JSON.stringify(events.find((e) => e.type === "tool_result")))).toContain("Peonies it is.");
       expect(events.findLast((e) => e.type === "turn_completed")).toMatchObject({ stopReason: "end_turn" });
-      // The person sees nothing of how the turn ended.
+      // The bot is asked once more and ends by itself: the person sees nothing of what it wrote then.
       expect(events.slice(events.findIndex((e) => e["text"] === "That is all.")).map((e) => e.type)).toEqual(["assistant_message", "turn_completed"]);
-      // The conversation goes on after a turn that ended with its message.
+      // The conversation goes on after it.
       await turn(2, "and?");
       expect(projectRecords(side.host.history(id), { kind: "bot", sealed: true }).findLast((e) => e.type === "turn_completed")).toMatchObject({ stopReason: "end_turn" });
     } finally { await side.close(); }

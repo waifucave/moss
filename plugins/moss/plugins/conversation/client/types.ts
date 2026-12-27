@@ -110,6 +110,8 @@ export interface ProposalItem extends ItemBase {
   /** The folder it works in, in the tree. */
   root?: string;
   worktree?: boolean;
+  /** It would begin with this whole conversation. */
+  knows?: boolean;
   /** The one it became. */
   session?: string;
 }
@@ -194,7 +196,7 @@ export interface ToolCall {
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
   /** The session it started: what that one is for, and its id once it is there. */
-  started?: { title: string; session?: string };
+  started?: { title: string; session?: string; /** With this whole conversation. */ knows?: true };
   /** The terminal it opened beside the conversation: its name, and which tab it is. */
   opened?: { title: string; tab: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
@@ -342,6 +344,8 @@ export interface AgentReportItem extends ItemBase {
   from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
+  /** What it is about, in its sender's few words: the row's one line. */
+  summary?: string;
   /** Markdown. */
   text: string;
   /** It joined a turn already running rather than starting one. */
@@ -355,6 +359,13 @@ export type NoteSource =
   | { kind: "plugin"; id: string; name: string }
   | { kind: "hook"; plugin: string };
 
+export interface FinishedTask {
+  title: string;
+  status: "failed" | "completed" | "stopped";
+  /** A host command or connector may send its report in a separate note. Always plain text. */
+  report?: string;
+}
+
 /** A quiet line: an error, a model switch, a compaction, a hook's notice, a plugin's note. */
 export interface NoteItem extends ItemBase {
   kind: "note";
@@ -363,9 +374,14 @@ export interface NoteItem extends ItemBase {
   tone?: "info" | "warning" | "error";
   from?: NoteSource;
   /** `divider` draws it across the conversation, as for a compaction. */
-  variant?: "line" | "divider";
+  variant?: "line" | "divider" | "connection" | "compacted";
+  /** Adjacent background task endings share one disclosure in Code. */
+  finished?: FinishedTask[];
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
+  shorten?: true;
+  failureCode?: string;
+  failureDetail?: string;
   delivery?: Delivery;
 }
 
@@ -410,7 +426,7 @@ export interface TurnState {
   /** `waiting`: held on an approval or a question. */
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
-  retry?: { attempt: number; maxRetries: number; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
+  retry?: { attempt: number; maxRetries: number; coding?: true; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
   startedAt?: SharedTime;
 }
@@ -493,7 +509,7 @@ export interface ConversationActions {
   onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
-  onTryAgain?: () => Promise<unknown>;
+  onTryAgain?: (action?: "shorten") => Promise<unknown>;
 }
 
 /** Formatting the host pins (tests and the gallery pin both, so output is stable). */

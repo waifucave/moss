@@ -69,8 +69,8 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect([ios.length > 15, android.length > 15]).toEqual([true, true]);
     expect([unknown(ios), unknown(android)]).toEqual([[], []]);
     // What a phone keeps itself is its own page, "This phone".
-    const page = /listOf\(("Environments"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
-    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built"]);
+    const page = /listOf\(("Language", "Environments"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Language", "Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built"]);
     expect(BY_HAND.phone.where).toContain("On the phone");
   });
 
@@ -112,7 +112,8 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect(calls.length).toBe(Object.keys(values).length);
     // And one tool takes them all, instructions included.
     expect(fields("BotEdit").filter((f) => !(f in protocol.EditBotInput.shape))).toEqual([]);
-    expect(fields("RoutineEdit").sort()).toEqual(Object.keys((protocol.SESSIONS_METHODS.routineEdit.params as unknown as { shape: { patch: { shape: object } } }).shape.patch.shape).sort());
+    // (A routine's `model` and `effort` are taken from an app from before 2026-12-27 alone, and passed over.)
+    expect([...fields("RoutineEdit"), "model", "effort"].sort()).toEqual(Object.keys((protocol.SESSIONS_METHODS.routineEdit.params as unknown as { shape: { patch: { shape: object } } }).shape.patch.shape).sort());
   });
 
   test("every way named is there, and every by-hand line says where and why", () => {

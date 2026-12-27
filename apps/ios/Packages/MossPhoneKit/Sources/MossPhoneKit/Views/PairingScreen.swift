@@ -32,14 +32,14 @@ public struct PairingScreen: View {
                         DaybreakPairing(model: model, simulated: simulatedCamera) { scanning = true }
                     }
                 case .checking:
-                    DaybreakPage(app: model.app, phase: .reaching, title: "Checking the code", detail: "Waiting for your environment.") { EmptyView() }
+                    DaybreakPage(app: model.app, phase: .reaching, title: phoneText("Checking the code"), detail: phoneText("Waiting for your environment.")) { EmptyView() }
                 case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
                 }
             }
-            .navigationTitle(welcome && model.step == .scanning ? appName : "Pair with an environment")
+            .navigationTitle(welcome && model.step == .scanning ? appName : phoneText("Pair with an environment"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onCancel, model.canDismiss {
@@ -64,7 +64,7 @@ public struct PairingScreen: View {
 
     private var scanStep: some View {
         VStack(spacing: 20) {
-            Text("Open \(appName) in your environment, choose Show a code, then scan it here.")
+            Text(phoneText("Open {0} in your environment, choose Show a code, then scan it here.", appName))
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.background.secondary)
@@ -119,7 +119,7 @@ public struct PairingScreen: View {
     private func wordsStep(_ p: PairingProposal) -> some View {
         VStack(spacing: 16) {
             DaybreakScene(app: model.app, phase: .waiting, compact: true)
-            Text("Waiting for \(p.computer)")
+            Text(phoneText("Waiting for {0}", p.computer))
                 .font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 24)
             VStack(spacing: 10) {
                 ForEach(Array(p.words.enumerated()), id: \.offset) { i, w in
@@ -134,7 +134,7 @@ public struct PairingScreen: View {
             }
             .padding(.horizontal, 32)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
+            .accessibilityLabel(phoneText("The four words: {0}", p.words.joined(separator: ", ")))
             Text("Compare these words and approve in your environment.").font(.footnote).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -149,8 +149,8 @@ public struct PairingScreen: View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
             MossGlyph(.checkCircle, size: 64, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            Text("Paired with \(c.name)").font(.title2.weight(.semibold))
-            Text("This phone can now see \(appName) and answer cards from it.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text(phoneText("Paired with {0}", c.name)).font(.title2.weight(.semibold))
+            Text(phoneText("This phone can now see {0} and answer cards from it.", appName)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
         .scrollable()
         .safeAreaInset(edge: .bottom) {
@@ -181,7 +181,7 @@ struct CameraScanner: View {
 
     var body: some View {
         if !DataScannerViewController.isSupported {
-            note("Scanning isn't supported on this device.", icon: .dismiss)
+            note(phoneText("Scanning isn't supported on this device."), icon: .dismiss)
         } else {
             switch authorization {
             case .authorized: Scanner(onScan: onScan)
@@ -194,7 +194,7 @@ struct CameraScanner: View {
                 }.padding()
             default:
                 VStack(spacing: 12) {
-                    note("Allow the camera in Settings to scan the code.", icon: .camera)
+                    note(phoneText("Allow the camera in Settings to scan the code."), icon: .camera)
                     Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                         .buttonStyle(.bordered).tint(Theme.accent)
                 }

@@ -316,6 +316,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const hostTab = host?.tab;
   const hostPage = host?.page;
   const hostAddress = host?.address;
+  const savedAddress = host?.savedAddress;
   /** The tab whose given address was opened: once each. */
   const opened = useRef<string | undefined>(undefined);
   const taken = host?.taken.join("\n");
@@ -327,13 +328,13 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       void navigate(hostAddress);
       return;
     }
-    const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
+    const free = tabs.find((t) => (!savedAddress || t.url === savedAddress) && !host.taken.includes(t.id) && !closed.current.has(t.id));
     if (free !== undefined) {
       host.onPage(hostTab, free.id);
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, loaded, hostTab, hostPage, hostAddress, tabs, taken]);
+  }, [api, loaded, hostTab, hostPage, hostAddress, savedAddress, tabs, taken]);
   useEffect(() => {
     if (host !== undefined && loaded) host.onList(tabs.map((t) => t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -479,6 +480,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       {host !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
       <BrowserChrome
         tab={current}
+        savedAddress={savedAddress}
         focusAddress={host?.focus === true && hostPage === undefined && active === undefined}
         onFocused={host?.onFocused}
         canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
@@ -490,7 +492,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         device={active && !away ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}
         onBack={steps.back !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.back }) : undefined}
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
-        onReload={active ? (away ? () => void navigate(active.url) : () => devtools(S.failed.reload, "Page.reload")) : undefined}
+        onReload={active ? (away ? () => void navigate(active.url) : () => devtools(S.failed.reload, "Page.reload")) : savedAddress ? () => void navigate(savedAddress) : undefined}
         onNavigate={navigate}
         who={bot !== undefined ? "bot" : session !== undefined ? "agent" : "none"}
         onDetect={detect}

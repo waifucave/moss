@@ -8,11 +8,10 @@
  *   bun run build --out <dir>           somewhere else (`<dir>/<flavor>/`)
  *
  * The daemon's pinned CDP allowlist (packages/core/src/computer-use/browser/cdp-allowlist.ts) is bundled in from source,
- * so the extension enforces exactly the list the engine was built against. Icons are rendered from assets/icon.svg. This
- * never uploads or publishes anything.
+ * so the extension enforces exactly the list the engine was built against. The icons are OpenSky's logo,
+ * each painted for its size (assets/icons/, made by scripts/opensky-logo.ts at the top of the repository). This never uploads or publishes anything.
  */
-import { Resvg } from "@resvg/resvg-js";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { extensionManifest, FLAVORS, HOST_NAME, OPENSKY_HOST_NAME, PRODUCT_NAMES, type Flavor } from "../src/manifest";
 
@@ -89,13 +88,7 @@ async function buildFlavor(flavor: Flavor, outRoot: string): Promise<string> {
     if (hits.length > 0) throw new Error(`the ${flavor} ${file} contains what the extension must never do: ${hits.map((h) => h.why).join("; ")}`);
   }
   for (const file of ["popup.html", "page.html", "look.css"]) writeFileSync(join(out, file), readFileSync(join(ROOT, "src", file), "utf8").replaceAll("OpenSky for Chrome", PRODUCT_NAMES[flavor]));
-  const svg = readFileSync(join(ROOT, "assets", "icon.svg"), "utf8");
-  for (const size of [16, 32, 48, 128]) {
-    // The stores want room around the large one: 96 of its 128 px.
-    const drawn = size === 128 ? svg.replace('viewBox="0 0 128 128"', 'viewBox="-21.33 -21.33 170.67 170.67"') : svg;
-    const png = new Resvg(drawn, { fitTo: { mode: "width", value: size }, background: "rgba(0,0,0,0)" }).render().asPng();
-    writeFileSync(join(out, "icons", `${size}.png`), png);
-  }
+  for (const size of [16, 32, 48, 128]) copyFileSync(join(ROOT, "assets", "icons", `${size}.png`), join(out, "icons", `${size}.png`));
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(extensionManifest(flavor, flavor === "dev" ? devKey() : undefined), null, 2)}\n`);
   return out;
 }

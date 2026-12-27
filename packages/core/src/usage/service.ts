@@ -424,7 +424,7 @@ export class UsageService {
     const id = entry.id;
     const db = this.deps.db;
     const row = this.stateRow(id);
-    const days = db.dailyRealTotals(id, 0);
+    const days = await db.daysForIngest(id);
     const firstAt = db.earliestReal(id);
     const raw = await this.deps.sources!.call(entry, "ingest", {
       now: this.now(), ...("state" in row ? { state: row.state } : {}),
@@ -539,18 +539,27 @@ export class UsageService {
     return reading === undefined ? none("none") : this.judged(reading);
   }
 
+  /** This computer woke, or its network changed (the links' watch says so): a source that asked for a pause is asked once
+   *  before it ends, at the next plan read and never sooner than its own pace. */
+  networkBack(): void {
+    for (const [id, c] of this.planCache) if (c.everyMs !== undefined) { this.unpaused.add(id); delete c.everyMs; }
+  }
+  /** The sources whose pause the network ended, until their next call. */
+  private readonly unpaused = new Set<string>();
+
   private async callPlan(entry: UsageSourceEntry): Promise<void> {
     const id = entry.id;
+    const networkBack = this.unpaused.delete(id);
     const stateKey = `${PLAN_STATE_PREFIX}${id}`;
     const state = this.deps.db.sourceState(stateKey);
     let cache: PlanCache = { at: this.now(), failure: "spawn-failed" };
     try {
       const raw = await this.deps.sources!.call(entry, "plan", {
         now: this.now(), ...(this.kept(id) === undefined ? {} : { kept: this.kept(id) }), reports: this.deps.reports?.() ?? {},
-        ...(state !== undefined && "v" in state ? { state: state.v } : {}),
+        ...(state !== undefined && "v" in state ? { state: state.v } : {}), ...(networkBack ? { networkBack } : {}),
       }, PLAN_CALL_TIMEOUT_MS);
       const a = cleanPlanReply(id, raw);
-      for (const line of a.log) this.deps.log?.info?.(`[usage] ${id}: ${line}`);
+      this.sayPlan(id, a.log.map((line) => [line] as const), a.failure !== undefined ? "failed" : a.reading !== undefined ? "read" : "none");
       cache = {
         at: this.now(), ...(a.reading === undefined ? {} : { reading: a.reading }), ...(a.failure === undefined ? {} : { failure: a.failure }),
         ...(a.retryAfterMs === undefined ? {} : { everyMs: a.retryAfterMs }), ...(a.notInstalled ? { notInstalled: true } : {}),
@@ -563,8 +572,22 @@ export class UsageService {
       this.judgeAlarms(a.reading === undefined ? undefined : this.judged(a.reading), entry);
     } catch (err) {
       this.planCache.set(id, cache);
-      this.deps.log?.info?.(`[usage] ${id}: plan call failed`, { ...failureFacts(err) });
+      this.sayPlan(id, [["plan call failed", failureFacts(err)]], "failed");
     }
+  }
+
+  /** What a source's plan calls said last, and how many in a row gave no fresh reading. */
+  private readonly planSaid = new Map<string, { text: string; failed: number }>();
+
+  /** A plan call's lines for the log: the same ones are written once, not at every call; then when they change, and when
+   *  the plan is read again after calls that failed. A failed call that says nothing (a source's own pause) ends nothing. */
+  private sayPlan(id: string, lines: ReadonlyArray<readonly [string, Record<string, unknown>?]>, end: "read" | "failed" | "none"): void {
+    const before = this.planSaid.get(id);
+    const failed = end === "failed" ? (before?.failed ?? 0) + 1 : 0;
+    const text = lines.length === 0 && end === "failed" ? before?.text ?? "" : JSON.stringify(lines);
+    if (lines.length > 0 && text !== before?.text) for (const [line, facts] of lines) this.deps.log?.info?.(`[usage] ${id}: ${line}`, facts);
+    if (end === "read" && (before?.failed ?? 0) > 0) this.deps.log?.info?.(`[usage] ${id}: the plan is read again, after ${before!.failed} without an answer`);
+    this.planSaid.set(id, { text, failed });
   }
 
   /** A reading as answered: each window carries its stable key, and the plan's alarms are judged against it. */

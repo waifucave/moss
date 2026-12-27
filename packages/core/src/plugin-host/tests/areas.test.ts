@@ -75,6 +75,34 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
 const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as ContractError);
 
 describe("the API's areas", () => {
+  test("the recovered coding list arrives first and the watch opens when the bot side is ready", async () => {
+    let up = false, attached = false;
+    const changed: string[] = [];
+    const handlers = areasApi({
+      bots: () => !attached ? undefined : { host: {
+        watch: (listener: (v: { id: string; kind: string }) => void) => { listener({ id: "s_3", kind: "coding" }); return () => {}; },
+      } } as never, links: () => undefined, node: () => undefined,
+      starting: () => new Promise(() => {}),
+      restoredSessions: () => !up ? undefined : {
+        list: () => [{ id: "s_1", kind: "coding" }, { id: "s_2", kind: "bot" }] as never,
+      },
+    });
+    const router = createApiRouter({
+      registry: { get: id => record(id, ["sessions.read"]) }, handlers: [handlers],
+      starting: async path => {
+        if (path === "sessions.list") up = true;
+        else { expect(path).toBe("sessions.watch"); attached = true; }
+      },
+    });
+    const call = (path: string, args: unknown[]) => router({ process: "ui", pluginId: "tarot", path, args, caller: { kind: "plugin", pluginId: "tarot" } });
+    expect(await call("sessions.list", [])).toEqual([{ id: "s_1", kind: "coding" }]);
+    expect(attached).toBe(false);
+    await call("sessions.watch", [(v: { id: string }) => changed.push(v.id)]);
+    expect(attached).toBe(true);
+    expect(changed).toEqual(["s_3"]);
+    expect((await failure(call("conversation.list", [])))?.code).toBe("refused");
+  });
+
   test("conversation: reads and posts as the plugin, into a reachable session only; each needs its grant", async () => {
     const w = world();
     expect(await w.call("conversation.list", [{ kinds: ["bot"] }])).toEqual([{ id: "s_2", kind: "bot", bot: "luna" }]);

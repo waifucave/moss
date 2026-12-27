@@ -1,3 +1,4 @@
+import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // Every string the mesh-editing bar shows.
 import type { SculptTool } from "./editor";
 
@@ -15,7 +16,7 @@ export const E = {
   size: "Brush size",
   strength: "Strength",
   invert: "Invert (dig in)",
-  detail: "Detail",
+  get detail() { return viewText("moss.kit.scene.detail"); },
   detailHint: "Higher detail adds triangles where you work; 0 keeps the mesh as it is.",
   noSymmetry: "Mirrored strokes aren't available: three.js's sculptor has no symmetry.",
   dragHint: "Move the view with the right mouse button (or two fingers); the left button works the brush.",

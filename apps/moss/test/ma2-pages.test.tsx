@@ -27,7 +27,8 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { SidePanel, inertFrame, scheduleWords } = await import("../src/window/panel/SidePanel");
+const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
+const { scheduleWords } = await import("../src/window/panel/when");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -86,7 +87,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -105,6 +106,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
     setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on), version: () => engine.version(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
+    reviewFolder: (id) => engine.reviewFolder(id),
   };
   const used: string[] = [];
   const bridge = new Proxy(real, { get: (t, k: string) => { const f = t[k as keyof MossBridge] as unknown; return typeof f === "function" ? (...a: unknown[]) => { used.push(k); return (f as (...x: unknown[]) => unknown)(...a); } : f; } });
@@ -118,22 +120,13 @@ const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.met
 const lookAt = (engine: Awaited<ReturnType<typeof setup>>["engine"], id = "juniper", onClose = () => {}) => render(h(BotLook, { bot: engine.view().bots.find((b) => b.id === id)!, rev: 0, onClose }));
 
 describe("the side panel", () => {
-  test("Files browses the selected bot's home and displays file contents as plain text", async () => {
+  test("the bot's own folder has no place in it: its kinds are the screen, the routines, the memory and the environment's screen", async () => {
     const { engine, e } = await setup();
     const bot = engine.view().bots.find(b => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await click(r.container.querySelector(".cl-panel-tabs__new"));
-    await click(r.container.querySelector("[data-panel-option=bot-files]"));
-    await until(() => !!r.container.querySelector("[data-home-entry=memory]"));
-    await click(r.container.querySelector("[data-home-entry=memory]"));
-    await until(() => !!r.container.querySelector('[data-home-entry="MEMORY.md"]'));
-    await click(r.container.querySelector('[data-home-entry="MEMORY.md"]'));
-    await until(() => !!r.container.querySelector("[data-bot-home] pre"));
-    expect(r.container.querySelector("[data-bot-home] pre")?.textContent).toContain("<b>not markup</b>");
-    expect(r.container.querySelector("[data-bot-home] b")).toBeNull();
-    expect(callsOf(e, "bot.home")).toEqual(["", "memory", "memory/MEMORY.md"].map(path => ({ bot: "juniper", path })));
-    await click(r.container.querySelector("[data-bot-home] header button"));
-    await until(() => !!r.container.querySelector('[data-home-entry="trips.md"]'));
+    await until(() => r.container.querySelector("[data-panel-option=memory]") !== null);
+    expect([r.container.querySelector("[data-panel-option=bot-files]"), callsOf(e, "bot.home")]).toEqual([null, []]);
     const before = callsOf(e, "routine.list").length;
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     await until(() => callsOf(e, "routine.list").length > before);
@@ -210,6 +203,23 @@ describe("the side panel", () => {
 });
 
 describe("the Plugins page", () => {
+  test("the bundled Whiteboard and data page tools are offered to bots on demand", async () => {
+    const { default: manifest } = await import("../../../plugins/whiteboard/moss.json");
+    const { TOOLS } = await import("../../../plugins/whiteboard/host/tools");
+    const server = manifest.contributes.mcpServers.whiteboard;
+    expect(server.tools["*"]).toBe("on-demand");
+    await setup({ connector: { plugins: [{ pluginId: manifest.id, name: manifest.name, server: "whiteboard-whiteboard",
+      tools: TOOLS.map(t => ({ name: t.name, readOnly: server.readOnly.includes(t.name), declared: "on-demand", permission: "ask", cardRules: [] })),
+    }] } });
+    const r = render(h(PluginsPage, {}));
+    await until(() => !!r.container.querySelector("[data-plugin=whiteboard]"));
+    const plugin = r.container.querySelector("[data-plugin=whiteboard]")!;
+    expect(plugin.querySelector("h2")?.textContent).toBe("Whiteboard and data page");
+    for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
+      expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
+    }
+  });
+
   test("a connector's tools stand in two groups, a whole group is set with one press, and one that isn't connected says when they show", async () => {
     const { e } = await setup({ connector: connectorAnswer({ set: true }) });
     const r = render(h(PluginsPage, {}));
@@ -950,8 +960,11 @@ describe("Settings", () => {
     const r = lookAt(engine);
     await until(() => r.container.querySelector("[data-eyes=capsule]") !== null);
     await click(r.container.querySelector("[data-eyes=capsule]"));
-    await until(() => r.container.querySelector("[data-eyes=capsule][aria-checked=true]") !== null);
+    await until(() => callsOf(e, "bot.edit").length === 1);
     expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { eyes: "capsule" } } });
+    // Selected at once, and still when the engine's own record is read.
+    await settle();
+    expect(r.container.querySelector("[data-eyes=capsule][aria-checked=true]")).not.toBeNull();
     r.unmount();
   });
 
@@ -1003,6 +1016,12 @@ describe("Settings", () => {
     await until(() => callsOf(e, "bot.edit").length === 2);
     expect(callsOf(e, "bot.edit")[1]).toMatchObject({ id: "juniper", patch: { face: { shape, temper } } });
     expect((callsOf(e, "bot.edit")[1]!.patch as { face: { seed?: number } }).face.seed).toBe((callsOf(e, "bot.edit")[0]!.patch as { face: { seed?: number } }).face.seed);
+    // Two picks before the engine has answered the first: the second keeps what the first changed.
+    const [eyes, back] = [[...page.querySelectorAll("[data-eyes][aria-checked=false]")][0]!.getAttribute("data-eyes")!, shownShape];
+    act(() => { fireEvent.click(page.querySelector(`[data-shape=${back}]`)!); });
+    act(() => { fireEvent.click(page.querySelector(`[data-eyes=${eyes}]`)!); });
+    await until(() => callsOf(e, "bot.edit").length === 4);
+    expect(callsOf(e, "bot.edit")[3]).toMatchObject({ patch: { face: { shape: back, temper, eyes } } });
     looks.unmount();
     // Its settings open at the model.
     const r = render(h(SettingsPage, { bots, bot: "juniper" }));
@@ -1012,10 +1031,10 @@ describe("Settings", () => {
     expect([...model.options].map((o) => o.textContent)).toContainEqual(expect.stringMatching(/^GPT-5\.4 mini · OpenAI \(not signed in\) · ends (18 \S+|\S+ 18)$/));
     await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "" } }); });
     await settle();
-    expect(callsOf(e, "bot.edit").length).toBe(2);
+    expect(callsOf(e, "bot.edit").length).toBe(4);
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=model] button")].find((b) => b.textContent === "Save")!); });
-    await until(() => callsOf(e, "bot.edit").length === 3);
-    expect(callsOf(e, "bot.edit")[2]).toEqual({ id: "juniper", patch: { model: null } });
+    await until(() => callsOf(e, "bot.edit").length === 5);
+    expect(callsOf(e, "bot.edit")[4]).toEqual({ id: "juniper", patch: { model: null } });
     // The instructions as they are now (`bot.instructions.get`), edited in place on their tab.
     await botTab(r, "instructions");
     await until(() => r.container.querySelector("[data-instructions-text]") !== null);
@@ -1025,8 +1044,8 @@ describe("Settings", () => {
     expect(save().disabled).toBe(true);
     await act(async () => { fireEvent.change(r.container.querySelector("[data-instructions-text]")!, { target: { value: "You plan trips. Ask first." } }); });
     await act(async () => { fireEvent.click(save()); });
-    await until(() => callsOf(e, "bot.edit").length === 4);
-    expect(callsOf(e, "bot.edit")[3]).toEqual({ id: "juniper", patch: { instructions: "You plan trips. Ask first." } });
+    await until(() => callsOf(e, "bot.edit").length === 6);
+    expect(callsOf(e, "bot.edit")[5]).toEqual({ id: "juniper", patch: { instructions: "You plan trips. Ask first." } });
     // The bot's settings from plugins: the fake's voice plugin, drawn from its schema on its own tab.
     await botTab(r, "plugin:moss/voice");
     await until(() => r.container.querySelector("[data-plugin-settings=\"moss/voice\"] [data-bot-setting=voice] select") !== null);
@@ -1423,12 +1442,37 @@ describe("a long conversation", () => {
 });
 
 describe("the side panel's routines", () => {
+  /** A routine whose schedule is edited as a line is set to one first. */
+  const line = async (at: Element, words: string): Promise<void> => {
+    await act(async () => { fireEvent.change(at.querySelector("[data-routine-often]")!, { target: { value: "written" } }); });
+    await act(async () => { fireEvent.change(at.querySelector("[data-routine-schedule]")!, { target: { value: words } }); });
+  };
+
+  test("the plus makes one by hand: Create waits for a name and what it does, every day at 9:00 stands there, and the days are picked", async () => {
+    const { e, engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-routine-new]"));
+    const form = (): Element => r.container.querySelector("[data-routine-form]")!, save = () => form().querySelector<HTMLButtonElement>("[data-routine-save]")!;
+    expect([save().textContent, save().disabled, form().querySelector<HTMLInputElement>("[data-routine-time]")!.value, form().querySelectorAll(".routine__days [aria-pressed=true]").length]).toEqual(["Create", true, "09:00", 7]);
+    expect(form().querySelector("[data-routine-run], [data-routine-pause], [data-routine-remove]")).toBeNull();
+    await act(async () => { fireEvent.change(form().querySelector("[data-routine-name]")!, { target: { value: "Water the plants" } }); });
+    await act(async () => { fireEvent.change(form().querySelector("[data-routine-instructions]")!, { target: { value: "Remind me." } }); });
+    for (const day of ["Saturday", "Sunday"]) await click(form().querySelector(`.routine__days [aria-label=${day}]`));
+    await click(save());
+    await until(() => r.container.querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.create")).toEqual([{ bot: "juniper", name: "Water the plants", schedule: "0 9 * * 1-5", instructions: "Remind me." }]);
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 6);
+    r.unmount();
+  });
+
   test("one that runs on another environment says where, and an environment that can't be reached is named", async () => {
     const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
-    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
+    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
     expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
   });
 
@@ -1475,15 +1519,20 @@ describe("the side panel's routines", () => {
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`)!;
+    const open = (id: string) => click(row(id).querySelector("[data-routine-edit]"));
     // A paused one can't run now; it can be resumed.
-    expect((row("juniper-visa").querySelector("[data-routine-run]") as HTMLButtonElement).disabled).toBe(true);
+    await open("juniper-visa");
+    expect([row("juniper-visa").querySelector("[data-routine-run]"), row("juniper-visa").querySelector("[data-routine-resume]")?.textContent]).toEqual([null, "Resume"]);
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-pause]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "paused");
     expect(callsOf(e, "routine.edit")[0]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { paused: true } });
     expect(row("juniper-prices").textContent).toContain("Paused");
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-resume]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "active");
     expect(callsOf(e, "routine.edit")[1]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { paused: false } });
+    await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-run]"));
     await until(() => row("juniper-prices").querySelector("[data-routine-said]") !== null);
     expect(callsOf(e, "routine.runNow")).toEqual([{ id: "juniper-prices" }]);
@@ -1491,47 +1540,27 @@ describe("the side panel's routines", () => {
     // Edit: what it does as its file has it now; only what changed is sent.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);
-    expect(callsOf(e, "routine.get")).toEqual([{ bot: "juniper", id: "juniper-inbox" }]);
+    expect(callsOf(e, "routine.get").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox" });
     expect((row("juniper-inbox").querySelector("[data-routine-instructions]") as HTMLTextAreaElement).value).toBe("What Sort the travel inbox does.");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-schedule]")!, { target: { value: "every fortnight" } }); });
+    await line(row("juniper-inbox"), "every fortnight");
+    // Run now would lose what isn't saved: it waits.
+    expect(row("juniper-inbox").querySelector<HTMLButtonElement>("[data-routine-run]")!.disabled).toBe(true);
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-said]") !== null);
     // The engine's why, beside the routine; the form stays.
     expect(row("juniper-inbox").querySelector("[data-routine-said]")?.textContent).toContain("the schedule doesn't read");
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-name]")!, { target: { value: "Sort the inbox" } }); });
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-schedule]")!, { target: { value: "every 2h" } }); });
+    await line(row("juniper-inbox"), "every 2h");
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-instructions]")!, { target: { value: "Sort it, then file it." } }); });
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { name: "Sort the inbox", schedule: "every 2h", instructions: "Sort it, then file it." } });
     await until(() => row("juniper-inbox").querySelector(".routine__name")?.textContent === "Sort the inbox");
     expect(row("juniper-inbox").querySelector(".routine__when")?.textContent).toContain("Every 2 hours");
-    // Edit again, for its model: the bot settings' rows (a model, then its efforts); only the change is sent.
+    // No model to choose: a run goes on its bot's own.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1);
-    expect((row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value).toBe("");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-model]")!, { target: { value: "anthropic/claude-sonnet" } }); });
-    await until(() => row("juniper-inbox").querySelector("[data-routine-effort]") !== null);
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-effort]")!, { target: { value: "high" } }); });
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-instructions]")!, { target: { value: "Sort it, then file it." } }); });
-    const listsBefore = callsOf(e, "routine.list").length;
-    await click(row("juniper-inbox").querySelector("[data-routine-save]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { model: "anthropic/claude-sonnet", effort: "high" } });
-    // The panel reads its routines again after the save; reopening Edit before that would show the stale row.
-    await until(() => callsOf(e, "routine.list").length > listsBefore);
-    // And taking the model out again sends nulls.
-    await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && (row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value === "anthropic/claude-sonnet");
-    // The model can be displayed before either asynchronous read finishes.
-    // Save is disabled until the instructions arrive, and effort needs the model list.
-    await until(() => row("juniper-inbox").querySelector<HTMLButtonElement>("[data-routine-save]")?.disabled === false
-      && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1
-      && row("juniper-inbox").querySelector<HTMLSelectElement>("[data-routine-effort]")?.value === "high");
-    await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-model]")!, { target: { value: "" } }); });
-    await click(row("juniper-inbox").querySelector("[data-routine-save]"));
-    await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { model: null, effort: null } });
+    await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);
+    expect([...row("juniper-inbox").querySelectorAll("[data-routine-form] select")].map((x) => x.getAttributeNames().find((n) => n.startsWith("data-")))).toEqual(["data-routine-often", "data-routine-unit", "data-routine-offline"]);
     r.unmount();
   });
 });
@@ -1562,6 +1591,16 @@ describe("a bot's memory", () => {
 });
 
 describe("making a bot", () => {
+  test("the model chosen at setup is selected even when it isn't first in the provider's list", async () => {
+    const { engine } = await setup();
+    const view = { ...engine.view(), setup: { ready: true, dismissed: true, providers: ["anthropic"], missing: [], default: { model: "anthropic/claude-haiku", source: "chosen" as const } } };
+    const r = render(h(BotList, { view, page: { page: "plugins" }, onPage: () => {} }));
+    await click(r.container.querySelector('[aria-label="New bot"]'));
+    await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+    expect(r.container.querySelector<HTMLSelectElement>("[data-new-bot-model]")!.value).toBe("anthropic/claude-haiku");
+    r.unmount();
+  });
+
   test("the new bot previews all materials and saves Glass", async () => {
     const { e, engine } = await setup();
     const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));

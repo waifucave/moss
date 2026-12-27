@@ -8,6 +8,7 @@ import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MarkChange
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ReplyLink
+import com.waifucave.moss.phone.model.Warning
 import com.waifucave.moss.phonecore.DeliveryState
 import com.waifucave.moss.phonecore.Disposition
 import com.waifucave.moss.phonecore.ItemKind
@@ -16,6 +17,7 @@ import com.waifucave.moss.phonecore.ReactionMark
 import com.waifucave.moss.phonecore.ReplyNote
 import com.waifucave.moss.phonecore.ReplySaid
 import com.waifucave.moss.phonecore.SessionItem
+import com.waifucave.moss.phonecore.WarningKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +25,16 @@ import org.junit.Test
 
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
 class DeliveryMappingTest {
+    @Test fun onlyAHistoryFailureOffersShortening() {
+        for (shorten in listOf(true, false)) {
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null, if (shorten) "context_overflow" else "network")))!!
+            assertTrue(m.turnError)
+            assertEquals(if (shorten) "context_overflow" else "network", m.failureCode)
+            assertEquals(!shorten, m.retryTurn)
+            assertEquals(MessageRole.note, m.role)
+            assertEquals(shorten, m.shortenChat)
+        }
+    }
     private fun item(seq: Int, kind: ItemKind) = SessionItem("s1#$seq", "s1", seq.toULong(), 1L, false, kind)
     private fun user(seq: Int, d: Disposition?) = item(seq, ItemKind.User("hi", null, null, d, emptyList()))
     private fun delivery(seq: Int, named: Int, state: DeliveryState, why: String? = null) =
@@ -67,7 +79,7 @@ class DeliveryMappingTest {
 
     @Test fun aBotsOwnMessageItTookBackLeaves() {
         val t = DeliveryTracker()
-        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList())), t, bot = true)
+        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList(), null)), t, bot = true)
         assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), Typed.observe(delivery(2, 1, DeliveryState.TAKEN_BACK), t, bot = true))
     }
 
@@ -75,13 +87,13 @@ class DeliveryMappingTest {
     @Test fun aMessageSaysWhatItAnswersItsReactionsAndThatItWasCorrected() {
         val to = ReplyNote("m3-aaaaa", "m1-aaaaa", ReplySaid(true, "at what time?", emptyList(), false), com.waifucave.moss.phonecore.HeldBubble("1", "At nine?"))
         val note = MessageNote("m5-aaaaa", to, listOf(ReactionMark("1", "\uD83D\uDC4D")), "\u2705", 9L, false)
-        val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())).copy(note = note), true) { null }!!
+        val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList(), null)).copy(note = note), true) { null }!!
         assertEquals(listOf("m5-aaaaa", "s1#3", "s1#1", "\u2705"), listOf(said.message, said.replyTo, said.thread, said.reaction))
         assertEquals(ReplyLink.Said(true, "at what time?"), said.replied)
         assertEquals(HeldBubble("1", "At nine?"), said.repliedOn)
         assertEquals(mapOf("1" to "\uD83D\uDC4D"), said.reactions)
         assertEquals(true, said.edited)
-        assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())), true) { null })
+        assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList(), null)), true) { null })
         val gone = Typed.message(item(5, ItemKind.MessageGone(false)).copy(note = MessageNote("m5-aaaaa", null, emptyList(), null, null, false)), true) { null }!!
         assertEquals(listOf(true, "m5-aaaaa", ""), listOf(gone.takenBack, gone.message, gone.text))
     }
@@ -110,6 +122,7 @@ class DeliveryMappingTest {
     }
 
     @Test fun anAbortedTurnIsInterruptedAndAnotherEndIsNothing() {
+        assertNull(Typed.message(item(3, ItemKind.TurnEnded("aborted")), true) { null })
         val m = message(item(4, ItemKind.TurnEnded("aborted")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Interrupted", m.text)
@@ -121,6 +134,27 @@ class DeliveryMappingTest {
         assertEquals(MessageRole.note, m.role)
         assertEquals("Codex wasn't started: The tool was refused: the person declined it.", m.text)
         assertTrue("the bot is told, and says itself what the person should know", m.forBot)
+    }
+
+    @Test fun aPluginsWordsAreForTheBot() {
+        // What a page's button says goes to the bot as its connector's words.
+        val m = message(item(6, ItemKind.FromPlugin("the person pressed Walk")))!!
+        assertEquals(MessageRole.note, m.role)
+        assertEquals("the person pressed Walk", m.text)
+        assertTrue("its chat doesn't show them", m.forBot)
+        assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, false, null, null)))!!.forBot)
+    }
+
+    @Test fun whatABotCantSayItselfIsAWarningAndALineInACodingSession() {
+        val kinds = listOf(WarningKind.WAITING_FOR_INTERNET to Warning.internet, WarningKind.LOCAL_MODEL to Warning.localModel,
+            WarningKind.WAITING_FOR_ALLOWANCE to Warning.allowance, WarningKind.PLAN to Warning.plan, WarningKind.MODEL_ENDED to Warning.modelEnded)
+        for ((kind, warning) in kinds) {
+            val i = item(6, ItemKind.Warning(kind, "Said."))
+            assertEquals(warning, Typed.message(i, true) { null }!!.warning)
+            assertEquals(null to "Said.", message(i)!!.let { it.warning to it.text })
+        }
+        for ((label, bots) in listOf("Plugin stopped" to true, "Earlier on Studio" to true, "Forecast" to false))
+            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null)), true) { null }!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

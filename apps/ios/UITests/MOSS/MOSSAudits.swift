@@ -50,6 +50,9 @@ final class MOSSAudits: XCTestCase {
     func testLargestAccessibilitySize_inventedCard() throws { try AuditRunner.run(bundleID: bundle, screen: "inventedCard", size: AuditRunner.largest, in: self) }
     func testDefaultSize_appAccess() throws { try AuditRunner.run(bundleID: bundle, screen: "appAccess", size: nil, in: self) }
     func testLargestAccessibilitySize_appAccess() throws { try AuditRunner.run(bundleID: bundle, screen: "appAccess", size: AuditRunner.largest, in: self) }
+    func testDefaultSize_warnings() throws { try AuditRunner.run(bundleID: bundle, screen: "warnings", size: nil, in: self) }
+    func testLargestAccessibilitySize_warnings() throws { try AuditRunner.run(bundleID: bundle, screen: "warnings", size: AuditRunner.largest, in: self) }
+    func testDefaultSize_warningsDark() throws { try AuditRunner.run(bundleID: bundle, screen: "warningsDark", size: nil, in: self) }
     func testDefaultSize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: nil, in: self) }
     func testLargestAccessibilitySize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: AuditRunner.largest, in: self) }
     func testDefaultSize_routines() throws { try AuditRunner.run(bundleID: bundle, screen: "routines", size: nil, in: self) }

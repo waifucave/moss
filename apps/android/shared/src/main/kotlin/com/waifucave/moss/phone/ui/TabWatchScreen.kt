@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.waifucave.moss.phone.model.KeyedText
 import com.waifucave.moss.phone.model.TabGesture
 import com.waifucave.moss.phone.vm.TabWatchModel
 
@@ -64,8 +65,8 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onDone) }
-            Text("Browser", style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onDone) }
+            Text(phoneText("Browser"), style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
@@ -73,9 +74,9 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
                 model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             if (model.relayed) {
-                Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
+                Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
             } else if (model.pictures) {
-                Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
+                Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
             }
             val size = model.size
             val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
@@ -95,7 +96,7 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
             TabStatus(model)
             TabControl(model)
             if (model.tab.heldByUser) {
-                Text("You are using this tab on your environment.", style = MossType.footnote, color = c.secondary)
+                Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.secondary)
             }
         }
     }
@@ -121,17 +122,17 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FadingText(model.tab.name, MossType.chat, c.text, maxLines = 2)
-                FadingText(listOfNotNull("Browser", model.tab.host).joinToString(" · "), MossType.footnote, c.quiet)
+                FadingText(listOfNotNull(phoneText("Browser"), model.tab.host).joinToString(" · "), MossType.footnote, c.quiet)
             }
             if (model.state == TabWatchModel.State.Live) {
                 Spacer(Modifier.width(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(7.dp).background(LIVE, CircleShape)); Spacer(Modifier.width(6.dp)); Text("Live", style = MossType.footnote, color = c.text) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(7.dp).background(LIVE, CircleShape)); Spacer(Modifier.width(6.dp)); Text(phoneText("Live"), style = MossType.footnote, color = c.text) }
             }
         }
         if (model.state != TabWatchModel.State.Live) TabStatus(model)
-        if (model.relayed) Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.quiet)
+        if (model.relayed) Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.quiet)
         TabControl(model)
-        if (model.tab.heldByUser) Text("You are using this tab on your environment.", style = MossType.footnote, color = c.quiet)
+        if (model.tab.heldByUser) Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.quiet)
     }
 }
 
@@ -139,15 +140,16 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
 private fun TabPictureArea(model: TabWatchModel) {
     val c = MossTheme.colors
     @Composable fun said(words: String) {
-        Text(words, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+        Text(phoneText(words), style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
-    when (val s = model.state) {
-        is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        TabWatchModel.State.Starting -> if (model.framesShown == 0) {
-            Connecting(loading = "Opening the tab", retry = { model.retry() })
-        } else TabPictureView(model)
-        TabWatchModel.State.Live -> TabPictureView(model)
+    val s = model.state
+    // A video is decoded onto its surface: that is there before the first picture, or none would ever come, and stays the same one when it has come.
+    if (model.framesShown > 0 || s == TabWatchModel.State.Live || s == TabWatchModel.State.Starting && model.showsVideo) TabPictureView(model)
+    if (model.framesShown == 0) when (s) {
+        is TabWatchModel.State.Failed -> said(s.words)
+        is TabWatchModel.State.Ended -> said(s.words)
+        TabWatchModel.State.Starting -> Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
+        TabWatchModel.State.Live -> {}
     }
 }
 
@@ -157,7 +159,7 @@ private fun TabPictureView(model: TabWatchModel) {
         TabSurface(model)
     } else {
         model.picture?.image?.let { image ->
-            Image(bitmap = image, contentDescription = "Live view of ${model.tab.name}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            Image(bitmap = image, contentDescription = phoneText("Live view of {0}", model.tab.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -186,11 +188,11 @@ private fun TabSurface(model: TabWatchModel) {
 private fun TabStatus(model: TabWatchModel) {
     val c = MossTheme.colors
     when (val s = model.state) {
-        TabWatchModel.State.Starting -> Text("Connecting to your environment…", style = MossType.footnote, color = c.secondary)
+        TabWatchModel.State.Starting -> Text(phoneText("Connecting to your environment…"), style = MossType.footnote, color = c.secondary)
         TabWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text("Live", style = MossType.footnote, color = c.secondary)
+            Text(phoneText("Live"), style = MossType.footnote, color = c.secondary)
         }
         is TabWatchModel.State.Ended -> EndedRow(model, s.words)
         is TabWatchModel.State.Failed -> EndedRow(model, s.words)
@@ -201,8 +203,8 @@ private fun TabStatus(model: TabWatchModel) {
 private fun EndedRow(model: TabWatchModel, words: String) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (model.framesShown > 0) Text(words, style = MossType.footnote, color = c.secondary)
-        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Watch again", color = c.text) }
+        if (model.framesShown > 0) Text(phoneText(words), style = MossType.footnote, color = c.secondary)
+        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
     }
 }
 
@@ -212,13 +214,13 @@ private fun TabControl(model: TabWatchModel) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.held) {
-            Text(TabWatchModel.holdingWords, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
-            OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text("Give back", color = c.text) }
+            Text(phoneText(TabWatchModel.holdingWords), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
+            OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text(phoneText("Give back"), color = c.text) }
         } else if (model.canTakeOver) {
-            OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text("Take over", color = c.text) }
+            OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }
         }
-        model.inputNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
-        model.controlNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
+        model.inputNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
+        model.controlNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
     }
 }
 
@@ -283,13 +285,9 @@ private fun TabTouchSurface(active: Boolean, modifier: Modifier, onGesture: (Tab
     )
 }
 
-/** What the zero-width character the hidden field always holds is; the keyboard's typing is read as changes to it. */
-private const val KEY_SENTINEL = "​"
-
 /**
  * An invisible text field that takes the system keyboard while the tab is held and hands what is typed to the model: text as it
- * is committed (a keyboard's IME included), Return and Backspace as keys. The field always holds one zero-width character, so a
- * Backspace on an "empty" field still shows as a change.
+ * is committed (a keyboard's IME included), Return and Backspace as keys. How its changes are read: [KeyedText].
  */
 @Composable
 private fun TabKeyboard(active: Boolean, onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
@@ -300,7 +298,8 @@ private fun TabKeyboard(active: Boolean, onText: (String) -> Unit, onReturn: () 
 private fun HeldKeyboard(onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var value by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))) }
+    val keyed = remember { KeyedText() }
+    var value by remember { mutableStateOf(TextFieldValue(keyed.seen, TextRange(keyed.seen.length))) }
     LaunchedEffect(Unit) {
         // After the field is laid out: asking for the focus sooner finds no field to give it to.
         withFrameNanos { }
@@ -310,11 +309,10 @@ private fun HeldKeyboard(onText: (String) -> Unit, onReturn: () -> Unit, onBacks
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            val text = next.text
-            if (text.length > KEY_SENTINEL.length && text.startsWith(KEY_SENTINEL)) onText(text.substring(KEY_SENTINEL.length))
-            else if (text.length < KEY_SENTINEL.length) onBackspace()
-            else if (text != KEY_SENTINEL) onText(text.replace(KEY_SENTINEL, ""))
-            value = TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))
+            val change = keyed.changed(next.text)
+            repeat(change.back) { onBackspace() }
+            if (change.typed.isNotEmpty()) onText(change.typed)
+            value = keyed.after(next)
         },
         singleLine = true,
         textStyle = TextStyle(color = Color.Transparent),

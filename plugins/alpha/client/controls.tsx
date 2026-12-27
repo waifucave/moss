@@ -1,3 +1,4 @@
+import { roomText } from "./words";
 // Alpha's own controls, drawn by her plugin in her own frame where her layout puts them (`bot.controls`): no title bar; the sidebar's button, a handle
 // that drags the window, and her buttons sit in one line of her scene. They start at her tab's left edge plus her margin, and further in only where the
 // window's own buttons reach into her tab (`shell.state`'s `safeArea` less the sidebar beside it; none while the sidebar lies under them). What they do
@@ -52,7 +53,7 @@ html, body { background: transparent !important; margin: 0; overflow: hidden; fo
 
 const SIDEBAR = <MossIcon name="sidebar" size={18} />;
 const EDIT = <MossIcon name="edit" size={17} />;
-const PANEL_NAMES: Record<string, string> = { browser: "Browser", session: "Session" };
+const PANEL_NAMES: Record<string, string> = { get browser() { return roomText("alpha.room.browser"); }, get session() { return roomText("alpha.room.session"); } };
 const PANEL = <MossIcon name="panel" size={17} />;
 const GLOBE = <MossIcon name="browser" size={17} />;
 
@@ -94,13 +95,13 @@ export function AlphaControls({ props }: { props: { bot: BotRef } }) {
   const drag = (e: { button: number; target: EventTarget }) => { if (e.button === 0 && (e.target as HTMLElement).closest("button") === null) run(shell?.dragWindow?.()); };
   return (
     <div className="ac" data-state={state} data-dark={DARK_SCENES.has(stage.scene) || dark || undefined} style={{ paddingLeft: controlsInset(win) }} onMouseDown={drag}>
-      <button type="button" className="ac__btn" aria-label={win?.sidebar.collapsed ? "Show the sidebar" : "Hide the sidebar"} aria-pressed={win ? !win.sidebar.collapsed : undefined} onClick={() => run(win ? shell?.setSidebar?.(!win.sidebar.collapsed) : shell?.toggleSidebar?.())}>{SIDEBAR}</button>
+      <button type="button" className="ac__btn" aria-label={win?.sidebar.collapsed ? roomText("alpha.room.showSidebar") : roomText("alpha.room.hideSidebar")} aria-pressed={win ? !win.sidebar.collapsed : undefined} onClick={() => run(win ? shell?.setSidebar?.(!win.sidebar.collapsed) : shell?.toggleSidebar?.())}>{SIDEBAR}</button>
       <div className="ac__drag" aria-hidden="true" />
       <div className="ac__group" role="toolbar" aria-label="Alpha">
         {(win?.panels.available ?? []).map((view) => (
           <button key={view} type="button" className="ac__act" aria-label={PANEL_NAMES[view] ?? win?.panels.titles?.[view] ?? view} title={PANEL_NAMES[view] ?? win?.panels.titles?.[view] ?? view} aria-pressed={open.has(view)} onClick={() => run(shell?.togglePanel?.(view))}>{view === "browser" ? GLOBE : PANEL}<span className="ac__lbl">{PANEL_NAMES[view] ?? win?.panels.titles?.[view] ?? view}</span></button>
         ))}
-        <button type="button" className="ac__act" aria-label={`Edit ${props.bot.name}`} title={`Edit ${props.bot.name}`} onClick={() => run(shell?.openBotEditor?.())}>{EDIT}<span className="ac__lbl">Edit {props.bot.name}</span></button>
+        <button type="button" className="ac__act" aria-label={roomText("alpha.room.edit", { name: props.bot.name })} title={roomText("alpha.room.edit", { name: props.bot.name })} onClick={() => run(shell?.openBotEditor?.())}>{EDIT}<span className="ac__lbl">{roomText("alpha.room.edit", { name: props.bot.name })}</span></button>
       </div>
     </div>
   );

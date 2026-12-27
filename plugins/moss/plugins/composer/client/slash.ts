@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The slash menu's rules, apart from the DOM: when a line is a command line, which commands it matches, the name each
 // shows under, and how the rest of the line becomes the command's args.
 //
@@ -130,7 +131,7 @@ function textProperty(schema: Record<string, unknown>): string | undefined {
  *  The core checks the args against the schema again before the handler sees them. */
 export function argsFor(schema: Record<string, unknown> | undefined, rest: string, display: string): ArgsResult {
   const text = rest.trim();
-  if (schema === undefined) return text === "" ? { ok: true } : { ok: false, why: `/${display} takes nothing after its name.` };
+  if (schema === undefined) return text === "" ? { ok: true } : { ok: false, why: windowText("moss.composer.dynamic.noArgs", { display }) };
   const type = schema.type;
   if (type === "string") return { ok: true, args: text };
   if (type === "integer" || type === "number" || type === "boolean") {
@@ -140,7 +141,7 @@ export function argsFor(schema: Record<string, unknown> | undefined, rest: strin
     } catch {
       /* not JSON */
     }
-    return { ok: false, why: `/${display} takes ${type === "boolean" ? "true or false" : "a number"}.` };
+    return { ok: false, why: windowText(type === "boolean" ? "moss.composer.dynamic.boolean" : "moss.composer.dynamic.number", { display }) };
   }
   if (text === "") return { ok: true, args: {} };
   if (text.startsWith("{")) {
@@ -150,10 +151,10 @@ export function argsFor(schema: Record<string, unknown> | undefined, rest: strin
     } catch {
       /* not JSON */
     }
-    return { ok: false, why: `/${display} couldn't read that as JSON.` };
+    return { ok: false, why: windowText("moss.composer.dynamic.badJson", { display }) };
   }
   const prop = textProperty(schema);
-  if (prop === undefined) return { ok: false, why: `/${display} takes its arguments as JSON, such as {"name": "value"}.` };
+  if (prop === undefined) return { ok: false, why: windowText("moss.composer.dynamic.jsonExample", { display }) };
   return { ok: true, args: { [prop]: text } };
 }
 
@@ -164,18 +165,18 @@ export const RESULT_MAX = 300;
  *  "Done." for nothing, else its JSON, cut to `RESULT_MAX`. */
 export function resultText(result: unknown): string {
   let text: string;
-  if (result === undefined || result === null) text = "Done.";
+  if (result === undefined || result === null) text = windowText("moss.composer.dynamic.done");
   else if (typeof result === "string") text = result;
   else if (isObject(result) && typeof result.text === "string") text = result.text;
   else if (isObject(result) && typeof result.message === "string") text = result.message;
   else {
     try {
-      text = JSON.stringify(result) ?? "Done.";
+      text = JSON.stringify(result) ?? windowText("moss.composer.dynamic.done");
     } catch {
-      text = "Done.";
+      text = windowText("moss.composer.dynamic.done");
     }
   }
-  const line = text.replace(/\s+/g, " ").trim() || "Done.";
+  const line = text.replace(/\s+/g, " ").trim() || windowText("moss.composer.dynamic.done");
   return line.length > RESULT_MAX ? `${line.slice(0, RESULT_MAX - 1)}…` : line;
 }
 
@@ -183,6 +184,6 @@ export function resultText(result: unknown): string {
 export function refusalText(err: unknown): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").replace(/\s+/g, " ").trim();
-  if (text === "") return "The command didn't run.";
+  if (text === "") return windowText("moss.composer.dynamic.notRun");
   return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX - 1)}…` : text;
 }

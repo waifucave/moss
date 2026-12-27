@@ -195,7 +195,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
         GeometryReader { safe in
             let frame = safe.frame(in: .global)
             let insets = safe.safeAreaInsets
-            let docked = docksFrom.map { frame.width >= $0 } ?? false
+            let docked = !PhoneOrientation.turnedForScreen && (docksFrom.map { frame.width >= $0 } ?? false)
             let swapped = docked && side?.open == true
             let before = docked && !swapped ? (fixedWidth ?? 0) : 0
             let beside = before + (swapped ? side?.width ?? 0 : 0)
@@ -353,7 +353,7 @@ public struct SidebarButton: View {
     public var body: some View {
         if !docked {
             Button(action: action) { if rail { RailChevrons() } else { MossGlyph(.sidebar, size: 22) } }
-                .accessibilityLabel(label)
+                .accessibilityLabel(phoneText(label))
                 .accessibilityIdentifier("sidebar-open")
         }
     }

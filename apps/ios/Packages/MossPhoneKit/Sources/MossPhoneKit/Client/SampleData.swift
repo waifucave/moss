@@ -21,8 +21,14 @@ public enum SampleData {
     public static let computerName = "Studio"
     public static let phoneName = "Phone"
 
+    /// Alpha's look; a test can ask for another (`-alphaLook color[,material[,shape]]`).
+    static let alphaFace: BotFaceSpec = {
+        let args = ProcessInfo.processInfo.arguments
+        let own = args.firstIndex(of: "-alphaLook").flatMap { $0 + 1 < args.count ? args[$0 + 1].split(separator: ",").map(String.init) : nil } ?? []
+        return BotFaceSpec(shape: own.count > 2 ? own[2] : "drop", color: own.first ?? "coral", eyes: "round", temper: "steady", seed: 777, material: own.count > 1 ? own[1] : nil)
+    }()
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: alphaFace, state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),
@@ -281,7 +287,7 @@ public enum SampleData {
             ChatMessage(id: "d3", role: .user, text: "Also bump the version after that.", at: ago(300), delivery: .queued),
             ChatMessage(id: "d4", role: .user, text: "And post the notes in the team channel.", at: ago(240), delivery: .notDelivered(why: "its turn failed")),
             ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
-            ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
+            ChatMessage.interrupted(id: "d6", at: ago(100)),
             ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
         ]
     }
@@ -319,6 +325,30 @@ public enum SampleData {
             ChatMessage(id: "v8", role: role, text: ["Pick a weekend, or fill in the booking:", "", fenced(visualChoice)].joined(separator: "\n"), at: ago(110)),
         ]
     }
+
+    // MARK: Warnings (`-scenario warnings`)
+
+    /// Every warning there is, in the engine's words.
+    public static func warningConversation() -> [ChatMessage] {
+        [
+            ChatMessage(id: "w1", role: .bot, text: "The 9:40 leaves from platform 3.", at: ago(900)),
+            ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
+            .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
+            .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+            .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+            .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
+        ]
+    }
+
+    /// The same behind the bell, one of each for all the bots.
+    public static let warningNotices: [EngineNotice] = [
+        .warning(.internet, id: "nw1", title: "No internet", said: "What you write is sent when the connection is back.", at: ago(100)),
+        .warning(.allowance, id: "nw2", title: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "Your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+        .warning(.localModel, id: "nw4", title: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: ago(580)),
+        .warning(.modelEnded, id: "nw5", title: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: ago(590)),
+    ]
 
     // MARK: Commands that waited for the person (`-scenario approvals`)
 
@@ -854,6 +884,11 @@ public enum SampleData {
                         belongs: .computer, change: .yes, asOf: studioAt),
                     SettingsEntry(id: "tools:moss/web", section: "tools", title: "Web", kind: "choice",
                                   choices: ToolPermission.allCases.map { SettingChoice(value: .text($0.rawValue), title: $0.title) }, value: .null, belongs: .person, asOf: studioAt),
+                    SettingsEntry(id: "computer.smallWindow", section: "opensky", title: "Small window while an agent uses your screen",
+                        help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "computer.attachedPointer", section: "opensky", title: "Show a pointer in attached apps",
+                        apps: ["moss", "moss-code"], kind: "toggle", value: .bool(true), belongs: .computer, change: .yes, asOf: studioAt),
                     accessEntry("foreground", "Your mouse and keyboard", "ask", studioAt),
                     accessEntry("browser-extension", "Your own browser", "ask", studioAt),
                     accessEntry("com.example.notebook", "Notebook", "always", studioAt),

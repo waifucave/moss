@@ -240,7 +240,10 @@ export interface WindowsShellToolsOptions {
   /** What a session's task reporting is told of a background command, as the runtime's frames tell it of its own (the
    *  runtime never sees a host tool's command): started with its id and short label, and ended (exit, stop or refusal).
    *  Told before the end's notification (`wake`). */
-  readonly tasks?: { started(id: string, label: string): void; ended(id: string): void };
+  readonly tasks?: {
+    started(id: string, label: string, source: { step?: string; command: string; log: string }): void;
+    ended(id: string, failed: boolean, stopped?: boolean): void;
+  };
   /** The person's Read deny rules for this session (`win-read-rules.ts`), read at each command: held for it on top of the
    *  sandbox's own denies, and never re-opened by a root or grant MOSS gives it. None: the session has no such rules. */
   readonly personReadRules?: PersonReadRulesFor;
@@ -299,7 +302,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     name,
     description,
     inputSchema: INPUT_SCHEMA,
-    async run(input: unknown, extra?: { signal?: AbortSignal }): Promise<CoreToolResult> {
+    async run(input: unknown, extra?: { signal?: AbortSignal; callId?: string }): Promise<CoreToolResult> {
       const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
       if (typeof i.command !== "string" || i.command.trim() === "") return { text: `${name}: no command`, isError: true };
       const escape = i.dangerouslyDisableSandbox === true;
@@ -330,7 +333,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const rules = o.personReadRules?.() ?? NO_PERSON_READ_RULES;
       const person = personReadDenies(rules);
       if (o.onPersonReadRules !== undefined) { const n = personReadRulesNotice(rules, toldRules); if (n !== null) o.onPersonReadRules(n); }
-      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, backgroundTimeoutMs(i.timeout), i.description);
+      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, backgroundTimeoutMs(i.timeout), i.description, extra?.callId);
       point("win shell tool: run asked");
       const r = await o.spawner.run({
         command: i.command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
@@ -349,7 +352,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     },
   });
   /** Rule B: start a background command and answer at once (or with the refusal, when it comes within a second). */
-  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], timeoutMs: number, description?: unknown): Promise<CoreToolResult> => {
+  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], timeoutMs: number, description?: unknown, step?: string): Promise<CoreToolResult> => {
     const id = `win_bg_${randomBytes(4).toString("hex")}`;
     // The log is kept in the daemon's own folder under the MOSS home. It is made new with an exclusive create (which
     // never follows a link at its name) and written only through the handle that made it, never re-opened by its path;
@@ -395,7 +398,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     };
     background.set(id, task);
     const label = backgroundLabel(description, command);
-    try { o.tasks?.started(id, label); } catch { /* a report never stops the command */ }
+    try { o.tasks?.started(id, label, { command, log, ...(step ? { step } : {}) }); } catch { /* a report never stops the command */ }
     const finished = run.then(async (r) => {
       const status: "completed" | "failed" | "stopped" = abort.signal.aborted ? "stopped" : r.kind === "exited" && r.code === 0 ? "completed" : "failed";
       const how = r.kind === "refused" ? `was refused: ${r.reason}` : abort.signal.aborted ? (task.why === undefined ? "was stopped" : `was stopped: ${task.why}`) : r.kind === "timeout" ? `ran past its ${timeoutMs} ms limit and was ended` : `exited with code ${r.code}`;
@@ -403,7 +406,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       try { closeSync(fd); } catch { /* closed */ }
       background.delete(id);
       try { backgroundWatch?.ended(o.caller.sessionId, id); } catch { /* a report never stops the command */ }
-      try { o.tasks?.ended(id); } catch { /* a report never stops the command */ }
+      try { o.tasks?.ended(id, status !== "completed", status === "stopped"); } catch { /* a report never stops the command */ }
       settle();
       const tail = r.kind === "refused" ? "" : resultText(r).slice(-2_000);
       const text = backgroundEndText(name, id, how, log, tail);
@@ -435,7 +438,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     "",
     "Where it runs:",
     o.open === true
-      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment."
+      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment. This includes their mapped drives and network shares. File tools follow the user's read rules on remote shares and refuse shares that lead back to this environment."
       : "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
     "- Each call starts fresh in this session's working folder: a `cd`, a variable or a function doesn't carry to the next call, so chain steps in one command or use full paths.",
     "- Nothing can answer a prompt: never run anything interactive (an editor, a pager, a password or y/n question); pass the flags that skip questions.",

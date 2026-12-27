@@ -79,7 +79,7 @@ internal val LocalLinkedEnvironment = compositionLocalOf<String?> { null }
 /** Before the answers: the environment that takes them can't be reached now. */
 @Composable
 internal fun CardAway(card: Card) {
-    card.away?.let { CardLine(MossIcon.Timeout, "$it can’t be reached now. You can answer once it is back.", "card-away") }
+    card.away?.let { CardLine(MossIcon.Timeout, phoneText("{0} can’t be reached now. You can answer once it is back.", it), "card-away") }
 }
 
 /** Opens a coding agent's session from its card; null where the card stands in that session already. */
@@ -96,7 +96,7 @@ internal fun CardSession(session: String, open: suspend (String) -> Boolean) {
         opening = true; failed = false
         scope.launch { try { failed = !open(session) } finally { opening = false } }
     }.testTag("card-session"), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(if (failed) "Couldn’t open it." else "Open its session", style = MossType.line, color = c.quiet)
+        Text(if (failed) phoneText("Couldn’t open it.") else phoneText("Open its session"), style = MossType.line, color = c.quiet)
         Spacer(Modifier.width(6.dp))
         Icon(MossIcon.Open.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
     }

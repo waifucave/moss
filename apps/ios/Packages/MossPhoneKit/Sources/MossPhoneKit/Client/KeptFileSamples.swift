@@ -4,18 +4,39 @@ import UIKit
 /// Files the library keeps, as a bot's conversation shows them.
 extension SampleData {
     static let libraryItems: [LibraryItem] = [
-        LibraryItem(id: "k." + keptFiles[0].id, name: "Trip plan.pdf", kind: "document", at: now - 50_000, size: 1_240_000, on: "Studio", of: "Alpha", kept: [keptFiles[0].id]),
-        LibraryItem(id: "k." + keptFiles[3].id, name: "Harbour.jpg", kind: "picture", at: now - 60_000, size: 2_310_000, on: "Studio", of: "Alpha", attached: true, kept: [keptFiles[3].id]),
-        LibraryItem(id: "k." + keptFiles[1].id, name: "Photos.zip", kind: "file", at: now - 3_600_000, size: 48_000_000, on: "Laptop", off: true, of: "Alpha", kept: [keptFiles[1].id]),
-        LibraryItem(id: "o.c1.Budget 2027.xlsx", name: "Budget 2027.xlsx", kind: "sheet", at: now - 86_400_000, size: 91_000, on: "Studio", of: "Plan the year"),
-        LibraryItem(id: "o.c2.Walkthrough.mp4", name: "Walkthrough.mp4", kind: "video", at: now - 2 * 86_400_000, size: 1_400_000_000, on: "Studio", of: "Fix the login"),
-        LibraryItem(id: "o.c3.Notes from the call.md", name: "Notes from the call.md", kind: "document", at: now - 9 * 86_400_000, size: 5_200, on: "Laptop", of: "Call with the harbour office"),
+        LibraryItem(id: "k." + keptFiles[0].id, name: "Trip plan.pdf", kind: "document", at: now - 50_000, size: 1_240_000, on: "Studio", of: "Alpha", bot: "alpha", kept: [keptFiles[0].id]),
+        LibraryItem(id: "k." + keptFiles[3].id, name: "Harbour.jpg", kind: "picture", at: now - 60_000, size: 2_310_000, on: "Studio", of: "Alpha", bot: "alpha", attached: true, kept: [keptFiles[3].id]),
+        LibraryItem(id: "k." + keptFiles[1].id, name: "Photos.zip", kind: "file", at: now - 3_600_000, size: 48_000_000, on: "Laptop", off: true, of: "Alpha", bot: "alpha", kept: [keptFiles[1].id]),
+        LibraryItem(id: "o.c1.Budget 2027.xlsx", name: "Budget 2027.xlsx", kind: "sheet", at: now - 86_400_000, size: 91_000, on: "Studio", of: "Plan the year", session: "c1"),
+        LibraryItem(id: "o.c2.Walkthrough.mp4", name: "Walkthrough.mp4", kind: "video", at: now - 2 * 86_400_000, size: 1_400_000_000, on: "Studio", of: "Fix the login", session: "c2"),
+        LibraryItem(id: "o.c3.Notes from the call.md", name: "Notes from the call.md", kind: "document", at: now - 9 * 86_400_000, size: 5_200, on: "Laptop", of: "Call with the harbour office", session: "c3"),
     ]
     /// For pictures and tests (`-libraryMany`): more files than a screen holds.
     static var libraryShown: [LibraryItem] {
+        if ProcessInfo.processInfo.arguments.contains("-libraryPhotos") { return photos }
         guard ProcessInfo.processInfo.arguments.contains("-libraryMany") else { return libraryItems }
         return libraryItems + (1...30).map {
             LibraryItem(id: "o.many.\($0)", name: "Report \($0).pdf", kind: "document", at: now - Int64(10 + $0) * 86_400_000, size: 120_000, on: "Studio", of: "Weekly numbers")
+        }
+    }
+    /// For pictures and tests (`-libraryPhotos`): photos to swipe through, more than the list brings at once, with a film and documents between them.
+    static let photos: [LibraryItem] = (1...80).map { n in
+        let kind = n == 3 ? "video" : n % 10 == 5 ? "document" : "picture"
+        return LibraryItem(id: "o.photo.\(n)", name: n == 3 ? "Film 3.mp4" : kind == "document" ? "Paper \(n).pdf" : "Photo \(n).jpg", kind: kind, at: now - Int64(n) * 3_600_000, size: 2_100_000, on: "Studio", of: "Summer", session: "c1")
+    }
+    /// The photo of that name: its own colour, and every other one upright.
+    static func photo(_ id: String) -> Data? {
+        let id = id.hasPrefix("k.") ? String(id.dropFirst(2)) : id
+        guard let n = id.hasPrefix("o.photo.") ? Int(id.dropFirst(8)) : nil else { return nil }
+        let size = n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900), format = UIGraphicsImageRendererFormat(), hue = CGFloat(n * 37 % 100) / 100
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { c in
+            UIColor(hue: hue, saturation: 0.3, brightness: 0.97, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: size))
+            UIColor(white: 1, alpha: 0.9).setFill(); c.cgContext.fillEllipse(in: CGRect(x: size.width * 0.64, y: size.height * 0.16, width: 150, height: 150))
+            for (from, dark) in [(0.55, 0.75), (0.72, 0.55)] {
+                UIColor(hue: hue, saturation: 0.55, brightness: dark, alpha: 1).setFill()
+                c.cgContext.fillEllipse(in: CGRect(x: -size.width * (from - 0.4), y: size.height * from, width: size.width * 1.5, height: size.height))
+            }
         }
     }
     static let keptFiles: [KeptFile] = [
@@ -60,6 +81,19 @@ extension SampleData {
             }
         }
         return [keptFiles[3].id: drawn]
+    }()
+    /// For tests (`-chatPhotos`): photos in a conversation, screens of words apart.
+    static let photoConversation: [ChatMessage] = {
+        let words = Array(repeating: "The light over the water is what makes it. I would take it again an hour later, when the boats are back and the wall is in the sun.", count: 5).joined(separator: "\n\n")
+        var all: [ChatMessage] = []
+        for n in 1...8 {
+            let at: Int64 = now - Int64(100 - n) * 60_000
+            let size = n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900)
+            let file = ChatReplyFile(n: 1, name: "View \(n).jpg", picture: true, state: "attached", file: "o.photo.\(n)", shown: size)
+            all.append(ChatMessage(id: "s_alpha#\(n * 2 - 1)", role: .user, text: "And this one. [Image #1]", at: at, files: [file]))
+            all.append(ChatMessage(id: "s_alpha#\(n * 2)", role: .bot, text: words, at: at + 20_000))
+        }
+        return all
     }()
     static let keptConversation: [ChatMessage] = [
         ChatMessage(id: "s_alpha#1", role: .user, text: "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", at: now - 60_000, files: [

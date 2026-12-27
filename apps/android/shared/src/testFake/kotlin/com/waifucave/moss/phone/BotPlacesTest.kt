@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +30,8 @@ import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.SessionStatus
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.BotPlacesBar
 import com.waifucave.moss.phone.ui.Found
@@ -39,8 +42,10 @@ import com.waifucave.moss.phone.ui.SearchTab
 import com.waifucave.moss.phone.ui.agentsByBot
 import com.waifucave.moss.phone.ui.around
 import com.waifucave.moss.phone.ui.foundPieces
+import com.waifucave.moss.phone.ui.libraryColumns
 import com.waifucave.moss.phone.ui.libraryParts
 import com.waifucave.moss.phone.ui.shownAgents
+import com.waifucave.moss.phone.ui.word
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -87,6 +92,36 @@ class BotPlacesTest {
         compose.onNodeWithTag("tab-More").assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("place-Agents").assertIsDisplayed()
+    }
+
+    @Test fun withoutMossCodeANoteSaysSo() {
+        app()
+        compose.onNodeWithTag("tab-More").performClick()
+        compose.onNodeWithTag("open-moss-code").performScrollTo().performClick()
+        compose.onNodeWithText("MOSS Code isn’t on this phone").assertIsDisplayed()
+        compose.onNodeWithText("Install it to work with your coding agents from here.").assertIsDisplayed()
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithTag("open-moss-code").assertIsDisplayed()
+        assertEquals(null, org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test fun theBlockBringsMossCodeToTheFrontAndGivesItNothing() {
+        val packages = org.robolectric.Shadows.shadowOf(compose.activity.packageManager)
+        val main = android.content.ComponentName(com.waifucave.moss.phone.ui.MOSS_CODE, "com.waifucave.moss.code.android.MainActivity")
+        packages.addActivityIfNotPresent(main)
+        packages.addIntentFilterForActivity(main, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER) })
+        app()
+        compose.onNodeWithTag("tab-More").performClick()
+        compose.onNodeWithTag("open-moss-code").performScrollTo().performClick()
+        val opened = org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity
+        assertEquals(main, opened.component)
+        assertEquals(null, opened.data)
+        assertEquals(null, opened.extras)
+        assertTrue(compose.onAllNodesWithText("MOSS Code isn’t on this phone").fetchSemanticsNodes().isEmpty())
+        // Its pairing reads only an address: here is none.
+        val links = com.waifucave.moss.phone.ui.PairingLinkInbox()
+        com.waifucave.moss.phone.ui.takePairingLink(opened, links)
+        assertEquals(null, links.pending)
     }
 
     @Test fun theBotsScreenShowsItsTabAndTakeOver() {
@@ -143,12 +178,24 @@ class BotPlacesTest {
         assertEquals("one more than three stands there too", 4, shownAgents(luna.take(4), whole = false).size)
     }
 
+    /** The tasks a bot's copies are at stand beside its agents until they end; a routine's run is none of them. */
+    @Test fun aBotsTasksStandBesideItsAgents() {
+        fun row(id: String, kind: String, status: SessionStatus, backend: String? = null) =
+            SessionRow(id, kind = kind, bot = "luna", computer = "Studio", title = id, status = status, startedAt = 0, updatedAt = 1, backend = backend)
+        val rows = listOf(row("task", "side-thread", SessionStatus.prompting, "fork"), row("waits", "side-thread", SessionStatus.idle, "fork"), row("over", "side-thread", SessionStatus.stopped, "fork"),
+            row("agent", "agent", SessionStatus.idle, "codex"), row("routine", "side-thread", SessionStatus.prompting))
+        assertEquals(listOf("task", "waits", "agent"), agentsByBot(SampleData.bots, rows).single().agents.map { it.id })
+        assertEquals(listOf("Running", "Waiting", "Ended"), rows.take(3).map { it.word })
+    }
+
     @Test fun theLibrarysNewestAreSquaresAndWhatIsNarrowedToRows() {
         val files = (1..9).map { LibraryItem("f$it", "File $it", if (it % 3 == 0) "picture" else "document", 100L - it, on = "Studio", of = if (it < 5) "Alpha" else "Luna") }
-        assertEquals(6 to 3, libraryParts(files, null, null, false).let { it.first.size to it.second.size })
-        assertEquals(0 to 4, libraryParts(files, null, "Alpha", false).let { it.first.size to it.second.size })
-        assertEquals("pictures alone are all squares", 3 to 0, libraryParts(files, LibraryKind.Pictures, null, false).let { it.first.size to it.second.size })
-        assertEquals(0 to 9, libraryParts(files, null, null, true).let { it.first.size to it.second.size })
+        assertEquals("two full rows", 6 to 3, libraryParts(files, LibraryKind.All, false, 3).let { it.first.size to it.second.size })
+        assertEquals(8 to 1, libraryParts(files, LibraryKind.All, false, 4).let { it.first.size to it.second.size })
+        assertEquals("pictures alone are all squares", 9 to 0, libraryParts(files, LibraryKind.Pictures, true, 3).let { it.first.size to it.second.size })
+        assertEquals(0 to 9, libraryParts(files, LibraryKind.Documents, true, 3).let { it.first.size to it.second.size })
+        assertEquals(listOf(3, 3, 5), listOf(320f, 373f, 650f).map { libraryColumns(it) })
+        assertEquals("with the largest letters", listOf(2, 2, 3), listOf(320f, 373f, 650f).map { libraryColumns(it, true) })
     }
 
     @Test fun picturesFilesAndLinksOfWhatWasSaid() {

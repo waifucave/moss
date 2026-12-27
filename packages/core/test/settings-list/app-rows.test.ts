@@ -3,9 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer } from "@waifucave/moss-protocol";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { settingsTools } from "../../src/settings-list/bot-tools";
 import { APP_ROWS_MAX, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
+import { Settings, attachedPointerFrom, DEVICE_LOCAL_SETTINGS_KEYS, SYNCED_SETTINGS_KEYS } from "../../src/settings";
 
 const SELF = "a".repeat(32), BETA = "b".repeat(32);
 type Row = { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string };
@@ -52,6 +54,35 @@ describe("the apps in the settings list", () => {
     expect(await world([], { more: { smallWindow: () => undefined, setSmallWindow: async () => {} } }).shown()).toEqual([]);
   });
 
+  test("a pointer in attached apps is on by default and stays on this environment", async () => {
+    let settings = Settings.parse({ schemaVersion: 3 });
+    expect(attachedPointerFrom(settings)).toBe(true);
+    expect(DEVICE_LOCAL_SETTINGS_KEYS).toContain("attachedPointer");
+    expect(SYNCED_SETTINGS_KEYS as readonly string[]).not.toContain("attachedPointer");
+    const id = "computer.attachedPointer";
+    const w = world(rows(), { more: {
+      smallWindow: () => true, setSmallWindow: async () => {},
+      attachedPointer: () => attachedPointerFrom(settings),
+      setAttachedPointer: async (on) => { settings = Settings.parse({ ...settings, attachedPointer: on }); },
+    } });
+    const [small, pointer, mouse] = await w.shown();
+    expect([small!.id, pointer!.id, mouse!.id]).toEqual(["computer.smallWindow", id, "opensky:foreground"]);
+    expect(pointer).toMatchObject({ title: "Show a pointer in attached apps", apps: ["moss", "moss-code"], kind: "toggle", belongs: "computer", value: true, change: "yes" });
+    await w.list.set({ kind: "phone", device: BETA }, { computer: "Studio", id, value: false });
+    expect(attachedPointerFrom(settings)).toBe(false);
+    expect((await w.shown())[0]!.value).toBe(true);
+    const tools = settingsTools({
+      list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined,
+      step: async () => ({}), dispatch: async () => ({}), request: async () => { throw new Error("No card for a display preference"); },
+    });
+    const get = tools.find((t) => t.name === "SettingsGet")!;
+    expect(JSON.parse((await get.run({ id })).text).value).toBe(false);
+    expect((await tools.find((t) => t.name === "SettingsSet")!.run({ id, value: true })).isError).toBe(false);
+    expect(JSON.parse((await get.run({ id })).text).value).toBe(true);
+    expect(w.events.flat().filter((key) => key === id).length).toBeGreaterThanOrEqual(2);
+    expect(await world([], { more: { attachedPointer: () => undefined, setAttachedPointer: async () => {} } }).shown()).toEqual([]);
+  });
+
   test("connecting their browser is one switch there, from any device; once on, a line says what is left or that it is connected", async () => {
     const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
     const set: boolean[] = [];
@@ -66,6 +97,14 @@ describe("the apps in the settings list", () => {
     own.connected = true;
     expect((await w.shown())[1]!.value).toBe("Connected");
     expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
+  });
+
+  test("OpenSky's own rows, which are no app, are the ones its logo is answered for; an app's row and the mouse and keyboard aren't", async () => {
+    const w = world([{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], { more: {
+      ownBrowser: async () => ({ name: "Chrome", extension: "OpenSky for Chrome", on: true, connected: true }), setOwnBrowser: async () => {}, whileLocked: () => true, setWhileLocked: async () => {}, unlockKept: () => true, forgetUnlock: async () => {},
+    } });
+    expect((await w.shown()).filter((e) => isOpenskyRow(e.id)).map((e) => e.title)).toEqual(["Connect Chrome", "OpenSky for Chrome", "See apps while this Mac is locked", "Password to unlock this Mac"]);
+    expect(["opensky:com.apple.TextEdit", "opensky:foreground", "opensky:browser-extension", "opensky:unlock-screen", "computer.smallWindow"].filter(isOpenskyRow)).toEqual([]);
   });
 
   test("seeing apps while this Mac is locked is one switch there, on until turned off; where it doesn't work there is none", async () => {

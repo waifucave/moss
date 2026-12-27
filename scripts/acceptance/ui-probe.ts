@@ -13,6 +13,7 @@ import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keych
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { Cdp } from "./cdp";
+import { folderLink, pairForDraft } from "./draft-peer";
 import { MossClient, hello } from "./client";
 import { seedNotice } from "./notices-seed";
 import { resolveEndpoint } from "../../packages/core/src/platform/transport";
@@ -37,6 +38,12 @@ for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin), join
 const service = `com.waifucave.moss.core.test.probe-${randomBytes(4).toString("hex")}`;
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 writeFileSync(stubBin, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+// The Mac's login shell puts the runner's programs first again via path_helper. The walk's disposable home
+// selects its own stand-ins on that PATH as well, so the engine still sees the same local PR fixture.
+if (process.platform === "darwin" && process.env.PROBE_PATH_FIRST) {
+  const first = process.env.PROBE_PATH_FIRST.replaceAll("'", "'\\''");
+  writeFileSync(join(userHome, ".zshrc"), `export PATH='${first}':"$PATH"\n`);
+}
 const env = (): Record<string, string> => ({
   // PROBE_PATH_FIRST: a folder of stand-in programs (the walk's `gh`) the engine finds before the runner's own.
   PATH: [process.env.PROBE_PATH_FIRST, process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(delimiter), HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",
@@ -89,18 +96,33 @@ async function main(): Promise<void> {
   if (process.env.PROBE_NOTICE === "1") seedNotice(home);
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n" });
   writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, providers: { anthropic: { baseUrl: fake.url } } })}\n`, { mode: 0o600 });
-  const built = spawnSync(process.execPath, ["-e", `
-    const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
-    const { readdirSync, existsSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const sources = ${JSON.stringify(join(REPO, "plugins"))};
-    const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
-    await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
-  `], { cwd: REPO, env: env(), encoding: "utf8", timeout: 600_000 });
-  if (built.status !== 0) throw new Error(`bundled build failed: ${built.stderr.slice(-300)}`);
-  const startEngine = () => start("daemon", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env(), ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
+  function buildPlugins(place: string, environment: Record<string, string>) {
+    const built = spawnSync(process.execPath, ["-e", `
+      const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
+      const { readdirSync, existsSync } = await import("node:fs");
+      const { join } = await import("node:path");
+      const sources = ${JSON.stringify(join(REPO, "plugins"))};
+      const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
+      await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(place)} });
+    `], { cwd: REPO, env: environment, encoding: "utf8", timeout: 600_000 });
+    if (built.status !== 0) throw new Error(`bundled build failed: ${built.stderr.slice(-300)}`);
+  }
+  buildPlugins(home, env());
+  const paired = process.env.WALK_PART === "folders";
+  const link = paired ? await folderLink(REPO, "Alpha") : {};
+  const daemonScript = join(REPO, "scripts", "acceptance", "daemon.ts");
+  const startEngine = () => start("daemon", process.execPath, [daemonScript], { ...env(), ...USAGE_INERT_ENV, ...link, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
   let daemon = startEngine();
   for (let i = 0; i < 240 && !existsSync(join(home, "run", "app.token")); i++) await sleep(500);
+  if (paired) {
+    const user = join(root, "beta"), place = join(user, ".moss-probe");
+    for (const dir of [place, join(user, "pressroom"), join(user, "AppData", "Roaming"), join(user, "AppData", "Local")]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const peer = { ...env(), HOME: user, MOSS_HOME: place, MOSS_KEYCHAIN_SERVICE: service + ".beta",
+      ...(process.platform !== "win32" ? {} : { USERPROFILE: user, HOMEDRIVE: user.slice(0, 2), HOMEPATH: user.slice(2), APPDATA: join(user, "AppData", "Roaming"), LOCALAPPDATA: join(user, "AppData", "Local") }) };
+    buildPlugins(place, peer);
+    start("beta", process.execPath, [daemonScript], { ...peer, ...USAGE_INERT_ENV, ...await folderLink(REPO, "Beta"), MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user });
+    await pairForDraft(home, place, logs);
+  }
   const req = createRequire(join(DESKTOP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());

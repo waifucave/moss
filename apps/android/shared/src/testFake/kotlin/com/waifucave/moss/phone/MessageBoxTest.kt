@@ -28,6 +28,50 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's message box: the commands of a typed `/`, the messages that wait, the side chat, and the hints. The iPhone's `MessageBoxTests`, case for case. */
 class MessageBoxTest {
+    @Test fun onlyTheLastFailureStandsInABotChat() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val first = ChatMessage("f", MessageRole.note, "First", 1, turnError = true)
+        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, retryTurn = true)
+        client.setConversation("s_alpha", listOf(first, next))
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        m.load()
+        assertEquals(listOf("Second"), m.messages.map { it.text })
+        m.retryTurn(next.id)
+        assertTrue(client.acts.isEmpty())
+        client.setConversation("s_alpha", listOf(first, next, ChatMessage("u", MessageRole.user, "Hi", 3)))
+        m.load()
+        assertEquals(listOf("Hi"), m.messages.map { it.text })
+    }
+
+    @Test fun warningsStandUntilTheNextMessage() = runTest {
+        val client = FakeEngineClient(Scenario.warnings)
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        val all = client.conversation("alpha", null, 50).messages
+        suspend fun shown(vararg more: ChatMessage): List<ChatMessage> { client.setConversation("s_alpha", all + more); m.load(); return m.messages }
+        assertEquals(listOf(Warning.modelEnded, Warning.localModel, Warning.plan, Warning.allowance, Warning.internet), shown().mapNotNull { it.warning })
+        // Of each kind only the newest.
+        val again = ChatMessage("again", MessageRole.note, "Again.", 5, warning = Warning.internet)
+        assertEquals(listOf("Again."), shown(again).filter { it.warning == Warning.internet }.map { it.text })
+        // Any message takes them away, the person's or the bot's; one said since stands.
+        for (role in listOf(MessageRole.user, MessageRole.bot)) {
+            val said = ChatMessage("said", role, "Hi", 6)
+            assertEquals(emptyList<Warning>(), shown(again, said).mapNotNull { it.warning })
+            assertEquals(listOf(Warning.internet), shown(said, again).mapNotNull { it.warning })
+        }
+    }
+
+    @Test fun shortenDoesNotResendOrReplaceTheDraft() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val note = ChatMessage("c3#1", MessageRole.note, "Chat", 1, shortenChat = true)
+        client.setConversation("c3", listOf(note))
+        val m = model("c3", client)
+        m.draft = "keep this"
+        for (id in listOf("old", note.id, note.id)) m.shortenChat(id)
+        assertEquals(listOf<BoxAct>(BoxAct.Compact), client.acts.toList())
+        assertTrue(client.sent.isEmpty())
+        assertEquals("keep this", m.draft)
+        assertEquals(note.id, m.shortenedAfter)
+    }
     private suspend fun model(id: String, client: FakeEngineClient) =
         ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == id }), client).also { it.load(); it.loadComposer() }
 

@@ -192,7 +192,7 @@ describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
     expect(api.asked[0]!.tools.includes("delete_file")).toBe(true);
   }, 60_000);
 
-  test.skipIf(process.platform === "win32")("the agents a workflow starts in a held session have that session's tools and no more", async () => {
+  test("the agents a workflow starts in a held session have that session's tools and no more", async () => {
     for (const { held, has, not } of [
       { held: { only: ["Read", "Agent", "Workflow"] }, has: ["Read"], not: ["Bash", "Monitor", "Write", "Edit", "Grep", "delete_file"] },
       { held: { not: ["Bash"] }, has: ["Read", "Write", "Edit"], not: ["Bash", "Monitor", "PowerShell"] },
@@ -218,7 +218,7 @@ describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
     }
   }, 90_000);
 
-  test.skipIf(process.platform === "win32")("a held session without Workflow isn't told of many agents, also with them on", async () => {
+  test("a held session without Workflow isn't told of many agents, also with them on", async () => {
     const api = provider(), w = make(api.url, [], { durableHost: true });
     const id = await start(w, "hello", { only: ["Read", "Agent"] });
     await w.manager.setManyAgents(id, true);

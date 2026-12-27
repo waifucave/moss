@@ -46,6 +46,10 @@ class FakeEngineClient(
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
+        /** The same; a connector's page stands in Alpha's chat and in the coding session c2. */
+        connectorPage,
+        /** The same, its connector gone since. */
+        connectorPageGone,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
         midTurn,
         /** Not paired yet. */
@@ -113,6 +117,8 @@ class FakeEngineClient(
         screenShare,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
+        /** Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation. */
+        warnings,
         /** Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one. */
         delivery,
         /** Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more"). */
@@ -207,6 +213,13 @@ class FakeEngineClient(
             // It decides what the plugin reaches: the engine asks on its card.
             field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
             field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            SettingsEntry("computer.smallWindow", "opensky", "Small window while an agent uses your screen",
+                "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+                apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
+                apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
@@ -282,6 +295,15 @@ class FakeEngineClient(
                 sessionList.addAll(SampleNewReplies.sessions(works))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
                 if (works) statusLines["c1"] = "Working"
+            }
+            Scenario.connectorPageGone -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.gone.toMutableList()
+            }
+            Scenario.connectorPage -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.chat.toMutableList()
+                conversations["c2"] = ConnectorPageSample.session.toMutableList()
             }
             Scenario.messageBox -> {
                 cardList = mutableListOf()
@@ -373,6 +395,11 @@ class FakeEngineClient(
                     ChatMessage("l1", MessageRole.user, "Chart the steps, in colours you pick.", SampleData.now - 900_000),
                     reply("l2", SampleData.colourPicked, "Here it is:", MessageRole.agent),
                 ).toMutableList()
+            }
+            Scenario.warnings -> {
+                conversations["s_alpha"] = SampleData.warningConversation().toMutableList()
+                noticeList = SampleData.warningNotices + SampleData.notices.takeLast(1)
+                cardList = mutableListOf()
             }
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.delivery -> {
@@ -668,7 +695,7 @@ class FakeEngineClient(
     var routinesAway = emptyList<String>()
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
@@ -680,6 +707,9 @@ class FakeEngineClient(
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
         botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
     else emptyList()
+
+    /** The bot in another face, for a test. */
+    fun wear(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
 
     override suspend fun bots(): List<Bot> {
         maybeFail()
@@ -1021,6 +1051,8 @@ class FakeEngineClient(
         conversations[session]?.replaceAll { if (it.id == m.id) it.reacted(true, piece, emoji) else it }
         emit(EngineEvent.Reacted(session, m.id, true, piece, emoji))
     }
+    override suspend fun openPage(session: String, call: String): ConnectorPage { maybeFail(); return ConnectorPageSample.open(call) }
+    override suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply { maybeFail(); return ConnectorPageSample.reply(message, pressed) }
     override suspend fun thread(session: String, message: String): MessagePage {
         maybeFail()
         val m = at(session, message) ?: throw Failure("no such message")
@@ -1084,7 +1116,7 @@ class FakeEngineClient(
         return when (act) {
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
-            BoxAct.Compact -> null
+            BoxAct.Compact, BoxAct.Resend -> null
             is BoxAct.Folder -> {
                 startRefusal?.let { throw EnvironmentRefused(it) }
                 addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()
@@ -1224,11 +1256,13 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
-    override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
+    override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
-        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
-        val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
+        val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
+        fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions
+        val found = libraryItems.filter { i -> words.all { it in i.name.lowercase() } && (ask.kinds.isEmpty() || i.kind in ask.kinds) && (ask.by == null || ask.by == by(i)) && (ask.bot == null || ask.bot == i.bot) }
+        val all = when (ask.sort) { com.waifucave.moss.phone.model.LibraryAsk.Sort.newest -> found; com.waifucave.moss.phone.model.LibraryAsk.Sort.oldest -> found.sortedBy { it.at }; else -> found.sortedBy { it.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
     }
     override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }
@@ -1371,7 +1405,7 @@ class FakeEngineClient(
         maybeFail()
         stopped.add(session)
         statusLines.remove(session)
-        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock())
+        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock(), forBot = true)
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         emit(EngineEvent.StatusLine(session, null))
@@ -1563,6 +1597,8 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        screens.asked.add(display)
+        screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
     }
     /** How often a screen was asked for as pictures alone. */

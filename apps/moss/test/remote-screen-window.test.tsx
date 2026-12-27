@@ -273,12 +273,12 @@ describe("the Screen tab", () => {
     await settle();
     await act(async () => { f.send(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await settle();
-    const canvas = r.container.querySelector("canvas");
+    const canvas = r.container.querySelector(".cl-screen__canvas");
     expect(canvas).not.toBeNull();
     r.rerender(h(Window, { bot: 1, port: f.port, kept }));
     await settle();
     expect(tabs(r)).toEqual(["screen", "routines", "environment-screen"]);
-    expect(r.container.querySelector("canvas")).toBe(canvas);
+    expect(r.container.querySelector(".cl-screen__canvas")).toBe(canvas);
     expect(f.calls.filter((c) => c.startsWith("open"))).toEqual(["open Studio"]);
     expect(f.calls.filter((c) => c.startsWith("watch") || c.startsWith("stop"))).toEqual([]);
     await act(async () => { f.send(still(2n)); });

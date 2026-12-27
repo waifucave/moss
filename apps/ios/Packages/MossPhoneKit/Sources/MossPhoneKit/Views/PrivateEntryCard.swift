@@ -29,7 +29,7 @@ private final class EntryField: UITextField {
 
 struct PrivateEntryField: UIViewRepresentable {
     let input: PrivateInput
-    var label = "Private value"
+    var label = phoneText("Private value")
     var placeholder: String?
 
     func makeUIView(context: Context) -> UITextField { makeField() }
@@ -83,7 +83,7 @@ struct PrivateEntryCard: View {
                 Button("Enter privately") { later = false }
                     .frame(minHeight: 44)
             } else {
-                Text(verbatim: (prompt.replacing ? "Replace " : "Save ") + prompt.name)
+                Text(verbatim: (prompt.replacing ? phoneText("Replace ") : phoneText("Save ")) + prompt.name)
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 Text(verbatim: prompt.purpose).fixedSize(horizontal: false, vertical: true)
                 Text("Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model.")
@@ -142,7 +142,7 @@ struct PrivateEntryCards: View {
                 .id(prompt)
         }
         if let receipt = entries.saved[bot.id] {
-            Label("Saved", moss: .checkCircle)
+            Label(phoneText("Saved"), moss: .checkCircle)
                 .font(.subheadline.weight(.medium)).padding(16)
                 .accessibilityIdentifier("private-entry-saved")
                 .task(id: receipt) {

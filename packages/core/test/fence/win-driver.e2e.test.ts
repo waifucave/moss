@@ -9,7 +9,7 @@
 // died on its "/tmp" temp base and on `process.getuid()`). The spawner is a recording fake; the fence itself is proven
 // by win-fenced.e2e.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
@@ -20,6 +20,10 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { inProcessAgentBackend } from "../../src/runtime-sdk/turn-loop/subagent-backend";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+import { createEmbeddedSessionHost, EMBEDDED_SHUTDOWN_BUDGET_MS, runtimeWorkflowWorkerCommand } from "../../src/runtime-sdk/embedded";
+import { chatTools } from "../../src/agents/moss-code/backend";
+import { keychainSandboxState } from "../../src/workflows/sandbox-guard";
+import { scriptToolFrom, Settings } from "../../src/settings";
 
 const onWindows = process.platform === "win32" && process.env.MOSS_WIN_RUNTIME_E2E === "1";
 const temps: string[] = [];
@@ -33,6 +37,16 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { name: string | null; isError: boolean; content: string }[];
 
 (onWindows ? describeWithEmbeddedRuntime : (name: string, fn: (spawn: never) => void) => describe.skip(name, () => fn(undefined as never)))("the Windows shell tools through the bot driver (windows-latest)", (spawn) => {
+  test("the Windows script worker is available for bots and coding agents, while chats keep their file tools only", async () => {
+    const { execCellAvailable } = await import("@waifucave/clover-agent-runtime");
+    const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { luna: "script" } } });
+    expect(execCellAvailable()).toBe(true);
+    expect(keychainSandboxState().ok).toBe(false);
+    expect([scriptToolFrom(settings), scriptToolFrom(settings, "luna")]).toEqual([true, true]);
+    expect(chatTools("windows")).toContain("Write");
+    expect(chatTools("windows").filter((tool) => ["Bash", "PowerShell", "Monitor", "TaskOutput", "TaskStop"].includes(tool))).toEqual([]);
+  });
+
   test("the session is offered the core's Bash and PowerShell; a call runs fenced; an escape reaches the permission check first", async () => {
     const home = mkdtempSync(join(tmpdir(), "moss-ws-drv-"));
     temps.push(home);
@@ -50,8 +64,14 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
     const SANDBOX = { filesystem: { allowWrite: [paths.scratch], denyWrite: [join(home, "settings.json")], denyRead: [join(home, "run")] } };
     const core = windowsShellTools({ spawner, caller: ctx.caller, kind: "bot", cwd: () => paths.scratch, sandbox: () => SANDBOX, userHome: home, temp: tmpdir(), mossHome: home });
     const asked: { name: string; input: Record<string, unknown>; agentID?: string }[] = [];
+    let scripts = false;
+    // The installer check supplies each installed engine in turn. Use the same AppContainer
+    // launcher and bridge as a packaged session, with no source entry to fall back to.
+    const installed = process.env.MOSS_TEST_INSTALLED_CORE;
+    const host = installed ? createEmbeddedSessionHost({ workflowWorkerCommand: () => runtimeWorkflowWorkerCommand(true, installed) }) : undefined;
     const deps: BotDriverDeps = {
-      home, spawn,
+      home, spawn: host ? (options) => host.spawn(options) : spawn,
+      execTool: () => scripts,
       canUseTool: () => async (name, input, opts) => { asked.push({ name, input: input as Record<string, unknown>, ...(opts?.agentID === undefined ? {} : { agentID: opts.agentID }) }); return { behavior: "allow", updatedInput: input as Record<string, unknown> }; },
       sandbox: () => ({ enabled: false }),
       stopGraceMs: 5_000,
@@ -99,8 +119,19 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
       const detection = await inProcessAgentBackend({ spawn } as unknown as Parameters<typeof inProcessAgentBackend>[0]).detect();
       console.log(`[driver] in-process agents on Windows: ${JSON.stringify(detection)}`);
       expect(detection.installed).toBe(false);
+      // Changing the choice reopens the next turn with the SDK's real Windows script worker.
+      scripts = true;
+      writeFileSync(join(paths.scratch, "first.txt"), "spring");
+      writeFileSync(join(paths.scratch, "second.txt"), "ocean");
+      const code = 'text(await tools.read_file({path: "first.txt"})); text(await tools.read_file({path: "second.txt"}));';
+      // The scripted provider sees the model's name. MOSS records that same call as exec.
+      const endScript = await driver.turn(user(`CALL functions__exec ${JSON.stringify({ code })}`), control());
+      expect(endScript.reason).toBe("end_turn");
+      expect(results(endScript)).toEqual([{ name: "functions__exec", isError: false, content: expect.stringMatching(/spring[\s\S]*ocean/) }]);
+      if (host) console.log(`Installed script worker read both files from ${installed}`);
     } finally {
-      await driver.stop();
+      try { await driver.stop(); }
+      finally { await host?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS); }
     }
   }, 240_000);
 });

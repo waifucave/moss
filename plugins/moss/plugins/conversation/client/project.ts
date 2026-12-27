@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
 // - the inherited stream (`packages/protocol/src/events.ts`): user_message, turn_started, assistant_delta and
@@ -16,7 +17,7 @@ import { S } from "./strings";
 import { computerUse, doesByWord, knownTool, splitPluginTool } from "./tool-phrases";
 import type { ProposalItem,
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
-  ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
+  FinishedTask, ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
 export type CoreEvent = Record<string, unknown>;
@@ -33,6 +34,8 @@ export interface Projection {
 }
 
 export interface ProjectOptions {
+  /** Code's own transcript has compact rows for interruptions, compactions and finished background work. */
+  coding?: boolean;
   /** A display name for a bot, an agent or a plugin by id; the id when absent. */
   name?: (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => string | undefined;
   /** An agent backend's display name by id; the id when absent. */
@@ -65,6 +68,9 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+const summaryOf = (e: { [key: string]: unknown }): { summary?: string } => { const summary = oneLine(e["summary"], 120); return summary === undefined ? {} : { summary }; };
+/** A message to another session, as each make of agent names the call. */
+const SENDS = /(^|__|[/.: ])SendMessage$/;
 /** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
  *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
 const STARTS = /(^|__|[/.: ])ProjectCreate$/;
@@ -188,6 +194,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // Keep nested calls in the working list until results, stops and approvals have updated them.
   const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
+  const taskReports = new Map<string, { row: NoteItem; task: FinishedTask }>();
   const came = new Map<string, number>();
   let from: number | undefined;
   const add = <T extends ConversationItem>(item: T): T => {
@@ -206,6 +213,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  let whyCode: string | undefined;
+  let failureCode: string | undefined;
+  let failureDetail: string | undefined;
+  let outage: NoteItem | undefined;
+  const connection = (id: string, at: number) => outage ??= add<NoteItem>({ id, at, kind: "note", variant: "connection", text: S.connectionDetail });
+  const lost = () => options.coding && (failureCode === "network" || failureCode === "connection_closed");
+  // Background completions can land between a connection interruption and the error that explains it.
+  const latestFailure = (note: NoteItem) => items.at(-1) === note || (note.variant === "connection" && items.findLast(i => i.kind !== "note" || !i.finished) === note);
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
   /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
@@ -262,6 +277,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     const seq = num(e.seq);
     from = seq;
     const key = seq !== undefined ? String(seq) : `${at}-${items.length}`;
+    if (outage && (type === "turn_started" || type === "assistant_delta" || type === "assistant_message" || type === "tool_call" || type === "thinking_block")) outage = undefined;
     switch (type) {
       case "user_message": {
         const text = str(e.text) ?? "";
@@ -280,6 +296,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
+        whyCode = undefined;
+        failureCode = undefined;
+        failureDetail = undefined;
         turn = { running: true, phase: "thinking" };
         startedAt = num(e.ts);
         break;
@@ -295,11 +314,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
-      // The provider is asked again. (The first time is over in a moment: only from the second on is it worth a word.)
+      // Old engines report retries live without a saved interruption. Never show provider text from a retry frame.
       case "provider_retry": {
         const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
-        if (!turn.running || attempt === undefined || attempt < 2 || maxRetries === undefined) break;
-        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
+        if (!turn.running || attempt === undefined || attempt < (options.coding ? 1 : 2) || maxRetries === undefined) break;
+        if (options.coding && e.status === null) connection(`retry${key}`, at);
+        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, ...(options.coding ? { coding: true } : {}), status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
         break;
       }
       // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what
@@ -348,7 +368,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const had = byId.get(`p${proposal}`), session = str(e.session), root = str(e.root);
         // (What became of it, where a page begins after the card itself: a line of its own.)
         if (had?.kind === "proposal") Object.assign(had, { state, ...(session === undefined ? {} : { session }) });
-        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(session === undefined ? {} : { session }) });
+        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(e.conversation === true ? { knows: true } : {}), ...(session === undefined ? {} : { session }) });
         break;
       }
       case "thinking_delta":
@@ -373,12 +393,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
-        const hint = toolHint(str(e.argsJson));
+        // (A message's own line, where its sender gave it one.)
+        const args = SENDS.test(call.name) ? readObject(str(e.argsJson)) : undefined;
+        const hint = args === undefined ? toolHint(str(e.argsJson)) : oneLine(args["summary"] ?? inside(args["arguments"])["summary"] ?? inside(inside(args["invocation"])["arguments"])["summary"], 120);
         if (hint) call.detail = hint;
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {
           call.does = "does:Sessions:start";
-          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession };
+          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession, ...(start.begin_with === "conversation" ? { knows: true as const } : {}) };
         } else if (STARTS.test(call.name)) {
           const role = oneLine(roleOf(readObject(str(e.argsJson))), 120);
           if (role) call.started = { title: role };
@@ -466,7 +488,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "approval_resolved": {
         // Only an old session from the app MOSS replaces holds these (the archive): no sealed card exists for them, so they read as notes.
         const tool = str(e.toolName);
-        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? "Allowed" : "Denied";
+        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? windowText("moss.conversation.dynamic.allowed") : windowText("moss.conversation.dynamic.denied");
         add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
@@ -512,15 +534,63 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error" });
+        if (e.stopReason === "error") {
+          if (lost() || (failureCode === undefined && outage)) {
+            failedNote = connection(`n${key}`, at);
+            if (failedWhy) {
+              failedNote.text = failedWhy;
+              if (whyCode) failedNote.failureCode = whyCode;
+            }
+          } else {
+            failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(whyCode ? { failureCode: whyCode } : {}), ...(failureDetail ? { failureDetail } : {}) });
+          }
+        }
         failedWhy = undefined;
+        whyCode = undefined;
         turn = { running: false };
         break;
       }
+      case "bg_task_exited": {
+        const title = oneLine(e.title, 300);
+        if (!options.coding || !title) break;
+        const task: FinishedTask = { title, status: e.killed === true ? "stopped" : e.failed === true || (num(e.exitCode) ?? 0) !== 0 ? "failed" : "completed" };
+        const last = items.at(-1);
+        const row = last?.kind === "note" && last.finished ? last : add<NoteItem>({ id: `n${key}`, kind: "note", at, text: title, finished: [] });
+        row.finished!.push(task);
+        if (typeof e.taskId === "string") taskReports.set(e.taskId, { row, task });
+        break;
+      }
       case "continuity_warning": {
+        if (options.coding && e.warning === "connection_problem") {
+          connection(`n${key}`, at);
+          break;
+        }
+        if (options.coding && e.warning === "compacted") {
+          const n = num(e.preTokens);
+          const count = n !== undefined && Number.isSafeInteger(n) && n > 0 ? (n < 1000 ? String(n) : `${Number((n / 1000).toFixed(1))}K`) : undefined;
+          add<NoteItem>({ id: `n${key}`, kind: "note", at, variant: "compacted", text: count ? S.compactedFrom(count) : S.compacted });
+          if (turn.running) turn = { running: true, phase: "working" };
+          break;
+        }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        break;
+      }
+      case "agent_error": {
+        const words = str(e.message)?.trim();
+        if (!words) break;
+        failureCode = str(e.code);
+        failureDetail = failureCode === "malformed_request" || failureCode === "history_still_invalid" ? str(e.detail) : undefined;
+        if (failedNote !== undefined && latestFailure(failedNote)) {
+          failedNote.text = words;
+          if (failureCode) failedNote.failureCode = failureCode;
+          else delete failedNote.failureCode;
+          if (lost()) { failedNote.variant = "connection"; delete failedNote.tone; }
+          if (failureDetail) failedNote.failureDetail = failureDetail;
+          else delete failedNote.failureDetail;
+        }
+        else { failedWhy = words; whyCode = failureCode; }
         break;
       }
       case "hook_notice": {
@@ -530,8 +600,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const whole = str(e.text)?.trim();
         const text = whole !== undefined && whole.length > 300 ? `${whole.slice(0, 300).trimEnd()}…` : whole;
         if (text === undefined || text === "" || e.level !== "notice") break;
-        if (failedNote !== undefined && items[items.length - 1] === failedNote) failedNote.text = text;
-        else failedWhy = text;
+        if (failedNote !== undefined && latestFailure(failedNote)) {
+          failedNote.text = text;
+          delete failedNote.failureCode;
+        } else { failedWhy = text; whyCode = undefined; }
         break;
       }
       case "session_titled":
@@ -539,18 +611,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       case "bot_message": {
         const from = str(e.from) ?? "bot";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "agent_message": {
         const agent = str(e.agent) ?? "agent";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {
@@ -598,6 +670,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
         const text = str(e.text) ?? "";
+        const ended = from?.kind === "core" && typeof e.taskId === "string" ? taskReports.get(e.taskId) : undefined;
+        if (ended && !e.approval && ended.task.report === undefined) {
+          ended.task.report = text;
+          mark(ended.row, seq, e);
+          break;
+        }
         mark(add<NoteItem>({
           id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),
@@ -639,7 +717,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     }
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
-  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
+  if (failedNote !== undefined && latestFailure(failedNote) && !turn.running) {
+    if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
+  }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
   const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);

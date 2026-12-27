@@ -56,6 +56,7 @@ async function mount(s: SessionView = session({}), opts: { onStop?: ComposerEntr
     userSend: () => async (to, message) => {
       if (opts.refuse !== undefined) throw new Error(opts.refuse);
       sends.push({ to, message });
+      return { seq: 10 * sends.length };
     },
     approvals,
     spot: (name) => (name === "composer.action" ? { shape: "keyed" } : undefined),
@@ -849,6 +850,35 @@ describe("the composer entry", () => {
       expect(asked).toEqual([{ id: "code-1", seq: 7 }, { id: "code-1", seq: 9 }]);
     });
 
+    test("Edit brings back the files of that waiting message alone, even for identical words and pictures", async () => {
+      const waiting: { seq: number; text: string; images: number; files: number }[] = [];
+      const { changed, sends } = await mount(WORKS, { calls: agent({ waiting }, {
+        "session.takeBack": ({ seq }: { seq: number }) => { waiting.splice(waiting.findIndex((w) => w.seq === seq), 1); return { text: "same" }; },
+      }) });
+      for (const name of ["one", "two"]) {
+        const files = [new File([name], name + ".txt"), new File([name], name + ".png", { type: "image/png" })];
+        fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+        write("same");
+        fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+        await act(() => settle());
+        waiting.push({ seq: sends.length * 10, text: "same [Image #1] [File #1]", images: 1, files: 1 });
+        await act(async () => { changed({ ...WORKS, queued: waiting.length } as SessionView); await settle(); });
+      }
+      // Another window's identical message has no file in this window. This window can't edit it.
+      waiting.unshift({ ...waiting[0]!, seq: 7 });
+      await act(async () => { changed({ ...WORKS, queued: 3 } as SessionView); await settle(); });
+      const edits = screen.getAllByRole("button", { name: "Edit" });
+      expect(edits.length).toBe(2);
+      fireEvent.click(edits[1]!);
+      await act(() => settle());
+      expect(box().value).toBe("same");
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["two.txt", "two.png"]);
+      fireEvent.keyDown(box(), { key: "Enter" });
+      await act(() => settle());
+      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: new TextEncoder().encode("two") }] });
+      expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
+    });
+
     test("one the agent has meanwhile: said, and the row goes", async () => {
       let waiting = [{ seq: 7, text: "x", images: 0, files: 0 }];
       await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": () => { waiting = []; throw new Error("that message isn't waiting any more"); } } as Parameters<typeof fakeCore>[0] });
@@ -1480,17 +1510,17 @@ describe("the composer entry", () => {
       expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
-    test("a fifth picture is refused in a line; four ride", async () => {
+    test("a ninth picture is refused in a line and eight go to the bot", async () => {
       const { sends } = await mount();
       const box = screen.getByRole("textbox", { name: "Message to Alpha" });
-      fireEvent.paste(box, { clipboardData: { files: [png("1.png"), png("2.png"), png("3.png"), png("4.png"), png("5.png")], types: ["Files"], getData: () => "" } });
+      fireEvent.paste(box, { clipboardData: { files: Array.from({ length: 9 }, (_, i) => png(`${i + 1}.png`)), types: ["Files"], getData: () => "" } });
       await act(() => settle());
-      expect(screen.queryByRole("button", { name: "Remove 5.png" })).toBeNull();
-      expect(screen.getByRole("alert").textContent).toContain("A message can carry at most 4 pictures.");
-      fireEvent.change(box, { target: { value: "four" } });
+      expect(screen.queryByRole("button", { name: "Remove 9.png" })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("A message can carry at most 8 pictures.");
+      fireEvent.change(box, { target: { value: "eight" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
-      expect((sends[0]!.message as { images: unknown[] }).images.length).toBe(4);
+      expect((sends[0]!.message as { images: unknown[] }).images.length).toBe(8);
     });
 
     test("a refused send keeps the picture; removing its chip lets it go", async () => {

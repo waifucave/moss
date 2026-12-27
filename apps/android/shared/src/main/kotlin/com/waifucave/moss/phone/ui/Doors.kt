@@ -128,11 +128,11 @@ internal fun LandHere(landing: Landing, id: String, model: ConversationModel, sc
 
 /** Over the message box while something shared stands in it. */
 @Composable
-internal fun HandedStrip(words: String = "Shared here, not sent yet", change: () -> Unit) {
+internal fun HandedStrip(words: String = phoneText("Shared here, not sent yet"), change: () -> Unit) {
     val c = MossTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp).heightIn(min = 44.dp).testTag("handed-strip"), verticalAlignment = Alignment.CenterVertically) {
         Text(words, style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
-        TextButton(onClick = change, modifier = Modifier.testTag("handed-move")) { Text("Choose another", style = MossType.footnote, color = c.text) }
+        TextButton(onClick = change, modifier = Modifier.testTag("handed-move")) { Text(phoneText("Choose another"), style = MossType.footnote, color = c.text) }
     }
 }
 

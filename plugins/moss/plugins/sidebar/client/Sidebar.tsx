@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The sidebar (the `sidebar` spot, spec §5.5), laid out the way a desktop agent app's is: room for the
 // window's controls at the top, then New, Search, Outputs, Plugins and More, then the code sessions grouped
 // by project folder (MOSS Code's window has no bots, spec §9.4), banners for safe mode, the pause switch and the link to the main computer, and the
@@ -42,7 +43,7 @@ import { AccountMenu, PlanRing, planName } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
 import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
-import { S } from "./strings";
+import { labelText, S } from "./strings";
 import { needsYouCount } from "./types";
 import type { AgentStatus, AppUpdate, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
@@ -145,21 +146,20 @@ function NameField({ title, label, max = 200, onDone }: { title: string; /** Wha
   );
 }
 
-/** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
+/** Only an open menu needs to check all the rows for a request in the page beside it. */
 const asksHere = (props: SidebarProps): boolean =>
   (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
 
+/** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
 function SessionRow({ session, props, fold }: { session: SidebarSession; props: SidebarProps; fold?: { folded: boolean; /** Something waits in one that is folded away. */ waits: boolean; onFold: () => void } }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target) || (props.route.kind === "agent" && session.of?.includes(props.route.agentId) === true);
-  // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
-  const waits = asksHere(props);
   const finished = FINISHED.has(session.status);
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
   const reminder = session.inputQuestion && !derived.attention && !fold?.waits;
   const attention = derived.attention ?? (fold?.waits || reminder ? "needs-you" as const : undefined);
-  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
+  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? windowText("moss.sidebar.dynamic.agent") };
   const unread = session.unread === true && attention === undefined && !selected && mood !== "thinking" && mood !== "working";
   const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : unread ? S.unread : mood].filter(Boolean).join(", ");
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
@@ -214,6 +214,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           </small>}
           {session.why !== undefined && <small className="cl-sidebar__why" title={session.why}><Fade className="cl-sidebar__title">{session.why}</Fade></small>}
         </span>
+        {session.label && <Fade className="cl-sidebar__row-label">{labelText(session.label)}</Fade>}
         {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         {session.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(session.elsewhere)} title={S.onEnvironment(session.elsewhere)}><IconElsewhere /></span>}
         {own && (
@@ -255,7 +256,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
       )}
       {menu && does !== undefined && (
         <SessionMenu
-          opener={dots} row={{ title: session.title, ...(session.chat === true ? { chat: true as const } : {}), ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}), ...(session.transcript !== undefined ? { transcript: session.transcript } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
+          opener={dots} row={{ title: session.title, ...(session.chat === true ? { chat: true as const } : {}), ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}), ...(session.transcript !== undefined ? { transcript: session.transcript } : {}) }} ownWindow={own} beside={!asksHere(props)} onClose={closeMenu}
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}

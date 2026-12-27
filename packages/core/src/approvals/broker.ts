@@ -153,6 +153,8 @@ export interface MossApprovalBrokerOptions {
   deviceKind?: (device: string) => string | undefined;
   /** Whether a session is a run of the person's own coding routine, whose cards wait for them (rule 6, `codingRoutineRun`). */
   routineRun?: (session: string) => boolean;
+  /** The title of the task a copy of a bot does in this session (`isForkedTask`): its card says so. */
+  taskOf?: (session: string) => string | undefined;
   /** Whether the person answers approvals on their phones too (Settings, on unless they turned it off): off, no phone is sent a card or answers one. */
   phonesAnswer?: () => boolean;
   log?: (line: string) => void;
@@ -223,6 +225,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
   readonly #phonesAnswer: (() => boolean) | undefined;
   readonly #routineRun: ((session: string) => boolean) | undefined;
+  readonly #taskOf: ((session: string) => string | undefined) | undefined;
   readonly #store: RuleStore | undefined;
   readonly #log: (line: string) => void;
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
@@ -240,6 +243,7 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   constructor(opts: MossApprovalBrokerOptions) {
     this.#routineRun = opts.routineRun;
+    this.#taskOf = opts.taskOf;
     this.#clock = opts.clock;
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#fence = opts.fence;
@@ -483,7 +487,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const shape = req.ruleKey === undefined ? undefined : ruleShapeOf(req.ruleKey);
     return cardSay({
       card, effect: req.effect, computers: req.computers, ...(req.paths === undefined ? {} : { paths: req.paths }),
-      ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }),
+      ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }), ...((task) => (task === undefined ? {} : { task }))(req.session === undefined ? undefined : this.#taskOf?.(req.session)),
       ...(shape === undefined ? {} : { rule: { kind: shape.kind, target: shape.kind === "file" ? shortFolder(ruleDisplay(shape.target)) : ruleDisplay(shape.target) } }),
       ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.access !== undefined ? { words: { labels: { reason: "Good to know" }, ...accessWords(req), ...req.words, ask: this.#accessQuestion(req, req.access), said: ["title", "computer"] } } : req.words === undefined ? {} : { words: req.words }),
     });

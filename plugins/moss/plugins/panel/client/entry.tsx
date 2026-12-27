@@ -257,19 +257,19 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
 }
 
 /** A coding session's background tasks: `panel` keyed `tasks`. */
-export function SessionTasks({ props }: { props: { session?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void; openTask?: TasksPanelProps["openTask"] } }) {
+export function SessionTasks({ props }: { props: { session?: string; away?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void; openTask?: TasksPanelProps["openTask"] } }) {
   const api = usePluginApi();
   const core = useCore();
   const nameOf = useBackendNames();
   const id = props.session;
-  const beside = useTasks(api, core, id, true);
+  const beside = useTasks(api, core, id, !props.away);
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
-  if (id === undefined || core === undefined || beside.turn === 0) return null;
+  if (id === undefined || core === undefined || (beside.turn === 0 && !props.away)) return null;
   const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
   return (
     <TasksPanel
-      tasks={rows} turn={beside.turn}
+      key={id} tasks={rows} turn={beside.turn} away={props.away}
       {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
       read={(t: SessionTaskRow) => readInside(core, id, t)}
       onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}

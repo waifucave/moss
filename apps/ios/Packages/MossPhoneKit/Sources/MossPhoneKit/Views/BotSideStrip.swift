@@ -12,9 +12,9 @@ struct BotSideStrip: View {
         var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
-    /// The rail with the names.
-    static let named: CGFloat = 236
-    static func width(_ entry: Entry?) -> CGFloat { entry == nil ? named : HostRail.width + page }
+    /// The rail with the names; wider at the large letters, where they need it to stand whole.
+    static func named(_ letters: DynamicTypeSize) -> CGFloat { letters.isAccessibilitySize ? 350 : 236 }
+    static func width(_ entry: Entry?, letters: DynamicTypeSize) -> CGFloat { entry == nil ? named(letters) : HostRail.width + page }
 
     /// A file that is looked at: one of a message in the open chat, or one of the library.
     enum File: Identifiable, Equatable {
@@ -37,8 +37,11 @@ struct BotSideStrip: View {
     let settings: SettingsModel
     let onPlugin: (String) -> Void
     let onSettings: () -> Void
+    /// What the open bot looks at, told in the head while it has the window.
+    @State private var looks: BotScreenPage.Looks?
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         HStack(spacing: 0) {
@@ -46,19 +49,24 @@ struct BotSideStrip: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 0) {
                         if shownFile != nil {
-                            Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).frame(width: 36, height: 44).contentShape(.rect) }
-                                .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
+                            Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
+                                .sideRow(phoneText("All files"), id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? phoneText(entry.rawValue)).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        if let looks, wideScreen {
+                            Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
+                            HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
+                        }
                         Spacer(minLength: 8)
-                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).frame(width: 44, height: 44).contentShape(.circle) }
-                            .sideRow(full ? "Back beside the chat" : "Fill the window", id: "side-full", selected: false)
+                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }
+                            .sideRow(full ? phoneText("Back beside the chat") : phoneText("Fill the window"), id: "side-full", selected: false)
                     }
                     .frame(height: 44)
                     .padding(.leading, full ? windowControls.width : 0)
                     words(entry)
-                        .frame(maxWidth: full && shownFile == nil ? ReadingColumn.width : .infinity)
+                        .frame(maxWidth: full && shownFile == nil && !wideScreen ? ReadingColumn.width : .infinity)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.leading, wideScreen ? -20 : 0)
                 }
                 .padding(.leading, 20).padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
                 .frame(width: full ? nil : Self.page, alignment: .leading)
@@ -67,31 +75,37 @@ struct BotSideStrip: View {
             VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
                 ForEach(Entry.allCases) { item in
                     Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
-                        label(item.icon, item.rawValue)
+                        label(item.icon, phoneText(item.rawValue))
                             .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                     }
-                    .sideRow(item.rawValue, id: "side-" + item.rawValue, selected: entry == item)
+                    .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
                 }
+                // The other app, under the bot's own places: the small arrow says that it leaves this one.
+                OpensMossCode { label(.code, "MOSS Code", leaves: true) }
+                    .buttonStyle(.plain).contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
                 Spacer(minLength: 0)
-                Button(action: onSettings) { label(.controls, "Settings") }
-                    .sideRow("Bot settings", id: "side-settings", selected: false)
+                Button(action: onSettings) { label(.controls, phoneText("Settings")) }
+                    .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
             }
             .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
             .padding(.horizontal, (HostRail.width - 44) / 2)
-            .frame(width: entry == nil ? Self.named : HostRail.width)
+            .frame(width: entry == nil ? Self.named(letters) : HostRail.width)
         }
         .frame(maxHeight: .infinity)
     }
 
+    /// The bot's screen has the window: its picture runs from the edge to the signs.
+    private var wideScreen: Bool { full && entry == .screen && looks != nil }
     private var shownFile: File? { entry == .files ? file : nil }
 
     /// The icon keeps its place in the row while the name beside it comes and goes.
-    private func label(_ icon: MossIcon, _ name: String) -> some View {
+    private func label(_ icon: MossIcon, _ name: String, leaves: Bool = false) -> some View {
         HStack(spacing: 12) {
-            MossGlyph(icon, size: 22)
+            MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
                 Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
+                if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
         }
         .foregroundStyle(.primary)
@@ -103,13 +117,13 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            BotScreenPage(bot: bot, client: client, strip: true)
+            BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 }
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, drafts: drafts, strip: true).padding(.leading, -8)
         case .routines:
-            BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
+            BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).padding(.leading, -8)
         case .environment:
             SideComputers(model: settings) { openScreen?($0) }
         case .plugins:
@@ -167,7 +181,7 @@ private struct SideComputers: View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(model.environments, id: \.computer) { c in
-                    Button { onOpen(c.computer) } label: { SideListRow(name: c.computer, line: c.online ? "Online" : "Offline") { SideMark(icon: .laptop) } }.buttonStyle(.plain).disabled(!c.online)
+                    Button { onOpen(c.computer) } label: { SideListRow(name: c.computer, line: c.online ? phoneText("Online") : phoneText("Offline")) { SideMark(icon: .laptop) } }.buttonStyle(.plain).disabled(!c.online)
                 }
             }
             .padding(.leading, -8)
@@ -238,12 +252,12 @@ private struct SideFile: View {
                 FilePage(url: url, onEscape: onEscape).clipShape(.rect(cornerRadius: 14))
                 ShareLink(item: url) { Text("Share or open in…").padding(.horizontal, 16).frame(height: 36).background(Color(uiColor: .secondarySystemFill), in: .capsule) }
                     .buttonStyle(.plain).accessibilityIdentifier("side-share")
-            } else if failed { SideNone(more: why ?? "It couldn’t be opened. It may have been moved, or your environment can’t be reached.") }
+            } else if failed { SideNone(more: why ?? phoneText("It couldn’t be opened. It may have been moved, or your environment can’t be reached.")) }
             else {
                 VStack(spacing: 10) {
                     if let kept, let coming = kept.coming[file.key] {
                         Button { kept.stop(file.key) } label: { FetchRing(coming: coming).frame(width: 44, height: 44).contentShape(.circle) }
-                            .buttonStyle(.plain).accessibilityLabel("Stop getting \(file.name)")
+                            .buttonStyle(.plain).accessibilityLabel(phoneText("Stop getting {0}", file.name))
                         if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle) }
                     } else { ProgressView() }
                 }
@@ -297,8 +311,8 @@ private struct FilePage: UIViewControllerRepresentable {
     func updateUIViewController(_ page: Page, context: Context) { page.onEscape = onEscape }
 }
 
-/// The coding agents every bot started: a card for each bot, its face and name at the top and its agents under it, with what each is doing
-/// now; one opens over the page. What runs or waits for the person stands first, and so does the bot whose agent moved last.
+/// The coding agents every bot started: under each bot's face and name its agents, each the block its session has in the
+/// conversation; one opens over the page. What runs or waits for the person stands first, and so does the bot whose agent moved last.
 struct SideAgents: View {
     let client: any EngineClient
     let cards: CardsModel
@@ -309,8 +323,9 @@ struct SideAgents: View {
     var strip = false
     private struct Opened: Identifiable { let id: String; let model: ConversationModel }
     private struct Group: Identifiable { let bot: Bot; let agents: [SessionRow]; var id: String { bot.id } }
-    /// So many of a bot's agents stand there at once, and all that still do something; a press brings the others.
-    private static let first = 3
+    /// So many stand beside each other; two rows of a bot's agents are there at once (three where one stands alone), and all that
+    /// still do something. A press brings the others.
+    @State private var columns = 1
     @State private var groups: [Group]?
     @State private var failed = false
     @State private var opened: Opened?
@@ -319,17 +334,19 @@ struct SideAgents: View {
     var body: some View {
         ScrollView {
             if let groups, !groups.isEmpty {
-                LazyVStack(spacing: 14) { ForEach(groups) { card($0, places: Set(groups.flatMap(\.agents).map(\.computer)).count > 1) } }
+                LazyVStack(spacing: 28) { ForEach(groups) { part($0) } }
+                    .onGeometryChange(for: Int.self, of: { $0.size.width >= 520 ? 2 : 1 }) { columns = $0 }
+                    .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
                     .padding(.top, 8).padding(.bottom, 24)
-            } else if failed { SideNone(more: "Your environment can’t be reached right now.") }
-            else if groups != nil { SideNone(more: "When a bot hands work to a coding agent, you can follow it here.") }
+            } else if failed { SideNone(more: phoneText("Your environment can’t be reached right now.")) }
+            else if groups != nil { SideNone(more: phoneText("When a bot hands work to a coding agent, you can follow it here.")) }
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .task {
             while !Task.isCancelled {
                 if let all = try? await client.sessions(), let bots = try? await client.bots() {
-                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
+                    let agents = Dictionary(grouping: all.filter { $0.isBotsWork && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
                     groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
@@ -352,73 +369,38 @@ struct SideAgents: View {
         }
     }
 
-    private func card(_ group: Group, places: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        let all = whole.contains(group.id) || group.agents.count <= Self.first + 1
-        let shown = all ? group.agents : Array(group.agents.enumerated().filter { $0.offset < Self.first || $0.element.stillGoing }.map(\.element))
+    private func part(_ group: Group) -> some View {
+        let first = columns * 2 + (columns == 1 ? 1 : 0), all = whole.contains(group.id) || group.agents.count <= first + 1
+        let shown = all ? group.agents : Array(group.agents.enumerated().filter { $0.offset < first || $0.element.stillGoing }.map(\.element))
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
+            HStack(spacing: 10) {
+                BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28)
                 Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
             }
-            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+            .padding(.horizontal, 4).padding(.bottom, 10)
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
-            ForEach(shown) { row in
-                Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts)) } label: { agent(row, places: places) }
-                    .buttonStyle(.plain).accessibilityIdentifier("side-agent")
-                if row.id != shown.last?.id || !all { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: strip ? 8 : 10) {
+                ForEach(shown) { row in
+                    SessionBlock(session: .init(title: row.title ?? (row.isTask ? phoneText("A copy of it") : AgentLook.of(row.backend).name), id: row.id), given: row,
+                                 ground: strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.cardGround) { _ in
+                        opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts))
+                        return true
+                    }
+                }
             }
             if !all {
                 Button { withAnimation(.smooth(duration: 0.3)) { _ = whole.insert(group.id) } } label: {
-                    Text("Show \(group.agents.count - shown.count) more").font(.subheadline).foregroundStyle(Theme.subtle)
-                        .padding(.leading, 58).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(.rect)
+                    Text(phoneText("Show {0} more", group.agents.count - shown.count)).font(.subheadline).foregroundStyle(Theme.subtle)
+                        .padding(.horizontal, 4).frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("agents-more")
             }
         }
-        .padding(.bottom, all ? 6 : 2)
-        .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
-    }
-
-    private func agent(_ row: SessionRow, places: Bool) -> some View {
-        let look = AgentLook.of(row.backend)
-        return HStack(spacing: 12) {
-            AgentMarkView(backend: row.backend, size: 24).frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: row.title ?? look.name).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2)
-                Text(verbatim: ([look.name] + (places ? [row.computer] : [])).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let word = row.word, !word.isEmpty { AgentState(word: word) }
-        }
-        .multilineTextAlignment(.leading)
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 60).contentShape(.rect)
-        .hoverEffect(.highlight)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 private extension SessionRow {
     /// It runs, waits on something, or waits for the person.
-    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" }
-}
-
-/// What an agent does now, at its row's end: a dot that breathes while it runs, orange when it waits for the person, red when it failed;
-/// a finished one says so in grey alone.
-private struct AgentState: View {
-    let word: String
-    @State private var low = false
-    @Environment(\.accessibilityReduceMotion) private var still
-    private var dot: Color? { switch word { case "Running": .green; case "Needs you": Theme.waiting; case "Failed": .red; default: nil } }
-    var body: some View {
-        HStack(spacing: 6) {
-            if let dot {
-                Circle().fill(dot).frame(width: 7, height: 7).opacity(low ? 0.35 : 1)
-                    .animation(word == "Running" && !still ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : nil, value: low)
-                    .onAppear { low = word == "Running" && !still }
-            }
-            Text(word).font(.footnote).foregroundStyle(dot == nil ? Theme.subtle : Color.primary).lineLimit(1)
-        }
-        .fixedSize()
-    }
+    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" || isTask }
 }

@@ -11,6 +11,7 @@ import { spokenLine } from "../../talks/spoken-line";
 import { timeWords } from "../../clock/time-words";
 import { durationWords } from "../../bots/deferred-commands";
 import type { AgentStopReason, TurnInput } from "../../contracts/session-host";
+import { FORK_BACKEND } from "@waifucave/moss-protocol";
 import { defuseTagNames } from "./defuse";
 
 function attr(value: string): string {
@@ -85,13 +86,16 @@ function taskNotification(fields: Record<string, string | undefined>, block: "re
 }
 
 /** `deviceLine`: the device line due before a user's message (`sessions/device-line.ts`), when the caller has one; it goes
- *  first, in the model's input only. `about`: what is known of the agent a message or a report is from. */
-export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", deviceLine?: string, about?: AboutAgent): string {
+ *  first, in the model's input only. `ids`: the session attaches files by their ids. `about`: what is known of the agent a message or a report is from. */
+export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", deviceLine?: string, about?: AboutAgent, ids = false): string {
   switch (input.from) {
     case "user": {
       const parts = [deviceLine ?? "", spokenLine(input.spoken) ?? "", input.text];
       for (const img of input.images ?? []) parts.push(`[Image #${img.n}: ${img.path}]`);
       for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]`);
+      // (On a line of its own: a line above is copied into a task as it is, and read there.)
+      const kept = [...(input.images ?? []).map((f) => ["Image", f] as const), ...(input.files ?? []).map((f) => ["File", f] as const)].flatMap(([what, f]) => (f.file === undefined ? [] : [`${what} #${f.n} is ${f.file}`]));
+      if (ids && kept.length > 0) parts.push(`[In the library: ${kept.join(", ")}]`);
       return parts.filter((p) => p.length > 0).join("\n");
     }
     case "reaction":
@@ -105,10 +109,10 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
     case "session":
       return formatSessionMessage(input);
     case "task-notification": {
-      const a = about?.(input.agent), title = oneLine(a?.title), [status, why] = ENDS[input.stopReason] ?? ["failed", input.stopReason];
+      const a = about?.(input.agent), title = oneLine(a?.title), [status, why] = ENDS[input.stopReason] ?? ["failed", input.stopReason], what = input.backend === FORK_BACKEND ? "Task" : "Agent";
       return taskNotification({
-        "task-id": input.agent, agent: input.backend, environment: a?.environment, status, reason: why,
-        summary: `Agent${title === undefined ? "" : ` "${title}"`} ${status}`, transcript: input.transcript,
+        "task-id": input.agent, agent: input.backend === FORK_BACKEND ? undefined : input.backend, environment: a?.environment, status, reason: why,
+        summary: `${what}${title === undefined ? "" : ` "${title}"`} ${status}`, transcript: input.transcript === "" ? undefined : input.transcript,
         tokens: input.usage === undefined ? undefined : `${input.usage.inputTokens} in, ${input.usage.outputTokens} out`,
         took: input.tookMs === undefined ? undefined : durationWords(input.tookMs),
       }, "result", `${input.text}${filesNamedLine(input.text)}`);

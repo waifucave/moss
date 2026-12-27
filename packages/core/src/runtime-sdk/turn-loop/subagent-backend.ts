@@ -22,7 +22,7 @@ import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { statSync } from "node:fs";
-import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options, type Query } from "@waifucave/clover-agent-sdk";
+import { query as sdkQuery, type PromptInput, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options, type Query } from "@waifucave/clover-agent-sdk";
 import { runtimeGit } from "../../platform/git-program";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type {
@@ -31,7 +31,7 @@ import type {
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { ResultFrame } from "../../projector/conversation";
-import { classifyResult } from "../../projector/errors";
+import { classifyResult, failureDiagnostic, historyDetail } from "../../projector/errors";
 import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
@@ -217,7 +217,7 @@ class InProcessSession implements AgentSession {
   readonly agentSessionId: string;
   #state: AgentSessionState = "starting";
   #query: Query | undefined;
-  #queue: HostPromptQueue | undefined;
+  #queue: HostPromptQueue<PromptInput> | undefined;
   #abort = new AbortController();
   /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
   #gen = 0;
@@ -545,7 +545,7 @@ class InProcessSession implements AgentSession {
     this.#provider = providerOfModel(model);
     this.#gate = (deps.pauseGateFor as InProcessBackendDeps["pauseGateFor"] | undefined)?.(spec) ?? CLOSED_GATE;
     const privateFolders = [...(deps.privateFoldersFor?.(spec) ?? [])].map((p) => p.replace(/\/+$/, "")).filter((p) => p !== "");
-    const queue = createHostPromptQueue();
+    const queue = createHostPromptQueue<PromptInput>();
     const fence = spec.fence;
     // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
     const person = deps.readRules?.();
@@ -672,8 +672,9 @@ class InProcessSession implements AgentSession {
       if (this.#state !== "stopped") this.#state = "idle";
       if (stopReason !== "error") return t.resolve({ stopReason, text, usage: u });
       const failed = classifyResult(msg as unknown as ResultFrame);
-      this.deps.log?.(`in-process agent ${this.agentSessionId}: a turn failed (${failed.code}): ${failed.message}`);
-      t.resolve({ stopReason, text, said: failureWords(failed.code, msg.result, this.#provider), usage: u });
+      this.deps.log?.(failureDiagnostic(failed.code, msg as unknown as ResultFrame));
+      const detail = failed.code === "malformed_request" ? historyDetail(msg.result) : undefined;
+      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: failed.code, ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
     }
   }
 
@@ -763,7 +764,7 @@ class InProcessSession implements AgentSession {
       // cancel's wait), not before. This doesn't rest on the channel keeping a control request ahead of the next
       // message, and a cancelled turn's own work is refused at the hooks whatever the interrupt does.
       const queue = this.#queue!;
-      const send = () => { if (!queue.closed) queue.push(input.text); };
+      const send = () => { if (!queue.closed) queue.push(input.images?.length ? { text: input.text, images: input.images } : input.text); };
       if (this.#interruptOut === undefined) send();
       else void Promise.race([this.#interruptOut, new Promise<void>((r) => setTimeout(r, AGENT_CANCEL_WAIT_MS))]).then(send);
     });

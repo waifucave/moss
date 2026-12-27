@@ -85,3 +85,18 @@ test("where it works, in the person's words", () => {
   expect(placeOf("home/Studio/work/shop")).toEqual({ folder: "shop", environment: "Studio" });
   expect(placeOf("home/Studio")).toEqual({ folder: "Studio", environment: "Studio" });
 });
+
+test("what the new session knows is said: the card's foot for both ways, the row of one that knows this conversation", () => {
+  const { rerender } = render(show([offered]));
+  expect(screen.getByRole("region", { name: "Tests for the checkout" }).textContent).toContain("Knows only its task");
+  rerender(show([{ ...offered, conversation: true }]));
+  expect(screen.getByRole("region", { name: "Tests for the checkout" }).textContent).toContain("Knows this conversation");
+  rerender(show([{ ...offered, conversation: true }, became("started", { session: "s_2" })]));
+  expect(screen.getByText("Started a session that knows this conversation")).toBeDefined();
+  const call = (input: object) => ({ type: "tool_call", seq: 1, ts: T, callId: "c1", name: "mcp__moss__Sessions", argsJson: JSON.stringify({ do: "start", task: "Count the lamps.", ...input }) });
+  const done = { type: "tool_result", seq: 2, ts: T, callId: "c1", output: "Session agent_9 works on it now, and knows this conversation up to here. The user sees it.", isError: false };
+  rerender(show([call({ begin_with: "conversation" }), done]));
+  expect(screen.getByText("Started a session that knows this conversation")).toBeDefined();
+  rerender(show([call({}), done]));
+  expect(screen.getByText("Started a session")).toBeDefined();
+});

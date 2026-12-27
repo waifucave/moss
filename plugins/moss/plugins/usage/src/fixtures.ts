@@ -2,7 +2,7 @@
 // Made from a fixed seed and a fixed "now", so every picture and every count is the same on every run. Sample data,
 // never a user's.
 
-import type { PlanReading, UsageRow, UsageSource } from "./model/usage";
+import type { PlanReading, PlansRead, UsageRow, UsageSource } from "./model/usage";
 
 /** 2026-11-05 15:20 UTC. */
 export const NOW = Date.UTC(2026, 10, 5, 15, 20, 0);
@@ -76,10 +76,20 @@ export function sampleRows(days = 30, seed = 7): UsageRow[] {
   return rows.sort((a, b) => a.at - b.at);
 }
 
+/** A night without an answer from Codex: its week as last read, its 5 hours over since, and an app never read. */
+export const LAST_KNOWN: PlansRead = {
+  readings: [
+    { source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 46, resetsAt: NOW + 3 * DAY, readAt: NOW - 2 * HOUR },
+    { source: "claude-code", computer: "Studio", plan: "Max", window: "five_hour", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
+  ],
+  last: [{ source: "codex", computer: "Studio", plan: "Pro", window: "five_hour", usedPercent: 80, resetsAt: NOW - HOUR, readAt: NOW - 2 * HOUR }],
+  unread: ["antigravity"],
+};
+
 export const SAMPLE_PLANS: PlanReading[] = [
-  { source: "codex", computer: "Studio", plan: "Pro", window: "5h", usedPercent: 81, resetsAt: NOW + 2 * HOUR + 14 * 60_000, readAt: NOW - 4 * 60_000 },
+  { source: "codex", computer: "Studio", plan: "Pro", window: "five_hour", usedPercent: 81, resetsAt: NOW + 2 * HOUR + 14 * 60_000, readAt: NOW - 4 * 60_000 },
   { source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 46, resetsAt: NOW + 3 * DAY, readAt: NOW - 4 * 60_000 },
-  { source: "claude-code", computer: "Studio", plan: "Max", window: "5h", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
+  { source: "claude-code", computer: "Studio", plan: "Max", window: "five_hour", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
   { source: "claude-code", computer: "Studio", plan: "Max", window: "weekly", usedPercent: 94, resetsAt: NOW + 26 * HOUR, readAt: NOW - 2 * 60_000 },
-  { source: "antigravity", computer: "Studio", plan: "Free", window: "daily", usedPercent: 100, resetsAt: NOW + 9 * HOUR, readAt: NOW - 9 * HOUR },
+  { source: "antigravity", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 100, resetsAt: NOW + 9 * HOUR, readAt: NOW - 9 * HOUR },
 ];

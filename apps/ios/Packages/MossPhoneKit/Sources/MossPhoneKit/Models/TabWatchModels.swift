@@ -28,7 +28,7 @@ public struct ViewableTab: Identifiable, Hashable, Sendable {
     public var name: String {
         if let file = URL(string: url), file.isFileURL, !file.lastPathComponent.isEmpty { return file.lastPathComponent }
         if !title.isEmpty { return title }
-        return URL(string: url)?.host ?? "Browser tab"
+        return URL(string: url)?.host ?? phoneText("Browser tab")
     }
 }
 

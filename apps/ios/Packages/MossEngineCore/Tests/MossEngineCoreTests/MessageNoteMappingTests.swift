@@ -6,6 +6,23 @@ import XCTest
 
 /// What a message of a bot's conversation is besides its words (`SessionItem.note`), as the conversation has it.
 final class MessageNoteMappingTests: XCTestCase {
+    func testOnlyAHistoryFailureOffersShortening() {
+        for shorten in [true, false] {
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil, code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
+            XCTAssertTrue(m.error)
+            XCTAssertEqual(m.failureCode, shorten ? "context_overflow" : "network")
+            XCTAssertEqual(m.retryTurn, !shorten)
+            XCTAssertEqual(m.shortenChat, shorten)
+            XCTAssertEqual(m.role, .note)
+        }
+    }
+    func testStopIsForCodingSessionsOnly() {
+        guard case .turnAborted(let m) = item(2, .turnEnded(reason: "aborted")) else { return XCTFail() }
+        XCTAssertEqual(m.text, "Interrupted")
+        XCTAssertTrue(m.forBot)
+        XCTAssertFalse(m.error)
+        XCTAssertEqual(item(3, .turnEnded(reason: "error")), .turnEnded)
+    }
     private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))
     }
@@ -15,14 +32,39 @@ final class MessageNoteMappingTests: XCTestCase {
 
     func testWhatAMessageAnswersItsReactionsAndThatItWasCorrected() throws {
         let note = MessageNote(message: "m5-aaaaa", replyTo: to, person: [ReactionMark(piece: "1", emoji: "👍")], bot: "✅", edited: 9, withMessage: false)
-        guard case .message(let m) = item(5, .assistant(text: "At nine.", files: []), note) else { return XCTFail() }
+        guard case .message(let m) = item(5, .assistant(text: "At nine.", files: [], page: nil), note) else { return XCTFail() }
         XCTAssertEqual([m.message, m.replyTo, m.thread, m.reaction], ["m5-aaaaa", "b#3", "b#1", "✅"])
         XCTAssertEqual(m.replied, link.said)
         XCTAssertEqual(m.reactions, ["1": "👍"])
         XCTAssertTrue(m.edited)
         // An older MOSS says none of it.
-        guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [])) else { return XCTFail() }
+        guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [], page: nil)) else { return XCTFail() }
         XCTAssertEqual(plain, ChatMessage(id: "b#5", role: .agent, text: "At nine.", at: 1_000))
+        // The connector's page it was sent with.
+        guard case .message(let walks) = item(6, .assistant(text: "35 km.", files: [], page: MossPhoneCore.SentPage(call: "call-1", from: "walks"))) else { return XCTFail() }
+        XCTAssertEqual(walks.page, MossPhoneKit.SentPage(call: "call-1", from: "walks"))
+    }
+
+    /// What a page's button says goes to the bot as its connector's words.
+    func testAPluginsWordsAreForTheBot() throws {
+        guard case .message(let m) = item(8, .fromPlugin(text: "the person pressed Walk")) else { return XCTFail() }
+        XCTAssertEqual(m.role, .note)
+        XCTAssertEqual(m.text, "the person pressed Walk")
+        XCTAssertTrue(m.forBot, "its chat doesn't show them")
+        guard case .message(let failed) = item(9, .turnError(text: "No model answered.", shorten: false, retry: false, details: nil, code: nil)) else { return XCTFail() }
+        XCTAssertFalse(failed.forBot, "why a turn failed is for the person")
+    }
+
+    func testWhatABotCantSayItselfIsAWarning() throws {
+        let kinds: [(MossPhoneCore.WarningKind, ChatMessage.Warning)] = [(.waitingForInternet, .internet), (.localModel, .localModel), (.waitingForAllowance, .allowance), (.plan, .plan), (.modelEnded, .modelEnded)]
+        for (kind, warning) in kinds {
+            guard case .message(let m) = item(6, .warning(warning: kind, text: "Said.")) else { return XCTFail() }
+            XCTAssertEqual([m.role == .note, m.warning == warning, m.forBot], [true, true, false])
+        }
+        for (label, bots) in [("Plugin stopped", true), ("Earlier on Studio", true), ("Forecast", false)] {
+            guard case .message(let m) = item(7, .note(label: label, text: "Said.", approval: nil)) else { return XCTFail() }
+            XCTAssertEqual(m.forBot, bots, label)
+        }
     }
 
     func testBubblesReactionsAndAMessageTakenBack() throws {

@@ -7,7 +7,8 @@
 // a link the fence would judge by its own name.
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_RECORD_FILE, BotRecord, isAnyPluginId } from "@waifucave/moss-protocol";
+import { BOT_RECORD_FILE, isAnyPluginId } from "@waifucave/moss-protocol";
+import { StoredBot } from "./stored-record";
 
 /** The longest `bot.json` read: a record is a few hundred bytes. */
 export const BOT_RECORD_MAX_BYTES = 64 * 1024;
@@ -22,12 +23,12 @@ export const plainFolder = (path: string): boolean => {
 };
 
 /** A `bot.json` as it is on the disk, or undefined (missing, a link, too big, malformed). */
-export function readRecordFile(path: string): BotRecord | undefined {
+export function readRecordFile(path: string): StoredBot | undefined {
   try {
     const st = lstatSync(path);
     // A second name (a hard link) means someone other than the core could have written it: no record.
     if (!st.isFile() || st.isSymbolicLink() || st.nlink > 1 || st.size > BOT_RECORD_MAX_BYTES) return undefined;
-    const parsed = BotRecord.safeParse(JSON.parse(readFileSync(path, "utf8")));
+    const parsed = StoredBot.safeParse(JSON.parse(readFileSync(path, "utf8")));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;

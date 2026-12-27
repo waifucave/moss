@@ -1,3 +1,4 @@
+import { kitText } from "./kit-text";
 // A coding project as MOSS Code's parts draw it: its mark (the icon the person chose, or the one its id gives, in the project's colour),
 // how it stands in a few words, and the live list of them (`projects.list`).
 import type { ProjectColour, ProjectMissed, ProjectOpened, ProjectState, ProjectSuggestion, ProjectToldAll, ProjectView } from "@waifucave/moss-protocol";
@@ -9,15 +10,15 @@ export type { ProjectColour, ProjectMissed, ProjectOpened, ProjectState, Project
 
 /** Each colour's word, and the colour itself: one that reads on the light ground and one on the dark. */
 export const PROJECT_COLOUR_WORDS: Readonly<Record<ProjectColour, { word: string; paint: string }>> = {
-  grey: { word: "Grey", paint: "light-dark(#666666, #ABABAB)" },
-  red: { word: "Red", paint: "light-dark(#C23A31, #F0786F)" },
-  orange: { word: "Orange", paint: "light-dark(#B65B06, #F09C50)" },
-  yellow: { word: "Yellow", paint: "light-dark(#8B6A04, #E2BD45)" },
-  green: { word: "Green", paint: "light-dark(#2F7D3D, #6EC57C)" },
-  teal: { word: "Teal", paint: "light-dark(#0F7B74, #52C2B8)" },
-  purple: { word: "Purple", paint: "light-dark(#7D49C0, #B793EF)" },
-  pink: { word: "Pink", paint: "light-dark(#B6387C, #EE84B9)" },
-  brown: { word: "Brown", paint: "light-dark(#855A3B, #CFA483)" },
+  grey: { get word() { return kitText("moss.kit.colour.grey"); }, paint: "light-dark(#666666, #ABABAB)" },
+  red: { get word() { return kitText("moss.kit.colour.red"); }, paint: "light-dark(#C23A31, #F0786F)" },
+  orange: { get word() { return kitText("moss.kit.colour.orange"); }, paint: "light-dark(#B65B06, #F09C50)" },
+  yellow: { get word() { return kitText("moss.kit.colour.yellow"); }, paint: "light-dark(#8B6A04, #E2BD45)" },
+  green: { get word() { return kitText("moss.kit.colour.green"); }, paint: "light-dark(#2F7D3D, #6EC57C)" },
+  teal: { get word() { return kitText("moss.kit.colour.teal"); }, paint: "light-dark(#0F7B74, #52C2B8)" },
+  purple: { get word() { return kitText("moss.kit.colour.purple"); }, paint: "light-dark(#7D49C0, #B793EF)" },
+  pink: { get word() { return kitText("moss.kit.colour.pink"); }, paint: "light-dark(#B6387C, #EE84B9)" },
+  brown: { get word() { return kitText("moss.kit.colour.brown"); }, paint: "light-dark(#855A3B, #CFA483)" },
 };
 
 /** The icons a session or a project may have, in their file's order. */
@@ -51,14 +52,13 @@ export const needsYouOf = (p: { state?: ProjectState | undefined }): number => p
 
 /** How a project stands, in a few words; the first is what matters most. */
 export function projectStateWords(p: Pick<ProjectView, "state" | "offline" | "finishedAt" | "computer">): string {
-  if (p.finishedAt !== undefined) return "Finished";
-  if (p.offline) return `${p.computer} is off`;
+  if (p.finishedAt !== undefined) return kitText("moss.kit.project.finished");
+  if (p.offline) return kitText("moss.kit.project.off", { name: p.computer });
   const s = p.state;
   if (s === undefined) return "";
-  const of = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return [
-    s.needsYou > 0 ? "Needs you" : "", s.working > 0 ? of(s.working, "working", "working") : "",
-    s.needsYou === 0 && s.working === 0 ? (s.sessions === 0 ? "No sessions yet" : of(s.sessions, "session", "sessions")) : "",
+    s.needsYou > 0 ? kitText("moss.kit.project.needsYou") : "", s.working > 0 ? kitText("moss.kit.project.working", { count: s.working }) : "",
+    s.needsYou === 0 && s.working === 0 ? (s.sessions === 0 ? kitText("moss.kit.project.none") : kitText("moss.kit.project.sessions", { count: s.sessions })) : "",
   ].filter((w) => w !== "").join(" · ");
 }
 

@@ -107,6 +107,20 @@ describe("the bots, from the engine", () => {
 });
 
 describe("the conversation", () => {
+  test("a damaged history offers shortening on this bot without resending the message", async () => {
+    const { engine, e } = await setup();
+    const failure = (code: string) => messageOf({ type: "agent_error", code, message: "reason", seq: 4, threadId: "main", sessionId: "s", ts: 1 });
+    expect(failure("malformed_request")?.recovery).toBe("shorten");
+    expect(failure("context_overflow")?.recovery).toBe("shorten");
+    expect(messageOf({ type: "turn_completed", seq: 5, sessionId: "s", ts: 1, stopReason: "aborted" })).toBeUndefined();
+    expect(messageOf({ type: "agent_error", code: "malformed_request", message: "reason", detail: "tool_result", seq: 4, threadId: "main", sessionId: "s", ts: 1 }))
+      .toMatchObject({ why: true, failed: true, text: "reason", failureCode: "malformed_request", failureDetail: "tool_result", recovery: "shorten" });
+    for (const code of ["billing", "history_still_invalid", "refusal", "bad_request", "image_limit", "access_denied"]) expect(failure(code)?.recovery).toBe("none");
+    expect(await engine.retry("juniper", "shorten")).toEqual({ ok: true });
+    expect(e.calls().filter((c) => c.method === "session.compact" || c.method === "session.resend")).toMatchObject([
+      { method: "session.compact", params: { id: e.bots.get("juniper")!.mainSession } },
+    ]);
+  });
   test("plain messages, the person's file as an attachment, and the token out of the words", async () => {
     const { engine } = await setup();
     const page = await engine.conversation("juniper");
@@ -123,7 +137,13 @@ describe("the conversation", () => {
   });
 
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
-    expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small." });
+    expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small.", warning: "local_model" });
+    for (const warning of ["waiting_for_internet", "waiting_for_allowance", "model_ended"]) expect(messageOf({ type: "continuity_warning", warning, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toMatchObject({ from: "note", text: "Said.", warning });
+    // The engine's note about the person's plan is one too, without its label; a plugin's of the same name is a note.
+    const plan = (from: object) => messageOf({ type: "note", from, label: "Paused by itself", seq: 6, sessionId: "s", ts: 1, text: "95 % is used." });
+    expect(plan({ kind: "core" })).toMatchObject({ from: "note", text: "95 % is used.", warning: "plan" });
+    expect(plan({ kind: "plugin", pluginId: "pack" })).not.toHaveProperty("warning");
+    for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine's result in the conversation: a note naming it, its failure said.
@@ -813,6 +833,11 @@ describe("the engine's notices", () => {
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", { at: 300, count: 2, seen: false }), note("n-3", { at: 250 })] });
     expect(engine.view().notices!.items.map((n) => n.id)).toEqual(["n-1", "n-3", "n-2"]);
     expect(engine.view().notices).toMatchObject({ unseen: 2 });
+    // What a bot can't say itself comes with its kind and its sentence; a kind this window doesn't know is a plain notice.
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "plan", said: "They start nothing." }), note("n-5", { at: 390, warning: "another" })] });
+    expect(engine.view().notices!.items.slice(0, 2)).toMatchObject([{ id: "n-4", warning: "plan", said: "They start nothing." }, { id: "n-5" }]);
+    expect(engine.view().notices!.items[1]).not.toHaveProperty("warning");
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-4", { at: 400 }), note("n-5", { at: 390 })] });
     expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
     engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });
     expect(engine.view().notices).toEqual({ unseen: 0, items: [{ id: "n-2", text: "sentence n-2", at: 200, count: 1, seen: true }] });
@@ -857,14 +882,13 @@ describe("the engine's notices", () => {
 });
 
 describe("the library, from the engine", () => {
-  test("its list a page at a time: who sent a file, what the person sent, and what lies on an environment that is off", async () => {
+  test("the page's own calls go through the one gate: a list a page at a time, a file's opening; nothing else of the library's", async () => {
     const { engine } = await setup();
-    expect(await engine.library("")).toEqual({ asking: false, next: "2", items: [
-      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper", kept: { on: "Studio", files: ["file_1"] } },
-      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true, kept: { on: "Studio", files: ["file_2"] } },
-    ] });
-    expect(await engine.library("", "2")).toEqual({ asking: false, items: [{ id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, of: "Plan the year", away: "Laptop" }] });
-    expect(await engine.library("harbour")).toMatchObject({ items: [{ id: "k.file_2" }] });
+    const list = async (p: object) => ((await engine.settingsCall("library.list", { ...p })) as { value: { items: { id: string; bot?: { id: string } }[]; cursor?: string } }).value;
+    expect(await list({})).toMatchObject({ items: [{ id: "k.file_1", bot: { id: "juniper" } }, { id: "k.file_2" }], cursor: "2" });
+    expect((await list({ cursor: "2" })).items.map((i) => i.id)).toEqual(["o.c1.Budget.xlsx"]);
+    expect(await engine.settingsCall("library.open", { id: "o.c1.Budget.xlsx", action: "open" })).toEqual({ ok: true, value: { name: "Budget.xlsx", why: "Laptop can't be reached." } });
+    expect(await engine.settingsCall("library.place", { name: "x", extension: "docx" })).toEqual({ ok: false });
   });
 
   test("a picture's preview, and a file's opening with the reason when it can't be got", async () => {

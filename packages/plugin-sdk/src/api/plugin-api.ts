@@ -694,6 +694,7 @@ export interface ConversationApi {
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   /** A follow whose replay can't read the session's history ends with one `{ type: "follow_ended", reason }` event. */
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+  /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
   send(session: string, text: string): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;
@@ -774,11 +775,20 @@ export interface BackgroundRequest {
   maxBytes?: number;
 }
 
+/** The session responsible for this tool call. See docs/tool-callers.md. */
+export interface ToolCaller {
+  sessionId: string;
+  sessionKind: "bot" | "side-thread" | "agent" | "coding";
+  /** Stable bot id, when this session has a bot. */
+  bot?: string;
+  /** Display name at the time of the call. Older cores and unknown bots omit it. */
+  botName?: string;
+}
+
 /** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */
 export interface ToolsApi {
-  /** The session the `tools/call` this host half is serving is for: its id, its kind and its bot. Refused outside a tool
-   *  call ("not serving a tool call") and in components. */
-  currentCaller(): Promise<{ sessionId: string; sessionKind: "bot" | "side-thread" | "agent" | "coding"; bot?: string }>;
+  /** Refused outside a tool call ("not serving a tool call") and in components. */
+  currentCaller(): Promise<ToolCaller>;
 }
 
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,

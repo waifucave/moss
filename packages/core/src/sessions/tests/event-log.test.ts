@@ -6,7 +6,7 @@ import { closeSync, constants, ftruncateSync, mkdtempSync, openSync, readdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../../contracts/session-host";
-import { appendLine, FlushError, logFlushForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
+import { appendLine, FlushError, logFlushForTests, logFlushesForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -109,6 +109,30 @@ describe("appending", () => {
     return waiting;
   };
   const until = async (what: () => boolean) => { for (let n = 0; !what(); n++) { if (n > 2_000) throw new Error("timed out"); await Bun.sleep(1); } };
+
+  test("a driver batch is readable at once, closes off the loop and still flushes if a durable record joins it", async () => {
+    const path = logPath();
+    writeFileSync(path, line(0));
+    const log = loaded(path).log;
+    let heard = 0;
+    log.flushed = () => { heard++; };
+    log.append(record(1), { durable: false });
+    log.append(record(2), { durable: false });
+    const closing = logFlushesForTests();
+    expect(closing).toBeDefined();
+    expect([log.told, loaded(path).seqs]).toEqual([3, [0, 1, 2]]);
+    await closing;
+    expect(heard).toBe(0);
+    const flushes = heldFlushes();
+    log.append(record(3), { durable: false });
+    log.append(record(4), { durable: true });
+    log.append(record(5), { durable: false });
+    await until(() => flushes.length === 1);
+    expect([log.told, loaded(path).seqs]).toEqual([4, [0, 1, 2, 3, 4, 5]]);
+    flushes[0]!.resolve();
+    await until(() => heard === 1);
+    expect(log.told).toBe(6);
+  });
 
   test("a record is in the file at once and told of once it is flushed; one flush carries all that was written before it began", async () => {
     const path = logPath();

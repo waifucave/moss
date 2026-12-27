@@ -49,6 +49,12 @@ export function isCodeWindow(conn: Pick<MossConn, "role" | "program" | "surface"
 export function isWindowConn(conn: Pick<MossConn, "role" | "program">): boolean {
   return conn.role === "app" && conn.program !== undefined && (WINDOW_PROGRAMS as readonly string[]).includes(conn.program);
 }
+/** The feature a phone's hello names once it can show a tool's page (MCP Apps), added 2026-12-26: an older app names none. */
+export const PAGES_FEATURE = "mcp-pages";
+/** Whether a turn's client, MOSS's or MOSS Code's window or a phone, can show a tool's page (`mcp-apps/window-words.ts`). */
+export function showsToolPages(conn: Pick<MossConn, "role" | "program" | "surface" | "features">): boolean {
+  return isWindowConn(conn) || (conn.role === "remote" && conn.features.includes(PAGES_FEATURE));
+}
 
 export class MossRpcError extends Error {
   constructor(public readonly code: number, message: string, public readonly data?: unknown) { super(message); }
@@ -125,13 +131,13 @@ export type LaneMethodHandler = (params: unknown, ctx: {
 }) => Promise<unknown>;
 
 /** What a call from another environment brought beside its params. */
-const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "person" | "stands">) => ({ ...(c.person === undefined ? {} : { person: c.person }), ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "pages" | "person" | "stands">) => ({ ...(c.person === undefined ? {} : { person: c.person }), ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.pages === undefined ? {} : { pages: c.pages }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, ...(isCodeWindow(conn) ? { window: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -225,7 +231,7 @@ export interface MossServerDeps {
   /** Other lanes' MOSS methods, by wire name. */
   readonly handlers?: Readonly<Record<string, MossHandler>>;
   /** The one door between the person's environments (links/one-door.ts): it runs `here`, or carries the call to where its thing lives. */
-  readonly door?: (method: string, params: unknown, caller: Caller, here: (stands?: () => void) => unknown, more?: Pick<MethodContext, "window">) => Promise<unknown>;
+  readonly door?: (method: string, params: unknown, caller: Caller, here: (stands?: () => void) => unknown, more?: Pick<MethodContext, "window" | "pages">) => Promise<unknown>;
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
@@ -240,6 +246,8 @@ export interface MossServerDeps {
    *  handler yet waits for it, so a client that connects the moment the socket answers is answered when its door is
    *  in, never "not served yet" in between; after it, a method with no handler is one this daemon doesn't serve. */
   readonly lateDoors?: () => Promise<void>;
+  /** The desktop can list coding sessions as soon as recovery has finished. */
+  readonly restoredList?: { ready: Promise<void>; current(): MossHandler | undefined };
   /** M-M2: whether the app may leave for an update now (`pair.exiting{update}`): the update gate closed and idle, and
    *  then committed to the restart. */
   acceptUpdateExit?(): boolean;
@@ -565,12 +573,15 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     let handler = own[method] ?? deps.handlers?.[method];
     if (handler === undefined && deps.lateDoors !== undefined) {
       // A door that comes up after the socket listens: this call waits for it rather than racing the daemon's start.
-      await deps.lateDoors();
-      handler = own[method] ?? deps.handlers?.[method];
+      const kinds = method === "session.list" && conn.role === "app" ? (p.data as { kinds?: string[] }).kinds : undefined;
+      const early = kinds?.length && kinds.every(k => k === "coding" || k === "agent") ? deps.restoredList : undefined;
+      if (early) await Promise.race([early.ready, deps.lateDoors()]);
+      else await deps.lateDoors();
+      handler = own[method] ?? deps.handlers?.[method] ?? early?.current();
     }
     if (handler === undefined) throw new MossRpcError(ERR.METHOD_NOT_FOUND, `${method} is not served yet`);
     const serve = handler;
-    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, (stands) => serve(stands === undefined ? conn : Object.assign(Object.create(conn) as MossConn, { stands }), p.data), isCodeWindow(conn) ? { window: true } : {}));
+    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, (stands) => serve(stands === undefined ? conn : Object.assign(Object.create(conn) as MossConn, { stands }), p.data), { ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}) }));
     // A list of sessions is cut to the kinds the plugin reads (`conversation.*`, §3.6), as its watch is: the gate let the call
     // through for a plugin that reads either kind.
     if (method === "session.list" && caller.kind === "plugin" && PLUGIN_ROLES.includes(conn.role)) {

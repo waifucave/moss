@@ -4,6 +4,7 @@
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { readDrop } from "./dropped";
+import { atRoot } from "./at-root";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
 
 const where = location.protocol;
@@ -54,30 +55,25 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
-  const markMaterial = (material: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic"); };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markMaterial(ipcRenderer.sendSync("moss:material"));
+  const markMaterial = atRoot(document, material => {
+    document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic");
+  });
   listen<[string]>("moss:material", markMaterial);
+  markMaterial(ipcRenderer.sendSync("moss:material"));
   // The app draws without graphics, where a blur lets the sharp page through: the page's bars are opaque.
-  const markOpaque = (opaque: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-opaque", opaque === true); };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markOpaque(ipcRenderer.sendSync("moss:opaque"));
+  const markOpaque = atRoot(document, opaque => {
+    document.documentElement.toggleAttribute("data-opaque", opaque === true);
+  });
   listen<[boolean]>("moss:opaque", markOpaque);
-  const markPaused = (paused: unknown): void => {
+  markOpaque(ipcRenderer.sendSync("moss:opaque"));
+  const markPaused = atRoot(document, paused => {
     const on = paused === true;
-    const set = (): void => {
-      const prev = document.documentElement.hasAttribute("data-moss-paused");
-      document.documentElement.toggleAttribute("data-moss-paused", on);
-      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
-    };
-    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
-  };
-  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+    const prev = document.documentElement.hasAttribute("data-moss-paused");
+    document.documentElement.toggleAttribute("data-moss-paused", on);
+    if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+  });
   listen<[boolean]>("moss:window-paused", markPaused);
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   const bridge: MossBridge = {
     menuDraft: bot => ipcRenderer.invoke("moss:menu-draft", { bot }),
     menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),
@@ -93,11 +89,13 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),
     react: (bot, message, emoji, piece, words) => ipcRenderer.invoke("moss:react", { bot, message, emoji, ...(piece !== undefined ? { piece } : {}), ...(words !== undefined ? { words } : {}) }),
     replyThread: (bot, message) => ipcRenderer.invoke("moss:reply-thread", { bot, message }),
+    pageOpen: (bot, callId) => ipcRenderer.invoke("moss:page-open", { bot, callId }),
+    pageRequest: (bot, callId, message, src) => ipcRenderer.invoke("moss:page-request", { bot, callId, message, src }),
+    pageClose: (src) => ipcRenderer.send("moss:page-close", { src }),
     send: (bot, text, images, files, about, replyTo, on) => ipcRenderer.invoke("moss:send", { bot, text, ...(about !== undefined ? { about: named(about) } : {}), ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}), ...(replyTo !== undefined ? { replyTo } : {}), ...(on !== undefined ? { on } : {}) }),
     handFile: (bot, file) => ipcRenderer.invoke("moss:hand-file", { bot, file: named(file) }),
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
-    library: (query, cursor) => ipcRenderer.invoke("moss:library", { query, ...(cursor !== undefined ? { cursor } : {}) }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),
@@ -116,8 +114,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
     runRoutine: (id) => ipcRenderer.invoke("moss:run-routine", { id }),
     removeRoutine: (bot, id) => ipcRenderer.invoke("moss:remove-routine", { bot, id }),
+    createRoutine: (bot, routine) => ipcRenderer.invoke("moss:create-routine", { bot, routine }),
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),
-    botHome: (bot, path) => ipcRenderer.invoke("moss:bot-home", { bot, path }),
     memory: (bot) => ipcRenderer.invoke("moss:memory", { bot }),
     botLooks: (bot) => ipcRenderer.invoke("moss:bot-looks", { bot }),
     memoryFile: (bot, path) => ipcRenderer.invoke("moss:memory-file", { bot, path }),
@@ -169,7 +167,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     eraseEverything: () => ipcRenderer.invoke("moss:erase-everything"),
     archivedBots: () => ipcRenderer.invoke("moss:archived-bots"),
     restoreBot: (id) => ipcRenderer.invoke("moss:restore-bot", { id }),
-    retry: (bot) => ipcRenderer.invoke("moss:retry", { bot }),
+    retry: (bot, action) => ipcRenderer.invoke("moss:retry", { bot, action }),
     answer: (bot, callId, answers, notes) => ipcRenderer.invoke("moss:answer", { bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }),
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
@@ -215,6 +213,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
     noticesDismiss: (id) => ipcRenderer.invoke("moss:notices-dismiss", id === undefined ? {} : { id }),
+    reviewFolder: (id) => ipcRenderer.invoke("moss:review-folder", { id }),
   };
   contextBridge.exposeInMainWorld("moss", bridge);
 } else if (where === "moss-sealed:" && location.host === "card") {

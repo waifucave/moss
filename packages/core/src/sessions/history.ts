@@ -278,10 +278,10 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
     };
   }
   // Reply files (`send_file` and a reply's pictures): the phone never receives where a file lives. Each entry
-  // keeps its `n`, `name`, `kind`, `state`, `size`, `reason` and `preview`; `written` and `treePath` go. The
+  // keeps its `n`, `name`, `kind`, `state`, `size`, `reason`, `preview`, `file`, `title` and `caption`; `written` and `treePath` go. The
   // preview rides along (kept whole by `capEvent` below, or left out past its ceiling): it is the picture the
   // phone draws without fetching the file.
-  const replyFiles = (event as { files?: readonly { n: number; name: string; kind: string; state: string; size?: number; reason?: string; preview?: string; file?: string }[] }).files;
+  const replyFiles = (event as { files?: readonly { n: number; name: string; kind: string; state: string; size?: number; reason?: string; preview?: string; file?: string; title?: string; caption?: string }[] }).files;
   if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && replyFiles !== undefined) {
     return {
       ...event,
@@ -291,6 +291,8 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
         ...(f.reason === undefined ? {} : { reason: f.reason }),
         ...(f.preview === undefined ? {} : { preview: f.preview }),
         ...(f.file === undefined ? {} : { file: f.file }),
+        ...(f.title === undefined ? {} : { title: f.title }),
+        ...(f.caption === undefined ? {} : { caption: f.caption }),
       })),
     } as SessionEvent;
   }
@@ -300,9 +302,9 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
     const { displayTitle: _withheld, ...rest } = event;
     return rest;
   }
-  if (event.type === "tool_result" && (event.display !== undefined || event.app !== undefined)) {
-    // An MCP Apps page's address (`app`) is likewise withheld: the phone draws no page, it shows the result's text.
-    const { display: _withheld, app: _page, ...rest } = event;
+  if (event.type === "tool_result" && event.display !== undefined) {
+    // (A page's address, `app`, goes with it: a phone that shows pages asks for that one by its call, `mcpApp.open`; an older one reads past it.)
+    const { display: _withheld, ...rest } = event;
     return rest;
   }
   if (event.type === "thinking_block") return event.text.length === 0 ? event : { ...event, text: "" };

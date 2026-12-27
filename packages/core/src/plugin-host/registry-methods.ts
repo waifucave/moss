@@ -83,11 +83,14 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
     : typeof d === "object" && d !== null && typeof (d as { en?: unknown }).en === "string" && Object.values(d).every((v) => typeof v === "string")
       ? Object.fromEntries(Object.entries(d as Record<string, string>).map(([k, v]) => [k, v.slice(0, DESCRIPTION_MAX)]))
       : undefined;
-  // Its own icon (a top plugin's, from its manifest, a path inside its folder): the app serves it as a picture only.
+  // Its own icon (from its manifest, a path inside its folder): the app serves it as a picture only.
   // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
-  const icon = r.parent === undefined ? manifestIconOf(r.manifest) ?? kept : undefined;
+  const icon = pictured(r) ? manifestIconOf(r.manifest) ?? kept : undefined;
   return PluginSummary.parse({ ...r, ...setUpOf(r), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
+
+/** Whose picture is shown: a top plugin's, and a part's of MOSS's own tree (OpenSky's page has its logo). */
+const pictured = (r: Pick<PluginRecord, "parent" | "source">): boolean => r.parent === undefined || r.source === "bundled";
 
 function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
@@ -586,11 +589,11 @@ export function pluginRegistryMethods(o: {
       }
       return { applied: false as const, card: opened.card };
     }),
-    // Where a top plugin's icon is, for the app's main process alone (it reads the file itself, as a picture only).
+    // Where a plugin's icon is, for the app's main process alone (it reads the file itself, as a picture only).
     [M.pluginIconSource.name]: handler(M.pluginIconSource, ({ id }, ctx) => {
       requireUser(ctx, "read a plugin's icon");
       const r = registry.get(id);
-      if (r === undefined || r.parent !== undefined) return {};
+      if (r === undefined || !pictured(r)) return {};
       const icon = manifestIconOf(r.manifest);
       return icon === undefined ? o.connectorIcon?.(id) ?? {} : { folder: r.folder, icon };
     }),

@@ -13,19 +13,19 @@ struct DaybreakPairing: View {
 
     var body: some View {
         DaybreakPage(app: model.app, phase: .welcome,
-                     title: manual ? "Enter the pairing code" : "Pair this phone",
-                     detail: "Open \(model.app.displayName) in your environment and choose Show a code.") {
+                     title: manual ? phoneText("Enter the pairing code") : phoneText("Pair this phone"),
+                     detail: phoneText("Open {0} in your environment and choose Show a code.", model.app.displayName)) {
             if manual {
                 SecureField("Pairing code", text: $code)
                     .textContentType(.oneTimeCode)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .textFieldStyle(.roundedBorder).submitLabel(.go).onSubmit(join)
                     .accessibilityIdentifier("pair-entry")
-                DaybreakAction(title: "Join", action: join)
+                DaybreakAction(title: phoneText("Join"), action: join)
                     .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Scan instead") { code = ""; manual = false }
             } else {
-                DaybreakAction(title: "Scan a code") {
+                DaybreakAction(title: phoneText("Scan a code")) {
                     guard !requesting else { return }
                     requesting = true
                     Task {
@@ -44,11 +44,11 @@ struct DaybreakPairing: View {
         .onDisappear { code = "" }
         .sheet(isPresented: $instructions) {
             NavigationStack {
-                DaybreakPage(app: model.app, phase: .welcome, title: "Install MOSS first",
-                             detail: "Install either desktop app on your own environment. Then open Devices in Settings.") {
+                DaybreakPage(app: model.app, phase: .welcome, title: phoneText("Install MOSS first"),
+                             detail: phoneText("Install either desktop app on your own environment. Then open Devices in Settings.")) {
                     Link("Desktop releases", destination: URL(string: "https://github.com/waifucave/moss/releases")!)
                         .buttonStyle(.bordered)
-                    DaybreakAction(title: "I have the code") { instructions = false }
+                    DaybreakAction(title: phoneText("I have the code")) { instructions = false }
                 }
             }
         }
@@ -67,10 +67,10 @@ struct DaybreakWelcome: View {
     let start: () -> Void
 
     var body: some View {
-        DaybreakPage(app: app, phase: .welcome, title: "Welcome to \(app.displayName)",
-                     detail: app == .moss ? "Pair with your environment to talk to your bots from this phone." :
-                        "Pair with your environment to follow your coding sessions from this phone.") {
-            DaybreakAction(title: "Get started", action: start)
+        DaybreakPage(app: app, phase: .welcome, title: phoneText("Welcome to {0}", app.displayName),
+                     detail: app == .moss ? phoneText("Pair with your environment to talk to your bots from this phone.") :
+                        phoneText("Pair with your environment to follow your coding sessions from this phone.")) {
+            DaybreakAction(title: phoneText("Get started"), action: start)
         }
     }
 }

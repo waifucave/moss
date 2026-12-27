@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The conversation part on the runtime: the `conversation` entry. It reads the session through the plugin API
 // (`conversation.history`, then `conversation.follow` for what comes next), projects the core's events into the view's
 // items (`project.ts`), and points the spots it declares at <Spot>s: each message through `conversation.message`
@@ -177,11 +178,11 @@ const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "wo
 
 /** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
 const PRESS_REFUSED = {
-  stopped: "MOSS isn't running, so your choice wasn't sent.",
-  gesture: "Your choice wasn't sent: press it again.",
-  other: "Your choice wasn't sent.",
+  get stopped() { return windowText("moss.conversation.dynamic.stopped"); },
+  get gesture() { return windowText("moss.conversation.dynamic.gesture"); },
+  get other() { return windowText("moss.conversation.dynamic.other"); },
   /** After the engine's own sentence: the choice stays on the screen. */
-  again: "You can press it again.",
+  get again() { return windowText("moss.conversation.dynamic.again"); },
 };
 /** What the app puts in front of the sentence the engine gave for a refused send. A literal here: a plugin imports from neither the app
  *  (apps/desktop/src/main/ui/engine-send.ts) nor the composer (its client/strings.ts `engineSaid`), which both say the same text. */
@@ -199,7 +200,7 @@ export function sendOnRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  return said !== "" ? said : "It wasn't sent. Press again.";
+  return said !== "" ? said : windowText("moss.conversation.dynamic.repeat");
 }
 
 /** The commands of replies the person ran, whose terminals are there. */
@@ -549,7 +550,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], {
+    name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session,
+    waitingAbove: props.sessionKind === "coding", coding: shownKind === "coding" || archived,
+  }), [events, cardEvents, names, nameOf, props.sessionKind, shownKind, archived]);
   // An open plan or question can predate the first page. Only a press reads further back for it.
   const [seeking, setSeeking] = useState<string>();
   const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");
@@ -597,7 +601,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [archived, code, core, loadedFor, seen, came, onSeen, props.session],
   );
   // The steps whose commands still run lead to what they print.
-  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]));
+  const remote = kindOf?.session === props.session && kindOf.computer !== undefined && here !== undefined && kindOf.computer !== here.name;
+  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]), remote);
   // A step whose agent gave it no words gets a few of a light model's, while its row is in sight.
   const stepLabels = useStepLabels(archived ? undefined : core, props.session);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
@@ -705,7 +710,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
         agentStatus={shownStatus}
-        background={live === undefined ? background : { ...background, live }}
+        background={live === undefined ? background : { ...background, commands: Math.max(live.size, background.commands), live }}
         {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         {...(props.onOpenTask !== undefined ? { onOpenTask: props.onOpenTask } : {})}
         {...(props.tasksShown === true ? { tasksShown: true } : {})}
@@ -762,7 +767,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
-        onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        onTryAgain={archived || !core ? undefined : (action) => action === "shorten"
+          ? core.call("session.compact", { id: props.session })
+          : core.call("session.resend", { session: props.session })}
         {...(archived || send === undefined
           ? {}
           : {

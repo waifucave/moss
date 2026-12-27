@@ -87,6 +87,7 @@ public struct AppLaunch {
             case "visualReply": l.scenario = .visualReply
             case "cardColours": l.scenario = .cardColours
             case "approvals": l.scenario = .approvals
+            case "warnings": l.scenario = .warnings
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
@@ -251,6 +252,7 @@ public struct MossRoot: View {
     @State private var botTab: BotTab = .chat
     /// The strip at the page's other side in a wide window, and what it shows.
     @State private var sideOpen = false
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var sideEntry: BotSideStrip.Entry?
     @State private var sideFile: BotSideStrip.File?
     @State private var sideFull = false
@@ -321,7 +323,7 @@ public struct MossRoot: View {
             if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
             if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
+            if let at = launch.settingsTab, ["routines", "routine-edit", "routine-new"].contains(at) { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
@@ -405,11 +407,11 @@ public struct MossRoot: View {
         case .bot(let id, let host):
             guard var on = paired else { return false }
             if let host, host != on.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
                 switchToHost(other)
                 on = other
             } else if bots.loaded, !bots.loadFailed, !bots.rows.contains(where: { $0.id == id }) {
-                doors.note = "That bot isn't there any more."
+                doors.note = phoneText("That bot isn't there any more.")
                 return true
             }
             clearTheWay()
@@ -478,7 +480,7 @@ public struct MossRoot: View {
 
     private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
-        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry, letters: letters), full: sideFull && sideEntry != nil,
                           view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
@@ -502,7 +504,7 @@ public struct MossRoot: View {
                             notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
                             showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
-                    DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
+                    DaybreakConnecting(loading: phoneText("Opening your bots"), retry: { await bots.load() })
                 } else {
                     NavigationStack {
                         Group {
@@ -510,7 +512,7 @@ public struct MossRoot: View {
                                 DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
-                                    Label("No bots yet", moss: .smile)
+                                    Label(phoneText("No bots yet"), moss: .smile)
                                 } actions: {
                                     Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
                                 }
@@ -557,7 +559,7 @@ public struct MossRoot: View {
                         } else { railOpen.toggle() }
                     }
                 }
-                .sheet(item: $settingsBot) { bot in
+                .fullScreenCover(item: $settingsBot) { bot in
                     BotPreferences(bot: bot, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
                 .sheet(item: $lookBot) { bot in
@@ -572,7 +574,7 @@ public struct MossRoot: View {
                 .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
-                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
+                .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
                     environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
@@ -581,8 +583,13 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(LibraryLeads(client: client, hostID: paired.id, drafts: drafts, cards: cards) { id in
+                    guard let row = bots.rows.first(where: { $0.id == id }) else { return }
+                    select(row.bot, on: paired)
+                    botTab = .chat; sideFull = false
+                })
                 .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
-                .sheet(isPresented: $showSettings) {
+                .fullScreenCover(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
                         appName: "MOSS",
@@ -607,7 +614,7 @@ public struct MossRoot: View {
                     }, onCancel: { showNewBot = false })
                 }
             } else if !checked || pairing.restoring {
-                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                DaybreakConnecting(loading: phoneText("Connecting to your environments"), retry: {
                     guard !pairing.restoring else { return }
                     if let active = await pairing.restore(), paired == nil { switchToHost(active) }
                     checked = true
@@ -970,13 +977,13 @@ public struct MossCodeRoot: View {
         switch door {
         case .session(let id, let host):
             if let host, host != paired.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
                 // Its sessions are read first; then this is asked again.
                 switchToHost(other)
                 return false
             }
             clearTheWay()
-            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = "That session isn't there any more." }
+            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = phoneText("That session isn't there any more.") }
         case .newSession(let words):
             clearTheWay()
             sidebarOpen = false
@@ -989,7 +996,7 @@ public struct MossCodeRoot: View {
             let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
             guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
                 doors.stop(file)
-                doors.note = "Start a session first, then open the file again."
+                doors.note = phoneText("Start a session first, then open the file again.")
                 return true
             }
             openRow(row)
@@ -1022,7 +1029,7 @@ public struct MossCodeRoot: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("New project", moss: .peopleAdd) { showNewProject = true }
+                                Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
                                     .accessibilityIdentifier("new-project")
                             }
                         }
@@ -1130,7 +1137,7 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
-                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
+                .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
                     environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
@@ -1140,7 +1147,7 @@ public struct MossCodeRoot: View {
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? phoneText("A session") }, onDone: { showCards = false })
                         .environment(\.openCardSession, openCardSession)
                 }
                 .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
@@ -1173,7 +1180,7 @@ public struct MossCodeRoot: View {
                     }, onCancel: { showNew = false })
                 }
             } else if !checked || pairing.restoring {
-                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                DaybreakConnecting(loading: phoneText("Connecting to your environments"), retry: {
                     guard !pairing.restoring else { return }
                     if let active = await pairing.restore(), paired == nil { switchToHost(active) }
                     checked = true
@@ -1253,6 +1260,7 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-newSessionDoor") { PhoneDoors.shared.open(.newSession(words: "")) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
                 try? Data("Milk, eggs, bread".utf8).write(to: file)

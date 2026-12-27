@@ -3,9 +3,12 @@ package com.waifucave.moss.phone
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.HostCalls
 import com.waifucave.moss.phone.model.RoutinePatch
 import com.waifucave.moss.phone.model.RoutineSchedule
+import com.waifucave.moss.phone.ui.RoutineKind
 import com.waifucave.moss.phone.ui.builtLine
+import com.waifucave.moss.phone.ui.routineCards
 import com.waifucave.moss.phone.vm.RoutineEditModel
 import com.waifucave.moss.phone.vm.RoutinesModel
 import kotlinx.coroutines.test.runTest
@@ -59,6 +62,38 @@ class RoutineTest {
         assertEquals("routine.remove", fake.hostCalls.last().first)
     }
 
+    @Test fun oneMadeByHandIsKeptWhole() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val m = loaded(fake)
+        val e = RoutineEditModel.newIn(m).also { it.load() }
+        assertTrue(e.isNew); assertFalse("a name and what it does are missing", e.canSave)
+        assertEquals("every day at nine to begin with", RoutineSchedule.At(9, 0, RoutineSchedule.EVERY_DAY), e.schedule)
+        e.name = "Evening walk "; e.instructions = "Say when the rain stops."; e.days = RoutineSchedule.WEEKDAYS; e.hour = 18
+        assertTrue(e.canSave)
+        assertTrue(e.save())
+        assertEquals("routine.create", fake.hostCalls.last().first)
+        val made = m.routines!!.last()
+        assertEquals(listOf("Evening walk", "0 18 * * 1-5", "active", "alpha"), listOf(made.name, made.schedule, made.state, made.bot))
+        // One that doesn't read says so, and what was written stays.
+        val bad = RoutineEditModel.newIn(m).also { it.load(); it.name = "x"; it.instructions = "y"; it.form = RoutineEditModel.Form.written; it.line = "whenever" }
+        assertFalse(bad.save())
+        assertEquals("the schedule \u201Cwhenever\u201D doesn't read" to "x", bad.why to bad.name)
+        // An older MOSS doesn't make one from here.
+        val old = RoutineEditModel.newIn(loaded(fake.also { it.offersHostPages = false })).also { it.load(); it.name = "x"; it.instructions = "y" }
+        assertFalse(old.save())
+        assertEquals("Update MOSS on ${bot.computer} to make a routine here. Until then, ask Alpha.", old.why)
+    }
+
+    @Test fun everyBotHasItsCardAndTheTabsAndTheSearchNarrowThem() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val models = listOf("luna", "alpha", "pip").map { id -> RoutinesModel(SampleData.bots.first { it.id == id }, fake).also { it.load() } }
+        fun cards(kind: RoutineKind, words: String = "") = routineCards(models, kind, words).map { (m, rows) -> m.bot.id to rows.map { it.id } }
+        assertEquals("one without any has its card too", listOf("luna" to listOf("receipts", "statement"), "alpha" to listOf("morning", "week"), "pip" to emptyList()), cards(RoutineKind.All))
+        assertEquals(listOf("alpha" to listOf("week")), cards(RoutineKind.Paused))
+        assertEquals("a bot's name finds all of its own", listOf("luna" to listOf("receipts", "statement")), cards(RoutineKind.All, "lun"))
+        assertEquals("when it runs is found too", listOf("luna" to listOf("statement")), cards(RoutineKind.All, "Mon"))
+    }
+
     @Test fun anEnvironmentThatIsOffIsNamedUnderTheList() = runTest {
         val fake = FakeEngineClient(Scenario.quiet)
         assertNull(loaded(fake).away)
@@ -94,19 +129,14 @@ class RoutineTest {
         assertEquals(RoutinePatch(schedule = "every 2h", instructions = "$said\nBe brief."), e.patch)
         assertTrue(e.save())
         assertEquals("every 2h", m.routines!![0].schedule)
-        // A model of its own, then the bot's again.
-        val again = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        val model = again.models.first().id
-        again.model = model
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(model)), again.patch)
-        assertTrue(again.save())
-        assertEquals(model, m.routines!![0].model)
-        val back = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        back.model = null
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(null)), back.patch)
-        assertEquals("""{"model":null}""", back.patch.json.toString())
-        assertTrue(back.save())
-        assertNull(m.routines!![0].model)
+    }
+
+    /** An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it. */
+    @Test fun aModelAnOlderEnvironmentNamesIsPassedOver() {
+        val old = """{"routine":{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}}"""
+        val routine = HostCalls.editRoutine("r_old", "alpha", RoutinePatch(paused = false)).answer(old) { it }
+        assertEquals(listOf("Brief", "every 6h"), listOf(routine.name, routine.schedule))
+        assertTrue(RoutineEditModel(routine, RoutinesModel(bot, FakeEngineClient(Scenario.quiet))).patch.isEmpty)
     }
 
     @Test fun aRefusedEditKeepsWhatWasTypedAndSaysWhy() = runTest {

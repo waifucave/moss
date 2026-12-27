@@ -72,7 +72,7 @@ const ENTRIES: SlashEntry[] = [
 ];
 const PLACE = { folder: { name: "moss", path: "~/projects/moss" }, branch: "main", computer: { name: "Studio" } };
 const coding = (over: Partial<ComposerSlash> = {}): ComposerSlash => ({ ...slashOf(), entries: ENTRIES, recent: ["charts"], ...over });
-const PLUGINS = ["Browser", "Calendar", "Computer use", "Issues", "Mochi Maker", "Office", "PDF", "Pictures", "Tarot", "Weather", "Writer"].map((name) => ({ id: name.toLowerCase(), name, needSignIn: name === "Issues", ...(name === "Tarot" ? { off: true } : {}) }));
+const PLUGINS = ["Browser", "Calendar", "Issues", "Mochi Maker", "Office", "OpenSky computer use", "PDF", "Pictures", "Tarot", "Weather", "Writer"].map((name) => ({ id: name.startsWith("OpenSky") ? "moss/opensky" : name.toLowerCase(), name, needSignIn: name === "Issues", ...(name === "Tarot" ? { off: true } : {}) }));
 const WAITING = [
   { id: "1", text: "Then write the changelog, and keep it to the parts a person would notice", attachments: 0, onSendNow: noop, onTakeBack: noop, onEdit: noop },
   { id: "2", text: "This is how it should look", attachments: 1, onSendNow: noop, onTakeBack: noop },

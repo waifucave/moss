@@ -39,6 +39,7 @@ import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
+import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
@@ -205,10 +206,25 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
   return gone ? {} : { on };
 }
 
-/** What is said to a bot and not to the person: an agent's report and its messages, and another bot's, session's or plugin's words. A bot's
- *  conversation doesn't show them: the bot says what matters of them itself. (A page a plugin shows speaks where the person used it.) */
+/** The label of what the person answered on a card about an app, as whoever asked is told of it. */
+export const APP_ACCESS_LABEL = "App access";
+/** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
+const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
+
+/** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
+export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
+/** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
+export const EARLIER_ON = "Earlier on ";
+
+/** What is said to a bot and not to the person: an agent's report and its messages, another bot's, session's or plugin's words, and the engine's own
+ *  notes to it (an app it may use now, a tab given back, a message that didn't arrive, a background task's end; the owner, 2026-12-26). A bot's
+ *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. What became of a command they answered (`approval`) and that a routine was
+ *  paused are said nowhere either (the owner, 2026-12-27: "just the approval cards"). Nor are a plugin's own note, that a plugin stopped
+ *  and where a conversation went on before (the owner, the same day). (A page a plugin shows speaks where the person used it, and a note the engine writes for them,
+ *  "Paused by itself", is theirs. What the others say the person has done themselves, sees where it is, or hears from the bot: docs/moss-spec.md §6.10.) */
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
-  input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined);
+  input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
+  || input.from === "notice" || input.from === "task" || (input.from === "note" && (input.by.kind !== "core" || TO_THE_BOT.has(input.label) || input.label.startsWith(EARLIER_ON)));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -271,6 +287,8 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
       if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
       if (opts.kind === "bot" && opts.botsOwn !== true && botAlone(record.input)) return undefined;
+      // (The person knows what they answered about an app: no conversation says it.)
+      if (record.input.from === "notice" && record.input.label === APP_ACCESS_LABEL && opts.botsOwn !== true) return undefined;
       const event = inputEvent(record, envelope, threadId, opts);
       return event === undefined ? undefined : { ...event, disposition: dispositionOf(record) };
     }
@@ -292,11 +310,17 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      // Old Code logs also carry successful compactions, often without a measurement. A start or a discarded attempt says nothing.
+      if (opts.kind === "coding" && record.event.type === "compaction" && record.event.phase === "ended" && record.event.outcome === "compacted") {
+        const n = record.event.preTokens;
+        return { ...envelope, threadId, type: "continuity_warning", warning: "compacted", text: "Session compacted.",
+          ...(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? { preTokens: n } : {}) };
+      }
       // The core's records of the line (core-only, never sent as they are: `inputs_dropped` holds what other sessions are owed):
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
       // bot is told nothing until it ends.
-      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return approvedRunNote(record.event, envelope);
+      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
       if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
@@ -315,6 +339,13 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
       const out: WireEvent = { ...structuredClone(event), ...envelope, ...(typeof event.threadId === "string" ? {} : { threadId }) };
+      if (out.type === "agent_error" && out.code === "bad_request" && typeof out.message === "string") {
+        const fixed = savedRequestFailure(out.message);
+        if (fixed) {
+          delete out.detail;
+          Object.assign(out, fixed);
+        }
+      }
       // (The words it is on are the bot's to know, not the clients', who have them.)
       if (event.type === MESSAGE_REACTION_EVENT) delete out["words"];
       // A reply's file entries are re-read against the protocol (a log may come from elsewhere): what does not
@@ -372,11 +403,11 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
       };
     case "bot":
-      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "agent":
-      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "session":
-      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
@@ -401,12 +432,14 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(input.app === undefined ? {} : { app: input.app }),
       };
     case "note":
-      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
+      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text,
+        ...(opts.kind === "coding" && input.by.kind === "core" && input.task && input.task.length <= 256 ? { taskId: input.task } : {}) };
     case "notice":
       return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
       return {
         type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,
+        ...(opts.kind === "coding" && input.status !== "event" && !input.approval && input.task && input.task.length <= 256 ? { taskId: input.task } : {}),
         ...(input.approval === undefined ? {} : { approval: input.approval }),
       };
   }

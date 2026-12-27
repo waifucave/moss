@@ -1,6 +1,6 @@
 // The acceptance fake's documented rules (`requestRefusal`): what the real API refuses with a 400 is refused, what its
 // docs accept is accepted. Each case names the rule in fake-anthropic.ts it exercises.
-import { NOT_IN_A_RUN } from "../../packages/core/src/runtime-sdk/turn-loop/copied-chat";
+import { notInACopy } from "../../packages/core/src/runtime-sdk/turn-loop/copied-chat";
 import { describe, expect, test } from "bun:test";
 import { TITLE_INSTRUCTION } from "../../packages/core/src/agent/titles";
 import { answersTo, netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
@@ -83,7 +83,49 @@ describe("what the fake records as offered", () => {
   });
 });
 
+describe("what the fake records as new", () => {
+  test("a note beside the answer to a load, one beside a tool's result and one before the message are each in `news`; what the model read before isn't", async () => {
+    const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-b", writeContent: "x" });
+    try {
+      const brought = async (...messages: unknown[]) => {
+        await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, messages }) })).text();
+        return fake.requests.at(-1)!.news;
+      };
+      const used = (id: string) => ({ role: "assistant", content: [{ type: "tool_use", id, name: "Echo", input: {} }] });
+      const back = (id: string, note: string) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "loaded" }, { type: "text", text: note }] });
+      for (const id of ["toolu_acceptance_load_1", "toolu_1"]) {
+        const news = await brought(u("ACCEPTANCE-REPLY: first"), used(id), back(id, "A NOTE"));
+        expect(news).toContain("A NOTE");
+        expect(news).not.toContain("first");
+      }
+      expect(await brought(u("old"), a(), u("A NOTE"), u("ACCEPTANCE-REPLY: next"))).toMatch(/^A NOTE\nACCEPTANCE-REPLY: next$/);
+      // In the result of the message the bot sent its person: the runtime puts a note that waited there.
+      const sent = { role: "assistant", content: [{ type: "tool_use", id: "toolu_acceptance_say_1", name: "MessagePerson", input: { text: "hi" } }] };
+      expect(await brought(u("ACCEPTANCE-REPLY: first"), sent, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_acceptance_say_1", content: [{ type: "text", text: "Sent: message m3-abcde" }, { type: "text", text: "A NOTE" }] }] })).toContain("A NOTE");
+    } finally {
+      fake.close();
+    }
+  });
+});
+
 describe("what the fake acts on: the newest directive in the user text", () => {
+  test("a rejected history and a temporary conflict have distinct remedies", async () => {
+    const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/moss", writeContent: "x" });
+    try {
+      const send = (id: string) => fetch(`${fake.url}/v1/messages`, {
+        method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, messages: [u("ACCEPTANCE-FAIL-" + id)] }),
+      });
+      const history = await send("HISTORY123");
+      expect(history.status).toBe(400);
+      expect(await history.text()).toContain("messages.84.content.0.tool_result");
+      expect((await send("CONFLICT123")).status).toBe(409);
+      fake.heal("CONFLICT123");
+      expect(await (await send("CONFLICT123")).text()).toContain("ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-CONFLICT123");
+      expect((await send("123")).status).toBe(400);
+    } finally { fake.close(); }
+  });
+
   test("an unanswered message before the newest one doesn't steer it", () => {
     expect(newestDirective("ACCEPTANCE-SLOW-AB12CD keep going\n\nACCEPTANCE-TAG-0F1E2D3C say hello after the upgrade")).toBe("ACCEPTANCE-TAG-0F1E2D3C say hello after the upgrade");
     expect(newestDirective("ACCEPTANCE-TAG-0F1E2D3C say hi\nACCEPTANCE-SLOW-AB12CD keep going")).toBe("ACCEPTANCE-SLOW-AB12CD keep going");
@@ -275,13 +317,13 @@ test("to a bot's person it sends its words with the tool, and reads what it sent
   try {
     const ask = async (messages: unknown[], tools = [{ name: "MessagePerson" }]) => (await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "k" }, body: JSON.stringify({ model: "claude-opus-5-5", tools, messages }) })).json()) as { content: { type: string; id?: string; name?: string; input?: unknown; text?: string }[]; stop_reason: string };
     const first = { role: "user", content: "ACCEPTANCE-TAG-ONE" }, sent = await ask([first]);
-    expect(sent.content[0]).toMatchObject({ type: "tool_use", name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE", ends_turn: true } });
+    expect(sent.content[0]).toMatchObject({ type: "tool_use", name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" } });
     const over = [first, { role: "assistant", content: sent.content }], result = { type: "tool_result", tool_use_id: sent.content[0]!.id, content: "Sent." };
     // Asked again all the same: nothing more. With the person's next words beside the answer: those.
     expect((await ask([...over, { role: "user", content: [result] }])).content[0]).toMatchObject({ type: "text", text: "Nothing to add." });
     expect((await ask([...over, { role: "user", content: [result, { type: "text", text: "and now?" }] }])).content[0]).toMatchObject({ name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK" } });
     // Refused in a routine's run, in MOSS's own words: what it wanted to send is the report it ends with.
-    expect((await ask([...over, { role: "user", content: [{ ...result, is_error: true, content: NOT_IN_A_RUN.MessagePerson }] }])).content[0]).toMatchObject({ type: "text", text: "REPORT: ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
+    expect((await ask([...over, { role: "user", content: [{ ...result, is_error: true, content: notInACopy("run").MessagePerson }] }])).content[0]).toMatchObject({ type: "text", text: "REPORT: ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
     expect((await ask([first], [])).content[0]).toMatchObject({ type: "text", text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
   } finally { fake.close(); }
 });

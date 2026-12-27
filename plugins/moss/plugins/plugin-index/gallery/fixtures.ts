@@ -42,8 +42,12 @@ export const INSTALLED: PluginSummary[] = [
   summary("my-panel", "My panel", { source: "dev", dev: true, state: "stopped", reason: "plugin stopped: it crashed three times in two minutes" }),
 ];
 
+/** A part of MOSS's own with a picture and a page (from Settings' list). */
+const OPENSKY = summary("moss/opensky", "OpenSky computer use", { parent: "moss", labels: ["Tools"], source: "bundled", icon: "assets/icon.png",
+  description: "Lets your bots and agents use the apps on this Mac: they read an app's window, and click, type and scroll in it." });
+
 export function installedDetail(id: string): PluginDetail {
-  const s = INSTALLED.find((p) => p.id === id)!;
+  const s = [...INSTALLED, OPENSKY].find((p) => p.id === id)!;
   const tarot = id === "tarot-panel";
   const linear = id === "mcp-linear";
   return {

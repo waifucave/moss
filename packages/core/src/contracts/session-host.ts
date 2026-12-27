@@ -85,15 +85,17 @@ type DeliveredBody =
    *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
    *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
    *  still queued across a restart starts its turn at the depth it was sent with. */
-  | { from: "bot"; bot: string; session: string; text: string; depth?: number }
-  | { from: "agent"; agent: string; text: string; depth?: number }
+  /** `summary` (the same three): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
+   *  environment that takes it (`inputForPeer`). */
+  | { from: "bot"; bot: string; session: string; text: string; depth?: number; summary?: string }
+  | { from: "agent"; agent: string; text: string; depth?: number; summary?: string }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; depth?: number }
+  | { from: "session"; session: string; text: string; depth?: number; summary?: string }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
       /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
@@ -112,7 +114,7 @@ type DeliveredBody =
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
-  | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }
+  | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" }; /** A host command whose ending carries this note. */ task?: string }
   /** MOSS's own message to a bot that starts a turn, where a note waits for one: a plugin the bot built stopped
    *  (crash-notice.ts). Shown as the core's note (`label`); its turn's origin is `plugin`, at the bot's own level. */
   /** `approval`: a bot's command that waited for the person (bots/deferred-commands.ts), shown on the note as it stands. */
@@ -124,7 +126,10 @@ type DeliveredBody =
   | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
     /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
      *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
-    label?: string; approval?: CommandApprovalNote };
+    label?: string; approval?: CommandApprovalNote;
+    /** Of the notice a session asked for with `SendMessage` (`sessions/session-watches.ts`): how far the exchange it belongs to has gone, this
+     *  notice counted as an answer. A background task's own has none. */
+    depth?: number };
 
 export type TurnInput = UserInput | DeliveredInput;
 
@@ -209,6 +214,8 @@ export interface SessionSpec {
   transcript?: "short" | "all";
   /** A private one (`SessionView.private`). */
   private?: true;
+  /** The session whose conversation it begins with (`SessionView.branchOf`), recorded when a coding session is first made. */
+  branchOf?: string;
 }
 
 export interface TurnEnd {
@@ -224,7 +231,7 @@ export interface TurnEnd {
   /** With `interrupted`: the turn never ran, for want of a connection (`local-model/offline.ts`). Everything it was given goes back in line, in any
    *  kind of session, and waits for the start gate; nobody is told it was cut off. */
   held?: true;
-  /** With `failed`: the agent couldn't be started or its saved session not opened, so nobody read what the turn was given. The agent gets it
+  /** With `failed` (or `stopped` before it was up): the agent couldn't be started or its saved session not opened, so nobody read what the turn was given. The agent gets it
    *  before the next message (`agents/heard.ts`). */
   unread?: true;
 }
@@ -281,6 +288,8 @@ export interface SessionDriver {
   steer?(input: UserInput): Promise<"delivered" | "refused" | "unclear">;
   /** Stops the current step; the turn then ends `interrupted`. */
   interrupt(): Promise<void>;
+  /** Between two turns: something the session started still runs, and its end will bring the next turn. */
+  goesOn?(): boolean;
   /** Ends the session: for an agent, ACP's cancel, then the end of its process group (§9.3). */
   stop(): Promise<void>;
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's

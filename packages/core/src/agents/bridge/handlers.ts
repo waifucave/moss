@@ -10,6 +10,7 @@
 // revoke's close may not have reached the connection yet; a re-mint leaves the session a token, but not this one).
 import { MOSS_ERR, type ReachableSession } from "@waifucave/moss-protocol";
 import { bridgeMethodHandlers, MossRpcError, type BridgeGate, type MossConn, type MossHandler } from "../../ipc/moss";
+import type { BridgeMessage } from "../../sessions/send-message";
 import type { BridgeTokens } from "./tokens";
 import type { BridgeToolDef, GlossaryAnswer } from "./tools";
 
@@ -18,9 +19,9 @@ export interface BridgeHandlers {
   /** The session's bot, for the hello's caller. */
   sessionInfo(sessionId: string): { bot?: string } | undefined;
   tools(sessionId: string): Promise<{ tools: BridgeToolDef[]; instructions: string }>;
-  call(sessionId: string, call: { callId: string; tool: string; input: unknown }): Promise<{ content: unknown[]; isError: boolean }>;
+  call(sessionId: string, call: { callId: string; tool: string; input: unknown }, descriptionShown?: string): Promise<{ content: unknown[]; isError: boolean }>;
   /** `said`: what the agent's `SendMessage` answers (where it went and what became of it); without it, "Sent.". */
-  sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void | { said: string }>;
+  sendMessage(sessionId: string, m: BridgeMessage): Promise<void | { said: string }>;
   /** `ListSessions`: the sessions this session's `SendMessage` would deliver to (spec §9.5), and no others. */
   listSessions(sessionId: string): Promise<{ sessions: ReachableSession[] }>;
   glossary(sessionId: string, q: { query?: string | string[]; load?: string | string[] }): Promise<GlossaryAnswer>;
@@ -48,8 +49,10 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): Bridge
     // Answers what the send said beside `ok` (`said`), so an agent's bridge process tells the agent what became of it.
     "bridge.sendMessage": async (conn, p) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
-      const m = p as { text: string; to?: string };
-      const sent = await h.sendMessage(conn.caller.sessionId, { text: m.text, ...(m.to === undefined ? {} : { to: m.to }) });
+      const m = p as BridgeMessage;
+      const sent = await h.sendMessage(conn.caller.sessionId, {
+        ...(m.text === undefined ? {} : { text: m.text }), ...(m.to === undefined ? {} : { to: m.to }), ...(m.summary === undefined ? {} : { summary: m.summary }), ...(m.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}),
+      });
       return { ok: true, ...(sent === undefined ? {} : { said: sent.said }) };
     },
     // Mounted here, inside the live-token check below, as the other four are.

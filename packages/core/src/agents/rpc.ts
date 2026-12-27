@@ -10,7 +10,7 @@ import type { z } from "zod";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
-import { windowWords } from "../mcp-apps/window-words";
+import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, toMethodError, type MethodContext } from "../rpc/handler";
 import type { OneDoorOptions } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
@@ -76,7 +76,7 @@ export interface AgentMethodsOptions {
 }
 
 /** `from`: another of the person's environments carried it here. `by`, `named`: what the engine starts for an agent (`MethodContext`). */
-export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "once" | "window">) => Promise<unknown>;
+export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "copyOf" | "once" | "window" | "pages">) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -187,22 +187,23 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   const A = AGENTS_METHODS;
   /** A chat (`agents/chat.ts`): MOSS's own agent, on the environment it is started on. */
   const older = (computer: string, what: string): ContractError => new ContractError("refused", `${computer}'s MOSS is older, so ${what} can't be started on it from here. Update MOSS there.`, { about: "environment" });
-  /** The id of the message a session begins with; one written in MOSS Code's window is known by it. */
-  const firstWords = (ctx: { once?: string | undefined; window?: true | undefined }): string => {
+  /** The id of the message a session begins with; one written in a window, or a phone, that can show a tool's page is known by it. */
+  const firstWords = (ctx: { caller: Caller; once?: string | undefined; window?: true | undefined; pages?: true | undefined }): string => {
     const id = ctx.once ?? randomUUID();
-    if (ctx.window === true) windowWords.heard(id);
+    const place = pagePlaceOf(ctx);
+    if (place !== undefined) windowWords.heard(id, place);
     return id;
   };
   /** The person's first message to a session just begun on `computer`, which keeps it. `by`: another session's agent began it, so these aren't their words. */
-  const saidThere = async (there: KeptThere, computer: string, id: string, text: string, { caller, window, by }: { caller: Extract<Caller, { kind: "user" }>; window?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
-    const message = { text, clientMessageId: firstWords({ window }), sentAt: Date.now() };
+  const saidThere = async (there: KeptThere, computer: string, id: string, text: string, { caller, window, pages, by }: { caller: Extract<Caller, { kind: "user" }>; window?: true | undefined; pages?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
+    const message = { text, clientMessageId: firstWords({ caller, window, pages }), sentAt: Date.now() };
     if (text !== "") await there.send(computer, id, { ...message, device: caller.device ?? o.localDevice() }, message, by === undefined ? true : undefined).catch((err: unknown) => {
       const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
       throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
     });
     return { session: id };
   };
-  const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }>; once?: string | undefined; window?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
+  const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }>; once?: string | undefined; window?: true | undefined; pages?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
     if (p.backend !== MOSS_CODE_ID) throw new ContractError("refused", "Chats are with MOSS's own agent.", { about: "agent" });
     if (p.root !== undefined || p.projectName !== undefined || p.worktree !== undefined || p.definition !== undefined) throw new ContractError("invalid", "A chat has a folder of its own.", { about: "folder" });
     const started = o.startThere?.(), there = o.there?.();
@@ -238,7 +239,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
     if (p.private === true && (p.chat !== true || fromPhone || ctx.caller.client !== "app" || p.computer !== o.computer)) throw new ContractError("refused", "A private chat is started in MOSS Code's own window, on this environment.", { about: "agent" });
-    if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once, window: ctx.window, by: ctx.by });
+    if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once, window: ctx.window, pages: ctx.pages, by: ctx.by });
     const { root } = p;
     if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
     const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
@@ -247,6 +248,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     checkHeldStart(def?.held, { backend: p.backend, ...(p.computer === o.computer ? {} : { elsewhere: p.computer }) });
     if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
     if (p.worktree !== undefined && ctx.from !== undefined) place().makes();
+    const { copyOf } = ctx;
+    if (copyOf !== undefined) o.manager.checkKnowing(copyOf, { ...p, root });
     const brief = p.prompt ?? "";
     // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
     const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
@@ -277,17 +280,18 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         // A MOSS there from before `by` starts it at its own level: brought down before anything is said to it.
         const level = o.session?.(id)?.level;
         if (by !== undefined && level !== undefined && levelAbove(level as Level, by.atMost)) await there.act(p.computer, { method: SESSIONS_METHODS.sessionSetLevel.name, params: { id, level: by.atMost } });
-        return saidThere(there, p.computer, id, prompt, { caller: ctx.caller, window: ctx.window, by });
+        return saidThere(there, p.computer, id, prompt, { caller: ctx.caller, window: ctx.window, pages: ctx.pages, by });
       }
       if (p.projectName !== undefined || fromPhone || by !== undefined) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
     }
     const r = await o.manager.start({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: firstWords(ctx) }, ...(id === undefined ? {} : { id }),
       backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
+      ...(ctx.named !== undefined ? { proposed: true as const } : {}),
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }), title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
-      ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
+      ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }), ...(copyOf === undefined ? {} : { copyOf, ...(tree === undefined ? {} : { inWorktree: true as const }) }),
       // Both native phone clients draw the same coding catalogue as the desktop.
       ...(ctx.caller.client === "app" || fromPhone ? { visual: true } : {}),
     }).catch(async (err: unknown) => {
@@ -468,7 +472,7 @@ const MOVE_METHODS = [SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMove
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy"> & { preparingStart?(): void },
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
@@ -478,6 +482,9 @@ export function lateAgentMethods(
   };
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: Parameters<AgentMethod>[1]) => {
+    // The New session page asks for its last choices as it opens. The tools already
+    // waiting to be listed can get going while the person chooses a folder and types.
+    if (name === AGENTS_METHODS.agentRecent.name && ctx.caller.kind === "user" && ctx.caller.client === "app" && ctx.from === undefined) o.preparingStart?.();
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });
     try {

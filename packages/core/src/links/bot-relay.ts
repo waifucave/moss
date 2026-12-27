@@ -34,7 +34,7 @@
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
 import { windowWords } from "../mcp-apps/window-words";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -159,7 +159,7 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
 async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number, person?: true): Promise<{ seq: number }> {
   const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
   try {
-    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...windowWords.carried(message.clientMessageId), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
   } catch (err) {
     if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
     const left = Math.floor(timeoutMs - (performance.now() - began));
@@ -189,7 +189,8 @@ function wireInput(input: DeliveredInput): DeliveredInput {
 
 /** `input` as the receiving computer takes it: a field an older MOSS doesn't know, and so refuses, only for one whose hello
  *  names it. A notice's `approval` (`LINK_FEATURE_APPROVAL_NOTE`): without it the notice stands alone. A failure's `said`
- *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. */
+ *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. A session's message's `summary`
+ *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. */
 export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
   if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
     const { approval: _a, ...rest } = input;
@@ -197,6 +198,10 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
   }
   if ((input.from === "task-notification" || input.from === "routine") && input.said !== undefined && peerFeatures?.includes(LINK_FEATURE_SAID) !== true) {
     const { said: _s, ...rest } = input;
+    return rest;
+  }
+  if ((input.from === "bot" || input.from === "agent" || input.from === "session") && input.summary !== undefined && peerFeatures?.includes(LINK_FEATURE_SUMMARY) !== true) {
+    const { summary: _s, ...rest } = input;
     return rest;
   }
   return input;

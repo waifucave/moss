@@ -286,7 +286,7 @@ export function chatInstructions(o: { serverName: string; folder: string; os: Os
     `The chat has a folder, ${o.folder}, which is empty at first. What the user sends you is put there, and what you make goes there.${added.length === 0 ? "" : ` They also added ${added.join(", ")}: read and change files there with your file tools${chatHasCommands(o.os) ? "; commands can only read there" : ""}.`} You can't see any other file of theirs; when you need one, ask them to send it, or to add its folder.`,
     chatHasCommands(o.os)
       ? "Commands run in that folder without asking, and have no internet: look things up with the web tools. Temporary files go in $TMPDIR."
-      : "You can't run commands: chats have none on Windows yet. When something needs one, say so, and that a session in a folder of theirs can.",
+      : "Windows can't limit commands to the chat's folders, so you can't run them in a chat at any level. If a command is needed, suggest a session in a folder.",
     "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
     "To show the person a file or a picture, call send_file.",
     `The MCP server "${o.serverName}" gives you Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,

@@ -10,10 +10,10 @@ export type LevelId = (typeof LEVEL_IDS)[number];
 /** The default: ask for risky actions, with the safety reviewer. */
 export const DEFAULT_LEVEL: LevelId = "ask-risky";
 
-export const MOSS_LEVELS: ComposerLevelOption[] = LEVEL_IDS.map((id) => ({ id, label: S.levels[id].label, detail: S.levels[id].detail }));
+export const MOSS_LEVELS: ComposerLevelOption[] = LEVEL_IDS.map((id) => ({ id, get label() { return S.levels[id].label; }, get detail() { return S.levels[id].detail; } }));
 
 /** Plan, before the levels where the session's agent has that mode: it looks around and writes a plan, and goes on once the person starts it. */
-export const PLAN_LEVEL: ComposerLevelOption = { id: "plan", label: S.levelPlan.label, detail: S.levelPlan.detail };
+export const PLAN_LEVEL: ComposerLevelOption = { id: "plan", get label() { return S.levelPlan.label; }, get detail() { return S.levelPlan.detail; } };
 
 /** A coding session's: with Plan where its agent has that mode, and `notes` (`session.offers`) where a level means something else for it. */
 export const levelsOf = (plans: boolean, notes: Partial<Record<string, string>> | undefined): ComposerLevelOption[] => [...(plans ? [PLAN_LEVEL] : []), ...MOSS_LEVELS]

@@ -15,7 +15,7 @@ struct CodeAsk: View {
 
 struct CodeLink: View {
     let url: String?
-    var label = "Source"
+    var label = phoneText("Source")
     @Environment(\.visualBlock) private var block
     var body: some View {
         if let safe = VisualLinks.safe(url), let host = safe.host, safe.user == nil, safe.password == nil {
@@ -63,7 +63,7 @@ struct CWChecklist: View {
                     Button { changes[i] = !checked(i) } label: {
                         Label { Text(steps[i]) } icon: { MossGlyph(checked(i) ? .checkCircle : .circle, size: 20) }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityValue(checked(i) ? "Done" : "Incomplete")
+                    }.buttonStyle(.plain).accessibilityValue(checked(i) ? phoneText("Done") : phoneText("Incomplete"))
                 }
             }.disabled(block.live)
         }
@@ -75,7 +75,7 @@ struct CodeCopy: View {
     @State private var copied = false
     @Environment(\.visualBlock) private var block
     var body: some View {
-        Button(copied ? "Copied" : "Copy") {
+        Button(copied ? phoneText("Copied") : phoneText("Copy")) {
             UIPasteboard.general.string = text
             copied = true
         }.onChange(of: text) { copied = false }.buttonStyle(.bordered).disabled(block.live || text.isEmpty)
@@ -116,10 +116,10 @@ struct CWDraft: View {
                 .font(kind == "code" ? .system(.footnote, design: .monospaced) : .body)
                 .textInputAutocapitalization(kind == "code" ? .never : .sentences)
                 .autocorrectionDisabled(kind == "code").scrollContentBackground(.hidden)
-                .padding(8).frame(height: 164).visualSurface().accessibilityLabel(kind == "code" ? "Code" : "Draft")
+                .padding(8).frame(height: 164).visualSurface().accessibilityLabel(kind == "code" ? "Code" : phoneText("Draft"))
             VisualFlow {
                 CodeCopy(text: copy)
-                if kind == "code" { CodeAsk(label: "Ask to run", message: text.isEmpty ? "" : "Run this code:\n" + text) }
+                if kind == "code" { CodeAsk(label: phoneText("Ask to run"), message: text.isEmpty ? "" : "Run this code:\n" + text) }
             }
             if !mail {
                 DisclosureGroup("Preview") {
@@ -185,7 +185,7 @@ struct CodeResults: View {
                     ForEach(rows, id: \.self) { i in item(i) }
                 }
                 if let selected, items.indices.contains(selected) {
-                    Text(verbatim: "Selected · " + items[selected].title).font(.subheadline)
+                    Text(verbatim: phoneText("Selected · {0}", items[selected].title)).font(.subheadline)
                 }
             } else {
                 ForEach(rows, id: \.self) { i in
@@ -250,7 +250,7 @@ struct CWDataTable: View {
                         Divider().gridCellUnsizedAxes(.horizontal)
                         GridRow {
                             ForEach(headers.indices, id: \.self) { i in
-                                Text(verbatim: i < data[r].count && !data[r][i].isEmpty ? data[r][i] : "Unavailable")
+                                Text(verbatim: i < data[r].count && !data[r][i].isEmpty ? data[r][i] : phoneText("Unavailable"))
                             }
                         }
                     }

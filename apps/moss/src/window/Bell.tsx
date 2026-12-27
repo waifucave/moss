@@ -1,8 +1,10 @@
+import { windowText } from "./window-text";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge, shortTime } from "./bridge";
 import { CardFrame } from "./cards/CardFrame";
 import { Face } from "./faces/Face";
+import { ReviewFolder } from "./list/Notices";
 import { NOTICE_WORDS, type BotRow, type CardRow, type MossView } from "../shared/view";
 
 /** The bell at a conversation's top right: a dot when something waits. Its list has a line for each thing that waits for the person and for
@@ -11,7 +13,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
   const [open, setOpen] = useState(false);
   const [line, setLine] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
-  const count = cards.length + (notices?.unseen ?? 0), items = notices?.items ?? [];
+  const count = cards.length + (notices?.unseen ?? 0), items = [...(notices?.items ?? [])].sort((a, b) => Number(b.warning !== undefined) - Number(a.warning !== undefined));
   useEffect(() => { if (open && (notices?.unseen ?? 0) > 0) void bridge().noticesSeen(); }, [open, notices?.unseen]);
   useEffect(() => { if (!open) setLine(undefined); }, [open]);
   useEffect(() => {
@@ -26,10 +28,10 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
     window.addEventListener("keydown", away, true);
     return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", away, true); };
   }, [open]);
-  const row = (id: string, whose: string, title: string, sign: ReactNode, more: () => ReactNode) => {
+  const row = (id: string, whose: string, title: string, sign: ReactNode, more: () => ReactNode, tint?: "orange" | "red") => {
     const isOpen = line === id;
     return (
-      <li key={id} className="notification" data-open={isOpen || undefined}>
+      <li key={id} className="notification" data-open={isOpen || undefined} data-tint={tint}>
         <button type="button" className="notification__line" aria-expanded={isOpen} aria-label={`${whose}: ${title}`} onClick={() => setLine(isOpen ? undefined : id)}>
           <span className="notification__sign" aria-hidden="true">{sign}</span>
           <span className="notification__title">{title}</span>
@@ -41,23 +43,25 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
   };
   return (
     <div className="bell" ref={box}>
-      <button type="button" className="round-button" aria-label={count > 0 ? `Notifications, ${count} new` : "Notifications"} title="Notifications" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="round-button" aria-label={count > 0 ? windowText("moss.bots.named.notifications", { count }) : windowText("moss.bots.notifications")} title={windowText("moss.bots.notifications")} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="bell__sign" data-new={count > 0 || undefined}><MossIcon name="bell" size={22} /></span>
       </button>
       {open ? (
-        <section className="bell__list" aria-label="Notifications">
-          <h2>Notifications</h2>
-          {cards.length + items.length === 0 ? <p>When a bot needs your answer, it shows up here.</p> : <ul>
+        <section className="bell__list" aria-label={windowText("moss.bots.notifications")}>
+          <h2>{windowText("moss.bots.notifications")}</h2>
+          {cards.length + items.length === 0 ? <p>{windowText("moss.bots.whenABotNeedsYourAnswerIt")}</p> : <ul>
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
-              return row(`card-${c.id}`, name, c.title ?? `${name} needs you`,
+              return row(`card-${c.id}`, name, c.title ?? windowText("moss.bots.dynamic.needsYou", { name }),
                 bot !== undefined ? <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
                 () => <CardFrame bare card={c} />);
             })}
-            {items.map((n) => row(`notice-${n.id}`, "MOSS", n.text, <MossIcon name="info" size={18} />, () => <>
+            {items.map((n) => row(`notice-${n.id}`, "MOSS", n.text, <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>
+              {n.said !== undefined ? <p className="notification__said">{n.said}</p> : null}
               <p>{[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter(Boolean).join(" · ")}</p>
+              {n.reviewFolder && <ReviewFolder id={n.id} className="notification__dismiss" />}
               <button type="button" className="notification__dismiss" onClick={() => void bridge().noticesDismiss(n.id)}>{NOTICE_WORDS.dismiss}</button>
-            </>))}
+            </>, n.warning === undefined ? undefined : n.warning === "model_ended" ? "red" : "orange"))}
           </ul>}
         </section>
       ) : null}

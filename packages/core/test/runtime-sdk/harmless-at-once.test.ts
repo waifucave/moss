@@ -30,6 +30,37 @@ test("a bot's and a coding session's harmless command runs at once; the reviewer
   expect((await app!.request("card.list", {})).cards).toEqual([]);
 });
 
+test.skipIf(!windows)("the runtime refuses a Windows share back onto this environment at ask if risky", async () => {
+  const w = await engine();
+  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
+  w.api.verdict = "safe";
+  const share = `\\\\localhost\\${w.work[0]}$${w.work.slice(2)}`;
+  writeFileSync(join(w.work, "words.txt"), "shared words\n");
+  await w.turn(w.bot, "read-share", { call: "Read", input: { file_path: join(share, "words.txt") } });
+  expect(w.results("read-share").at(-1)).toContain("network and device paths can't be judged by file rules on Windows");
+  expect(w.results("read-share").at(-1)).not.toContain("shared words");
+});
+
+test.skipIf(!windows)("a Windows bot's PowerShell uses the person's share and mapped drive after review at ask if risky", async () => {
+  const w = await engine();
+  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
+  w.api.verdict = "safe";
+  const share = `\\\\localhost\\${w.work[0]}$${w.work.slice(2)}`;
+  const drive = ["Z:", "Y:", "X:", "W:", "V:"].find((d) => !existsSync(d + "\\"));
+  if (!drive) throw new Error("No free drive letter for the shared folder.");
+  const net = (...args: string[]) => Bun.spawnSync(["net", "use", drive, ...args], { stdin: "ignore", timeout: 60_000 }).exitCode;
+  expect(net(share, "/persistent:no")).toBe(0);
+  const reviews = () => w.api.asked.filter((a) => (a.body.tools ?? []).length === 0 && a.text.includes('\\"verdict\\"')).length;
+  const before = reviews();
+  try {
+    await w.turn(w.bot, "write-share", run(`Set-Content -LiteralPath '${join(share, "written.txt")}' -Value shared; Get-Content -LiteralPath '${drive}\\written.txt'`));
+    expect(reviews() - before).toBe(1);
+    expect(readFileSync(join(w.work, "written.txt"), "utf8").trim()).toBe("shared");
+    expect(w.results("write-share").at(-1)).toContain("shared");
+    expect((await app!.request("card.list", {})).cards).toEqual([]);
+  } finally { expect(net("/delete", "/y")).toBe(0); }
+});
+
 test.skipIf(!windows)("a Windows where the sandbox was never set up: a coding session lowered to ask is told which button to press and that raising the level goes on too; raised again it works", async () => {
   const w = await engine();
   await daemon!.mossParts.node()!.registry.setLevel("Studio", "automatic", { via: "terminal" });

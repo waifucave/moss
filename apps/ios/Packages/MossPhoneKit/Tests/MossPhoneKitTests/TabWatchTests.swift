@@ -1,5 +1,6 @@
 import CoreMedia
 import CoreVideo
+import SwiftUI
 import UIKit
 import VideoToolbox
 import XCTest
@@ -149,7 +150,7 @@ final class TabWatchTests: XCTestCase {
         XCTAssertTrue(m.held)
         XCTAssertEqual(w.takes, 1)
         XCTAssertFalse(m.canTakeOver)
-        XCTAssertEqual(TabWatchModel.holdingWords, "You're controlling this tab. The bot waits until you give it back.")
+        XCTAssertEqual(TabWatchModel.holdingWords, "You're using this tab. The agent waits until you give it back.")
         await m.giveBack()
         XCTAssertFalse(m.held)
         XCTAssertEqual(w.giveBacks, 1)
@@ -343,9 +344,9 @@ final class TabWatchTests: XCTestCase {
     }
 
     /// H.264 made here by VideoToolbox, as the computer's encoder makes it (Annex B, the SPS and PPS before each keyframe).
-    private func encodeSamples(frames: Int) throws -> [(data: Data, key: Bool, timestamp: Int64)] {
+    static func encodeSamples(frames: Int, width: Int = 64, height: Int = 64) throws -> [(data: Data, key: Bool, timestamp: Int64)] {
         var session: VTCompressionSession?
-        let made = VTCompressionSessionCreate(allocator: nil, width: 64, height: 64, codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        let made = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
         guard made == noErr, let session else { throw XCTSkip("no H.264 encoder on this machine (status \(made))") }
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
@@ -354,7 +355,7 @@ final class TabWatchTests: XCTestCase {
         let out = Out()
         for i in 0..<frames {
             var pixels: CVPixelBuffer?
-            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &pixels)
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &pixels)
             guard let pixels else { throw XCTSkip("no pixel buffer") }
             CVPixelBufferLockBaseAddress(pixels, [])
             memset(CVPixelBufferGetBaseAddress(pixels), Int32(40 + i * 60), CVPixelBufferGetDataSize(pixels))
@@ -400,7 +401,7 @@ final class TabWatchTests: XCTestCase {
     }
 
     func testH264MadeHereIsDecodedAndAFrameBeforeAKeyframeIsDropped() async throws {
-        let frames = try encodeSamples(frames: 3)
+        let frames = try Self.encodeSamples(frames: 3)
         XCTAssertEqual(frames.count, 3)
         XCTAssertTrue(frames[0].key)
         XCTAssertFalse(frames[1].key)
@@ -420,7 +421,7 @@ final class TabWatchTests: XCTestCase {
     }
 
     func testASessionTheSystemInvalidatedIsDroppedAndTheNextKeyframeBuildsANewOne() async throws {
-        let frames = try encodeSamples(frames: 3)
+        let frames = try Self.encodeSamples(frames: 3)
         let decoder = H264TabDecoder()
         let first = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp)
         XCTAssertNotNil(first)
@@ -451,8 +452,51 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    /// The display layer draws only what lies in an IOSurface: every picture the decoder gives does.
+    func testADecodedPictureIsOneTheLayerCanDraw() async throws {
+        let first = try XCTUnwrap(try Self.encodeSamples(frames: 1).first)
+        let unasked = await H264TabDecoder(attributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]).decode(annexB: first.data, key: true, timestampUs: 0)
+        print("IW video: a decoder that isn't asked gives a picture \(try XCTUnwrap(unasked).surface ? "in an IOSurface" : "in plain memory")")
+        let picture = await H264TabDecoder().decode(annexB: first.data, key: true, timestampUs: 0)
+        // Whether the layer then has something to show, on the page and off it.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        window.isHidden = false
+        for (memory, image) in [("unasked", try XCTUnwrap(unasked)), ("asked", try XCTUnwrap(picture))] {
+            for onPage in [true, false] {
+                let view = TabVideoView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+                if onPage { window.addSubview(view) }
+                view.show(image, timestampUs: 0)
+                let began = Date()
+                while !view.seen, Date().timeIntervalSince(began) < 3 { try await Task.sleep(for: .milliseconds(20)) }
+                print("IW video: \(memory), \(onPage ? "on the page" : "off it"): \(view.seen ? "to be seen after \(Int(Date().timeIntervalSince(began) * 1000)) ms" : "nothing to see after 3 s"), layer status \(view.displayLayer.status.rawValue)")
+                view.removeFromSuperview()
+            }
+        }
+        XCTAssertTrue(try XCTUnwrap(picture).surface)
+    }
+
+    /// The page opens when a picture can be seen, and the video's one view is then where the picture is, as large.
+    func testAWatchedTabsVideoIsOnThePageAsLargeAsThePicture() async throws {
+        let c = fake()
+        await c.setTabScript([.config(codec: .h264, width: 160, height: 100, codecString: "avc1.42E01E")]
+            + (try Self.encodeSamples(frames: 3, width: 160, height: 100)).map { .frame(key: $0.key, timestamp: $0.timestamp, data: $0.data) })
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: TabWatchScreen(model: m))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func right() -> Bool { m.video.window === window && m.video.bounds.width > 340 && abs(m.video.bounds.width / max(1, m.video.bounds.height) - 1.6) < 0.03 }
+        for what in ["opened", "after Watch again"] {
+            await until(what) { m.seen && right() }
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(right(), "\(what): \(m.video.condition)")
+            if what == "opened" { m.retry() }
+        }
+        m.stop()
+    }
+
     func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {
-        let frames = try encodeSamples(frames: 3)
+        let frames = try Self.encodeSamples(frames: 3)
         let c = fake()
         var script: [TabPiece] = [.config(codec: .h264, width: 64, height: 64, codecString: "avc1.42E01E")]
         // The first delta frame comes before any keyframe was seen: dropped, and answered.
@@ -470,4 +514,8 @@ final class TabWatchTests: XCTestCase {
         XCTAssertEqual(w[0].keyframeRequests, 0, "a delta frame waiting for the first keyframe is not a loss")
         m.stop()
     }
+}
+
+private extension CVPixelBuffer {
+    var surface: Bool { CVPixelBufferGetIOSurface(self) != nil }
 }

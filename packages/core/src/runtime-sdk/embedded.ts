@@ -37,6 +37,7 @@ import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from ".
 // is why `exited` settles only once a Worker has CLOSED (after its engine returned), never earlier:
 // `MossSession.open()` resumes only after the previous incarnation's iteration ends, and that
 // ordering is the only thing keeping two engines off one transcript.
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createProcessGroupLedger, sweepProcessGroupLedger } from "./process-group-ledger";
 import { SDK_VERSION, type SpawnedRuntimeProcess, type SpawnRuntimeOptions } from "@waifucave/clover-agent-sdk";
@@ -342,7 +343,21 @@ export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" |
  *  (`runtimeSessionTemp`: a root of the session's sandbox, and what goes when the session is deleted), so both have to read the same. */
 function withEngineTemp(options: SpawnRuntimeOptions): SpawnRuntimeOptions {
   const temp = process.env.MOSS_TMPDIR;
-  return temp === undefined || temp === "" ? options : { ...options, env: { ...options.env, MOSS_TMPDIR: temp } };
+  if (!temp && process.platform !== "win32") return options;
+  const env = { ...options.env };
+  if (temp) env.MOSS_TMPDIR = temp;
+  if (process.platform === "win32") {
+    // The SDK stages both kinds of script from this Worker. Its os.tmpdir() reads
+    // TEMP/TMP, not TMPDIR or MOSS_TMPDIR. The launcher finds the system compiler
+    // and the Windows profile here, and gives the AppContainer its own private paths.
+    const dir = tmpdir();
+    env.TEMP = dir;
+    env.TMP = dir;
+    const system = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (system) env.SystemRoot = system;
+    if (process.env.LOCALAPPDATA) env.LOCALAPPDATA = process.env.LOCALAPPDATA;
+  }
+  return { ...options, env };
 }
 
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {
@@ -491,6 +506,8 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     let releaseBootstrap!: () => void;
     const bootstrap = needsBootstrapAck ? new Promise<void>(resolve => { releaseBootstrap = resolve; }) : undefined;
     const startAfter = bootstrap ? Promise.all([bootstrap, predecessorExited ?? Promise.resolve()]) : predecessorExited;
+    const began = performance.now();
+    let loadedAt = began;
     const prepared: ProtectedWorkerOptions = {
       workerEntry: deps.workerEntry ?? embeddedWorkerEntry(),
       spawn: withEngineTemp(options),
@@ -498,8 +515,17 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       // (Another entry says nothing when it has loaded.)
       ...(deps.workerEntry !== undefined ? {} : { createWorker: (entry: string, env: Record<string, string>) => threadThatLoads(() => { const real = () => new Worker(entry, { env } as WorkerOptions); return deps.thread?.make(real) ?? real(); }, {
-        loaded: (m) => (m as { kind?: unknown }).kind === EMBEDDED_LOADED.kind, silentMs: deps.thread?.silentMs ?? EMBEDDED_SILENT_MS,
-        begins: { ...EMBEDDED_BEGINS, ...(deps.thread?.beginsMs === undefined ? {} : { silentMs: deps.thread.beginsMs }) }, ...(deps.thread?.endsMs === undefined ? {} : { endsMs: deps.thread.endsMs }), said: (line) => log(`embedded session ${sessionId}: ${line}`),
+        loaded: (m) => {
+          if ((m as { kind?: unknown }).kind !== EMBEDDED_LOADED.kind) return false;
+          loadedAt = performance.now();
+          return true;
+        }, silentMs: deps.thread?.silentMs ?? EMBEDDED_SILENT_MS,
+        begins: { ...EMBEDDED_BEGINS, heard(m) {
+          if (!EMBEDDED_BEGINS.heard(m)) return false;
+          const now = performance.now();
+          if (now - began > 500) log(`embedded session ${sessionId}: worker load ${Math.round(loadedAt - began)} ms, handshake ${Math.round(now - loadedAt)} ms`);
+          return true;
+        }, ...(deps.thread?.beginsMs === undefined ? {} : { silentMs: deps.thread.beginsMs }) }, ...(deps.thread?.endsMs === undefined ? {} : { endsMs: deps.thread.endsMs }), said: (line) => log(`embedded session ${sessionId}: ${line}`),
       }) }),
       ...(startAfter !== undefined ? { startAfter } : {}),
       ...(policy ? { hostCodeProtection: policy } : {}),

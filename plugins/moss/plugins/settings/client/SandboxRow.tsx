@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // Windows only: where the sandbox for bots' commands stands, with its one button (set up, set up again, repair). The sentences and the button's words
 // are the engine's (`sandbox.state`); this draws them, asks again while the setup is going, and presses the button when the person does. A No at
 // Windows' prompt leaves the sentence and the button. Nothing is drawn on another system, with no core to ask, or from an engine that has no answer.
@@ -38,7 +39,7 @@ export function SandboxRow({ call: given }: { call: ((method: string) => Promise
   if (core === undefined || row === undefined || !row.supported) return null;
   const press = (): void => {
     setNote(undefined);
-    void call("sandbox.setup").then(setRow, () => setNote("MOSS didn't answer. Try again in a moment."));
+    void call("sandbox.setup").then(setRow, () => setNote(windowText("moss.settings.ui.mOSSDidnTAnswerTryAgainIn")));
   };
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-sandbox={row.working ? "working" : row.kind}>

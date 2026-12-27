@@ -33,6 +33,7 @@ import { hello, type MossClient } from "./client";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { MossWindow } from "./moss-step";
 import { sessionRowSelector } from "./ui-steps";
+import { remoteOutput } from "./remote-output";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
   console.error("screen-joined: it captures and presses on the screen, so it runs on a GitHub-hosted runner only");
@@ -45,6 +46,7 @@ const arg = (name: string): string => {
   return resolve(v);
 };
 const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
+const OUTPUT = process.argv.includes("--output");
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -417,6 +419,8 @@ async function botCardRows(both: Engine[]): Promise<void> {
     await w.click('.side__rail button[aria-label="Routines"]');
     const tide = '.side [data-routine="r_thetide1"]';
     check("a_bots_routine_is_shown_on_the_other_environment", await w.waitFor<string>("the routine's row", `document.querySelector(${J(tide)})?.textContent ?? null`, 30_000).then((t) => t.includes(`on ${main.name}`), (e) => { row("moss_routine", why(e)); return false; }));
+    await w.click(`${tide} [data-routine-edit]`, "Edit");
+    await w.waitFor("its form", `!!document.querySelector(${J(`${tide} [data-routine-run]`)}) || null`, 20_000);
     await w.click(`${tide} [data-routine-run]`, "Run now");
     check("run_now_pressed_there_runs_it_where_it_lies", await until("its run", 60_000, async () => (await main.app.request<{ runs: unknown[] }>("routine.runs", { id: "r_thetide1" })).runs.length > 0).then(() => true, () => false));
   } catch (e) {
@@ -530,6 +534,28 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
     check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));
+    if (OUTPUT) return await remoteOutput({
+      cdp, until, press, check, rests,
+      inspect: async () => {
+        for (const e of [alpha, beta]) {
+          const v = (await e.app.request<{ session: { waiting?: { tasks: number }; listed?: boolean } }>("session.get", { id: session })).session;
+          const t = await e.app.request<{ tasks: { step?: string; output?: boolean; state: string }[] }>("session.tasks", { id: session });
+          const events = (await e.app.request<{ events: { type: string; callId?: string; isError?: boolean }[] }>("session.history", { id: session, limit: 50 })).events;
+          row(e.name + "_commands", J({ count: v.waiting?.tasks ?? 0, listed: v.listed === true,
+            tasks: t.tasks.map((x) => [x.state, x.output === true, !!x.step && events.some((y) => y.callId === x.step)]),
+            events: events.slice(-10).map((x) => [x.type, x.isError === true]) }));
+        }
+      },
+      approve: async () => {
+        const card = await until("Beta's permission card", 60_000, async () => (await cardsOf(beta))[0]);
+        await until("Allow once in Alpha's window", 45_000, () => allow(card.id));
+        await sleep(1_500);
+        const at = await until("Allow once", 20_000, () => allow(card.id));
+        await cdp.click(at.doc, at.x, at.y);
+      },
+      disconnect: () => { process.kill(-beta.proc.pid!, "SIGTERM"); },
+      offline: async () => (await alpha.app.request<{ computer: { state: string } }>("computer.get", { name: "Beta" })).computer.state !== "online",
+    });
     await rests();
     await say("ACCEPTANCE-TAG-SAIDONALPHA");
     check("a_message_typed_here_is_answered_from_beta", await until("the answer", 60_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-SAIDONALPHA")).then(() => true, () => held().then(() => false)));
@@ -769,6 +795,7 @@ async function main(): Promise<void> {
   await pair(alpha, beta);
   check("paired_over_two_link_sidecars", true);
   if (PAGE || SESSIONS) { try { if (PAGE) return await pageRows(alpha, beta);
+    if (OUTPUT) return await sessionRows(alpha, beta);
     // (Each says its own red: the second runs all the same.)
     await botCardRows([alpha, beta]).catch((e: unknown) => { failed++; row("bots_error", e instanceof Error ? e.message : String(e)); });
     await startRows(alpha, beta);

@@ -85,7 +85,7 @@ struct Holds<Content: View>: View {
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) { react(nil, piece, model) }.opacity(held == nil ? 1 : 0) }
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
                 .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
-                .accessibilityAction(named: "Copy") { copy(piece) }
+                .accessibilityAction(named: phoneText("Copy")) { copy(piece) }
                 .background {
                     AboveKeyboard(isPresented: held != nil) {
                         if let held {
@@ -166,31 +166,39 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
 }
 
 /// A finger that lies still for the time of a hold. The system's own long press asks the app's clock: when the app was busy just after the finger went
-/// down, the time was up before what the finger did meanwhile had come in, and a quick swipe or scroll opened the menu. This one looks once more then.
+/// down, the time was up before what the finger did meanwhile had come in, and a quick swipe or scroll opened the menu. What a finger does comes in as a
+/// picture is drawn: this one lets two be drawn once the time is up, however long the app takes for them, and is a hold only if the finger still lies.
 final class StillPress: UIGestureRecognizer {
     static let time: TimeInterval = 0.35
     static let reach: CGFloat = 8
     private var down = CGPoint.zero
-    private var look: DispatchWorkItem?
+    private var pictures: CADisplayLink?
+    private var due: TimeInterval = 0
+    private var drawn = 0
 
-    private func look(after wait: TimeInterval, again: Bool) {
-        let due = CACurrentMediaTime() + wait
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.state == .possible else { return }
-            if again, CACurrentMediaTime() - due > 0.05 { self.look(after: 0.05, again: false) } else { self.state = .began }
-        }
-        look = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
+    private func watch() {
+        due = CACurrentMediaTime() + Self.time
+        drawn = 0
+        let link = CADisplayLink(target: self, selector: #selector(drew))
+        link.add(to: .main, forMode: .common)
+        pictures = link
+    }
+    private func unwatch() { pictures?.invalidate(); pictures = nil }
+    @objc private func drew() {
+        guard state == .possible else { return unwatch() }
+        guard CACurrentMediaTime() >= due else { return }
+        drawn += 1
+        if drawn > 2 { unwatch(); state = .began }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard look == nil, touches.count == 1, let touch = touches.first else {
+        guard due == 0, touches.count == 1, let touch = touches.first else {
             // A second finger: it is no hold, and a hold goes on without it.
             if state == .possible { state = .failed } else { touches.forEach { ignore($0, for: event) } }
             return
         }
         down = touch.location(in: nil)
-        look(after: Self.time, again: true)
+        watch()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard state == .possible else { state = .changed; return }
@@ -199,7 +207,7 @@ final class StillPress: UIGestureRecognizer {
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .ended }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .cancelled }
-    override func reset() { super.reset(); look?.cancel(); look = nil }
+    override func reset() { super.reset(); unwatch(); due = 0 }
 }
 
 /// The reaction a message has, on its lower outer corner.
@@ -212,7 +220,7 @@ struct ReactionMark: View {
         Text(emoji).font(.system(size: 15)).frame(width: 30, height: 26)
             .background(Theme.cardGround, in: Capsule()).overlay { Capsule().strokeBorder(BubbleRim.colour, lineWidth: 1) }
             .overlay { Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 2).padding(-1) }
-            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours && !stands ? .isButton : [])
+            .accessibilityLabel((yours ? phoneText("Your reaction: ") : phoneText("Its reaction: ")) + emoji).accessibilityAddTraits(yours && !stands ? .isButton : [])
     }
 }
 
@@ -305,11 +313,11 @@ private struct HeldMessage<Bubble: View>: View {
             if let link {
                 Text(verbatim: link.absoluteString.replacing(#/^https?:\/\//#, with: "")).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                     .padding(.horizontal, 22).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                action("Open in browser", .browser) { open(link); close() }
-                action("Copy link", .copy) { UIPasteboard.general.url = link; close() }
+                action(phoneText("Open in browser"), .browser) { open(link); close() }
+                action(phoneText("Copy link"), .copy) { UIPasteboard.general.url = link; close() }
             } else {
-                action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
-                action("Copy", .copy) { copy(); close() }
+                action(phoneText("Reply"), .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
+                action(phoneText("Copy"), .copy) { copy(); close() }
             }
         }
         .padding(.vertical, 8)

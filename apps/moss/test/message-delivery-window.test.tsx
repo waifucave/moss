@@ -2,7 +2,7 @@
 // the next turn, "Not delivered" with its reason when it was dropped, and the same message coming again changes it in place.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import type { BotRow, ConversationPage, Message, MossBridge } from "../src/shared/view";
+import type { BotRow, ConversationPage, Message, MossBridge, Warning } from "../src/shared/view";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: () => () => undefined });
@@ -14,6 +14,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, render, cleanup, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
+const { Bell } = await import("../src/window/Bell");
 
 afterEach(() => cleanup());
 
@@ -28,7 +29,78 @@ function bridgeFor(page: ConversationPage, live: { fn?: (b: string, m: Message) 
 const bot: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
 const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 30)); });
 
+describe("what a bot can't say itself", () => {
+  const warn = (seq: number, warning: Warning, text: string): Message => ({ id: `s:${seq}`, seq, at: seq, from: "note", text, warning });
+  const cards = () => [...document.querySelectorAll<HTMLElement>("[data-warning]")].map((c) => [c.dataset.warning, c.textContent]);
+
+  test("each kind is a card, orange, and red for a model that has ended; of each kind only the newest; any message takes them away", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    window.moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
+      { id: "s:1", seq: 1, at: 1, from: "user", text: "On time?" },
+      warn(2, "model_ended", "A has ended."), warn(3, "local_model", "The local model."), warn(4, "plan", "95 %."), warn(5, "waiting_for_allowance", "Used up."),
+      warn(6, "waiting_for_internet", "No internet, once."), warn(7, "waiting_for_internet", "No internet, again."),
+    ] }, live);
+    render(h(Conversation, { bot, cards: [] } as never));
+    await settle();
+    expect(cards()).toEqual([["red", "A has ended."], ["orange", "The local model."], ["orange", "95 %."], ["orange", "Used up."], ["orange", "No internet, again."]]);
+    // The person's next message; the wait is said again for it, and goes with the bot's answer.
+    await act(async () => live.fn!("kite", { id: "s:8", seq: 8, at: 8, from: "user", text: "Hello?" }));
+    expect(cards()).toEqual([]);
+    await act(async () => live.fn!("kite", warn(9, "waiting_for_internet", "No internet.")));
+    expect(cards()).toEqual([["orange", "No internet."]]);
+    await act(async () => live.fn!("kite", { id: "s:10", seq: 10, at: 10, from: "bot", text: "It is." }));
+    expect(cards()).toEqual([]);
+  });
+});
+
+describe("behind the bell", () => {
+  test("a warning is a line in its card's colours before what MOSS has to say otherwise; open, its sentence and Dismiss", async () => {
+    const dismissed: string[] = [];
+    window.moss = { noticesSeen: async () => true, noticesDismiss: async (id: string) => { dismissed.push(id); return true; } } as unknown as MossBridge;
+    const item = (id: string, at: number, more: object = {}) => ({ id, text: id, at, count: 1, seen: false, ...more });
+    render(h(Bell, { cards: [], bots: [], notices: { unseen: 3, items: [item("A version is ready", 3), item("No internet", 2, { warning: "waiting_for_internet", said: "It is sent later." }), item("A has ended", 1, { warning: "model_ended", said: "B answers." })] } } as never));
+    await act(async () => { fireEvent.click(document.querySelector(".bell > button")!); });
+    const lines = () => [...document.querySelectorAll<HTMLElement>(".notification")];
+    expect(lines().map((l) => [l.dataset.tint, l.querySelector(".notification__title")!.textContent])).toEqual([["orange", "No internet"], ["red", "A has ended"], [undefined, "A version is ready"]]);
+    await act(async () => { fireEvent.click(lines()[0]!.querySelector(".notification__line")!); });
+    expect(lines()[0]!.querySelector(".notification__said")!.textContent).toBe("It is sent later.");
+    await act(async () => { fireEvent.click(lines()[0]!.querySelector(".notification__dismiss")!); });
+    expect(dismissed).toEqual(["No internet"]);
+  });
+});
+
 describe("the window's delivery marks", () => {
+  test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {
+    const root: Message = { id: "s:1", seq: 1, at: 1, from: "user", message: "m1-aaaaa", text: "Which train?" };
+    const reply = (n: number): Message => ({ id: "s:" + n, seq: n, at: n, from: "user", text: "Train " + n, message: "m" + n + "-aaaaa", replyTo: root.id, thread: root.id, replied: { from: "user", text: root.text } });
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const read: (number | undefined)[] = [];
+      window.moss = {
+        ...bridgeFor({ bot: "kite", hasMore: false, messages: [] }, {}),
+        conversation: async (bot, before) => {
+          read.push(before);
+          return { bot, hasMore: false, messages: before === undefined ? [reply(201)] : [root, reply(2), { ...root, id: "unrelated" }] };
+        },
+        replyThread: async () => ({ messages: [root, ...Array.from({ length: 199 }, (_, i) => reply(3 + i))], more: true }),
+        react: async () => ({ ok: true }),
+      };
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      const list = r.container.querySelector<HTMLElement>('.thread [role=log][aria-label=Replies]')!;
+      expect(list.querySelectorAll("[data-message]")).toHaveLength(200);
+      expect(r.container.querySelector("[data-moss-transcript]")?.hasAttribute("inert")).toBe(true);
+      await act(async () => { fireEvent.click(r.getByText("Show earlier replies")); });
+      expect(read).toEqual([undefined, 3]);
+      expect([...list.querySelectorAll("[data-message]")].map(e => e.getAttribute("data-message"))).toEqual(Array.from({ length: 201 }, (_, i) => "s:" + (i + 1)));
+      expect(list.textContent).not.toContain("Show earlier replies");
+      await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+      expect(r.container.querySelector("[data-moss-transcript]")?.hasAttribute("inert")).toBe(false);
+    } finally { window.matchMedia = media; }
+  });
+
   test("Queued sits on the person's bubble and a note; what only the bot is told isn't in its chat; a message with none shows none", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
@@ -187,33 +259,33 @@ describe("the window's delivery marks", () => {
     expect([...r.container.querySelectorAll(".held__menu button")].map((b) => b.textContent)).toEqual(["Copy"]);
   });
 
-  test("an agent the bot started has its session's block once, also when the bot names it again", async () => {
+  test("an agent the bot started has its session's block once at its start, and again where the bot shows it later", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     const session = (title: string) => ["```moss-bot", JSON.stringify({ type: "session", id: "c_abc12345", title }), "```"].join("\n");
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
       { id: "s:5", from: "bot", text: session("Move the settings page"), at: 1_005, opened: "c_abc12345" },
       { id: "s:6", from: "bot", text: `It is on its way.\n\n${session("The settings")}`, at: 1_006 },
+      { id: "s:7", from: "user", text: "How is it going?", at: 1_007 },
+      { id: "s:8", from: "bot", text: `Nearly there.\n\n${session("Asked for")}`, at: 1_008 },
+      { id: "s:9", from: "bot", text: `It is done.\n\n${session("Much later")}`, at: 1_008 + 20 * 60_000 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
-    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page"]);
+    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page", "Asked for", "Much later"]);
     expect(r.container.textContent).toContain("It is on its way.");
   });
 });
 
 describe("the status line and a held card", () => {
-  test("the line shows while the bot works, with a card open or not; a note shows the command's first line in mono", async () => {
+  test("the line shows while the bot works, with a card open or not", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
-      { id: "s:6", from: "note", text: "You allowed this command; Kite will run it.", at: 1_006, command: "git push" },
+      { id: "s:6", from: "user", text: "Push it", at: 1_006 },
     ] }, live);
     const working: BotRow = { ...bot, mood: "working", tool: "Bash" };
     const r = render(h(Conversation, { bot: working, cards: [{ id: "c1", kind: "tool", place: "conversation", bot: "kite" }], panelOpen: false, onPanel: () => {} }));
     await settle();
     expect(r.container.querySelector("[data-status-line], .status-line")).not.toBeNull();
-    const cmd = r.container.querySelector("[data-note-command]")!;
-    expect(cmd.textContent).toBe("git push");
-    expect(cmd.parentElement?.textContent).toContain("You allowed this command; Kite will run it.");
   });
 
   test("a message stopped before it ran says Not run, not Not delivered", async () => {

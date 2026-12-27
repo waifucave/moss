@@ -1,3 +1,4 @@
+import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
@@ -14,9 +15,9 @@ import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
-import { FilesOf, useFileDrops } from "./drags";
-import { FilePage, FileTabs, homeFile, sentFile, shownFile, useFileTabs } from "./FileTabs";
-import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
+import { FilePreview, FilesOf, useFileDrops } from "./drags";
+import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
+import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
 import { Bell } from "./Bell";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -34,14 +35,14 @@ declare const __MOSS_TEST_BUILD__: string | false;
 const EMPTY: MossView = { connection: { kind: "connecting" }, pieces: {}, botsLoading: true, bots: [], cards: [] };
 
 const CONNECTION_WORDS: Record<MossView["connection"]["kind"], string> = {
-  connecting: "Connecting to MOSS's engine…",
-  "starting-engine": "Starting MOSS's engine…",
+  get connecting() { return windowText("moss.bots.connection.connecting"); },
+  get "starting-engine"() { return windowText("moss.bots.connection.starting-engine"); },
   connected: "",
-  reconnecting: "The engine went away. Reconnecting…",
-  behind: "MOSS needs an update to talk to this engine.",
-  refused: "The engine refused MOSS.",
-  unavailable: "MOSS can't reach its engine.",
-  stopped: "MOSS stopped.",
+  get reconnecting() { return windowText("moss.bots.connection.reconnecting"); },
+  get behind() { return windowText("moss.bots.connection.behind"); },
+  get refused() { return windowText("moss.bots.connection.refused"); },
+  get unavailable() { return windowText("moss.bots.connection.unavailable"); },
+  get stopped() { return windowText("moss.bots.connection.stopped"); },
 };
 
 export function App() {
@@ -52,6 +53,8 @@ export function App() {
   const [panel, setPanel] = useState(false);
   /** The strip on the right, and what it shows. */
   const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; owner?: string; wide?: boolean }>({ open: false });
+  /** The Library stands there: always as wide as the window. */
+  const library = side.open && side.at === "files" && side.file === undefined;
   /** A Mac has room in its bar: a file opens as a tab there. Elsewhere it shows in the strip. */
   const tabs = useFileTabs();
   // A bot or a page that is chosen comes to the front, before the files.
@@ -107,7 +110,7 @@ export function App() {
     }
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
       const why = view.connection.reason;
-      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again."
+      startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
         : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
     }
   }, [waiting, settings, view.connection.kind]);
@@ -121,6 +124,13 @@ export function App() {
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
   const [botOpens, setBotOpens] = useState(0);
+  // Archiving here or elsewhere takes the dialog's bot away. Close it for good, so shortcuts
+  // still work and bringing the bot back cannot also bring back an old edit.
+  useEffect(() => {
+    if (view.botsLoading || view.connection.kind !== "connected") return;
+    if (botPanel && !view.bots.some(b => b.id === botPanel)) { setBotPanel(undefined); setBotTab(undefined); }
+    if (look && !view.bots.some(b => b.id === look)) setLook(undefined);
+  }, [botPanel, look, view.bots, view.botsLoading, view.connection.kind]);
   // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
   // meanwhile is listed once the dialog is gone).
   const [panelCloses, setPanelCloses] = useState(0);
@@ -158,8 +168,11 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    void bridge().view().then(setView);
-    return bridge().onView(setView);
+    let updated = false;
+    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
+    const off = bridge().onView(v => { updated = true; show(v); });
+    void bridge().view().then(v => { if (!updated) show(v); });
+    return () => { updated = true; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
@@ -274,8 +287,9 @@ export function App() {
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
     onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
-    onClose: side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
+    onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
   });
+  const toBot = useCallback((id: string) => { setSide({ open: false }); setPage({ bot: id }); }, []);
   const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
   const front = tabs.front;
   useEffect(() => { bridge().fileInFront?.(front === undefined ? undefined : () => tabs.close(front.key)); }, [front, tabs.close]);
@@ -296,8 +310,8 @@ export function App() {
   const small = view.small === true && bot !== undefined;
   const smallStop = useRef<(() => void) | undefined>(undefined);
   const corner = small ? <>
-    <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />Stop</button>
-    <button type="button" className="icon-button" aria-label="Make the window large again" title="Make the window large again" onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
+    <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />{windowText("moss.bots.stop")}</button>
+    <button type="button" className="icon-button" aria-label={windowText("moss.bots.makeTheWindowLargeAgain")} title={windowText("moss.bots.makeTheWindowLargeAgain")} onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
   </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
@@ -307,7 +321,7 @@ export function App() {
       // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
       // box): a button that kept it wore the keyboard's ring once the window was left and came back.
       if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab__close, .row") !== null) e.preventDefault();
-    }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && (side.wide === true || library) ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
@@ -325,7 +339,7 @@ export function App() {
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
-          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
+          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
@@ -352,15 +366,15 @@ export function App() {
       ) : null}
       {environment.open ? <EnvironmentScreen host={environmentHost.current} hidden={!environment.front || !(panelShown || side.at === "environment")} {...(environment.computer !== undefined ? { pick: { computer: environment.computer, n: environment.asked } } : {})} /> : null}
       {screenAlone ? (
-        <aside className="panel bot-tabs" data-col="panel" aria-label="Screen">
+        <aside className="panel bot-tabs" data-col="panel" aria-label={windowText("moss.bots.screen")}>
           <UltraThinMaterial as="header" surface="bar" className="panel__head">
-            <h2>Screen</h2>
-            <button type="button" className="icon-button" aria-label="Close the screen" title="Close" onClick={() => onEnvironment({ open: false, front: false })}><MossIcon name="close" size={17} /></button>
+            <h2>{windowText("moss.bots.screen")}</h2>
+            <button type="button" className="icon-button" aria-label={windowText("moss.bots.closeTheScreen")} title={windowText("moss.bots.close")} onClick={() => onEnvironment({ open: false, front: false })}><MossIcon name="close" size={17} /></button>
           </UltraThinMaterial>
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

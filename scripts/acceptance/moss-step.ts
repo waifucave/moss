@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { MOSS_PAGE_STEP, mossPageRow } from "./moss-page-step";
 import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -38,12 +39,12 @@ export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's 
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
 export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its words and a row for each option, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option answers it (session.answer, the person's own press), shows on the question itself and reaches her as the person's own message that starts a turn, and \"Needs you\" goes; a second question answered in the person's own words in the message box closes in its place, reaches her as their message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_QUESTION_KEPT_STEP = "MOSS: a bot's questions half answered: two choices picked and own words in the message box, another bot opened and this one again, and they stand; Send gives the bot exactly those; a question answered from elsewhere meanwhile stands answered, with nothing left of what was begun, there or in the next question";
-export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
+export const MOSS_FAILED_TURN_STEP = "MOSS: a turn that fails in MOSS's conversation says why on one card with nothing to press; the person writes again, the card goes, and the next turn completes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
 export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row's unread state unchanged";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
-export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule, instructions and model to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
+export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule and instructions to its file (routine.edit), with no model of its own; a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
@@ -55,7 +56,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_FAILED_TURN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -158,6 +159,12 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
+    await row(MOSS_PAGE_STEP, async () => {
+      await openBot(s, "alpha", "MOSS");
+      const { mainSession: session } = await alpha(s.c), before = await cardIds(s.c);
+      return mossPageRow(s, { call: callText, turn: (text, reply) => turnInMoss(s, "MOSS", session, text, reply),
+        approve: async (card) => { await s.w.pressApprove((await newCard(s, before, "the connector's OK card", (k) => k.id === card || k.kind === "plugin-ok", 30_000)).id); } });
+    });
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
@@ -165,7 +172,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     // After it: a second bot to go to.
     await row(MOSS_QUESTION_KEPT_STEP, () => questionKeptRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
-    await row(MOSS_TRY_AGAIN_STEP, () => tryAgainRow(s));
+    await row(MOSS_FAILED_TURN_STEP, () => failedTurnRow(s));
     await row(MOSS_ARCHIVE_STEP, () => archiveRow(s));
     await row(MOSS_LONG_STEP, () => longRow(s));
     await row(MOSS_ROUTINE_RUN_STEP, () => routineRunRow(s));
@@ -529,12 +536,17 @@ async function cardIds(c: MossClient): Promise<Set<string>> {
  *  right: while it stands open the bots are away. */
 async function closeDialogs(s: UnitState): Promise<void> {
   await s.w.eval<boolean>("(() => { const b = document.querySelector('[data-bot-panel-close]') || document.querySelector('.settings-layer .cl-settings__close') || document.querySelector('.bot-look .finder__done'); if (b) b.click(); return true; })()").catch(() => false);
+  // The Library fills the window and lies over the button that closes the strip: it is left by its own cross first.
+  if (await s.w.eval<boolean>(`!!document.querySelector('${LIBRARY_CLOSE}')`).catch(() => false)) {
+    await s.w.click(LIBRARY_CLOSE);
+    await s.w.waitFor("the chat back in the Library's place", `!document.querySelector('${LIBRARY_CLOSE}')`, 10_000);
+  }
   if (await s.w.eval<boolean>(`!!document.querySelector('${SIDE_CLOSE}')`).catch(() => false)) {
     await s.w.click(SIDE_CLOSE);
     await s.w.waitFor("the bots back in the place of the strip on the right", `!document.querySelector('${SIDE_CLOSE}') && document.querySelector(".side")?.inert !== false`, 10_000);
   }
 }
-const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]';
+const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]', LIBRARY_CLOSE = 'button[aria-label="Close the library"]';
 
 /** One entry of the strip on the right of the open conversation ("Screen", "Library", "Routines", …), as the person opens it. */
 async function openSide(s: UnitState, entry: string): Promise<void> {
@@ -542,7 +554,7 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
   const at = `.side__rail button[aria-label="${entry}"]`;
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false && !!document.querySelector(${JSON.stringify(at)})`, 20_000);
   if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(at)})?.getAttribute("aria-pressed") === "true"`))) await s.w.click(at);
-  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2")?.textContent === ${JSON.stringify(entry)}`, 20_000);
+  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2, .library-page h1")?.textContent === ${JSON.stringify(entry)}`, 20_000);
 }
 
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
@@ -1313,6 +1325,12 @@ async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   return sel;
 }
 
+/** Its form, under its row: what runs, pauses and changes it stands in there. The sign opens it, and shuts it again. */
+async function routineForm(s: UnitState, sel: string): Promise<void> {
+  if (!(await s.w.eval<boolean>(`!!document.querySelector(${JSON.stringify(`${sel} [data-routine-form]`)})`))) await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await s.w.waitFor("its form, with what it does", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-form] [data-routine-instructions]`)}) || null`, 20_000);
+}
+
 async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; model?: string; triggers: { type: string; summary: string }[] } | undefined> {
   return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
 }
@@ -1324,6 +1342,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   const sel = await routineRowInPanel(s, r.id);
   const runsBefore = (await s.c.request<{ runs: unknown[] }>("routine.runs", { id: r.id })).runs.length;
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-run]`, "Run now");
   const said = await s.w.waitFor<string>("MOSS's word on the run", `document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? null`, 30_000);
   if (!said.startsWith("Started")) s.x.fail(`Run now: "${said}"`);
@@ -1359,6 +1378,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
     const qsel = await routineRowInPanel(s, quietId);
     const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
     const unreadBefore = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
+    await routineForm(s, qsel);
     await s.w.click(`${qsel} [data-routine-run]`, "Run now");
     const qrun = await s.x.until("the quiet run in routine.runs, ended", 120_000, async () => {
       const runs = (await s.c.request<{ runs: { outcome: string; session: string }[] }>("routine.runs", { id: quietId })).runs;
@@ -1386,6 +1406,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
 async function routinePauseRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   const sel = await routineRowInPanel(s, r.id);
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-pause]`, "Pause");
   await s.w.waitFor("the routine shown paused", `document.querySelector(${JSON.stringify(sel)})?.dataset.state === 'paused' ? true : null`, 20_000)
     .catch(async () => s.x.fail(`it didn't pause: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
@@ -1393,8 +1414,10 @@ async function routinePauseRow(s: UnitState): Promise<string> {
   if (paused?.state !== "paused") s.x.fail(`the engine lists it ${paused?.state ?? "not at all"} after Pause`);
   const file = routineFile(s, paused.file);
   if (!/^paused: true$/m.test(readFileSync(file, "utf8"))) s.x.fail(`its file (${paused.file}) doesn't say paused`);
-  const off = await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-run]`)})?.disabled === true`);
+  await routineForm(s, sel);
+  const off = await s.w.eval<boolean>(`(document.querySelector(${JSON.stringify(`${sel} [data-routine-run]`)})?.disabled ?? true) === true`);
   if (!off) s.x.fail("Run now is still on for a paused routine");
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-resume]`, "Resume");
   await s.w.waitFor("the routine shown on again", `document.querySelector(${JSON.stringify(sel)})?.dataset.state === 'active' ? true : null`, 20_000);
   const back = await routineOf(s, r.id);
@@ -1408,27 +1431,26 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   let sel = await routineRowInPanel(s, r.id);
   // Its name, schedule and what it does.
-  await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await routineForm(s, sel);
   const was = await s.w.waitFor<string>("what it does, as its file has it now", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-instructions]`)}); return e ? e.value : null; })()`, 20_000);
   if (!was.includes("ACCEPTANCE-TAG-MOSSROUTINE")) s.x.fail(`the edit form shows "${was.slice(0, 80)}", not the routine's instructions`);
   const name = `${r.name} edited`;
   const t = tag("ROUTINEEDIT");
   await s.w.type(`${sel} [data-routine-name]`, name);
+  // (The schedule as its own line, whichever way it is shown first.)
+  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-often]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'written'); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
-  // Its model, from the same rows the bot's own model picker has: the last model the engine offers.
-  await s.w.waitFor("the edit form's model rows", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return e && e.options.length > 1 ? e.options.length : null; })()`, 20_000);
-  const chosenModel = await s.w.eval<string>(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return [...e.options].map((o) => o.value).filter((v) => v !== "").at(-1) ?? ""; })()`);
-  if (chosenModel === "") s.x.fail("the edit form's model rows offer no model");
-  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(chosenModel)}); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${JSON.stringify(chosenModel)}; })()`);
+  // It runs on its bot's own model: the form offers none (the owner, 2026-12-27).
+  if (await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}) !== null`)) s.x.fail("the edit form offers a model of its own");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
   const saved = await s.x.until("the engine's routine with the edit", 20_000, async () => {
     const v = await routineOf(s, r.id);
-    return v !== undefined && v.name === name && v.model === chosenModel && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
+    return v !== undefined && v.name === name && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
   }, 300).catch(async () => s.x.fail(`the edit didn't reach the routine: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
   const text = readFileSync(routineFile(s, saved.file), "utf8");
   if (!text.includes(t) || !text.includes(`id: ${r.id}`)) s.x.fail(`its file (${saved.file}) doesn't hold the new instructions under its own id`);
-  if (!text.includes(`model: "${chosenModel}"`)) s.x.fail(`its file (${saved.file}) doesn't hold the model picked for it`);
+  if (/^model\s*:/m.test(text)) s.x.fail(`its file (${saved.file}) names a model of its own`);
   const got = await s.c.request<{ instructions: string }>("routine.get", { bot: "alpha", id: r.id });
   if (!got.instructions.includes(t)) s.x.fail("routine.get doesn't give the new instructions");
   s.routine = { id: r.id, name };
@@ -1448,7 +1470,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   // An edit to it in MOSS raises the card again (the OK is bound to the file as it was), pressed in MOSS.
   sel = await routineRowInPanel(s, rid);
   const before2 = await cardIds(s.c);
-  await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await routineForm(s, sel);
   await s.w.waitFor("its edit form", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-instructions]`)}) || null`, 20_000);
   await s.w.type(`${sel} [data-routine-instructions]`, "ACCEPTANCE-TAG-MOSSRAISEDAGAIN");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
@@ -1456,7 +1478,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const waiting = (await routineOf(s, rid))?.state;
   await s.w.pressApprove(card2.id);
   await s.x.until("the edited raised routine active again", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
-  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions on ${chosenModel}: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
+  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions, no model of its own: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
 }
 
 async function memoryRow(s: UnitState): Promise<string> {
@@ -1482,15 +1504,10 @@ async function memoryRow(s: UnitState): Promise<string> {
   if (shown.fields !== 0) s.x.fail(`the memory view has ${shown.fields} field(s) to edit with`);
   await openBot(s, "alpha", "MOSS");
   await openSide(s, "Library");
-  // (The bot's own folder is an entry of the Library's filter since the design of 2026-12-24.)
-  await s.w.click('.library__filter[aria-label="Filter"]');
-  await s.w.click(".library__menu [data-bot-folder]");
-  await s.w.click(".side [data-home-entry=memory]", "memory");
-  await s.w.click('.side [data-home-entry="MEMORY.md"]', "MEMORY.md");
-  // On a Mac a file opens as a tab of its own, elsewhere in the strip.
-  const homeText = await s.w.waitFor<string>("the bot's home file from the Library", "document.querySelector('[data-bot-home] pre, .file-page__text')?.textContent ?? null", 20_000);
-  if (homeText !== shown.text) s.x.fail("the Library and Memory did not show the same MEMORY.md");
-  return `the Library showed the same read-only text. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
+  // The Library is a page as wide as the window; the bot's own folder has no way in there (the owner, 2026-12-26).
+  const folder = await s.w.waitFor<{ files: number; door: boolean }>("the Library's page", `(() => { const p = document.querySelector('.library-page .cl-page'); return p ? { files: p.querySelectorAll('[data-item]').length, door: !!p.querySelector('[data-bot-folder], [data-home-entry]') } : null; })()`, 20_000);
+  if (folder.door) s.x.fail("the Library still has a way into the bot's own folder");
+  return `the Library stands there with ${folder.files} file(s) and no way into the bot's folder. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
 }
 
 /** A routine whose run fails: written by hand for Alpha (its instructions the fake provider's refusal, until healed),
@@ -1505,6 +1522,7 @@ async function routineFailRow(s: UnitState): Promise<string> {
   try {
     await s.x.until("the failing routine listed", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
     const sel = await routineRowInPanel(s, rid);
+    await routineForm(s, sel);
     await s.w.click(`${sel} [data-routine-run]`, "Run now");
     const run = await s.x.until("its run in routine.runs, ended", 120_000, async () => {
       const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: rid })).runs;
@@ -1989,7 +2007,6 @@ async function editorRow(s: UnitState): Promise<string> {
   return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
-/** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
 /** A bot's question while the person is in Settings: said there, answered in her conversation, and Settings as it was. */
 async function underSettingsRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
@@ -2175,41 +2192,34 @@ async function questionRow(s: UnitState): Promise<string> {
   return `the bot's question (its words and a row for each of three options) was open in her conversation: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the question was still there after the page was opened again; a press on "Use opus" was the person's own (the log's resolution by user), reached her as their message and started her next turn, showed on the question itself with no bubble beside it, and "Needs you" went; a second question answered with "${own}" in the message box closed in its place, the words once as the person's bubble (resolved by user), with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file; the page while the pointer was on an option: ${under.join(" | ")}`;
 }
 
-async function tryAgainRow(s: UnitState): Promise<string> {
+async function failedTurnRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
   await openBot(s, "alpha", "MOSS");
-  const id = randomBytes(3).toString("hex").toUpperCase();
-  const words = `ACCEPTANCE-FAIL-${id}`;
-  // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
-  // first moment takes the person's press nowhere.
-  await s.w.eval(`(() => {
-    const at = window.__tryAgainAt = [];
-    let last;
-    const look = () => {
-      const b = document.querySelector('.messages [data-try-again]');
-      if (b) { const y = Math.round(b.getBoundingClientRect().top); if (last === undefined || Math.abs(y - last) > 1) { at.push(y); last = y; } }
-      if (window.__tryAgainAt === at) requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-    return true;
-  })()`);
+  const suffix = randomBytes(3).toString("hex").toUpperCase();
+  // The fake refuses the history even after a repair. The next message must clear this warning.
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FAIL-HISTORY${suffix}`);
+  await s.w.waitFor("one warning with Shorten chat and the technical line only in Details", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    const card = cards[0];
+    return cards.length === 1 && card.querySelectorAll('[role=alert]').length === 1 && card.querySelector('[data-shorten]')
+      && card.innerText.includes('Nothing was lost') && !card.innerText.includes('tool_result')
+      && card.querySelector('details:not([open])')?.textContent.includes('tool_result') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
+  s.x.fake.heal("HISTORY" + suffix);
+  // The provider refuses until it is healed: the card says so, and only another message goes on.
+  const id = "CONFLICT" + suffix, words = `ACCEPTANCE-FAIL-${id}`;
   await sendInMoss(s, "MOSS", words);
-  await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
-  const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
+  await s.w.waitFor("one card for the failed turn, with nothing to press", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    return cards.length === 1 && !cards[0].querySelector('button') && !cards[0].innerText.includes('Nothing was lost') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
   s.x.fake.heal(id);
-  await s.w.click(".messages [data-try-again]");
-  const places = await s.w.eval<number[]>("(() => { const at = window.__tryAgainAt; delete window.__tryAgainAt; return at; })()");
-  const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000).catch(async (err) => {
-    // What the press did: how many times the words are in her conversation now, whether the button is still there, and the app's last lines.
-    const now = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 }).catch(() => ({ events: [] }))).events.filter((e) => e.type === "user_message" && e.text === words).length;
-    const still = await s.w.eval<boolean>("!!document.querySelector('.messages [data-try-again]')").catch(() => "?");
-    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}; drawn before the press at ${places.slice(0, 40).join(", ")} px from the top]`);
-  });
-  await s.w.waitFor("Try again gone", "!document.querySelector('.messages [data-try-again]') ? 'gone' : null", 15_000);
+  await sendInMoss(s, "MOSS", words);
+  const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000);
+  await s.w.waitFor("the card gone", "!document.querySelector('.messages [data-failed]') ? 'gone' : null", 15_000);
   const page = await s.c.request<{ session: string; events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
   const sent = page.events.filter((e) => e.type === "user_message" && e.text === words).length;
-  if (sentBefore !== 1 || sent !== 2) s.x.fail(`the words were in her conversation ${sentBefore} time(s) before the press and ${sent} after (want 1, then 2: sent once more)`);
-  if (page.session !== a.mainSession) s.x.fail("Try again went to another session");
-  if (places.length > 1) s.x.fail(`Try again moved while it could be pressed: drawn at ${places.slice(0, 40).join(", ")} px from the top`);
-  return `her turn failed and MOSS showed Try again; one press sent the same words once more (in her conversation 1, then 2 times), the next turn completed ("${said.slice(0, 50)}"), and the button went`;
+  if (sent !== 2) s.x.fail(`the words are in her conversation ${sent} time(s) (want 2: as often as the person sent them)`);
+  if (page.session !== a.mainSession) s.x.fail("the next message went to another session");
+  return `her turn failed and one card said why, with nothing to press; the person wrote again, the next turn completed ("${said.slice(0, 50)}"), and the card went`;
 }

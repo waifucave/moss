@@ -30,6 +30,7 @@ import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
+import { bedrockModelName } from "./model-plugins/bedrock";
 import { installedModelPlugins } from "./model-plugins";
 import { effortVocabularyOf, imagesAcceptedBy, toolsRefusedFor } from "./provider-selection";
 import { chatModels, isLocalServerProvider, localModelOffer, localServers, type LocalServerAnswer } from "./model-plugins/local-servers";
@@ -177,7 +178,7 @@ export function catalogModelListings(
         id: row.key,
         ...(usual.size ? { usual: usual.has(row.canonicalModelId ?? "") } : {}),
         ...(shortName ? { shortName } : {}),
-        name: row.displayName.length > 0 ? row.displayName : row.upstreamId,
+        name: row.providerId === "bedrock" && row.modelFamily === "claude" ? bedrockModelName(row) : row.displayName || row.upstreamId,
         provider: p.id,
         providerName: facts.providerName,
         plugin: facts.plugin,

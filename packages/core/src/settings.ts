@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
@@ -31,6 +32,7 @@ import { credentialInventory } from "./runtime-sdk/keychain";
 import { internalDrivableAdapterIds } from "./providers/internal-adapters";
 import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
+import { scriptWorkerAvailable } from "./runtime-sdk/script-worker";
 import { sdkSettingsPath } from "./agent/paths";
 import { McpOAuthSetting, McpVersionNegotiationSetting, mcpOAuthIssue } from "./agent/mcp/project-file";
 import { CONNECTOR_ALL_TOOLS, normalizeConnectorTable, type ConnectorPermission, type ConnectorPermissionTable } from "./agent/mcp/connector-permissions";
@@ -662,7 +664,7 @@ export const Settings = z.object({
   }).optional(),
   /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
-  botAgents: z.object({ perBot: z.number().optional() }).optional(),
+  botAgents: z.object({ perBot: z.number().optional(), helpers: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
   whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
@@ -677,12 +679,16 @@ export const Settings = z.object({
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
   /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
+  coding: z.object({ statusLabels: z.boolean().optional(), branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional(),
+    /** What this computer's desktop tells the person of coding sessions (`notify/desk-notices.ts`, `deskLevelFrom`). A plain string on purpose, as `computers.mode`. */
+    notices: z.string().max(32).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
   /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);
    *  unset is on. */
   smallWindow: z.boolean().optional(),
+  /** Show the agent's pointer in attached apps on this environment. */
+  attachedPointer: z.boolean().optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -1001,6 +1007,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "talks",
   // How a window stands on this environment's own screen.
   "smallWindow",
+  "attachedPointer",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1081,6 +1088,10 @@ export function pinsFor(settings: Settings | null | undefined): {
     research: settings?.pins?.research ?? luna,
     researchFallback: settings?.pins?.researchFallback ?? terra,
   };
+}
+
+export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
+  return settings?.attachedPointer !== false;
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
@@ -1548,6 +1559,9 @@ export const keywordTriggerEnabledFrom = (s: Settings): boolean => s.workflows?.
  *  calls this (via a live getter over the `settings` holder) rather than re-deriving it inline. */
 export const lspAutoDiagnosticsEnabledFrom = (s: Settings): boolean => s.lsp?.autoDiagnostics !== false;
 
+/** A session's status label costs a light model call. Only after the person turns it on. */
+export const statusLabelsFrom = (s: Settings | null | undefined): boolean => s?.coding?.statusLabels === true;
+
 /** session-activity-hygiene T7: same default-ON shape as `memoryEnabledFrom`/`workflowsEnabledFrom`
  *  above — absent block, absent field, or `true` all mean the session cleaner's pass runs; only an
  *  explicit `false` turns it off. The single place THIS decision is made: daemon.ts's
@@ -1558,6 +1572,12 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** All helpers in coding sessions that bots started on this environment. */
+export function helperLimitFrom(s: Settings | null | undefined): number {
+  const n = s?.botAgents?.helpers;
+  return n === undefined || !Number.isFinite(n) ? DEFAULT_HELPERS : Math.min(MAX_HELPERS, Math.max(1, Math.trunc(n)));
+}
 
 /** The setting's name, as Settings and what a bot is told of it say it. One number for a bot and for a coding session with many agents (the owner's word, 2026-12-24). */
 export const AGENTS_PER_BOT_TITLE = "Agents at once";
@@ -1582,10 +1602,9 @@ export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "nor
   const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
   return value === "script" ? "script" : "normal";
 }
-/** Whether a turn here gets the script tool: the choice, where the runtime has a sandbox for the script. It has none on Windows, and the choice comes
- *  there from the person's other environments: taken as it is, the model got every plugin's tools at once and no script tool. The ONE reader for a turn. */
+/** Keep the person's choice across environments. A turn gets normal tools where the script worker is unavailable. */
 export function scriptToolFrom(s: Settings | null | undefined, bot?: string, platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== "win32" && toolTypeFrom(s, bot) === "script";
+  return toolTypeFrom(s, bot) === "script" && scriptWorkerAvailable(platform);
 }
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place
@@ -1945,7 +1964,44 @@ export function readSettingsText(path: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-export function loadSettings(path: string, opts?: { presentProviders?: ReadonlySet<string>; persistMigration?: boolean }): Settings {
+// A setting a newer build can show but this one cannot. Only presentation and preference
+// choices may be left out of the running view. Never default an authority or a route here.
+function preferenceChoice(path: PropertyKey[]): boolean {
+  const [block, key] = path;
+  if (block === "toolTypes" && key === "bots" && path.length === 3) return true;
+  if (path.length !== 2) return false;
+  return block === "roleEfforts" ||
+    (block === "provider" && key === "reasoningEffort") || (block === "worktree" && key === "baseRef") ||
+    (block === "coding" && key === "transcript") || (block === "toolSearch" && key === "deferExternals") ||
+    (block === "toolTypes" && key === "coding") || (block === "updates" && key === "channel") ||
+    (block === "webSearch" && key === "provider") || (block === "localModel" && (key === "whenOffline" || key === "routines"));
+}
+
+/** Separate the running view from the document kept for another version. Local setters still
+ *  validate with Settings itself. A wrong type, damaged value or legacy provider is still an error. */
+export function storedSettings(raw: Record<string, unknown>) {
+  const current = Settings.safeParse(raw);
+  if (current.success) return current;
+  const view = structuredClone(raw);
+  for (const issue of current.error.issues) {
+    const path = issue.path;
+    if (issue.code === "unrecognized_keys" && path.length === 1 && path[0] === "provider") {
+      for (const key of issue.keys) {
+        if (key === "type" || key === "baseUrl") return current;
+        delete (view.provider as Record<string, unknown>)[key];
+      }
+    } else if (issue.code === "invalid_value" && preferenceChoice(path)) {
+      let at = view;
+      for (const key of path.slice(0, -1)) at = at[String(key)] as Record<string, unknown>;
+      const key = String(path.at(-1)), value = at[key];
+      if (typeof value !== "string" || value.length === 0 || value.length > 128) return current;
+      delete at[key];
+    } else return current;
+  }
+  return Settings.safeParse(view);
+}
+
+export function loadSettings(path: string, opts?: { presentProviders?: ReadonlySet<string>; persistMigration?: boolean; document?: (raw: Record<string, unknown>) => void }): Settings {
   let raw: any;
   try {
     raw = JSON.parse(readSettingsText(path));
@@ -1974,11 +2030,14 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
       );
     }
   }
-  if (raw.schemaVersion === 3) {
-    const parsed = Settings.safeParse(raw);
+  if (Number.isSafeInteger(raw.schemaVersion) && raw.schemaVersion >= 3) {
+    // Never run the v1 migration over a newer document. Read its compatible fields without
+    // changing the version or discarding its provider, even when boot persists migrations.
+    const parsed = storedSettings(raw.schemaVersion === 3 ? raw : { ...raw, schemaVersion: 3 });
     if (!parsed.success) {
       throw new Error(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
     }
+    opts?.document?.(raw);
     return parsed.data;
   }
   const home = dirname(path);
@@ -2021,56 +2080,17 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   return result;
 }
 
-/**
- * Daemon settings surface (2026-09-17 plan, item 5a): the round-trip merge every `saveSettings`
- * write applies so a key the daemon's own `Settings` schema does not model is never silently
- * dropped by an unrelated write (a `setModelRole`, a `plugin.enable`, …). Without this, `saveSettings`
- * persisted `Settings.parse(s)`'s own (discarded) validation as proof of shape but wrote `s` itself
- * verbatim — which is already correct for every field THIS schema knows about (an absent optional
- * block stays absent, never backfilled with its `.prefault()`/`.default()` value — see the doc on
- * `runtimes.retention` above for why that distinction matters), but `s` can never carry a field the
- * schema has no shape for at all, because every real `Settings` value existing in this codebase was
- * itself produced by parsing against this same schema at some earlier point (`loadSettings`, a pure
- * `Settings -> Settings` transform, or a hand-built test literal) — so a hand-written SDK-format
- * block (`hooks.PreToolUse`, an entire unrelated top-level key like `enabledPlugins`) that lives only
- * on disk is invisible to `s` by construction and would otherwise be erased the moment anything else
- * writes settings.json.
- *
- * THE ORDERING RULE, decided here once: **daemon-owned keys always win; unknown keys survive
- * untouched.** A key is "daemon-owned" when this exact `Settings` schema (descended structurally —
- * through `ZodObject` shapes and `ZodRecord` value schemas, unwrapping `optional`/`nullable`/
- * `default`/`prefault`/`readonly`/`catch`) defines it at that nesting level, REGARDLESS of whether
- * `owned` currently holds a value there — an owned key that is absent/cleared in `owned` is removed
- * from the merged result even if `raw` (the file on disk right now) still has it, because clearing a
- * known field is itself a daemon-owned decision, not an accident. A key this schema does NOT define
- * at that level (at any depth) is never touched: it is copied from `raw` verbatim, because `owned`
- * cannot originate one (see above) and there is nothing for the daemon to decide about it. A LEAF
- * (string/number/boolean/enum/array/anything not itself an object/record) always takes `owned`'s
- * value wholesale — a leaf has no "extra keys" of its own to lose. `.strict()` blocks
- * (`ProviderSettings`) need no special case: `Settings.parse` already throws
- * before an unknown key inside one of those ever reaches this merge (their own schema comments), so
- * there is nothing there this function could be asked to preserve that would not already have
- * refused the whole file at load time.
- *
- * A `z.record(...)` field (`mcpServers`, `providers`, `plugins.consents`) is treated differently
- * from a plain object: the record's OWN key set (which server, which provider) is itself daemon-
- * owned data, not schema-defined shape — a key present in `raw`'s map but absent from `owned`'s
- * means something upstream deliberately removed that entry, so it is dropped, never resurrected.
- * Only within an entry BOTH sides still share does this descend into that entry's own value schema —
- * but that is NOT the same guarantee a plain object field gets. Minor correction (pre-merge review):
- * `mcpServers`' own value schema (`McpServerSettingsEntry`) is a `z.preprocess(...)` — a `"pipe"` def
- * in zod v4, which this switch does not special-case — so a value there hits the LEAF branch below
- * and `owned` wins outright, exactly like a plain string/number leaf. An unknown field nested inside
- * one server's config does NOT survive a save; it is silently dropped along with whatever else the
- * preprocess step didn't preserve. A related, deliberate side effect of the same leaf treatment: a
- * legacy typeless stdio entry (no `type` field on disk) is written back with an explicit
- * `type: "stdio"` on ANY unrelated settings save that round-trips it through `loadSettings` →
- * `saveSettings`, because the parsed/normalized shape (with the preprocess's own defaulting applied)
- * is what `owned` carries. This is accepted, not fixed here — descending into a `"pipe"` schema to
- * recover its pre-image would need the preprocess's own untransformed input, which zod does not
- * expose, and the normalization itself is harmless (the stdio shape is byte-identical in meaning).
- */
-function mergeUnknownKeys(schema: unknown, raw: unknown, owned: unknown): unknown {
+/** Overlay the current engine's fields on the disk document. A missing known field is
+ *  a clear, except for a choice hidden by storedSettings. A map owns its entries. A server
+ *  keeps its extra fields only while it is still the same kind of server. */
+function mergeUnknownKeys(schema: unknown, raw: unknown, owned: unknown, path: string[] = []): unknown {
+  if (owned === undefined && typeof raw === "string" && preferenceChoice(path) && !(schema as z.ZodType).safeParse(raw).success) return raw;
+  if (schema === McpServerSettingsEntry && raw && typeof raw === "object" && owned && typeof owned === "object") {
+    const before = (raw as { type?: string }).type ?? "stdio";
+    if ((owned as { type?: string }).type !== before) return owned;
+    const entry = before === "http" ? McpHttpServerSettings : before === "sse" ? McpSSEServerSettings : McpStdioServerSettings;
+    return mergeUnknownKeys(entry, raw, owned, path);
+  }
   const def = (schema as { def?: { type?: string; innerType?: unknown; valueType?: unknown } } | undefined)?.def;
   switch (def?.type) {
     case "optional":
@@ -2080,32 +2100,25 @@ function mergeUnknownKeys(schema: unknown, raw: unknown, owned: unknown): unknow
     case "readonly":
     case "catch":
       // A wrapper carries no shape of its own — recurse into what it wraps with the SAME pair.
-      return mergeUnknownKeys(def.innerType, raw, owned);
+      return mergeUnknownKeys(def.innerType, raw, owned, path);
     case "object": {
       // The whole block is absent/cleared in `owned` — a daemon-owned decision, propagates as-is
       // (never backfilled from `raw`, matching `saveSettings`'s pre-existing "write `s` verbatim,
       // an absent optional block stays absent" contract).
       if (owned === undefined) return undefined;
-      // BLOCKER FIX (fix wave, pre-merge review): a `.strict()` block (`provider`) accepts NOTHING this schema does not itself model — `Settings.parse`
-      // already refuses a stray key inside one at LOAD time (their own schema comments), so any
-      // such key still sitting in `raw` can only be a block that predates the `.strict()` schema
-      // and was never rewritten to disk (the v2→v3 migration's `provider.type`/`provider.baseUrl`
-      // strip is IN-MEMORY only unless `persistMigration` was passed — see `loadSettings`). The
-      // general "unknown keys survive by copying `raw` first" rule below would carry that stray key
-      // straight into the merged result, and the second `Settings.parse` in `saveSettings` would
-      // then throw on every write to that home. Detected via zod v4's own `catchall: z.never()`
-      // marker rather than a hand-kept list of strict schemas, so a future `.strict()` block gets
-      // this for free. `owned` wins OUTRIGHT here — nothing from disk is preserved for this
-      // subtree — because `loadSettings` would have refused those keys anyway, so there is nothing
-      // legitimate on disk this could lose.
+      // Legacy provider routing fields are retired, even on a v2 file first saved here.
       const isStrict = (schema as { def?: { catchall?: { def?: { type?: string } } } }).def?.catchall?.def?.type === "never";
-      if (isStrict) return owned;
+      if (isStrict && schema !== ProviderSettings) return owned;
       const rawObj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
       const ownedObj = owned && typeof owned === "object" && !Array.isArray(owned) ? (owned as Record<string, unknown>) : {};
       const shape = (schema as { shape: Record<string, unknown> }).shape;
       const out: Record<string, unknown> = { ...rawObj }; // unknown keys survive by default
+      if (schema === ProviderSettings) {
+        delete out.type;
+        delete out.baseUrl;
+      }
       for (const key of Object.keys(shape)) {
-        const merged = mergeUnknownKeys(shape[key], rawObj[key], ownedObj[key]);
+        const merged = mergeUnknownKeys(shape[key], rawObj[key], ownedObj[key], [...path, key]);
         if (merged === undefined) delete out[key];
         else out[key] = merged;
       }
@@ -2124,8 +2137,11 @@ function mergeUnknownKeys(schema: unknown, raw: unknown, owned: unknown): unknow
       const ownedObj = owned && typeof owned === "object" && !Array.isArray(owned) ? (owned as Record<string, unknown>) : {};
       const valueSchema = def.valueType;
       const out: Record<string, unknown> = {};
-      for (const key of Object.keys(ownedObj)) {
-        out[key] = mergeUnknownKeys(valueSchema, rawObj[key], ownedObj[key]);
+      const keys = new Set(Object.keys(ownedObj));
+      if (path[0] === "toolTypes" && path[1] === "bots") for (const key of Object.keys(rawObj)) keys.add(key);
+      for (const key of keys) {
+        const value = mergeUnknownKeys(valueSchema, rawObj[key], ownedObj[key], [...path, key]);
+        if (value !== undefined) out[key] = value;
       }
       return out;
     }
@@ -2161,18 +2177,17 @@ export function saveSettings(path: string, s: Settings): void {
   // file (the next good write replaces the garbage with a valid one; whatever keys lived only in the
   // unreadable bytes cannot be recovered by construction, same as any other torn-file loss).
   const raw = readRawSettings(path);
-  const merged = raw === null ? s : (mergeUnknownKeys(Settings, raw, s) as Settings);
-  // Second validation pass, on the MERGED shape (review round 2): `s` alone can be valid while the
-  // merge just copied an unknown key from a `.strict()` block ON DISK (`provider` — see its own
-  // schema comment) straight through untouched, because
-  // nothing else in this function ever decided that key's fate. The BLOCKER fix above (the `.strict()`
-  // branch in `mergeUnknownKeys`'s object case) means a `.strict()` block's stray on-disk key can no
-  // longer reach here at all — `owned` wins outright for that whole block — but this pass stays as
-  // belt-and-suspenders for any OTHER shape this merge could someday get wrong, with the same
-  // readable rendering rather than a raw dump either way. Refuse to persist the result if IT is not a
-  // valid `Settings` file — the SAME "never persist an invalid settings file" contract as the line
-  // above, extended to what this function actually writes rather than only what the caller handed it.
-  const mergedParsed = Settings.safeParse(merged);
+  if (raw) stripCredentialShapedMcpHeaders(raw);
+  const merged = (raw === null ? s : mergeUnknownKeys(Settings, raw, s)) as Record<string, unknown>;
+  if (raw && typeof raw.schemaVersion === "number" && Number.isSafeInteger(raw.schemaVersion) && raw.schemaVersion > 3) merged.schemaVersion = raw.schemaVersion;
+  writeStoredSettings(path, merged);
+}
+
+/** The sync source has the entire validated document, including the winning value exactly
+ *  as signed. Overlaying the previous value here would undo an explicit replacement. */
+export function writeStoredSettings(path: string, merged: Record<string, unknown>): void {
+  // Validate again after merging, before any write.
+  const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
   writeFileSync(path, JSON.stringify(merged, null, 2) + "\n");
   advanceAuthorityRevision(path);
@@ -2480,8 +2495,8 @@ export function internalEligibleProviderIds(): ReadonlySet<string> {
     if (excluded.has(p.providerId)) continue;
     // Reached with the person's MOSS account: no slot, and its own plugin's adapter.
     if (byAccount.has(p.providerId)) { out.add(p.providerId); continue; }
-    if (!withSlots.has(p.providerId)) continue;
     const adapterId = activeCatalog().providers.find((c) => c.id === p.providerId)?.adapterId;
+    if (!withSlots.has(p.providerId) && adapterId !== "winter.bedrock-converse") continue;
     if (adapterId === undefined || !drivable.has(adapterId)) continue;
     out.add(p.providerId);
   }

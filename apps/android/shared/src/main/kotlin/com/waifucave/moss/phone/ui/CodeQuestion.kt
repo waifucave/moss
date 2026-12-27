@@ -111,7 +111,7 @@ private fun OptionRow(o: AskQuestion.Option, i: Int, on: Boolean, several: Boole
         Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(name, style = MossType.body, color = c.text)
-                if (taken) Text("Recommended", style = MossType.caption, color = c.quiet,
+                if (taken) Text(phoneText("Recommended"), style = MossType.caption, color = c.quiet,
                     modifier = Modifier.background(c.text.copy(alpha = 0.08f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
             }
             o.detail?.let { Text(it, style = MossType.footnote, color = c.quiet) }
@@ -140,15 +140,15 @@ private fun OwnRow(run: CodeQuestionRun, answer: (Map<String, String>?) -> Unit)
     ) {
         Mark(part.options.size, has, part.multiSelect)
         Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
-            if (run.own.isEmpty()) Text(if (part.options.isEmpty()) "Type your answer" else "Something else", style = MossType.body, color = c.quiet)
+            if (run.own.isEmpty()) Text(if (part.options.isEmpty()) phoneText("Type your answer") else phoneText("Something else"), style = MossType.body, color = c.quiet)
             BasicTextField(run.own, { answer(run.write(it)) }, enabled = !run.sending, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { answer(run.goOn()) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { writing = it.isFocused }
-                    .semantics { contentDescription = "Answer with your own words" }.testTag("code-own"))
+                    .semantics { contentDescription = phoneText("Answer with your own words") }.testTag("code-own"))
         }
         if (has && !part.multiSelect) {
             Box(Modifier.size(30.dp).clip(CircleShape).background(c.inverse).clickable(enabled = !run.sending, role = Role.Button) { answer(run.goOn()) }
-                .semantics { contentDescription = if (run.othersAnswered) "Send answer" else "Next" }.testTag("code-send"), contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = if (run.othersAnswered) phoneText("Send answer") else phoneText("Next") }.testTag("code-send"), contentAlignment = Alignment.Center) {
                 Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(17.dp))
             }
         }
@@ -174,22 +174,22 @@ private fun Foot(run: CodeQuestionRun, skip: (() -> Unit)?, goOn: () -> Unit) {
     val c = MossTheme.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (run.all > 1) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (run.all > 1) {
-            Arrow(MossIcon.ChevronLeft, "Previous question", run.at > 0) { run.turn(run.at - 1) }
-            Text("${run.at + 1} of ${run.all}", style = MossType.line, color = c.quiet, modifier = Modifier.semantics { contentDescription = "Question ${run.at + 1} of ${run.all}" })
-            Arrow(MossIcon.ChevronRight, "Next question", run.at < run.all - 1) { run.turn(run.at + 1) }
+            Arrow(MossIcon.ChevronLeft, phoneText("Previous question"), run.at > 0) { run.turn(run.at - 1) }
+            Text(phoneText("{0} of {1}", run.at + 1, run.all), style = MossType.line, color = c.quiet, modifier = Modifier.semantics { contentDescription = phoneText("Question {0} of {1}", run.at + 1, run.all) })
+            Arrow(MossIcon.ChevronRight, phoneText("Next question"), run.at < run.all - 1) { run.turn(run.at + 1) }
         }
         if (run.part.multiSelect) {
             val count = (run.draft.picked[run.at]?.size ?: 0) + if (run.own.isNotBlank()) 1 else 0
-            Text("$count selected", style = MossType.line, color = c.quiet, maxLines = 1, modifier = Modifier.padding(start = if (run.all > 1) 4.dp else 12.dp).weight(1f))
+            Text(phoneText("{0} selected", count), style = MossType.line, color = c.quiet, maxLines = 1, modifier = Modifier.padding(start = if (run.all > 1) 4.dp else 12.dp).weight(1f))
         } else Spacer(Modifier.weight(1f))
         if (skip != null) Box(Modifier.clip(CircleShape).clickable(enabled = !run.sending, role = Role.Button, onClick = skip).heightIn(min = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Text("Skip", style = MossType.body, color = c.text)
+            Text(phoneText("Skip"), style = MossType.body, color = c.text)
         }
         if (run.part.multiSelect) {
             val ready = run.isAnswered(run.at)
             Box(Modifier.padding(end = 4.dp).clip(CircleShape).background(if (ready) c.inverse else c.text.copy(alpha = 0.08f))
                 .clickable(enabled = ready && !run.sending, role = Role.Button, onClick = goOn).heightIn(min = 38.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                Text(if (!run.othersAnswered) "Next" else if (run.all > 1) "Send all" else "Send", style = MossType.body, fontWeight = FontWeight.SemiBold, color = if (ready) c.onInverse else c.quiet)
+                Text(if (!run.othersAnswered) phoneText("Next") else if (run.all > 1) phoneText("Send all") else phoneText("Send"), style = MossType.body, fontWeight = FontWeight.SemiBold, color = if (ready) c.onInverse else c.quiet)
             }
         }
     }

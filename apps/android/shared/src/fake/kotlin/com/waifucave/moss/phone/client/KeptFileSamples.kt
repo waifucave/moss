@@ -16,12 +16,12 @@ object KeptFileSamples {
         KeptFile("file_" + "e".repeat(32), KeptFile.State.ready, "Laptop", 18_400),
     )
     val library = listOf(
-        LibraryItem("k." + files[0].id, "Trip plan.pdf", "document", SampleData.now - 50_000, 1_240_000, "Studio", of = "Alpha", kept = listOf(files[0].id)),
-        LibraryItem("k." + files[3].id, "Harbour.jpg", "picture", SampleData.now - 60_000, 2_310_000, "Studio", of = "Alpha", attached = true, kept = listOf(files[3].id)),
-        LibraryItem("k." + files[1].id, "Photos.zip", "file", SampleData.now - 3_600_000, 48_000_000, "Laptop", off = true, of = "Alpha", kept = listOf(files[1].id)),
-        LibraryItem("o.c1.Budget 2027.xlsx", "Budget 2027.xlsx", "sheet", SampleData.now - 86_400_000, 91_000, "Studio", of = "Plan the year"),
-        LibraryItem("o.c2.Walkthrough.mp4", "Walkthrough.mp4", "video", SampleData.now - 2 * 86_400_000L, 1_400_000_000, "Studio", of = "Fix the login"),
-        LibraryItem("o.c3.Notes from the call.md", "Notes from the call.md", "document", SampleData.now - 9 * 86_400_000L, 5_200, "Laptop", of = "Call with the harbour office"),
+        LibraryItem("k." + files[0].id, "Trip plan.pdf", "document", SampleData.now - 50_000, 1_240_000, "Studio", of = "Alpha", bot = "alpha", kept = listOf(files[0].id)),
+        LibraryItem("k." + files[3].id, "Harbour.jpg", "picture", SampleData.now - 60_000, 2_310_000, "Studio", of = "Alpha", bot = "alpha", attached = true, kept = listOf(files[3].id)),
+        LibraryItem("k." + files[1].id, "Photos.zip", "file", SampleData.now - 3_600_000, 48_000_000, "Laptop", off = true, of = "Alpha", bot = "alpha", kept = listOf(files[1].id)),
+        LibraryItem("o.c1.Budget 2027.xlsx", "Budget 2027.xlsx", "sheet", SampleData.now - 86_400_000, 91_000, "Studio", of = "Plan the year", session = "c1"),
+        LibraryItem("o.c2.Walkthrough.mp4", "Walkthrough.mp4", "video", SampleData.now - 2 * 86_400_000L, 1_400_000_000, "Studio", of = "Fix the login", session = "c2"),
+        LibraryItem("o.c3.Notes from the call.md", "Notes from the call.md", "document", SampleData.now - 9 * 86_400_000L, 5_200, "Laptop", of = "Call with the harbour office", session = "c3"),
     )
     /** The small picture of the one the person sent there. */
     val small: ByteArray = java.util.Base64.getDecoder().decode(

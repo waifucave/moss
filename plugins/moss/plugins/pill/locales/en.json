@@ -35,6 +35,8 @@
     "moss.pill.leavePreview": "Back to the message box",
     "moss.pill.turn": "Turn {position}",
     "moss.pill.notSent": "That answer didn't go through. Try again.",
-    "moss.pill.update": "An update from your bot"
+    "moss.pill.update": "An update from your bot",
+    "moss.pill.entry.put-away.title": "Dispatch Pill",
+    "moss.pill.entry.pill.title": "Dispatch pill"
   }
 }

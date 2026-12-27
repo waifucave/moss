@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Replies to a message: each says in a line which one it answers, and a thread is every message that hangs on the same first one.
 import type { Message } from "../../shared/view";
 
@@ -6,7 +7,7 @@ export const isKept = (m: Message): boolean => m.message !== undefined;
 
 /** What a message says in a line, for the reply that stands under it. */
 export function inALine(m: Pick<Message, "text" | "takenBack" | "question"> & { files?: readonly { name: string }[] }): string {
-  if (m.takenBack === true) return "A message that was taken back";
+  if (m.takenBack === true) return windowText("moss.bots.dynamic.takenBack");
   if (m.question !== undefined) return m.question.questions[0]?.question ?? "A question";
   const said = m.text.split("\n").map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^[\s>#-]+|[*_`~]/g, "").trim()).find((l) => l !== "");
   return said ?? m.files?.[0]?.name ?? "A message";
@@ -33,7 +34,20 @@ export function rootOf(id: string, messages: readonly Message[]): string {
   for (let to = up.get(at); to !== undefined && !seen.has(to); to = up.get(at)) { seen.add(to); at = to; }
   return at;
 }
-export const threadOf = <M extends Message>(root: string, messages: readonly M[]): M[] => messages.filter((m) => rootOf(m.id, messages) === root);
+/** Walk the links once, including replies to replies from before the engine named their root.
+ *  Building the entire index for every bubble stalls a long conversation on each keystroke. */
+export function threadOf<M extends Message>(root: string, messages: readonly M[]): M[] {
+  const children = new Map<string, string[]>();
+  for (const m of messages) {
+    const parent = m.thread ?? m.replyTo;
+    if (parent === undefined) continue;
+    const list = children.get(parent);
+    if (list) list.push(m.id); else children.set(parent, [m.id]);
+  }
+  const ids = new Set([root]);
+  for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child);
+  return messages.filter(m => ids.has(m.id));
+}
 
 /** A thread with what of it isn't loaded in the conversation (`whole`, as the environment reads it): what is here is the newer. */
 export function wholeThread<M extends Message>(here: readonly M[], whole: readonly M[]): M[] {

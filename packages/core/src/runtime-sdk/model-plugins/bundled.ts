@@ -68,7 +68,7 @@ export const BEDROCK_REGIONS: readonly string[] = [
   "us-east-1", "us-east-2", "us-west-1", "us-west-2", "us-gov-east-1", "us-gov-west-1", "ca-central-1", "ca-west-1", "mx-central-1", "sa-east-1",
   "eu-central-1", "eu-central-2", "eu-west-1", "eu-west-2", "eu-west-3", "eu-north-1", "eu-south-1", "eu-south-2",
   "ap-east-2", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-south-2",
-  "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ap-southeast-5", "ap-southeast-7",
+  "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ap-southeast-5", "ap-southeast-6", "ap-southeast-7",
   "me-central-1", "me-south-1", "il-central-1", "af-south-1",
 ];
 
@@ -118,8 +118,11 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
   },
 };
 
-/** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes (the default, left
- *  unsaid), `x-api-key` for Messages. */
-export function keyPlacementFor(protocol: "openai-chat" | "openai-responses" | "anthropic-messages"): { header: "x-api-key" } | undefined {
-  return protocol === "anthropic-messages" ? { header: "x-api-key" } : undefined;
+/** Messages hosts that document Bearer for a model API key, as the runtime's adapter sends it there. */
+const BEARER_MESSAGES: ReadonlySet<string> = new Set(["meta-anthropic", "zai-anthropic", "zai-coding-anthropic"]);
+
+/** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes and the hosts above (the
+ *  default, left unsaid), `x-api-key` for Messages. */
+export function keyPlacementFor(provider: string, protocol: "openai-chat" | "openai-responses" | "anthropic-messages"): { header: "x-api-key" } | undefined {
+  return protocol === "anthropic-messages" && !BEARER_MESSAGES.has(provider) ? { header: "x-api-key" } : undefined;
 }

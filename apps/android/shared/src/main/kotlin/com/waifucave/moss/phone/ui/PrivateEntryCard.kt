@@ -65,7 +65,7 @@ internal fun secureEntryWindow(needed: Boolean): Boolean {
 }
 
 /** No Compose text state, view hierarchy state, autofill, clipboard export or learning. A key made on a maker's page can be pasted in, as on the iPhone. */
-internal class PrivateField(context: Context, label: String = "Private value") : EditText(context) {
+internal class PrivateField(context: Context, label: String = phoneText("Private value")) : EditText(context) {
     init {
         isSaveEnabled = false
         isSaveFromParentEnabled = false
@@ -122,7 +122,7 @@ internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modif
             val field = slot.field
             val shown = field?.revealed == true
             IconButton(onClick = { field?.reveal(!shown) }, enabled = enabled && field != null) {
-                Icon(if (shown) MossIcon.EyeOff.vector else MossIcon.Eye.vector, if (shown) "Hide password" else "Show password", tint = c.quiet)
+                Icon(if (shown) MossIcon.EyeOff.vector else MossIcon.Eye.vector, if (shown) phoneText("Hide password") else phoneText("Show password"), tint = c.quiet)
             }
         }
     }
@@ -141,13 +141,13 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, bot: String, client: EngineC
     Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("private-entry-card"),
         shape = RoundedCornerShape(20.dp), color = c.botBubble) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Private request from $bot", style = MossType.name, color = c.text)
+            Text(phoneText("Private request from {0}", bot), style = MossType.name, color = c.text)
             if (later) {
-                TextButton(onClick = { later = false }) { Text("Enter privately") }
+                TextButton(onClick = { later = false }) { Text(phoneText("Enter privately")) }
             } else {
-                Text((if (prompt.replacing) "Replace " else "Save ") + prompt.name, style = MossType.title)
+                Text((if (prompt.replacing) phoneText("Replace ") else phoneText("Save ")) + prompt.name, style = MossType.title)
                 Text(prompt.purpose, modifier = Modifier.heightIn(max = 132.dp).verticalScroll(rememberScrollState()))
-                Text("Save directly to your environment’s keychain. The value stays out of chat and the model never sees it.",
+                Text(phoneText("Save directly to your environment’s keychain. The value stays out of chat and the model never sees it."),
                     style = MossType.footnote, color = c.secondary)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else {
@@ -160,7 +160,7 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, bot: String, client: EngineC
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(enabled = active, onClick = {
                             val value = slot.field?.take()
-                            if (value == null) error = "Enter a value up to 8,192 characters."
+                            if (value == null) error = phoneText("Enter a value up to 8,192 characters.")
                             else if (requests.begin(prompt)) {
                                 busy = true
                                 error = null
@@ -173,14 +173,14 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, bot: String, client: EngineC
                                         requests.finish(prompt, saved)
                                         busy = false
                                         if (!saved) {
-                                            error = "Couldn’t confirm the save. Check the environment before trying again."
+                                            error = phoneText("Couldn’t confirm the save. Check the environment before trying again.")
                                             scope.launch { requests.refresh() }
                                         }
                                     }
                                 }
                             }
-                        }) { Text("Save") }
-                        OutlinedButton(onClick = { slot.field?.wipe(); error = null; later = true }) { Text("Not now") }
+                        }) { Text(phoneText("Save")) }
+                        OutlinedButton(onClick = { slot.field?.wipe(); error = null; later = true }) { Text(phoneText("Not now")) }
                     }
                 }
             }

@@ -1,3 +1,4 @@
+import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Creative plugin's components: the four panels (Vector, PDF, Design, Photo), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -60,14 +61,14 @@ export function CreativePanel({ aside, save, app, documentId, usedLast, session,
     <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
       {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : null}
       {view.sheet !== undefined ? (
-        <div className="creative__sheet" role="dialog" aria-label="Save as…" data-creative-sheet="">
+        <div className="creative__sheet" role="dialog" aria-label={editorText("moss.kit.editor.saveAs")} data-creative-sheet="">
           <p>{view.sheet.text}</p>
-          <button type="button" className="creative__primary" onClick={() => ctl.answerSheet(true)}>Continue</button>
-          <button type="button" className="creative__quiet" onClick={() => ctl.answerSheet(false)}>Cancel</button>
+          <button type="button" className="creative__primary" onClick={() => ctl.answerSheet(true)}>{editorText("moss.kit.editor.continue")}</button>
+          <button type="button" className="creative__quiet" onClick={() => ctl.answerSheet(false)}>{editorText("moss.kit.editor.cancel")}</button>
         </div>
       ) : null}
-      {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">Starting {app.title}… {app.id === "vectorcraft" ? "this can take up to a minute the first time." : ""}</p> : null}
-      {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">{editorText("moss.kit.editor.starting", { app: app.title })} {app.id === "vectorcraft" ? editorText("moss.kit.editor.first") : ""}</p> : null}
+      {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <CreativeToolbar app={app} view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
@@ -78,27 +79,27 @@ export function CreativePanel({ aside, save, app, documentId, usedLast, session,
 
 function DownloadCard({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {
   if (app.bundled) return view.fetched === "unbundled"
-    ? <p role="alert" className="creative__line creative__line--error">This build of MOSS is missing the {app.title} editor.</p>
-    : <p className="creative__line">Starting {app.title}…</p>;
+    ? <p role="alert" className="creative__line creative__line--error">{editorText("moss.kit.editor.missingEditor", { app: app.title })}</p>
+    : <p className="creative__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p>;
   return (
-    <section className="creative__card" aria-label={`${app.title}: get the editor`}>
+    <section className="creative__card" aria-label={editorText("moss.kit.editor.getNamed", { app: app.title })}>
       <h2 className="creative__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p>{editorText("moss.kit.editor.runs", { app: app.title, kind: app.kind })}{editorText("moss.kit.editor.download", { size: aboutSize(view.size), host: app.source })}</p>
       <p className="creative__credit">{creditOf(app)}</p>
       {view.fetched === "fetching" ? (
         <div className="creative__progress" data-creative-progress="">
           <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+          <span>{editorText("moss.kit.editor.progress", { got: mb(view.got ?? 0), total: mb(view.size) })}</span>
         </div>
       ) : view.fetched === "failed" ? (
         <>
-          <p className="creative__line creative__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+          <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.downloadFailed", { why: view.fetchError ?? editorText("moss.kit.editor.noReason") })}</p>
+          <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.retry")}</button>
         </>
       ) : view.fetched === "absent" ? (
-        <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+        <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.get")}</button>
       ) : (
-        <p className="creative__line">Starting {app.title}…</p>
+        <p className="creative__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p>
       )}
     </section>
   );
@@ -141,7 +142,7 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
   const api = usePluginApi();
   const props = { path, ...(mediaType !== undefined ? { mediaType } : {}) };
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
-  if (app === undefined) return <p className="creative__line">No Creative editor opens {baseName(props.path)}.</p>;
+  if (app === undefined) return <p className="creative__line">{editorText("moss.kit.editor.noCreative", { file: baseName(props.path) })}</p>;
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file.
     const documentId = crypto.randomUUID();
@@ -179,7 +180,7 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
   return (
     <section className="creative__preview" data-creative-preview={app.id} {...(wayIn === true ? { "data-creative-open": "" } : {})}>
       <p className="creative__name">{baseName(props.path)}</p>
-      <button type="button" className="creative__primary" onClick={press}>Open in {app.title}</button>
+      <button type="button" className="creative__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
       {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
     </section>
   );
@@ -223,51 +224,51 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
   return (
     <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : `download-${view.fetched}`} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
       {started ? null : view.fetched === "unbundled" ? (
-        <p role="alert" className="creative__line creative__line--error">This build of MOSS is missing the {LIBRARY.title} editor.</p>
+        <p role="alert" className="creative__line creative__line--error">{editorText("moss.kit.editor.missingEditor", { app: LIBRARY.title })}</p>
       ) : (
-        <section className="creative__card" aria-label={`${LIBRARY.title}: get the editor`}>
+        <section className="creative__card" aria-label={editorText("moss.kit.editor.getNamed", { app: LIBRARY.title })}>
           <h2 className="creative__title">{LIBRARY.title}</h2>
-          <p>{LIBRARY.title} is {LIBRARY.kind}, in this panel. It downloads once, {aboutSize(view.size)}, from {LIBRARY.source}.</p>
+          <p>{editorText("moss.kit.editor.kind", { app: LIBRARY.title, kind: LIBRARY.kind })}{editorText("moss.kit.editor.download", { size: aboutSize(view.size), host: LIBRARY.source })}</p>
           <p className="creative__credit">{libraryCredit()}</p>
           {view.fetched === "fetching" ? (
             <div className="creative__progress" data-creative-progress="">
               <progress max={view.size} value={view.got ?? 0} />
-              <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+              <span>{editorText("moss.kit.editor.progress", { got: mb(view.got ?? 0), total: mb(view.size) })}</span>
             </div>
           ) : view.fetched === "failed" ? (
             <>
-              <p className="creative__line creative__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-              <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+              <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.downloadFailed", { why: view.fetchError ?? editorText("moss.kit.editor.noReason") })}</p>
+              <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.retry")}</button>
             </>
           ) : view.fetched === "absent" ? (
-            <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+            <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.get")}</button>
           ) : (
-            <p className="creative__line">Starting {LIBRARY.title}…</p>
+            <p className="creative__line">{editorText("moss.kit.editor.starting", { app: LIBRARY.title })}</p>
           )}
         </section>
       )}
       {view.notice ? (
-        <p className="creative__line" role="status" data-library-notice="">{LIBRARY_NOTICE} <button type="button" className="creative__quiet" onClick={() => ctl.dismissNotice()}>Got it</button></p>
+        <p className="creative__line" role="status" data-library-notice="">{LIBRARY_NOTICE} <button type="button" className="creative__quiet" onClick={() => ctl.dismissNotice()}>{editorText("moss.kit.editor.gotIt")}</button></p>
       ) : null}
       {lib.backup === "failed" || lib.restore === "failed" ? <p className="creative__line creative__line--error" role="alert" data-library-problem="">{lib.restoreError ?? lib.backupError}</p> : null}
-      {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">Starting {LIBRARY.title}…</p> : null}
-      {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{LIBRARY.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">{editorText("moss.kit.editor.starting", { app: LIBRARY.title })}</p> : null}
+      {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: LIBRARY.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <LibraryToolbar view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
         {view.made !== undefined ? (
           <div className="creative__ask" role="dialog" aria-label={view.made.text} data-library-made="">
             <p role="status">{view.made.text}</p>
-            <button type="button" className="creative__ask-main" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? "Save them…" : "Save it…"}</button>
-            <button type="button" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>Don't save</button>
+            <button type="button" className="creative__ask-main" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? editorText("moss.kit.editor.saveMany") : editorText("moss.kit.editor.saveOne")}</button>
+            <button type="button" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>{editorText("moss.kit.editor.noSave")}</button>
           </div>
         ) : view.lost !== undefined ? (
           <div className="creative__ask" role="dialog" aria-label={view.lost} data-library-lost="">
             <p role="status">{view.lost}</p>
-            <button type="button" className="creative__ask-main" onClick={() => ctl.lostRead()}>OK</button>
+            <button type="button" className="creative__ask-main" onClick={() => ctl.lostRead()}>{editorText("moss.kit.editor.ok")}</button>
           </div>
         ) : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
-          {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? "Opening your library…"}</div> : null}
+          {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? editorText("moss.kit.editor.openingLibrary")}</div> : null}
         </div>
       </div>
     </div>
@@ -296,7 +297,7 @@ export function LibraryOpen({ props }: { props: { path: string; extension?: stri
   return (
     <section className="creative__preview" data-creative-preview={LIBRARY.id} data-creative-open="">
       <p className="creative__name">{baseName(props.path)}</p>
-      <button type="button" className="creative__primary" onClick={press}>Open in {LIBRARY.title}</button>
+      <button type="button" className="creative__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: LIBRARY.title })}</button>
       {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
     </section>
   );
@@ -344,11 +345,11 @@ export function CreativeView({ app, props, editor }: { app: CreativeApp; props: 
       {started ? null : <DownloadCard app={app} view={view} ctl={ctl} />}
       {failed ? (
         <div className="creative__unshown" role="alert" data-view-failed="">
-          <p className="creative__line">{props.name} couldn't be shown here.{why === undefined ? "" : ` ${why}`}</p>
-          <button type="button" className="creative__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>Try again</button>
+          <p className="creative__line">{editorText("moss.kit.editor.previewFailed", { file: props.name })}{why === undefined ? "" : ` ${why}`}</p>
+          <button type="button" className="creative__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>{editorText("moss.kit.editor.retry")}</button>
         </div>
-      ) : started && !shows ? <p className="creative__line" role="status">Opening {props.name}…</p> : null}
-      {shows && file.says.dropped === true ? <p className="creative__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
+      ) : started && !shows ? <p className="creative__line" role="status">{editorText("moss.kit.editor.opening", { file: props.name })}</p> : null}
+      {shows && file.says.dropped === true ? <p className="creative__line" role="status">{editorText("moss.kit.editor.readOnly")}</p> : null}
       <div ref={stage} className="creative__stage" data-shown={started && !failed ? "true" : "false"} />
     </div>
   );
@@ -386,7 +387,7 @@ export function CreativeEdit({ app, props, editor }: { app: CreativeApp; props: 
   }, [at, documentId]);
   return (
     <>
-      {why !== undefined ? <p className="creative__line creative__line--error" role="alert">{at === undefined ? why : `${baseName(at)} wasn't opened: ${why}`}</p> : null}
+      {why !== undefined ? <p className="creative__line creative__line--error" role="alert">{at === undefined ? why : editorText("moss.kit.editor.openFailed", { file: baseName(at), why })}</p> : null}
       <CreativePanel key={props.id} aside={aside} {...(props.save !== undefined ? { save: props.save } : {})} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
     </>
   );

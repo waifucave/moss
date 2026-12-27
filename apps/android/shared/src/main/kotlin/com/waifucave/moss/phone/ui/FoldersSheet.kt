@@ -21,35 +21,35 @@ internal fun FoldersSheet(folders: () -> FoldersModel, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val model = remember { folders() }
     LaunchedEffect(model) { model.load() }
-    val kind = if (model.row.chat) "chat" else "session"
+    val kind = if (model.row.chat) phoneText("chat") else phoneText("session")
     @Composable fun title(words: String) = Text(words, style = MossType.name, color = c.text, modifier = Modifier.semantics { heading() })
     @Composable fun quiet(words: String, tag: String = "") = Text(words, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag(tag))
-    BottomSheet("Folders", "folders-sheet", close) {
+    BottomSheet(phoneText("Folders"), "folders-sheet", close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val given = model.given
             if (given == null) { CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = c.secondary); return@Column }
             if (given.isNotEmpty()) {
-                title("In this $kind")
+                title(phoneText("In this {0}", kind))
                 given.forEach { path ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(MossIcon.Folder.vector, null, tint = c.text, modifier = Modifier.size(22.dp))
                         FadingText(Sealed.visible(FoldersModel.words(path)), MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                        TextButton({ scope.launch { model.remove(path) } }, enabled = !model.busy, modifier = Modifier.semantics { contentDescription = "Remove ${FoldersModel.words(path)}" }) {
-                            Text("Remove", color = c.secondary)
+                        TextButton({ scope.launch { model.remove(path) } }, enabled = !model.busy, modifier = Modifier.semantics { contentDescription = phoneText("Remove {0}", FoldersModel.words(path)) }) {
+                            Text(phoneText("Remove"), color = c.secondary)
                         }
                     }
                 }
-                quiet("The $kind reads and changes the files in them. Removing one leaves the folder as it is.")
+                quiet(phoneText("The {0} reads and changes the files in them. Removing one leaves the folder as it is.", kind))
             }
-            title("Add a folder on ${model.row.computer}")
+            title(phoneText("Add a folder on {0}", model.row.computer))
             SheetGroup {
                 model.offered.forEach { path ->
                     SheetRow(Sealed.visible(FoldersModel.words(path)), null, false, "folder-add", MossIcon.Folder.vector, enabled = !model.busy, adds = true) { scope.launch { model.add(path) } }
                 }
                 // One more quiet row, to type a folder that isn't offered.
-                TextField(model.typed, { model.typed = it }, Modifier.fillMaxWidth().testTag("folder-path"), placeholder = { Text("Folder path") }, singleLine = true,
+                TextField(model.typed, { model.typed = it }, Modifier.fillMaxWidth().testTag("folder-path"), placeholder = { Text(phoneText("Folder path")) }, singleLine = true,
                     textStyle = MossType.body,
-                    trailingIcon = { if (model.typed.isNotBlank()) TextButton({ scope.launch { model.addTyped() } }, enabled = !model.busy) { Text("Add", color = c.text) } },
+                    trailingIcon = { if (model.typed.isNotBlank()) TextButton({ scope.launch { model.addTyped() } }, enabled = !model.busy) { Text(phoneText("Add"), color = c.text) } },
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                         focusedPlaceholderColor = c.secondary, unfocusedPlaceholderColor = c.secondary, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.text))

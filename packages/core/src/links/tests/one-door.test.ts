@@ -4,7 +4,7 @@ import { carried, LIVES, MOSS_METHODS, type Caller } from "@waifucave/moss-proto
 import { ContractError } from "../../contracts/common";
 import { MethodError } from "../../rpc/handler";
 import { OlderPlace } from "../../agents/older-place";
-import { OneDoor } from "../one-door";
+import { OneDoor, pagesWhere } from "../one-door";
 import { startedId } from "../../agents/started-id";
 
 const APP: Caller = { kind: "user", client: "app" };
@@ -16,7 +16,7 @@ function setup(answer: (method: string, computer: string) => unknown = () => ({ 
   const went: unknown[] = [], settled: string[] = [];
   const door = new OneDoor({
     listMs: 50, routineHere: (id) => id === "r_here", library: () => o.library,
-    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
+    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), runsBot: (bot: string) => (bot === "luna" ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
     phoneMay: () => mayStart,
   });
   const press = (method: string, params: unknown, caller = APP, here: () => unknown = () => "here") => door.through(method, params, caller, here);
@@ -38,6 +38,12 @@ describe("the one door", () => {
     expect(went).toEqual([]);
   });
 
+  test("a routine the person makes is made where that bot runs", async () => {
+    const { press, went } = setup();
+    const made = (bot: string) => ({ bot, name: "Brief", schedule: "every 1d", instructions: "Do it." });
+    expect([await press("routine.create", made("luna")), await press("routine.create", made("alpha")), went]).toEqual([{ ok: true }, "here", [["Laptop", { method: "routine.create", params: made("luna") }]]]);
+  });
+
   test("the person's message is looked at here first, and its handler sends it on", async () => {
     const { press, went } = setup();
     expect([await press("session.send", { id: FAR, message: { text: "Go", clientMessageId: "m1" } }), went]).toEqual(["here", []]);
@@ -57,6 +63,14 @@ describe("the one door", () => {
     expect(await stop("s_there")).toEqual({ ok: true });
     expect(await stop("s_here")).toBe("here");
     expect(failed).toEqual([{ computer: "Laptop", params: { id: "s_there" } }]);
+  });
+
+  test("a page in a bot's conversation is opened where the bot runs, and Stop for a bot goes as it did", async () => {
+    const there = { others: () => ["Laptop"], linked: () => true, acts: () => undefined, settled: async () => {}, botAt: (id: string) => (id === "b_far" ? "Laptop" : undefined), act: async (_c: string, call: { method: string }) => ({ there: call.method }) };
+    const door = new OneDoor({ there: () => there as never, phoneMay: () => true, where: pagesWhere(() => there) });
+    const run = (method: string, params: unknown) => door.through(method, params, PHONE, () => "here");
+    for (const m of ["mcpApp.open", "mcpApp.request"]) expect([await run(m, { session: "b_far", callId: "c" }), await run(m, { session: "b_here", callId: "c" })]).toEqual([{ there: m }, "here"]);
+    expect(await run("session.interrupt", { id: "b_far" })).toBe("here");
   });
 
   test("a refusal there is the answer, also of a read", async () => {

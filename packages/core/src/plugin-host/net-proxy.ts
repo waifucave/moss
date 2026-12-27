@@ -288,6 +288,7 @@ export function startPluginProxy(o: {
     }
     if (viaPublic) auditPublic(host, port, "opened");
     st.upstream = upstream;
+    st.lastActive = Date.now();
     st.toUpstream.write = (d) => upstream.write(d);
     if (tunnel) sock.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     const held = st.toUpstream.queue.splice(0);
@@ -403,10 +404,12 @@ export function startPluginProxy(o: {
       },
     },
   });
-  // Idle connections, swept a few times per idle period.
+  // Idle connections, swept a few times per idle period. One that still waits for its head or its host isn't idle: it has a limit of its own,
+  // which says why it closes. After the engine stood still for longer than the idle time (the computer slept) the sweep comes before that limit.
   const sweep = setInterval(() => {
     const now = Date.now();
     for (const sock of conns) {
+      if (!sock.data.done && sock.data.upstream === undefined) continue;
       if (now - sock.data.lastActive >= limits.idleMs) {
         o.log?.(`[net ${o.pluginId}] closed a connection idle for ${Math.round(limits.idleMs / 1000)} s`);
         sock.data.done = true;

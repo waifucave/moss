@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The left strip (spec §6.10), the iPhone's (HostRail.swift): only the bots' faces, a plus for a new one above them, the search and
 // the person's round button under them. The chosen bot is marked by a bar in its colour at the window's edge. A face says its name
 // and what the bot is doing in a small card while the pointer rests on it or the keyboard stands on it (BotTip.tsx); a secondary
@@ -51,14 +52,14 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const row = (id: string): HTMLElement | null => document.querySelector(`[data-bot-row="${CSS.escape(id)}"]`);
   const go = (bot: string): void => { setOpen(undefined); hush(); props.onPage({ bot }); };
   const shownTip = tip === undefined || menu !== undefined || open !== undefined ? undefined : bots.find((b) => b.id === tip.bot);
-  const empty = view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "No bots yet. Make one with +.";
+  const empty = view.pieces.bots === "waiting" ? windowText("moss.bots.dynamic.waiting") : view.botsLoading === true ? windowText("moss.bots.dynamic.loading") : windowText("moss.bots.dynamic.noBots");
   return (
-    <nav className="list" data-col="list" aria-label="Bots">
+    <nav className="list" data-col="list" aria-label={windowText("moss.bots.bots")}>
       <div className="list__top">
-        <button type="button" ref={plus} className="rail-button" aria-label="New bot" title="New bot" aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
+        <button type="button" ref={plus} className="rail-button" aria-label={windowText("moss.bots.newBot")} title={windowText("moss.bots.newBot")} aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
           <MossIcon name="plus" size={22} /><kbd className="key-hint" aria-hidden="true">N</kbd>
         </button>
-        {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
+        {open === "new" ? <NewBot opener={() => plus.current} defaultModel={view.setup?.default?.model} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
       <Rows
         bots={bots} selected={selected} waiting={waiting} more={bots.length > 0 && view.botsLoading === true} {...(shownTip !== undefined ? { tip: { id: tipId, bot: shownTip.id } } : {})}
@@ -66,9 +67,9 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
       />
       {/* In words for a screen reader; the middle of the window says the same to the eye while there is no bot at all. */}
       {bots.length === 0 ? <p className="visually-hidden list__empty" role="status">{empty}</p>
-        : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>Loading your other bots…</p> : null}
+        : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>{windowText("moss.bots.loadingYourOtherBots")}</p> : null}
       <div className="list__bottom">
-        <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
+        <button type="button" ref={glass} className="rail-button" aria-label={windowText("moss.bots.searchBots")} title={windowText("moss.bots.search")} aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
           <MossIcon name="search" size={22} /><kbd className="key-hint" aria-hidden="true">K</kbd>
         </button>
         {open === "find" ? <Finder bots={bots} empty={empty} opener={() => glass.current} onOpen={(bot, message) => { go(bot); if (message !== undefined) props.onFound?.(bot, message); }} onClose={() => setOpen(undefined)} /> : null}
@@ -109,10 +110,10 @@ function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
   };
   return (
-    <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
-      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{`${props.bot.name}'s settings`}</button>
-      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>Open conversation</button>
-      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? "Unpin" : "Pin"}</button>
+    <div className="bot-menu" role="menu" aria-label={windowText("moss.bots.menu.bot", { bot: props.bot.name })} ref={box} style={{ left: props.x, top }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{windowText("moss.bots.menu.botSettings", { bot: props.bot.name })}</button>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>{windowText("moss.bots.openConversation")}</button>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? windowText("moss.bots.unpin") : windowText("moss.bots.pin")}</button>
     </div>
   );
 }

@@ -34,7 +34,6 @@ function view(over: Partial<MossView> = {}): MossView {
 }
 
 let noticeCalls: string[] = [];
-let retried: string[] = [];
 let answered: { bot: string; callId: string; answers: Record<string, string>; notes?: Record<string, string>; skipped?: true }[] = [];
 let answerWhy: string | undefined;
 let stopped: string[] = [];
@@ -55,7 +54,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
-    editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
+    createRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
@@ -63,11 +62,12 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
     setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
-    archiveBot: async () => false, deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async (bot) => { retried.push(bot); return { ok: true }; }, pictureInput: () => {},
+    archiveBot: async () => false, deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async () => ({ ok: true }), pictureInput: () => {},
     skipQuestion: async (bot, callId) => { answered.push({ bot, callId, answers: {}, skipped: true }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
     noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
+    reviewFolder: async (id) => { noticeCalls.push(`review:${id}`); return true; },
   };
 }
 
@@ -77,6 +77,54 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+test("the whole window takes the first language and changes it with the same error still open", async () => {
+  const text = "This chat is too long for the model. Shorten it to make room.";
+  const r = await draw(view({ language: "ja" }), { bot: "juniper", hasMore: false, messages: [{
+    id: "why", from: "note", text, failed: true, why: true, recovery: "shorten", failureCode: "context_overflow", failureDetail: "tool_result", at: 1,
+  }] });
+  try {
+    const find = r.container.querySelector("[data-find-open]");
+    const button = r.container.querySelector("[data-shorten]");
+    const detail = r.container.querySelector("details")!;
+    expect(document.documentElement.lang).toBe("ja");
+    expect(find?.getAttribute("aria-label")).toBe("ボットを検索");
+    expect(button?.textContent).toBe("チャットを要約");
+    expect(r.container.querySelector(".error-card__words")?.textContent).toContain("モデル");
+    detail.open = true;
+    await act(async () => { viewTo.at(-1)!(view({ language: "en" })); });
+    expect(document.documentElement.lang).toBe("en");
+    expect(find?.getAttribute("aria-label")).toBe("Search bots");
+    expect(button?.textContent).toBe("Shorten chat");
+    expect(r.container.querySelector(".error-card__words")?.textContent).toBe(text);
+    expect(r.container.querySelector("details")).toBe(detail);
+    expect(detail.open).toBe(true);
+    expect(detail.textContent).toContain("tool_result");
+  } finally { r.unmount(); }
+});
+
+test("the first view arriving late cannot hide a bot just added by another window", async () => {
+  const first = Promise.withResolvers<MossView>();
+  const api = stub(view(), { bot: "juniper", messages: [], hasMore: false });
+  api.view = () => first.promise;
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { viewTo.at(-1)!(view()); });
+  await act(async () => first.resolve(view({ bots: view().bots.slice(0, 1) })));
+  expect(r.container.querySelectorAll("[data-bot-row]")).toHaveLength(2);
+  r.unmount();
+});
+
+test("removing a bot while its look is open closes the editor even after Bring back", async () => {
+  const r = await draw(view(), { bot: "juniper", messages: [], hasMore: false });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await act(async () => { fireEvent.click(r.container.querySelector(".conversation__capsule")!); });
+  expect(r.container.querySelectorAll("[data-bot-look=juniper]")).toHaveLength(1);
+  await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
 
 describe("the person's order of the bots", () => {
   const four = () => view({ bots: [
@@ -736,38 +784,71 @@ describe("MOSS's window", () => {
     } finally { r.unmount(); }
   });
 
-  test("a failed turn shows Try again while it is the last thing; one press asks for it once, and an older failure offers none", async () => {
-    retried = [];
-    const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
-    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }, failed] });
-    const button = r.container.querySelector<HTMLButtonElement>("[data-try-again]");
-    expect(button?.textContent).toBe("Try again");
-    await act(async () => { button!.click(); await new Promise((res) => setTimeout(res, 20)); });
-    expect(retried).toEqual(["juniper"]);
-    expect(r.container.querySelector("[data-try-again]")).toBeNull();
+  test("one alert in a bot chat, gone after a message, the next failure has its own words", async () => {
+    const failure = (id: string, text: string) => [
+      { id, from: "note" as const, text, failed: true as const, why: true as const, recovery: "shorten" as const, failureDetail: "tool_result", at: 1 },
+      { id: id + ":failed", from: "note" as const, text: "Failed", failed: true as const, at: 2 },
+    ];
+    messageTo = [];
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: failure("f", "First") });
+    const cards = () => [...r.container.querySelectorAll("[data-failed] [role=alert]")].map((e) => e.textContent);
+    expect(cards()).toEqual(["First"]);
+    expect(r.container.querySelector("details")?.open).toBe(false);
+    const alert = r.container.querySelector("[role=alert]");
+    await act(async () => { for (const f of messageTo) {
+      f("juniper", { from: "note", id: "delivery", text: "Offline", at: 2 });
+      f("juniper", { from: "note", id: "end:failed", text: "Failed", failed: true, at: 2 });
+    } });
+    expect(r.container.querySelector("[role=alert]")).toBe(alert);
+    expect(cards()).toEqual(["First"]);
+    for (const m of [{ id: "after", from: "user", text: "Next", at: 3 }, ...failure("n", "Second"), { id: "done", from: "bot", text: "Done", at: 5 }]) {
+      await act(async () => { for (const f of messageTo) f("juniper", m as never); });
+      expect(cards()).toEqual(m.from === "note" ? ["Second"] : []);
+    }
     r.unmount();
-    const later = await draw(view(), { bot: "juniper", hasMore: false, messages: [failed, { id: "u2", from: "user", text: "again", at: Date.now() }] });
-    expect(later.container.querySelector("[data-try-again]")).toBeNull();
-    later.unmount();
   });
 
-  test("a failed turn reads as one line: why it failed, with Try again beside it, also when the two come one after the other", async () => {
+  test("the latest history error can shorten once, and a repeated refusal never resends", async () => {
+    const why = { id: "why", from: "note" as const, text: "MOSS couldn't send this chat.", at: Date.now(), why: true as const };
+    const end = { id: "end", from: "note" as const, text: "Failed", at: Date.now(), failed: true as const };
+    for (const recovery of ["shorten", "none"] as const) {
+      const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ ...why, recovery }, end] });
+      const actions: unknown[] = [];
+      (window as unknown as { moss: MossBridge }).moss.retry = async (bot, action) => { actions.push([bot, action]); return { ok: true }; };
+      const button = r.container.querySelector<HTMLButtonElement>("[data-shorten]");
+      if (recovery === "shorten") {
+        expect(button?.textContent).toBe("Shorten chat");
+        await act(async () => { button!.click(); });
+        expect(actions).toEqual([["juniper", "shorten"]]);
+        expect(r.container.textContent).toContain("Chat shortened");
+      } else expect(button).toBeNull();
+      r.unmount();
+    }
+  });
+
+  test("a failed turn says why and offers nothing to press: the person writes again", async () => {
+    const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }, failed] });
+    expect(r.container.querySelector("[data-failed]")?.textContent).toBe(failed.text);
+    expect(r.container.querySelector("[data-failed] button")).toBeNull();
+    r.unmount();
+  });
+
+  test("a failed turn reads as one line: why it failed, also when the two come one after the other", async () => {
     const why = { id: "e1", from: "note" as const, text: "Anthropic is busy or not working right now. Try again in a moment.", at: Date.now(), why: true as const };
     const end = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
     const one = (c: Element) => [...c.querySelectorAll("[data-bubble=note]")].map((n) => n.querySelector("span")?.textContent ?? n.textContent);
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }, why, end] });
     expect(one(r.container)).toEqual([why.text]);
-    expect(r.container.querySelector("[data-try-again]")).not.toBeNull();
     r.unmount();
     messageTo = [];
     const live = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }] });
     for (const m of [why, end]) await act(async () => { for (const f of messageTo) f("juniper", m as never); });
     expect(one(live.container)).toEqual([why.text]);
-    expect(live.container.querySelector("[data-try-again]")).not.toBeNull();
     live.unmount();
   });
 
-  test("a failed turn's note takes the thinking bubble's place at once, so its Try again stands where it stays; the next turn has its bubble again", async () => {
+  test("a failed turn's note takes the thinking bubble's place at once, so it stands where it stays; the next turn has its bubble again", async () => {
     viewTo = []; messageTo = [];
     const at = (mood: "thinking" | "stuck" | "idle") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(at("thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }] });
@@ -779,7 +860,7 @@ describe("MOSS's window", () => {
     expect(line()).not.toBeNull();
     // The bot's own state comes a moment after the note.
     await say({ id: "f1", text: "The turn ended with an error.", failed: true });
-    expect(r.container.querySelector("[data-try-again]")).not.toBeNull();
+    expect(r.container.querySelector("[data-failed]")).not.toBeNull();
     expect(line()).toBeNull();
     await later(THINKING.soon + 60);
     expect(line()).toBeNull();
@@ -1358,7 +1439,7 @@ describe("the engine's notices in the window", () => {
   const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
     unseen: 2,
     items: [
-      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, reviewFolder: true, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
       { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
@@ -1402,6 +1483,10 @@ describe("the engine's notices in the window", () => {
     expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(noticeCalls).toEqual(["seen:*"]);
+    expect(items[1]!.querySelector("[data-review-folder]")).toBeNull();
+    await act(async () => items[0]!.querySelector<HTMLButtonElement>("[data-review-folder]")!.click());
+    expect(noticeCalls).toEqual(["seen:*", "review:n-2"]);
+    expect(items[0]!.isConnected).toBe(true);
     r.unmount();
   });
 

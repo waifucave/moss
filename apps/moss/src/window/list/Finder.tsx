@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside Done, the field
 // under them. Its top stays where it is; it grows downwards with what is found, up to a limit, and then scrolls. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
 // narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as Done does, which then wears its sign.
@@ -10,8 +11,8 @@ import type { BotRow, Message } from "../../shared/view";
 
 type Kind = "all" | "chats" | "images" | "files" | "links";
 const KINDS: { id: Kind; name: string; hint: string }[] = [
-  { id: "all", name: "All", hint: "Search bots and what was said" }, { id: "chats", name: "Chats", hint: "Search what was said" },
-  { id: "images", name: "Images", hint: "Search images" }, { id: "files", name: "Files", hint: "Search files" }, { id: "links", name: "Links", hint: "Search links" },
+  { id: "all", get name() { return windowText("moss.bots.find.nameAll"); }, get hint() { return windowText("moss.bots.find.hintAll"); } }, { id: "chats", get name() { return windowText("moss.bots.find.nameChats"); }, get hint() { return windowText("moss.bots.find.hintChats"); } },
+  { id: "images", get name() { return windowText("moss.bots.find.nameImages"); }, get hint() { return windowText("moss.bots.find.hintSearchImages"); } }, { id: "files", get name() { return windowText("moss.bots.find.nameFiles"); }, get hint() { return windowText("moss.bots.find.hintSearchFiles"); } }, { id: "links", get name() { return windowText("moss.bots.find.nameLinks"); }, get hint() { return windowText("moss.bots.find.hintSearchLinks"); } },
 ];
 interface Said { bot: BotRow; m: Message; words: string; links: string[] }
 interface Row { key: string; bot: string; message?: string; draw: ReactNode }
@@ -77,7 +78,11 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
           <span className="found__name">{f.name}</span><small>{s.bot.name}</small>
         </> }));
     }
-    if (kind === "links") return said.flatMap((s) => s.links.filter((l) => has(l) || has(s.bot.name)).map((l, i) => piece(s, String(i), "link", new URL(l).host, l)));
+    if (kind === "links") return said.flatMap((s) => s.links.flatMap((l, i) => {
+      if (!has(l) && !has(s.bot.name)) return [];
+      // The words in a chat can include half an address. Keep the rest of the results usable.
+      try { return [piece(s, String(i), "link", new URL(l).host, l)]; } catch { return []; }
+    }));
     const bots = kind === "all" ? props.bots.filter((b) => has(b.name)) : [];
     const chats = kind === "chats" || q !== "" ? said.filter((s) => s.words !== "" && has(s.words)) : [];
     return [
@@ -85,7 +90,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
       ...chats.map((s): Row => ({ key: `${s.bot.id}/${s.m.id}`, bot: s.bot.id, message: s.m.id, draw: <>
         <Face name={s.bot.name} {...(s.bot.face !== undefined ? { face: s.bot.face } : {})} mood="idle" size={32} surface="page" />
         <span className="found__text">
-          <span className="found__head"><b>{s.m.from === "user" ? `You to ${s.bot.name}` : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
+          <span className="found__head"><b>{s.m.from === "user" ? windowText("moss.bots.named.youTo", { name: s.bot.name }) : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
           <span className="found__said"><Excerpt words={s.words} q={q} /></span>
         </span>
       </> })),
@@ -124,29 +129,29 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
   const look = KINDS.findIndex((k) => k.id === kind);
   return (
     <div className="finder-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div className="finder" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
+      <div className="finder" role="dialog" aria-modal="true" aria-label={windowText("moss.bots.search")} onKeyDown={onKey}>
         <div className="finder__top">
-          <div className="finder__tabs" role="tablist" aria-label="Look in" style={{ "--at": look } as CSSProperties}>
+          <div className="finder__tabs" role="tablist" aria-label={windowText("moss.bots.lookIn")} style={{ "--at": look } as CSSProperties}>
             <span className="finder__mark" aria-hidden="true" />
             {/* The field keeps the keyboard. */}
             {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
           </div>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <KeyCap /> : null}</button>
+          <button type="button" className="finder__done" aria-label={windowText("moss.bots.done")} title={windowText("moss.bots.done")} onClick={close}>{windowText("moss.bots.done")}{on === undefined ? <KeyCap /> : null}</button>
         </div>
         <label className="search">
           <MossIcon name="search" size={18} />
           <input type="search" autoFocus placeholder={KINDS[look]!.hint} value={query} onChange={(e) => { setQuery(e.target.value); setAt(undefined); }}
-            role="combobox" aria-label="Search" aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
+            role="combobox" aria-label={windowText("moss.bots.search")} aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
         </label>
         <div className="finder__scroll" style={tall !== undefined ? { height: tall } : undefined}><div ref={results}>
-        <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label="Results">
+        <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label={windowText("moss.bots.results")}>
           {rows.map((r, i) => (
             <li key={r.key} id={`find-${i}`} role="option" aria-selected={i === on} className={`found${i === on ? " is-on" : ""}`} data-find={r.key} onClick={() => open(r)}>
               {r.draw}{i === on && kind !== "images" ? <ReturnSign size={18} /> : null}
             </li>
           ))}
         </ul>
-        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? "Searching…" : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
+        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? windowText("moss.bots.searching") : q !== "" ? windowText("moss.bots.named.noResultsFor", { query: query.trim() }) : kind === "all" ? props.empty : windowText("moss.bots.named.noKind", { kind: KINDS[look]!.name.toLowerCase() })}</p> : null}
         </div></div>
       </div>
     </div>

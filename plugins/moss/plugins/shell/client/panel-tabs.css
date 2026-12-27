@@ -287,6 +287,12 @@
   background: var(--moss-color-surface);
 }
 
+.cl-panel-tabs__list {
+  position: absolute;
+  z-index: 5;
+  width: min(280px, 90%);
+}
+
 /* The + menu of tab types (drawn into the window, placed under +; after + when the row is drawn alone). */
 .cl-panel-tabs__menu {
   position: absolute;

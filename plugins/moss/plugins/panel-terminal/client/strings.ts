@@ -1,11 +1,15 @@
-// Every string the terminal panel shows, for the move to `moss.` keys (plan, F-M3).
+import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import en from "../locales/en.json" with { type: "json" };
+
+const t = windowWords(en.strings);
+
 export const S = {
-  terminals: "Terminals",
-  newTerminal: "New terminal",
-  close: (title: string) => `Close ${title}`,
-  output: (title: string) => `${title} output`,
-  exited: (code: number) => `Exited with code ${code}`,
-  leaveHint: "The terminal keeps Tab. F6 leaves it.",
-  away: (environment: string) => `${environment} can't be reached now.`,
-  noConsole: "This terminal is running without a console: no colours or full-screen programs.",
+  get terminals() { return t("moss.panel-terminal.terminals"); },
+  get newTerminal() { return t("moss.panel-terminal.newTerminal"); },
+  close: (title: string) => t("moss.panel-terminal.close", { title }),
+  output: (title: string) => t("moss.panel-terminal.output", { title }),
+  exited: (code: number) => t("moss.panel-terminal.exited", { code }),
+  get leaveHint() { return t("moss.panel-terminal.leaveHint"); },
+  away: (environment: string) => t("moss.panel-terminal.away", { environment }),
+  get noConsole() { return t("moss.panel-terminal.noConsole"); },
 };

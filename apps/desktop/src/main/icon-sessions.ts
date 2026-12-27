@@ -2,6 +2,7 @@
 // last ones. Kept from the engine's list and its `session_changed` events, as `waiting.ts`. Pure.
 import type { IconRow } from "@waifucave/moss-app-release/icon-menu";
 import type { SessionView } from "@waifucave/moss-protocol";
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
 import { recentCode } from "../code-menu";
 import type { WaitingRow } from "./waiting";
 
@@ -23,11 +24,11 @@ export class IconSessions {
   gone(id: string): void { this.#seen.delete(id); }
 
   /** `waiting`: the bell's rows (a side chat that asks stands under its session, and is what opens). */
-  rows(waiting: readonly WaitingRow[]): IconRow[] {
+  rows(waiting: readonly WaitingRow[], say: (key: "moss.kit.codeMenu.new" | "moss.kit.codeMenu.iconNeeds") => string = kitText): IconRow[] {
     const asks = new Set(waiting.map((w) => w.id));
     return [
-      ...waiting.map((w) => ({ id: w.open, title: w.title || "New session", news: "needs you" })),
-      ...recentCode([...this.#seen.values()]).filter((r) => !asks.has(r.id)).map((r) => ({ id: r.id, title: r.title })),
+      ...waiting.map((w) => ({ id: w.open, title: w.title || say("moss.kit.codeMenu.new"), news: say("moss.kit.codeMenu.iconNeeds") })),
+      ...recentCode([...this.#seen.values()]).filter((r) => !asks.has(r.id)).map((r) => ({ id: r.id, title: r.untitled ? say("moss.kit.codeMenu.new") : r.title })),
     ];
   }
 

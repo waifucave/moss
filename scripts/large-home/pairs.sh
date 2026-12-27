@@ -1,0 +1,118 @@
+#!/bin/bash
+# One GitHub Mac, two builds, one set of measurement scripts, a fresh home per launch.
+# compare-home isolates the original changes. compare-head measures the current work against those changes.
+# compare-preload holds both windows and the engine at the revision with the
+# slower bot opens. Only the earlier preload is substituted in the before build.
+set -euo pipefail
+[ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && [ "$(uname)" = Darwin ] || exit 2
+if [ "$1" = prepare ]; then
+  before=972c0d9220548ea52658bc022472a6096ee92fbf
+  after=70465cf7dafad15c95610b4a3c0c80f117688e86
+  original=$after
+  if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
+  # Cold and warm replies, a single session on the large repository, or
+  # the ten sessions at rest after the normal end-of-turn cleanup.
+  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(first|checkout|rest)$ ]]; then
+    NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
+    before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
+    after=$GITHUB_SHA
+  fi
+  # The shared version is the merge's second parent. Pin both tested sources
+  # so a change to the probe itself never becomes one of the two app builds.
+  if [ "$FULL_WINDOW_SCENES" = compare-shared ] || [ "$FULL_WINDOW_SCENES" = compare-answers ]; then
+    before=f803d95aa136077258593c4ecc1f2eaab8810e6f
+    after=b0ea6a107d664d2064d4c77cf16b1e3dbab492ce
+  fi
+  # Compare one change with its first parent, also in a shallow runner checkout.
+  if [ "$FULL_WINDOW_SCENES" = compare-conversation ]; then
+    before="$(git cat-file -p "$GITHUB_SHA" | awk '/^parent / && !found { print $2; found=1 }')"
+    [[ "$before" =~ ^[0-9a-f]{40}$ ]]
+    after=$GITHUB_SHA
+  fi
+  if [ "$FULL_WINDOW_SCENES" = compare-preload ]; then
+    before=d6db055b236785fa10eed702da0bd7f10265a54a
+    after=$before
+    git fetch --depth 1 origin "$original"
+  fi
+  git fetch --depth 1 origin "$before" "$after"
+  for side in before after; do
+    at="$RUNNER_TEMP/compare-$side"
+    ref=$before
+    if [ "$side" = after ]; then ref=$after; fi
+    git worktree add --detach "$at" "$ref"
+    if [ "$FULL_WINDOW_SCENES" = compare-preload ] && [ "$side" = before ]; then
+      echo "[pair] before uses only apps/moss/src/main/preload.ts from $original"
+      git show "${original}:apps/moss/src/main/preload.ts" > "$at/apps/moss/src/main/preload.ts"
+    fi
+    # The same two timestamps in each disposable renderer, around the very
+    # same request. Neither mark changes the fixture, the call or the answer.
+    (cd "$at" && bun -e '
+      const path = "apps/moss/src/window/conversation/Conversation.tsx";
+      const source = await Bun.file(path).text();
+      const line = /^ +const newest = await bridge\(\)\.conversation\(id.*\);$/gm;
+      if (source.match(line)?.length !== 1) throw new Error("cannot locate the conversation read");
+      await Bun.write(path, source.replace(line, m => `performance.mark("moss-open-ask");\n${m}\nperformance.mark("moss-open-reply");`));
+    ')
+    cp scripts/large-home/*.ts "$at/scripts/large-home/"
+    cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
+    cp scripts/check-idle-wakeups.ts "$at/scripts/"
+    if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
+      # Generate the checkout before the engine or the window starts, as in
+      # the larger fixture. Never block a running window's CDP connection on Git.
+      (cd "$at" && bun -e '
+        const path = "scripts/acceptance/ui-probe.ts", open = "let daemon = startEngine();";
+        const code = await Bun.file(path).text();
+        if (code.split(open).length !== 2) throw new Error("cannot locate engine launch");
+        await Bun.write(path, code.replace(open, `(await import("../large-home/seed")).repository(userHome);\n${open}`));
+      ')
+    fi
+    (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
+      echo "[pair] idle wake-ups $side"
+      (cd "$at" && env -u NODE_AUTH_TOKEN bun run check:idle-wakeups)
+      if [ "$side" = after ]; then
+        (cd "$at/packages/core" && unset NODE_AUTH_TOKEN &&
+          bun test ./src/sessions/tests/points.test.ts -t 'list and shutdown wait|two file scans|files go back to before' &&
+          bun test ./src/agents/tests/moss-code.test.ts -t 'coding answer can arrive|first write waits for the point|the base options.*hooks are kept')
+      fi
+    fi
+  done
+  exit
+fi
+[ "$1" = measure ] || exit 2
+for side in before after; do
+  (
+    cd "$RUNNER_TEMP/compare-$side/apps/desktop"
+    bun run build --acceptance
+    pkg="$(bun -e 'console.log(require("node:path").dirname(require.resolve("electron/package.json")))')"
+    [ -f "$pkg/path.txt" ] || node "$pkg/install.js"
+    cd ../moss
+    bun run build --test-build
+  )
+done
+failed=0
+for round in 1 2 3 4 5; do
+  for side in before after; do
+    (
+      cd "$RUNNER_TEMP/compare-$side"
+      export MEASURE_HEAD="$(git rev-parse HEAD)" MEASURE_PAIR="$round-$side"
+      if [ "$FULL_WINDOW_SCENES" = compare-answers ]; then export MEASURE_INSTANT=1; fi
+      if [ "$FULL_WINDOW_SCENES" = compare-rest ]; then export MEASURE_INSTANT=1 MEASURE_POINTS=1; fi
+      echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
+      result=0
+      if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
+        bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts
+        exit $?
+      fi
+      if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
+        # A separate home and engine so the one session warms nothing for the ten.
+        bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts || result=1
+        export MEASURE_INSTANT=1
+        export MEASURE_POINTS=1
+      fi
+      bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts || result=1
+      exit "$result"
+    ) || failed=1
+  done
+done
+exit "$failed"

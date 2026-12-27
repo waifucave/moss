@@ -45,6 +45,7 @@ import { looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
+import { readSendMessage } from "../sessions/send-message";
 
 const hostOsOf = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -83,10 +84,13 @@ const TITLES = TOOL_TITLES;
  *  controller's ruling on the confused deputy); to any other, a card that names it. Any other core tool is judged as
  *  a tool. */
 export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Map([
+  // A copy of the bot (bots/fork-tool.ts) works at the bot's own level: each thing it does is judged when it does it.
+  ["Fork", "read"],
   ["ListAgents", "read"], ["SendMessage", "contained"], ["TaskStop", "contained"], ["Agent", "contained"],
   // A bot's talk with its own person (bots/messages/tools.ts): sending a message, correcting it, reacting, and looking up their own conversation. It was
-  // never on a card when a bot's words were shown as it wrote them, and isn't now.
-  ["MessagePerson", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
+  // never on a card when a bot's words were shown as it wrote them, and isn't now. Putting a file into the library is the first half of sending it: checked
+  // as the sending always was, and shown to nobody.
+  ["MessagePerson", "read"], ["UploadFiles", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
   // What an agent backend offers (its model list): nothing is started.
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).
@@ -567,7 +571,7 @@ export interface OutsideTabContext { outsideTab?: { cwd: string } }
 
 /** A coding session's agent starts another session of the person's (`Sessions`), said by the core's own door for it as `outsideTab` is: the folder in
  *  the tree, the agent, and the model where one was named. */
-export interface StartsSession { folder: string; agent: string; model?: string }
+export interface StartsSession { folder: string; agent: string; model?: string; /** It begins with the whole conversation of the one that asks. */ knows?: true }
 export interface StartsSessionContext { startsSession?: StartsSession }
 /** And makes or changes one of the person's coding routines (`Routines`): what its card shows beside the instructions, which are the call's own. */
 export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
@@ -897,7 +901,7 @@ export function botApprovalCheck(
       req.fields.detail = { type: "code", code: shownCode(task), language: "text" };
       // (`host`: what the reviewer reads of where, beside the task.)
       req.fields.host = { type: "code", code: said(starts.folder) };
-      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
+      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }]), ...(starts.knows === undefined ? [] : [{ label: "Begins with", value: "This whole conversation" }])] };
       const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
       req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"],
         title: "Start a session?", does: `start another session${on === undefined ? "" : ` on ${said(on)}`}, which works by itself`, acts: ["detail"] };
@@ -1410,6 +1414,9 @@ function messageKnown(
   ctx: BotSessionContext, input: Record<string, unknown>,
   opts: { messageTarget?: (ctx: BotSessionContext, to: string) => MessageTarget | undefined; levelOf?: (computer: string) => Level | undefined },
 ): Known {
+  // (Only the notice asked for: nothing goes there, and what it tells stands in ListAgents.)
+  const read = readSendMessage(input);
+  if (!("refused" in read) && read.message === undefined) return { effect: "read" };
   const to = typeof input.to === "string" ? input.to.trim() : "";
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);

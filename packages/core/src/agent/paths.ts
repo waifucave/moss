@@ -1,6 +1,6 @@
 import { realpathSync, lstatSync, readlinkSync } from "node:fs";
 import { isAbsolute, resolve, sep, dirname, basename, join } from "node:path";
-import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-linked";
+import { sdkHomeFor, storeHomeFor } from "./sdk-home";
 import { InLiveFolder, inLiveFolder } from "../fence/live-folder";
 
 /**
@@ -53,9 +53,7 @@ export function trustRecordFile(mossHome: string): string {
 // spelling of each.
 
 /** `<home>/sdk` — the shared runtime home. Mirrors the router's own `sdkHomeOf(home)` (Contract A). */
-export function sdkHomeFor(home: string): string {
-  return join(home, "sdk");
-}
+export { sdkHomeFor, storeHomeFor };
 
 /** `<home>/sdk/settings.json` — claude `Settings` (claude keys only; spec §2.2). */
 export function sdkSettingsPath(home: string): string {
@@ -94,10 +92,6 @@ export function sdkPluginsRoot(home: string): string {
  */
 export function canonicalCwd(cwd: string): string {
   try { return realpathSync(cwd); } catch { return cwd; }
-}
-
-export function storeHomeFor(home: string): string {
-  return linkedRouterSupportsRunHome() ? sdkHomeFor(home) : home;
 }
 
 /** `<store home>/projects` — the canonical transcript store (and per-project memory). */

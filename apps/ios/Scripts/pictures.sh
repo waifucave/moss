@@ -380,6 +380,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
+  shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
   shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
@@ -422,6 +424,7 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
     shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
+    shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
@@ -436,6 +439,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
@@ -494,6 +498,7 @@ for AP in light dark; do
     shoot $AP moss $MOSS look-chat-ember -screen conversation -open ember
     shoot $AP moss $MOSS look-chat-luna -screen conversation -open luna
     shoot $AP moss $MOSS look-blocks -screen conversation -open ember -settingsTab more
+    shoot $AP moss $MOSS look-blocks-largest -screen conversation -open ember -settingsTab more -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
     shoot $AP moss $MOSS look-settings -screen settings
     shoot $AP moss $MOSS look-app-access -screen conversation -scenario appAccess -open alpha
     KIND_COLOURS=(ember mint ink)
@@ -524,6 +529,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
+  shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy
+  shoot $AP moss $MOSS library-films -screen conversation -scenario everything -open tansy -settingsTab library
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -553,6 +563,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS colours-text -screen conversation -scenario cardColours -scrollTo x2
   # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
+  # What a bot can't say itself: a card of every kind, the lower ones, the upper ones, and at the largest letters.
+  shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
+  shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
+  shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
+  shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
   shoot $AP moss $MOSS delivery -screen conversation -scenario delivery
   # The engine's notices: the row at the top of the list, and the From MOSS list.
@@ -796,30 +811,87 @@ if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
   grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
 fi
 
+# One simulator at a time: with two the runner's memory (7 GB) was full, and MOSS stood still for minutes while the system read its own code from the disk.
+alone() {
+  xcrun simctl shutdown "$1" 2>/dev/null || true
+  xcrun simctl boot "$2" 2>/dev/null || true
+  xcrun simctl bootstatus "$2" -b >/dev/null
+}
+
 # MOSS on an iPad on its side (after only, and only when it is asked for: a simulator of its own).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
-  xcrun simctl boot "$WIDE" 2>/dev/null || true
-  xcrun simctl bootstatus "$WIDE" -b >/dev/null
+  alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  wide_test=MOSSUITests/WidePictures
+  if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
+  if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
+    -parallel-testing-enabled NO "-only-testing:$wide_test" > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
+  alone "$WIDE" "$SIM"
+fi
+
+# Print every PNG that isn't in the log yet, in the format decode-pictures.py reads. (A long part prints its own as it goes: a job stopped at its limit keeps them.)
+N=0; PRINTED=" "
+print_new() {
+  local F NAME
+  for F in "$OUT"/*.png "$OUT"/*.mp4; do
+    [ -f "$F" ] || continue
+    NAME="$(basename "$F")"
+    case "$PRINTED" in *" $NAME "*) continue ;; esac
+    echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
+    base64 -i "$F" | fold -w 200 | sed 's/^/@@D /'
+    echo "@@END $NAME"
+    N=$((N+1)); PRINTED="$PRINTED$NAME "
+  done
+}
+
+# A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
+# turned (there also the turning itself), and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  BIG="$(Scripts/pick-sim.sh "iPhone 17 Pro Max")"
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "promax:$BIG" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if ! echo "remote-screen-$device" | grep -Eq "${PICTURES_ONLY}"; then continue; fi
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    for S in MOSS MOSSCode; do
+      log="$DD/remote-screen-$device-$S.log"
+      only=("-only-testing:${S}UITests/RemoteScreenUITests/testPictures")
+      # What is another thing there: the turning on the widest phone, the touches on a tablet.
+      case "$device" in
+        promax) only+=("-only-testing:${S}UITests/RemoteScreenUITests/testItTurnsWithTheHandAndByItsButtonAndComesBackUpright") ;;
+        ipad) only+=("-only-testing:${S}UITests/RemoteScreenUITests/testItOpensFromSettingsAsAPageOfItsOwn" "-only-testing:${S}UITests/RemoteScreenUITests/testTrackpadTouchesDoWhatTheLineSays") ;;
+      esac
+      TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$udid" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
+        || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
+      grep -E "Test Case|error:|Executed|^REMOTE " "$log" | cut -c1-600 | tail -40
+      bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
+      container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
+      print_new
+    done
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
 # MOSS Code on an iPad (the same way).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
-  xcrun simctl boot "$PAD" 2>/dev/null || true
-  xcrun simctl bootstatus "$PAD" -b >/dev/null
+  alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
+  alone "$PAD" "$SIM"
 fi
 
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
@@ -830,6 +902,45 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testThreads > "$DD/tall.log" 2>&1 || { picture_failure=1; echo "@@FAIL tall pictures"; tail -40 "$DD/tall.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/tall.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL tall copy"; }
+fi
+
+# The MOSS Code block pressed: without that app a note says so, with it that app comes to the front.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  for part in Missing There; do
+    if [ $part = Missing ]; then xcrun simctl uninstall "$SIM" "$CODE"; else xcrun simctl install "$SIM" "$PROD/MOSS Code.app"; fi
+    TEST_RUNNER_MOSS_CODE=$part xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:MOSSUITests/WidePictures/testMossCode$part" > "$DD/code-block.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code block $part"; tail -40 "$DD/code-block.log" | cut -c1-400; }
+    grep -E "Test Case|error:|IW " "$DD/code-block.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-code-block*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code block copy"; }
+  done
+fi
+
+# The same in the iPad's right sidebar, on its side and upright.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *pad-code-row* ]]; then
+  WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  alone "$SIM" "$WIDE"
+  xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  for part in Missing There; do
+    if [ $part = Missing ]; then xcrun simctl uninstall "$WIDE" "$CODE" 2>/dev/null || true; else xcrun simctl install "$WIDE" "$PROD/MOSS Code.app" || picture_failure=1; fi
+    TEST_RUNNER_MOSS_CODE=$part xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:MOSSUITests/WidePictures/testMossCodePad$part" > "$DD/code-row.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code row $part"; tail -40 "$DD/code-row.log" | cut -c1-400; }
+    grep -E "Test Case|error:|IW " "$DD/code-row.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-code-row*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code row copy"; }
+  done
+  alone "$WIDE" "$SIM"
+fi
+
+# A film that was swiped to from a photo of the library: that needs a finger.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testSwipe > "$DD/swipe.log" 2>&1 || { picture_failure=1; echo "@@FAIL swipe pictures"; tail -40 "$DD/swipe.log" | cut -c1-400; }
+  grep -E "Test Case|error:" "$DD/swipe.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
 fi
 
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
@@ -855,16 +966,10 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
   cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
 fi
 
-# Print every PNG in the log, in the format decode-pictures.py reads.
-N=0
-for F in "$OUT"/*.png "$OUT"/*.mp4; do
-  [ -f "$F" ] || continue
-  NAME="$(basename "$F")"
-  echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
-  base64 -i "$F" | fold -w 200 | sed 's/^/@@D /'
-  echo "@@END $NAME"
-  N=$((N+1))
-done
+# A connector's page, drawn and used by touch.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
+
+print_new
 echo "@@MANIFEST $LABEL $N pictures"
 echo "@@DONE"
 exit "$picture_failure"

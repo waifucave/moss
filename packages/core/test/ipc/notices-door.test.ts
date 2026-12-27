@@ -2,7 +2,7 @@
 // the person's window and a paired phone (role `remote`, through the link door) are served; the host, the web companion and another
 // computer are refused; a revoked phone is refused; and `notice_changed` goes to the window and the phone, to no one else.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_ERR, MOSS_PROTOCOL_VERSION } from "@waifucave/moss-protocol";
@@ -10,6 +10,11 @@ import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { noticeAudience, noticeMethods } from "../../src/engine-notices/rpc";
 import { EngineNoticeStore } from "../../src/engine-notices/store";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { computerMethods } from "../../src/computers/rpc";
+import { CoreComputerRegistry } from "../../src/computers/registry";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { PeerRoots } from "../../src/fence/peer-roots-windows";
 import { createMossServer, laneMethodHandlers, type MossConn } from "../../src/ipc/moss";
 import { linkClientServer, mountMossRemoteClients } from "../../src/ipc/link-clients";
 import type { PeerFacts } from "../../src/platform/caller-probe";
@@ -29,9 +34,15 @@ function boot() {
   store.add({ kind: "two-relays", text: "Two relays are on." });
   store.add({ kind: "peer-folder-unchecked", text: "A folder of another environment was not checked.", where: WHERE });
   const tokens = new MossTokens({ appToken: APP_TOKEN, verifyCli: async () => false });
+  const clock = new FakeClock();
+  const approvals = new MossApprovalBroker({ clock, localComputer: "Studio", levels: () => "automatic" });
+  const registry = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" } });
+  mkdirSync(join(home, "run"));
+  const peerFolders = new PeerRoots({ mossHome: home, launcher: "", exec: async () => { throw new Error("no command needed"); } });
+  const computers = computerMethods({ registry, peerFolders, review: { approvals, notices: store } });
   const server = createMossServer({
     tokens, processes: new SessionProcesses(), serverVersion: "test", deviceId: "d".repeat(32), appToken: APP_TOKEN, appPeer: "none", probe: () => outside,
-    handlers: laneMethodHandlers(noticeMethods({ store })),
+    handlers: laneMethodHandlers({ ...noticeMethods({ store }), ...computers }),
   });
   cleanup.push(() => server.dispose());
   const devices = new Map<string, { kind: string; revokedAt?: number }>([[PHONE, { kind: "phone" }], [WEB, { kind: "browser" }], [GONE, { kind: "phone", revokedAt: 1 }]]);
@@ -46,12 +57,43 @@ function boot() {
   const web = () => link("web", WEB);
   /** The person's window or the host: an app connection with the app token (`surface` names the program). */
   const app = async (surface: "moss" | "host") => { const id = ++connId; return { id, ...(await server.hello({}, id, { ...hello("app"), token: APP_TOKEN, surface }, writer(id))) }; };
-  return { store, server, tokens, devices, door, phone, web, app, sent, hello, writer, next: () => ++connId };
+  return { store, server, tokens, devices, door, phone, web, app, sent, hello, writer, approvals, peerFolders, next: () => ++connId };
 }
 
 const refusedWith = async (p: Promise<unknown>, code: number) => { await expect(p).rejects.toMatchObject({ code }); };
 
 describe("the notices through the real door", () => {
+  test("one Windows folder is cleared only on its own window's card, even at automatic", async () => {
+    const b = boot(), win = await b.app("moss"), phone = await b.phone(), host = await b.app("host");
+    const path = "C:\\work\\" + "a".repeat(180) + "\\" + "b".repeat(150);
+    b.peerFolders.markUnchecked(path, "not checked");
+    b.peerFolders.markUnchecked("C:\\other", "not checked");
+    const { id } = b.store.add({ kind: "peer-folder-unchecked", text: "Check this folder.", where: { folder: path } })!;
+    const method = "computer.peerFolders.review";
+    await refusedWith(b.server.handle(phone.conn, method, { id }), MOSS_ERR.ROLE_REFUSED);
+    await refusedWith(b.server.handle(host.conn, method, { id }), MOSS_ERR.NOT_THE_USER);
+    await expect(b.server.handle(win.conn, method, { id, path })).rejects.toThrow();
+    await expect(b.server.handle(win.conn, method, { id: "absent" })).rejects.toThrow();
+    expect(b.approvals.cards()).toEqual([]);
+    for (const optionId of ["deny", "approve"]) {
+      const cardReady = new Promise<string>((resolve) => {
+        const off = b.approvals.watch((e) => { if (e.type === "requested") { off(); resolve(e.card.id); } });
+      });
+      const result = b.server.handle(win.conn, method, { id });
+      const cardId = await cardReady;
+      const card = b.approvals.cards()[0]!;
+      expect(card.fields.paths).toEqual({ type: "code", code: path });
+      expect(card.options.map((o) => o.label)).toEqual(["Allow changes", "Not now"]);
+      expect(b.approvals.answerableBy(cardId, PHONE)).toBe(false);
+      expect(b.approvals.answerableBy(cardId, COMPUTER)).toBe(false);
+      expect(b.peerFolders.unchecked()).toHaveLength(2);
+      await b.approvals.answer(cardId, { optionId, hash: card.hash, proof: { via: "sealed-frame", frame: b.approvals.frameChannel(cardId)!, input: "click", at: 1 } }, { role: "app" });
+      expect(await result).toEqual({ cleared: optionId === "approve" });
+      expect(b.store.list().notices.some((n) => n.id === id)).toBe(optionId === "deny");
+    }
+    expect(b.peerFolders.unchecked()?.map((u) => u.path)).toEqual(["C:\\other"]);
+  });
+
   test("a paired phone lists, marks seen and dismisses, as the window does", async () => {
     const b = boot();
     const win = await b.app("moss");

@@ -47,10 +47,18 @@ if (built.status !== 0) {
   console.error(built.stderr);
   process.exit(1);
 }
+// The day uses the same headless test build and pictures job, with a source engine on its own home.
+if (process.env.MOSS_RENDER_SCENES === "real-day") {
+  const { realDay } = await import("../test/real-day");
+  await realDay(root, electron, resolve(out));
+  process.exit(0);
+}
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
+const japanese = process.env.MOSS_RENDER_SCENES === "language-3";
+const connectorPage = japanese || process.env.MOSS_RENDER_SCENES === "bot-page";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
@@ -87,7 +95,14 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese ? { language: "ja" } : {}), noCards: japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
+    ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
+    ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
+    ["plan", "95 % of your Claude plan is used", "Your bots start nothing on their own until it is new (18:00). They answer you as always.", 400000],
+    ["local_model", "The local model answers", "No internet: Gemma answers on this environment. Your own model is back when the connection is.", 580000],
+    ["model_ended", "Claude Opus 5 has ended", "Claude Opus 5.6 answers from now on.", 590000],
+  ] as const).map(([warning, text, said, ago]) => ({ id: `n-${warning}`, kind: `warning.${warning}`, warning, text, said, first: Date.now() - ago, at: Date.now() - ago, count: 1, seen: false })) } : {}),
   ...(process.env.MOSS_RENDER_SCENES === "notices" ? { notices: [
     { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
   ] } : {}),
@@ -157,6 +172,16 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });
     }
+    if (set === "answered") engine.say("juniper", { type: "assistant_message", text: "It is: 14A is by the window." });
+    if (set === "warnings") {
+      const warn = (warning: string, text: string) => engine.say("juniper", { type: "continuity_warning", warning, text });
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
+      warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
+      warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+      warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
+      warn("waiting_for_internet", WAITING_TEXT);
+    }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
@@ -197,6 +222,8 @@ if (readme) {
     engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
   }
   ask("onyx", "call_render_lines", [{ question: "Before I resume on Monday, three things are unclear.\n\n1. Should the weekly report still go to the whole team?\n2. Do you want the numbers in euros or dollars?\n3. Is the old archive folder still in use?\n\nWhich of these should I settle first?", header: "Resume", multiSelect: false, options: opts("The report's recipients", "The currency", "The archive folder") }]);
+  // A file she sent, over her question (the scene that opens one at the top of the window).
+  engine.say("ada", { type: "reply_files", files: [{ n: 1, name: "Reading list.pdf", kind: "file", state: "ok", size: 310_000 }] });
   ask("ada", "call_render_long", [{ question: "How should I update the reading list?", header: "Update", multiSelect: false, options: [{ label: "Add the three new books to the end of the list, keep the order I gave you, and mark each one with the month I should start it so that nothing is read twice or skipped", description: "A long label, to see it wrap." }, { label: "Leave it", description: "No change." }] }]);
   ask("brook", "call_render_skipped", [{ question: "Should I archive last year's photos to the backup drive?", header: "Archive", multiSelect: false, options: [{ label: "Yes, archive", description: "Move them now." }, { label: "Leave them", description: "Keep them where they are." }] }]);
   engine.say("brook", { type: "question_resolved", callId: "call_render_skipped", answers: {}, by: "user", skipped: true, toBot: true });
@@ -260,6 +287,23 @@ if (visual || neutral) {
     'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
     "```",
   ].join("\n") });
+}
+if (japanese) {
+  await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  engine.setTalk("wren", []);
+  engine.say("wren", { type: "user_message", text: "4月分の領収書を確認してください。", clientName: "MOSS" });
+  engine.say("wren", { type: "agent_error", code: "malformed_request", detail: "messages.84.content.0.tool_result",
+    message: "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue." });
+  engine.say("wren", { type: "turn_completed", stopReason: "error" });
+}
+if (connectorPage) {
+  // A connector's page in a bot's message (MCP Apps): one that shows, with an answer after it, and one whose connector is gone.
+  for (const [bot, gone] of [["fern", undefined], ["cobalt", true]] as const) {
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: "How far did I walk this week?", clientName: "MOSS" });
+    engine.sendPage(bot, "35 km in all. Saturday was the longest, with 8 km.", gone);
+  }
+  engine.say("fern", { type: "user_message", text: "Nice, more than last week", clientName: "MOSS" });
 }
 if (basic) {
   const scenes = [
@@ -374,5 +418,7 @@ clearInterval(cardSetWatch);
 await engine.close();
 rmSync(home, { recursive: true, force: true });
 const run = JSON.parse(readFileSync(join(dir, "render-run.json"), "utf8")) as { ok: boolean; written: string[] };
-console.log(`render: ${run.ok ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})`);
-process.exit(run.ok && code === 0 ? 0 : 1);
+// Scenes asked for by name that draw nothing are a wrong name, not a good run.
+const none = run.written.length === 0 && process.env.MOSS_RENDER_SCENES && process.env.MOSS_RENDER_MEASURE !== "1";
+console.log(`render: ${run.ok && !none ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})${none ? `: no scene is named ${process.env.MOSS_RENDER_SCENES}` : ""}`);
+process.exit(run.ok && !none && code === 0 ? 0 : 1);

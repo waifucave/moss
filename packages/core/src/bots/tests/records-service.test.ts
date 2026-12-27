@@ -16,6 +16,7 @@ import { activitySubjectOf, botHasCodingWork } from "../activity";
 import { instructionsFile, recordFile } from "../records";
 import { withBotReplies } from "../basic-replies";
 import { botSource, DEFAULT_BOT_SOURCE } from "../source";
+import { PLAN_NOTE_LABEL } from "../own-work";
 import { boot, removeTemps, tempDir } from "./fixtures";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { modelOffer } from "../../runtime-sdk/models-list";
@@ -193,6 +194,45 @@ describe("a bot as engine data", () => {
     const whole = await call("bot.conversation", { id: "nova", limit: 50 });
     expect((whole.events as { type: string; text?: string }[]).filter((e) => e.type === "user_message" || e.type === "assistant_message").map((e) => e.text)).toEqual(["hi Nova", "Hi! I'm Nova.\nHow can I help?"]);
     // The record events reached the bot side's listeners.
+    await b.shutdown();
+  });
+
+  test("the card about the plan is the bot's last line while it stands, and not once a message took it away; no internet is never one", async () => {
+    const b = await recordsBoot(tempDir(), new FakeClock()), call = methods(b);
+    await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
+    const last = async () => ((await call("bot.summaries", {})).summaries as { last?: { text: string; from: string }; unread: boolean }[])[0]!;
+    await b.host.sendUser("b_nova", user("hi Nova"));
+    await flush();
+    const d = b.drivers.for("b_nova");
+    d.emit({ type: "continuity_warning", warning: "waiting_for_internet", text: "No internet." });
+    expect(await last()).toMatchObject({ last: { text: "hi Nova", from: "user" }, unread: false });
+    d.emit({ type: "assistant_message", text: "Hi!" });
+    d.end({ text: "Hi!" });
+    await flush();
+    await b.host.deliver("b_nova", { from: "note", label: PLAN_NOTE_LABEL, text: "95 % of your plan is used.", by: { kind: "core" } });
+    await flush();
+    expect(await last()).toMatchObject({ last: { text: "95 % of your plan is used.", from: "note" }, unread: true });
+    await b.host.sendUser("b_nova", user("and now?"));
+    await flush();
+    expect(await last()).toMatchObject({ last: { text: "and now?", from: "user" }, unread: false });
+    await b.shutdown();
+  });
+
+  test("what the engine tells the bot alone is neither its last line nor unread", async () => {
+    const b = await recordsBoot(tempDir(), new FakeClock()), call = methods(b);
+    await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
+    await b.host.sendUser("b_nova", user("hi Nova"));
+    await flush();
+    b.drivers.for("b_nova").emit({ type: "assistant_message", text: "Hi!" });
+    b.drivers.for("b_nova").end({ text: "Hi!" });
+    await flush();
+    const now = async () => ((await call("bot.summaries", {})).summaries as { last?: { text: string; at: number }; unread: boolean }[])[0]!;
+    await call("bot.markRead", { id: "nova", at: (await now()).last!.at });
+    await b.host.deliver("b_nova", { from: "notice", label: "Browser", text: "The person gave the tab back." });
+    await flush();
+    b.drivers.for("b_nova").end({});
+    await flush();
+    expect(await now()).toMatchObject({ last: { text: "Hi!" }, unread: false });
     await b.shutdown();
   });
 

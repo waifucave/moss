@@ -38,6 +38,8 @@ public final class TabWatchModel {
     public static let inputNoteSeconds = 5
     /// Frames shown so far.
     public private(set) var framesShown = 0
+    /// A picture can be seen: the video layer shows its first one a moment after it was handed over.
+    public private(set) var seen = false
 
     @ObservationIgnored public let video = TabVideoView()
     @ObservationIgnored private let client: EngineClient
@@ -187,7 +189,7 @@ public final class TabWatchModel {
     /// Watches again after an end or a failure.
     public func retry() {
         stop()
-        picture = nil; showsVideo = false; framesShown = 0
+        picture = nil; showsVideo = false; framesShown = 0; seen = false
         start()
     }
 
@@ -215,7 +217,7 @@ public final class TabWatchModel {
                 codec = c
                 if c == .vp8 {
                     // No decoder for it on an iPhone, and none is added: only an older MOSS sends it.
-                    state = .failed("Update MOSS on \(tab.computer) to watch this here.")
+                    state = .failed(phoneText("Update MOSS on {0} to watch this here.", tab.computer))
                     w.stop(); finish()
                     return
                 }
@@ -249,6 +251,7 @@ public final class TabWatchModel {
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown()
+                if framesShown == 1 { video.whenSeen { [weak self, generation] in if self?.generation == generation { self?.seen = true } } }
             } else if !waiting || key {
                 // A frame the decoder lost, or a keyframe it couldn't use: the computer is asked for another (a delta
                 // frame that merely waits for the first keyframe is not a loss).
@@ -259,6 +262,7 @@ public final class TabWatchModel {
             if let image {
                 picture = image
                 shown()
+                seen = true
             }
         case .vp8, nil:
             break
@@ -271,7 +275,7 @@ public final class TabWatchModel {
     }
 
     /// Said while the person holds the tab.
-    public static let holdingWords = "You're controlling this tab. The bot waits until you give it back."
+    public static let holdingWords = PhoneBrowserModel.holdingWords
 
     /// Said above the picture while the link is a slow relay.
     public static let relayWords = "Connected through a slow relay: video is not available"

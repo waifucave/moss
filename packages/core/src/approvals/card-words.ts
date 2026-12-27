@@ -12,6 +12,7 @@
 // happen. The sentence may name what somebody else named, and say what a bot says its own call is for, by the rules of title-name.ts;
 // what will really run, be written or be sent stands open under it from its field (`acts`), whatever the sentence says.
 import { CARD_FIELD_LABELS, humanLabel, type Card, type CardSay, type SealedValue } from "@waifucave/moss-protocol";
+import { connectorName } from "@waifucave/moss-plugin-sdk/plain";
 import type { ActionEffect } from "../contracts/approval-broker";
 import { plainOf, shownCode } from "./strings";
 import { describedAct, nameInLine } from "./title-name";
@@ -100,6 +101,8 @@ export interface CardWordsInput {
   session?: string;
   /** The bot's name as the person sees it. */
   name?: string;
+  /** The task a copy of the bot is at, by its title. */
+  task?: string;
   computers: readonly string[];
   paths?: readonly string[];
   /** The stored rule's shape, where the card offers an "always" (`ruleShapeOf`, its target as it is displayed). */
@@ -113,6 +116,7 @@ function whoOf(i: CardWordsInput): string {
   const name = i.name !== undefined && i.name.trim() !== "" ? plainOf(i.name) : undefined;
   if (i.words?.asker === "page") return "A page a plugin shows";
   if (i.card.kind === "agent-permission" || i.words?.asker === "agent") return name === undefined ? "A coding agent" : `${name}'s agent`;
+  if (name !== undefined && i.task !== undefined) { const task = nameInLine(i.task); return task === undefined ? `A task of ${name}` : `${name}, at the task ${task},`; }
   return name ?? (i.session !== undefined ? "A session of yours" : "MOSS");
 }
 
@@ -157,7 +161,9 @@ const saysWho = (f: CardWordsInput["card"]["fields"]): string[] =>
 /** A plugin's or a server's tool by its two names, in words ("add note from notes"); undefined where either isn't plain. */
 function wireTool(what: string | undefined): string | undefined {
   const m = /^mcp__(.+?)__(.+)$/.exec(what ?? "");
-  const [server, tool] = [m?.[1], m?.[2]].map((x) => nameInLine(x?.replace(/[_-]+/g, " ")));
+  const server = nameInLine(m?.[1]?.startsWith("mcp-") ? connectorName(m[1]) : m?.[1]?.replace(/[_-]+/g, " "));
+  // The actual served name, never a plugin's claim about it. ReviewHarvestNotes reads as Review harvest notes.
+  const tool = nameInLine(m?.[2]?.replace(/[_-]+/g, " ").replace(/([a-z0-9])([A-Z])(?=[a-z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`));
   return server === undefined || tool === undefined ? undefined : `${tool} from ${server}`;
 }
 

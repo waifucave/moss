@@ -9094,6 +9094,86 @@
      }
     }
    ]
+  },
+  {
+   "site": "computers/rpc.ts",
+   "card": {
+    "id": "card_engine0077",
+    "kind": "confirm",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Have you checked this folder?"
+     },
+     "what": {
+      "type": "text",
+      "text": "Commands from your other environments will be able to change files here again."
+     },
+     "paths": {
+      "type": "code",
+      "code": "D:\\Work\\Spring"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow changes"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Have you checked this folder?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "paths": "Folder"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Have you checked this folder?",
+     "line": "Commands from your other environments will be able to change files here again.",
+     "acts": [
+      "paths"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Have you checked this folder?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Commands from your other environments will be able to change files here again."
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Folder",
+     "value": {
+      "type": "code",
+      "code": "D:\\Work\\Spring"
+     }
+    }
+   ]
   }
  ],
  "invented": [

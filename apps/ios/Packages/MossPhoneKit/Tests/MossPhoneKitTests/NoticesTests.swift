@@ -11,6 +11,7 @@ final class NoticesTests: XCTestCase {
     func testTheWordsAreTheDesktops() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<7 { url.deleteLastPathComponent() }  // …/apps/ios/Packages/MossPhoneKit/Tests/MossPhoneKitTests/<file>
+        let words = try DesktopWords(root: url)
         url.appendPathComponent("apps/moss/src/shared/view.ts")
         guard FileManager.default.fileExists(atPath: url.path) else { XCTFail("NOTICES view.ts is missing at \(url.path)"); return }
         let whole = try String(contentsOf: url, encoding: .utf8)
@@ -18,17 +19,18 @@ final class NoticesTests: XCTestCase {
             XCTFail("NOTICES NOTICE_WORDS was not found in view.ts"); return
         }
         let block = String(whole[start.upperBound..<end.lowerBound])
-        func word(_ key: String) -> String? {
-            guard let k = block.range(of: "\(key): \""), let close = block.range(of: "\"", range: k.upperBound..<block.endIndex) else { return nil }
-            return String(block[k.upperBound..<close.lowerBound])
+        func check(_ key: String, _ english: String) throws {
+            let id = "moss.bots.notice_words.\(key)"
+            XCTAssertTrue(block.contains("get \(key)() { return windowText(\"\(id)\"); }"), "\(id) is not the getter for \(key)")
+            try words.check(id, english)
         }
-        XCTAssertEqual(word("row"), NoticeWords.row)
-        XCTAssertEqual(word("title"), NoticeWords.title)
-        XCTAssertEqual(word("dismiss"), NoticeWords.dismiss)
-        XCTAssertEqual(word("dismissAll"), NoticeWords.dismissAll)
-        XCTAssertEqual(word("repeats"), NoticeWords.repeatsTemplate)
-        XCTAssertEqual(word("more"), NoticeWords.moreTemplate)
-        XCTAssertEqual(word("unseen"), NoticeWords.unseenTemplate)
+        try check("row", NoticeWords.row)
+        try check("title", NoticeWords.title)
+        try check("dismiss", NoticeWords.dismiss)
+        try check("dismissAll", NoticeWords.dismissAll)
+        try check("repeats", NoticeWords.repeatsTemplate)
+        try check("more", NoticeWords.moreTemplate)
+        try check("unseen", NoticeWords.unseenTemplate)
         print("NOTICES parity ok: \(block.replacingOccurrences(of: "\n", with: " "))")
     }
 
@@ -46,6 +48,11 @@ final class NoticesTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.id), ["a", "b"])
         XCTAssertTrue(replaced[0].seen)
         XCTAssertEqual(list.applying([n("c", 40)], gone: false).map(\.id), ["c", "b", "a"])
+    }
+
+    func testWarningsStandBeforeWhatElseMossHasToSay() {
+        let list = [EngineNotice(id: "b", text: "b", at: 3), EngineNotice.warning(.plan, id: "w", title: "95 % is used", said: "They start nothing.", at: 2), EngineNotice(id: "a", text: "a", at: 1)]
+        XCTAssertEqual(list.warningsFirst.map(\.id), ["w", "b", "a"])
     }
 
     func testGoneRemovesByIdAndAnUnknownOneChangesNothing() {

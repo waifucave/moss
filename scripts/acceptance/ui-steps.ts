@@ -1544,7 +1544,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (dataDir !== undefined) { mkdirSync(dataDir, { recursive: true }); writeFileSync(join(dataDir, "marker.txt"), "the plugin's own data\n"); }
     await clickText("Remove and delete its data…", "button", "Remove and delete its data");
     const removeCard = await ctx.pressCard!("its removal card", (c) => c.kind === "change" && c.change === "plugin-remove");
-    await until(`${pick!.id} removed`, 30_000, async () => ((await rpc.request("plugin.get", { id: pick!.id }).then(() => false, () => true)) ? true : undefined));
+    // The engine can finish before the page leaves the removed plugin's detail.
+    // Its Back button disappears at that moment. Check the actual return to
+    // the list before choosing the next view from it, in the same time budget.
+    await until(`${pick!.id} removed and the installed list back`, 30_000, async () => {
+      if (await rpc.request("plugin.get", { id: pick!.id }).then(() => true, () => false)) return;
+      const row = `li[data-plugin=${JSON.stringify(pick!.id)}]`;
+      const listed = await inTree<boolean>(cdp, `((${PLUGINS_VIEW}) === "installed" &&
+        !!document.querySelector(".cl-plugin-index__result") && !document.querySelector(${JSON.stringify(row)})) || null`);
+      return listed?.value === true ? true : undefined;
+    }, () => dumpFrames(cdp));
     if (dataDir !== undefined) await until("its data folder gone with it", 15_000, async () => (existsSync(dataDir) ? undefined : true), async () => `${dataDir} still holds ${JSON.stringify(readdirSync(dataDir))}`);
     const dataSaid = dataDir !== undefined ? "Remove and delete its data… pressed on its card, the plugin and its data folder gone" : "Remove and delete its data… pressed on its card, the plugin gone";
     const controls = ctx.setPick !== undefined ? await pluginsPageControls() : "development folders and adult not driven (no picker control)";
@@ -3165,16 +3174,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
       const files = ["script-first.txt", "script-second.txt"];
       for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
-      // On Windows the runtime has no script tool: the same choice keeps the normal tools, one of them called here, and Settings says so.
-      if (process.platform === "win32") {
-        const help = local.entries.find((e) => e.id === id)?.help ?? "";
-        if (!help.includes("On Windows the script tool isn't available yet")) fail(`Settings doesn't say that the script tool isn't available here: ${help}`);
-        for (const file of files) {
-          const { result } = await f.callTool!(session, "Read", { file_path: join(dirname(ctx.home!), "alpha-code-work", file) });
-          if (result.isError || !result.text.includes(file)) fail(`with the script tool chosen, Read of ${file} gave: ${result.text.slice(0, 200)}`);
-        }
-        return "Windows has no script tool yet: the session kept its normal tools with the script tool chosen (both files read), and Settings says so";
-      }
+      if (local.entries.find((e) => e.id === id)?.help?.includes("MOSS uses normal tools")) fail("This environment couldn't start the script worker.");
       const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
       const { result } = await f.callTool!(session, "exec", { code });
       if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");

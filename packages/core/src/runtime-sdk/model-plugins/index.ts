@@ -15,6 +15,7 @@
 import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { setInternalCodeAdapterSource } from "../../providers/internal-adapters";
 import { isAccountFlow, setAccountProvidersSource } from "../account-use";
+import { setSigningPresenceSource } from "../keychain";
 import { setActiveCatalogSource } from "./catalog-source";
 import { compiledProviderKey, type ModelPlugins } from "./service";
 
@@ -64,6 +65,7 @@ export function modelCatalogMaybeChanged(): void {
 /** Installs (or with undefined, removes) the computer's model plugins: sessions and the catalog readers use it. */
 export function installModelPlugins(plugins: ModelPlugins | undefined): void {
   installed = plugins;
+  setSigningPresenceSource(plugins === undefined ? undefined : () => plugins.snapshot?.served.has("winter.bedrock-converse") === true);
   // Before the catalog: what reads the two together keeps its answer until the catalog changes.
   setAccountProvidersSource(plugins === undefined ? undefined : () => new Set([...(plugins.snapshot?.set.byProvider ?? [])].filter(([, e]) => e.input.trusted === true && e.input.entry.auth.some(isAccountFlow)).map(([id]) => id)));
   setActiveCatalogSource(plugins === undefined ? undefined : (): WinterCatalog | undefined => plugins.catalog);

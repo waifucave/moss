@@ -88,6 +88,9 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.react`: the person's reaction to one piece of a message of a bot's conversation; `emoji` `nil` takes it back. `words`: what the piece says, so
     /// the bot is told what was meant.
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
+    /// `mcpApp.open` and `mcpApp.request`: a connector's page by the call it was drawn for, and one message of it (JSON). `pressed`: the app saw the person press in it.
+    func openPage(session: String, call: String) async throws -> ConnectorPage
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply
     /// `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded.
     func thread(session: String, message: String) async throws -> MessagePage
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
@@ -134,8 +137,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
-    /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    /// The library's list (`library.list`): `ask`, what of it and in which order; `cursor`: where the last page ended.
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage
     /// What the kept files take, and where.
     func librarySpace() async throws -> LibrarySpace
     /// Deletes files the library keeps, on every environment.
@@ -296,6 +299,8 @@ public extension EngineClient {
     }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw RepliesNotOffered() }
     func thread(session: String, message: String) async throws -> MessagePage { throw RepliesNotOffered() }
+    func openPage(session: String, call: String) async throws -> ConnectorPage { throw RepliesNotOffered() }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { throw RepliesNotOffered() }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
     @discardableResult
@@ -367,7 +372,7 @@ public extension EngineClient {
     func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {

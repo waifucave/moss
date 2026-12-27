@@ -98,6 +98,46 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("a coding answer can arrive while its rewind point is being read", async () => {
+    const w = make(spawn), points = w.manager.points!;
+    const held = Promise.withResolvers<void>();
+    const keep = points.keep.bind(points);
+    points.keep = async (...args) => { await held.promise; await keep(...args); };
+    try {
+      const { sessionId } = await w.manager.start({
+        caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+        backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "Say hello", model: MODEL,
+      });
+      await waitFor(() => w.host.history(sessionId).some(r => r.type === "turn_ended" && r.end.reason === "end_turn" && !!r.end.text), "the answer");
+      expect(points.reading(sessionId)).toBeDefined();
+    } finally { held.resolve(); await points.finishReadings(); }
+  });
+
+  test("the first write waits for the point and rewind still sees the file as new", async () => {
+    const w = allowing(make(spawn, SANDBOXED)), points = w.manager.points!;
+    expect(spawnSync("git", ["init", "-q"], { cwd: w.project }).status).toBe(0);
+    const file = join(w.project, "first.txt"), held = Promise.withResolvers<void>();
+    const keep = points.keep.bind(points), reading = points.reading.bind(points);
+    let waiting = false;
+    points.keep = async (...args) => { await held.promise; await keep(...args); };
+    points.reading = id => { const p = reading(id); if (p) waiting = true; return p; };
+    let id: string;
+    try {
+      const { sessionId } = await w.manager.start({
+        caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+        backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL Write ${JSON.stringify({ file_path: file, content: "ok" })}`, model: MODEL,
+      });
+      id = sessionId;
+      await waitFor(() => waiting || existsSync(file), "the write reaching the point");
+      expect([waiting, existsSync(file)]).toEqual([true, false]);
+    } finally { held.resolve(); await points.finishReadings(); }
+    await waitFor(() => w.host.history(id).some(r => r.type === "turn_ended"), "the write");
+    expect(readFileSync(file, "utf8")).toBe("ok");
+    const [point] = (await points.list(id, w.project))!;
+    const look = await points.look(id, w.project, point!.id);
+    expect(look.files.some(f => f.path === "first.txt" && f.what === "goes")).toBe(true);
+  });
+
   test("a coding session starts in Script tool when chosen and resumes with Normal tools on the next prompt", async () => {
     let script = true;
     const opened: boolean[] = [];
@@ -109,13 +149,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
         return sdkQuery(args);
       },
     });
+    writeFileSync(join(w.project, "script-check.txt"), "a note from the project");
+    const code = 'text(await tools.read_file({path: "script-check.txt"}));';
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
-      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL functions__exec ${JSON.stringify({ code })}`, model: MODEL,
     });
     const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
     await waitFor(() => ended().length === 1, "first turn");
     expect(opened).toEqual([true]);
+    expect(ended()[0]!.end.text).toContain("a note from the project");
     script = false;
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ended().length === 2, "second turn");
@@ -354,6 +397,38 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect((await w.manager.offers(sessionId)).folders).toEqual(["home/Studio/docs"]);
   });
 
+  test("a routine, a bot, Sessions start and propose, and a staged first message send the picture with the opening task", async () => {
+    const seen: unknown[] = [];
+    const query = ((args: { prompt: AsyncIterable<unknown> }) => Object.assign((async function* () {
+      yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+      for await (const input of args.prompt) {
+        seen.push(input);
+        yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+    })(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, supportedModels: async () => [] })) as unknown as MossCodeDeps["query"];
+    const w = make(spawn, { durableHost: true, query });
+    const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const path = join(w.project, "drawing.png");
+    writeFileSync(path, Buffer.from(data, "base64"));
+    const brief = { backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: `Describe it.\n[Image #1: ${path}]` };
+    await w.manager.start({ ...brief, caller: { kind: "routine", routine: "r_photo", name: "Drawing" } });
+    await waitFor(() => seen.length === 1, "routine instructions");
+    const user = () => ({ kind: "user" as const, device: "d_user", clientMessageId: crypto.randomUUID() });
+    const parent = await w.manager.start({ ...brief, caller: user(), proposed: true });
+    await waitFor(() => seen.length === 2, "accepted proposal");
+    await w.manager.start({ ...brief, caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" } });
+    await waitFor(() => seen.length === 3, "the bot's task");
+    const nested = await w.manager.start({ ...brief, caller: user(), prompt: "", by: { session: parent.sessionId, atMost: "ask" } });
+    await w.host.deliver(nested.sessionId, { from: "session", session: parent.sessionId, text: brief.prompt });
+    await waitFor(() => seen.length >= 4, "nested session");
+    const { sessionId } = await w.manager.start({ ...brief, caller: user(), prompt: "" });
+    const staged = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: data }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: "Look at [Image #1]", images: [{ n: 1, path: staged }], device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const prompts = () => seen.filter((p) => typeof p === "object" && p !== null && "images" in p);
+    await waitFor(() => prompts().length === 5, "all five opening pictures");
+    for (const prompt of prompts()) expect(prompt).toMatchObject({ images: [{ mimeType: "image/png", data }] });
+  });
+
   test("a picture the person sends reaches the agent: it is told where it lies", async () => {
     const w = make(spawn, { durableHost: true });
     const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
@@ -365,10 +440,21 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const sid = readAgentRecord(w.mossHome, sessionId)!.agentSessionId!;
     const said = () => [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
     expect(said()).toContain(`[Image #1: ${path}]`);
+    // It sees it at once, too.
+    expect(said()).toContain('"type":"image"');
     // And opens it there with its own tool.
     await w.host.sendUser(sessionId, { text: `CALL Read ${JSON.stringify({ file_path: path })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ends() === 3, "the picture read");
     expect([said().includes('"type":"image"'), said().includes('"is_error":true')]).toEqual([true, false]);
+    // Sent while it works: told where that one lies.
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const second = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: png }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: `CALL Bash ${JSON.stringify({ command: "sleep 2", description: "Wait" })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "driver" && r.event.type === "agent_tool_call" && r.event.title === "sleep 2"), "the command to run");
+    await w.host.sendUser(sessionId, { text: "And [Image #2]?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), images: [{ n: 2, path: second }] });
+    await waitFor(() => said().includes(`[Image #2: ${second}]`), "the second picture");
+    await waitFor(() => ends() === 4 && w.host.get(sessionId)?.status === "idle", "the turn's end");
+    expect(w.host.history(sessionId).filter((r) => r.type === "turn_started").length).toBe(4);
   });
 
   test("a copy of a session goes on from a saved conversation of its own; the first one's stays as it was", async () => {
@@ -520,7 +606,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }
 
   // The owner's condition for "Many agents": the level of the session holds for each of them.
-  test.skipIf(process.platform === "win32")("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
+  test("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
     const asks = await writers("ask", ["one.txt", "two.txt"], false);
     await asks.answer("approve");
     await waitFor(() => asks.written() === 1, "the first file");
@@ -533,7 +619,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect([reads.written(), reads.w.approvals.cards()]).toEqual([0, []]);
   });
 
-  test.skipIf(process.platform === "win32")("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
+  test("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
     const files = Array.from({ length: MAX_OPEN_ASKS + 3 }, (_, i) => `${i}.txt`);
     const s = await writers("ask", files, true);
     let most = 0;
@@ -991,6 +1077,25 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     } finally {
       await s.stop();
     }
+
+    // A stop while the snapshot is pending must be seen before consulting
+    // the pause switch. A listener installed after the abort would never hear it.
+    const reading = Promise.withResolvers<void>();
+    let checked = false;
+    const pending = await bare.start({
+      sessionId: "s_reading", root: w.project, bridge: { name: BRIDGE, command: "x", args: [], env: {}, tools: [] },
+      fence: w.fence.policy(), inProcessBridge: { type: "sdk", name: BRIDGE, instance: {} },
+      readingPoint: () => reading.promise, pause: { mayAct: () => { checked = true; return true; } },
+    });
+    try {
+      checked = false;
+      const ctl = new AbortController();
+      const result = closed!.hooks!.PreToolUse![0]!.hooks[0]!({} as never, undefined, { signal: ctl.signal });
+      ctl.abort();
+      reading.resolve();
+      expect(await result).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+      expect(checked).toBe(false);
+    } finally { reading.resolve(); await pending.stop(); }
 
     const w2 = make(spawn, { query: fakeQuery, base: { hostMessaging: {} as never } });
     await w2.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Host", prompt: "hi", model: MODEL });

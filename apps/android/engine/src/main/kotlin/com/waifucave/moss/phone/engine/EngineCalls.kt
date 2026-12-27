@@ -148,6 +148,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         is BoxAct.TakeBack -> call("session.takeBack", p("id" to id, "seq" to act.seq))["text"].str()
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
+        BoxAct.Resend -> { call("session.resend", p("session" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
         is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
         is BoxAct.Branch -> call("session.branch", p("id" to id, "place" to act.place.name, "seq" to act.seq))["id"].str()
@@ -276,7 +277,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 clean(item["state"].str() ?: return@mapNotNull null),
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
-                item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str(),
+                item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
                 item["own"].str()?.let(clean), item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }

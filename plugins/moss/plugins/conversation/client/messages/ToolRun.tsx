@@ -13,7 +13,7 @@ import { countsOf, madeBy, editedFiles } from "../edits";
 import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
+import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 import { isRaw, labelled } from "../work-labels";
 
@@ -74,8 +74,9 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
   return names.size === 1 ? [...names][0]! : "tools";
 }
 
-/** The picture of the one connector these calls are of, if it has one. */
+/** The picture of the one connector these calls are of, if it has one. Computer use keeps its sign, which moves while it works. */
 function pictureOf(calls: readonly ToolCall[], ctx: MessageContext): string | undefined {
+  if (calls.some((c) => computerUse(c.name, {}) !== undefined)) return undefined;
   const names = new Set(calls.map((c) => splitPluginTool(c.name)?.namespace));
   const only = names.size === 1 ? [...names][0] : undefined;
   return only === undefined || ctx.connectors === undefined || !Object.hasOwn(ctx.connectors, only) ? undefined : ctx.connectors[only];
@@ -112,10 +113,12 @@ function resultMeta(call: ToolCall): string | undefined {
 /** The call's name: a bot's own plugin's tools by words alone, another plugin's with its name after. */
 function callName(call: ToolCall, botId: string): string {
   const plugin = splitPluginTool(call.name);
-  if (!plugin) return call.name;
+  const short = bridgeLabel(call.name);
+  if (short && call.displayTitle) return pluginStep(call) ?? call.displayTitle;
+  if (!plugin) return short ?? call.name;
   if (computerUse(call.name, {}) !== undefined) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).
-  return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${connectorName(plugin.namespace)})`;
+  return isOwnTool(call.name, botId) ? short ?? plugin.tool : `${short ?? plugin.tool} (${connectorName(plugin.namespace)})`;
 }
 
 /** One own-plugin call as a chip: the tool's own one-line answer when it gave one ("Scene: starry night"), else its name in words. */
@@ -123,7 +126,7 @@ function chipText(call: ToolCall): string {
   if (call.display && call.status === "succeeded") return `${call.display.label}: ${call.display.value}`;
   const line = call.status === "succeeded" ? (call.output ?? "").trim() : "";
   if (line !== "" && line.length <= 56 && !line.includes("\n") && !line.startsWith("{")) return line.replace(/\.$/, "");
-  return toolWords(call.name);
+  return call.displayTitle ?? toolWords(call.name);
 }
 
 /** A changed file's counts, at the end of its row: one press opens the diff, without opening the row. */
@@ -209,7 +212,8 @@ function CallDetail({ call, ctx, whole = false }: { call: ToolCall; ctx: Message
  *  title or hint. A run's only call has said that in the row above: its frame is headed by the tool's name. */
 function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageContext; nested: boolean; alone: boolean }) {
   const said = alone ? undefined : callWords(call);
-  const title = titleFor(call, ctx.botId);
+  const label = pluginStep(call);
+  const title = label === undefined ? titleFor(call, ctx.botId) : undefined;
   const failed = call.status === "failed" && !alone && <span className="cl-conv-call__failed">{S.toolFailed}</span>;
   if (said !== undefined) {
     return (
@@ -221,7 +225,7 @@ function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageC
     );
   }
   // A coding agent's name for a call can hold the whole path or command: its tool's own name heads it, the rest is its hint.
-  const name = call.edits !== undefined && !nested ? toolSentence([call]) : call.tool !== undefined ? call.tool : callName(call, ctx.botId);
+  const name = call.edits !== undefined && !nested ? toolSentence([call]) : label ?? call.tool ?? callName(call, ctx.botId);
   return (
     <>
       <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
@@ -287,9 +291,12 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const kind = runIcon(loading ? item.calls : calls);
   const lines = countsOf(editedFiles(calls));
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
-  const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
+  const detail = single && (!single.children || sendsAgent(single)) ? (pluginStep(single) ? single.detail : titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
-  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork, ctx.many)}|${detail ?? ""}|${computer ?? ""}`);
+  const purpose = !expanded && !failed ? foldedPurpose(others) : undefined;
+  const sentence = toolSentence(others, false, ctx.atWork, ctx.many);
+  const tooltip = (purpose ? purpose + " · " : "") + toolSentence(others, true, ctx.atWork, ctx.many);
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${sentence}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
   const alone = calls.length === 1;
   // Of several commands that run, the one that began last; opened, each step has its own.
@@ -333,12 +340,13 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         ref={summary}
         className="cl-conv-tools__summary"
         {...(toTasks ? {} : { "aria-expanded": expanded, "aria-controls": expanded && !line ? bodyId : undefined })}
-        title={toTasks ? S.showTasks : expanded ? S.toolHideDetails : S.toolShowDetails}
+        title={toTasks ? S.showTasks : expanded ? S.toolHideDetails : purpose ? tooltip : S.toolShowDetails}
+        aria-description={purpose}
         onClick={toTasks ?? onToggle}
       >
         {(status === "running" || status === "waiting" || calls.some((c) => ctx.atWork?.has(c.callId) === true)) && !line && <RunningDots />}
         <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork, ctx.many)}>{toolSentence(others, false, ctx.atWork, ctx.many)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={tooltip}>{sentence}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (

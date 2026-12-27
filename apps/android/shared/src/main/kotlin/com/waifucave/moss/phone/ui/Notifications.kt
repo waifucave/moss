@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.NoticeWords
+import com.waifucave.moss.phone.model.warningsFirst
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
@@ -66,11 +68,11 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
     LaunchedEffect(open) { if (open != null) opened() }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-            Text("Notifications", style = MossType.title, color = c.text, modifier = Modifier.padding(horizontal = 56.dp).semantics { heading() })
-            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.Close.vector, "Close", onClick = onDone) }
+            Text(phoneText("Notifications"), style = MossType.title, color = c.text, modifier = Modifier.padding(horizontal = 56.dp).semantics { heading() })
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onDone) }
         }
         if (!cards.loaded) { Loading { cards.load() }; return@Column }
-        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyLine("When a bot needs your answer, it shows up here.", Modifier.padding(top = 80.dp)); return@Column }
+        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyLine(phoneText("When a bot needs your answer, it shows up here."), Modifier.padding(top = 80.dp)); return@Column }
         LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (cards.loadFailed) item { UnreachableNotice(null, null, { scope.launch { cards.load() } }, Modifier.notificationGround().padding(14.dp)) }
@@ -88,11 +90,12 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
                         boxesSeen = cards.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, card) }, accent = accent(card), model = cards, boxed = true, titled = false)
                 }
             }
-            items(notices.notices, key = { "notice-" + it.id }) { n ->
-                val id = "notice-" + n.id
-                NotificationLine(id, n.text, "MOSS", open == id, still, { open = if (open == id) null else id }, sign = { NotificationSign(MossIcon.Info) }) {
+            items(notices.notices.warningsFirst, key = { "notice-" + it.id }) { n ->
+                val id = "notice-" + n.id; val tint = n.warning?.tint()
+                NotificationLine(id, n.text, "MOSS", open == id, still, { open = if (open == id) null else id }, tint, sign = { NotificationSign(if (n.warning == null) MossIcon.Info else MossIcon.Alert, tint) }) {
+                    n.said?.let { Text(it, style = MossType.chat, color = tint?.ink ?: c.text, modifier = Modifier.padding(bottom = 12.dp)) }
                     n.detail?.let { Text(it, style = MossType.line, color = c.quiet, modifier = Modifier.padding(bottom = 12.dp)) }
-                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = answerColours(null, true)) { Text(NoticeWords.dismiss, style = MossType.chat) }
+                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = if (tint == null) answerColours(null, true) else ButtonDefaults.filledTonalButtonColors(tint.ink.copy(alpha = .1f), tint.ink)) { Text(phoneText(NoticeWords.dismiss), style = MossType.chat) }
                 }
             }
         }
@@ -100,28 +103,30 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
 }
 
 @Composable
-private fun Modifier.notificationGround(): Modifier = fillMaxWidth().clip(BUBBLE_SHAPE).background(MossTheme.colors.cardGround).bubbleRim()
+private fun Modifier.notificationGround(tint: CardTint? = null): Modifier = fillMaxWidth().clip(BUBBLE_SHAPE).let {
+    if (tint == null) it.background(MossTheme.colors.cardGround).bubbleRim() else it.background(tint.ground).border(1.dp, tint.rim, BUBBLE_SHAPE)
+}
 
 /** One line: whose it is, what it is, and an arrow. Open, the whole of its title, and the rest under it. */
 @Composable
-private fun NotificationLine(id: String, title: String, whose: String, open: Boolean, still: Boolean, press: () -> Unit, sign: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit) {
+private fun NotificationLine(id: String, title: String, whose: String, open: Boolean, still: Boolean, press: () -> Unit, tint: CardTint? = null, sign: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     val turn by animateFloatAsState(if (open) 180f else 0f, if (still) snap() else tween(300), label = "notification")
-    Column(Modifier.notificationGround().then(if (still) Modifier else Modifier.animateContentSize(tween(300)))) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).semantics(mergeDescendants = true) { contentDescription = "$whose: $title"; stateDescription = if (open) "Open" else "Closed" }
+    Column(Modifier.notificationGround(tint).then(if (still) Modifier else Modifier.animateContentSize(tween(300)))) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).semantics(mergeDescendants = true) { contentDescription = "$whose: $title"; stateDescription = if (open) phoneText("Open") else phoneText("Closed") }
             .heightIn(min = 56.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp).testTag(id), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { sign() }
             Spacer(Modifier.width(12.dp))
-            if (open) Text(title, Modifier.weight(1f), style = MossType.chat, color = c.text) else FadingText(title, MossType.chat, c.text, Modifier.weight(1f))
+            if (open) Text(title, Modifier.weight(1f), style = MossType.chat, color = tint?.ink ?: c.text) else FadingText(title, MossType.chat, tint?.ink ?: c.text, Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
-            Icon(MossIcon.ChevronDown.vector, null, Modifier.size(18.dp).rotate(turn), tint = c.quiet)
+            Icon(MossIcon.ChevronDown.vector, null, Modifier.size(18.dp).rotate(turn), tint = tint?.ink ?: c.quiet)
         }
         if (open) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = more)
     }
 }
 
 @Composable
-private fun NotificationSign(icon: MossIcon) {
+private fun NotificationSign(icon: MossIcon, tint: CardTint? = null) {
     val c = MossTheme.colors
-    Box(Modifier.size(32.dp).background(c.softButton, CircleShape), contentAlignment = Alignment.Center) { Icon(icon.vector, null, Modifier.size(20.dp), tint = c.quiet) }
+    Box(Modifier.size(32.dp).background(tint?.ground ?: c.softButton, CircleShape), contentAlignment = Alignment.Center) { Icon(icon.vector, null, Modifier.size(20.dp), tint = tint?.ink ?: c.quiet) }
 }

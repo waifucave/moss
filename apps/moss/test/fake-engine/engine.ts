@@ -22,6 +22,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
+import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
@@ -126,12 +127,13 @@ export interface FakeEngineOptions {
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
-  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean; warning?: string; said?: string }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
   /** The look the person chose before; none: the system's. */
   appearance?: "light" | "dark";
+  language?: string;
 }
 
 interface Conn {
@@ -180,6 +182,8 @@ export interface FakeEngine {
   /** A session event of a bot's main conversation, as the engine's log has it: kept (a page lists it) and sent to each
    *  connection following that session. Its seq, session and time are filled in. */
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
+  /** `bot` sends a message with our own connector's page (connector-page.ts); `gone`: with one that can't be shown any more. */
+  sendPage(bot: string, text: string, gone?: true): void;
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
@@ -240,7 +244,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
-  let ui: { appearance?: "light" | "dark" | "system" } = o.appearance === undefined ? {} : { appearance: o.appearance };
+  let ui: { appearance?: "light" | "dark" | "system"; language?: string } = {
+    ...(o.appearance ? { appearance: o.appearance } : {}),
+    ...(o.language ? { language: o.language } : {}),
+  };
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
@@ -297,6 +304,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   };
   /** Each bot's conversation, as its main session's events. */
   const talk = new Map<string, Record<string, unknown>[]>();
+  const pages = new ConnectorPage();
   const say = (bot: string, e: Record<string, unknown>): Record<string, unknown> => {
     const v = bots.get(bot)!;
     const events = talk.get(bot) ?? [];
@@ -537,21 +545,29 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         list.splice(i, 1);
         return {};
       }
+      case "routine.create": {
+        piece("routines", method);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
+        const id = `${p.bot}-made-${list.length}`;
+        const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
+        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "offline"] as const) delete (r as Record<string, unknown>)[k];
+        Object.assign(r, p.offline === undefined ? {} : { offline: p.offline });
+        list.push(r);
+        routineText.set(id, `${p.instructions}\n`);
+        return { routine: r };
+      }
       case "routine.edit": {
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
-        if (patch.model === null) delete r.model;
-        else if (patch.model !== undefined) r.model = patch.model;
-        if (patch.effort === null) delete r.effort;
-        else if (patch.effort !== undefined) r.effort = patch.effort;
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
         list[i] = r;
@@ -696,6 +712,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         say(bot, { type: "message_reaction", message: params.message, of: on.seq, by: "person", ...(params.piece !== undefined && params.piece !== "0" ? { piece: params.piece } : {}), emoji: params.emoji });
         return { seq: (talk.get(bot) ?? []).length };
       }
+      case "mcpApp.open": return pages.service.open(String(params.session), String(params.callId));
+      case "mcpApp.request": return pages.service.request(String(params.session), String(params.callId), params.message, params.pressed === true);
       case "session.thread": {
         const events = [...talk.entries()].find(([b]) => bots.get(b)?.mainSession === params.id)?.[1] ?? [];
         const rootOf = (x: Record<string, unknown> | undefined): unknown => (x?.replyTo as { thread?: string } | undefined)?.thread ?? x?.message;
@@ -719,12 +737,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // Two pages of three files.
       case "library.list": {
         const all = [
-          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", kept: { files: ["file_1"], bot: "Juniper" } },
-          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", kept: { files: ["file_2"], bot: "Juniper", attached: true } },
-          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
+          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: now - 3_600_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
+          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: now - 86_400_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
+          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: now - 6 * 86_400_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
         ].filter((i) => i.name.toLowerCase().includes(String(params.query ?? "").toLowerCase()));
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
+      case "library.read":
+        return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
+      case "library.open":
+        return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {
@@ -734,6 +756,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };
+      case "session.compact":
       case "session.interrupt":
         return { ok: true };
       case "session.attach": {
@@ -1063,6 +1086,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
+    sendPage: (bot, text, gone) => {
+      const session = bots.get(bot)!.mainSession;
+      if (gone !== true) pages.bind(session);
+      say(bot, { type: "assistant_message", text, page: { callId: gone === true ? "call_gone" : PAGE_CALL, from: PAGE_FROM } });
+    },
     home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, talkOf: (bot) => [...(talk.get(bot) ?? [])], coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],

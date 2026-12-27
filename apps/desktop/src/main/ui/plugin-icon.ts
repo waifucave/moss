@@ -10,7 +10,8 @@ import { isAbsolute, join, sep } from "node:path";
 import type { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { ICON_MAX_BYTES, pictureAllowed } from "@waifucave/moss-protocol/raster-picture";
 
-const TOP_ID_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+/** A top plugin's id, or a part's of MOSS's own tree. */
+const ID_RE = /^(?:moss\/)?[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** A manifest's `icon` as a path inside its folder, or undefined. */
 export function iconPathOf(manifest: unknown): string | undefined {
@@ -58,7 +59,7 @@ export async function pluginIconFile(get: (id: string) => Promise<IconSource>, i
     why?.(reason);
     return undefined;
   };
-  if (!TOP_ID_RE.test(id) || id.length > 40) return none("not a plugin id");
+  if (!ID_RE.test(id) || id.replace(/^moss\//, "").length > 40) return none("not a plugin id");
   let p: IconSource;
   try {
     p = await get(id);

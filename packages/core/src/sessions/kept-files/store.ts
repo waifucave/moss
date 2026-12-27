@@ -19,10 +19,10 @@ const HASH_CHUNK = 1024 * 1024;
 
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 /** One sending of a file. */
-export const Kept = z.object({
+export const Kept = z.looseObject({
   id: KeptFileId, name: z.string().min(1).max(255), size: z.number().int().nonnegative(), at: z.number().finite(), sha: Sha,
   /** Who attached it, in which conversation, and the environment it was sent on. */
-  by: z.enum(["session", "person"]), session: z.string().max(256).optional(), bot: z.string().max(128).optional(), from: z.string().max(200),
+  by: z.string().min(1).max(64), session: z.string().max(256).optional(), bot: z.string().max(128).optional(), from: z.string().max(200),
 });
 export type Kept = z.infer<typeof Kept>;
 /** One whose copy isn't finished: the original as it was at the sending, to begin again from after a restart. */
@@ -37,7 +37,7 @@ export type NotKept = "large" | "full" | "missing";
 export interface Taking {
   /** A file here, or what writes one that lies on another environment into the place it is given. */
   from: { path: string; /** Why this session may not read it, judged at its real place. */ refused?(real: string): Promise<string | undefined> } | { size: number; fill(part: string): Promise<void> };
-  name: string; by: Kept["by"]; session?: string; bot?: string;
+  name: string; by: "session" | "person"; session?: string; bot?: string;
 }
 export const newKeptId = (): string => `file_${randomBytes(16).toString("hex")}`;
 
@@ -84,6 +84,15 @@ export class KeptStore {
     const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), waitMs); });
     const got = await Promise.race([done, late]).finally(() => clearTimeout(timer));
     return got === undefined ? { why: (await this.room(st.size)) ? "missing" : "full" } : { id };
+  }
+
+  /** The same, and content this session gave under this name before keeps the id it has, while this environment knows it. */
+  async takeOnce(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> {
+    const got = await this.take(t, waitMs), k = "id" in got ? this.#kept.get(got.id) : undefined;
+    const had = k === undefined ? undefined : this.list().findLast((x) => x.id !== k.id && x.sha === k.sha && x.name === k.name && x.session === k.session && x.by === k.by);
+    if (k === undefined || had === undefined) return got;
+    await this.handedOn([k.id]);
+    return { id: had.id };
   }
 
   /** Whether `size` more bytes leave enough free. */
@@ -268,12 +277,19 @@ export class KeptStore {
     /** Let go of by a line of the record, by content. */
     const left = new Map<string, Kept>();
     const letGo = (id: string) => { copying.delete(id); const k = this.#kept.get(id); if (k !== undefined) left.set(k.sha, k); this.#kept.delete(id); };
-    let lines = 0;
+    let lines = 0, understood = true;
     for (const raw of text.split("\n")) {
       if (raw === "") continue;
       lines++;
       let line: z.infer<typeof Line>;
-      try { line = Line.parse(JSON.parse(raw)); } catch { continue; } // (one cut off when the engine ended)
+      try {
+        const value = JSON.parse(raw);
+        const parsed = Line.safeParse(value);
+        // Keep the journal in order if compaction would discard a new kind of operation or field.
+        if (!parsed.success) { understood = false; continue; }
+        line = parsed.data;
+        if (!Bun.deepEquals(value, line)) understood = false;
+      } catch { continue; } // one cut off when the engine ended
       if ("copying" in line) copying.set(line.copying.id, line.copying);
       else if ("kept" in line) { copying.delete(line.kept.id); this.#kept.set(line.kept.id, line.kept); }
       else if ("damaged" in line) this.#damaged.add(line.damaged);
@@ -289,7 +305,7 @@ export class KeptStore {
     // of, never a content it doesn't know; and while one stays, the record keeps the line that says so.
     let cleared = true;
     for (const k of left.values()) if (!this.#held(k.sha) && !(await this.#clear(k))) cleared = false;
-    if (cleared && lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
+    if (understood && cleared && lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);

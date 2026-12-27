@@ -19,7 +19,7 @@ targets:
   MOSS:
     type: application
     platform: iOS
-    sources: [Apps/MOSS]
+    sources: [Apps/MOSS, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
     configFiles:
       Debug: MOSSBuild.xcconfig
       Release: MOSSBuild.xcconfig
@@ -60,7 +60,7 @@ targets:
   MOSSCode:
     type: application
     platform: iOS
-    sources: [Apps/MOSSCode]
+    sources: [Apps/MOSSCode, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
     configFiles:
       Debug: MOSSBuild.xcconfig
       Release: MOSSBuild.xcconfig
@@ -70,6 +70,7 @@ targets:
       path: Apps/MOSSCode/Info.plist
       properties:
         CFBundleDisplayName: MOSS Code
+        CFBundleURLTypes: [{CFBundleURLName: com.waifucave.moss.code.open, CFBundleURLSchemes: [mosscode]}]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         MossCommit: "$(MOSS_COMMIT)"

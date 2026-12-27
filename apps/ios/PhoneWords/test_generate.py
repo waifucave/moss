@@ -1,0 +1,33 @@
+"""Examples of app words and data at the boundary of the native label check."""
+import unittest
+from generate import control_problems, formats
+
+
+class Controls(unittest.TestCase):
+    table = {'Save': '保存', 'Open {0}': '{0}を開く'}
+
+    def test_swiftui_looks_up_a_literal_but_a_custom_title_needs_the_reader(self):
+        for source in ['Text("Save")', r'Button("Open \(item.name)") { open() }',
+                       'FormHeader(phoneText("Save"))', 'Text(file.name)']:
+            self.assertEqual(control_problems('View.swift', source, self.table), [])
+        for source in ['FormHeader("Save")', 'Text(verbatim: "Save")', 'Button("New action") {}',
+                       r'.accessibilityLabel("Read \(row.id)")', 'Text(on ? "First" : "Second")',
+                       'PageSearch(words: $words, prompt: "Search here")']:
+            self.assertTrue(control_problems('View.swift', source, self.table), source)
+
+    def test_compose_uses_the_reader_for_titles_and_accessibility(self):
+        for source in ['Text("Save")', 'Text("Open $name")', 'Text(if (ok) "Save" else "Stop")',
+                       'RoundButton(icon, "Open") {}', 'contentDescription = if (ok) "Save" else "Stop"', 'contentDescription = "Show details"',
+                       'Text(phoneText("New words"))']:
+            self.assertTrue(control_problems('View.kt', source, self.table), source)
+        for source in ['Text(phoneText("Save"))', 'Text(phoneText("Open {0}", name))',
+                       'Modifier.testTag("Open")', 'Text(message.text)', 'send("Show me that page again.")']:
+            self.assertEqual(control_problems('View.kt', source, self.table), [])
+
+    def test_a_missing_argument_cannot_enter_the_generated_tables(self):
+        with self.assertRaises(ValueError):
+            list(formats('From {0} to {1}', '{0}から'))
+
+
+if __name__ == '__main__':
+    unittest.main()

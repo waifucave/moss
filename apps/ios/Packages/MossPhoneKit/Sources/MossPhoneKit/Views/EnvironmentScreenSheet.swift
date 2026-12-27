@@ -21,7 +21,7 @@ struct EnvironmentScreenRow: View {
                 .frame(minHeight: 48).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(name.map { "\($0)'s screen" } ?? "Screen")
+            .accessibilityLabel(name.map { phoneText("{0}'s screen", $0) } ?? phoneText("Screen"))
             .accessibilityIdentifier("environment-screen")
         }
     }
@@ -44,17 +44,28 @@ struct EnvironmentScreenSheet: View {
         } else {
             NavigationStack {
                 content
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } }
+                    // The screen's own page has its cross.
+                    .toolbar { if !opened { ScreenClose { dismiss() } } }
             }
             .task { await model.start() }
         }
     }
 
+    private var opened: Bool { if case .displays = model.step { true } else { false } }
+
     @ViewBuilder private var content: some View {
+        switch model.step {
+        case .displays(let displays): ScreenDisplaysScreen(model: displays, computerName: model.name ?? "").id(ObjectIdentifier(displays))
+        default: before.frame(maxWidth: .infinity, maxHeight: .infinity).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    /// Until it is known where the screen comes from.
+    @ViewBuilder private var before: some View {
         let name = model.name ?? ""
         switch model.step {
         case .opening:
-            DaybreakConnecting(loading: "Opening the screen", retry: { await model.start() })
+            DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await model.start() }).navigationTitle(name)
         case .choosing(let names):
             PhoneList {
                 ForEach(names, id: \.self) { name in
@@ -66,29 +77,21 @@ struct EnvironmentScreenSheet: View {
                     .accessibilityIdentifier("environment-screen-" + name)
                 }
             }
-            .navigationTitle("Screen").navigationBarTitleDisplayMode(.inline)
-        case .displays(let displays):
-            ScreenDisplaysScreen(model: displays, computerName: name, opensOnlyDisplay: true).id(ObjectIdentifier(displays))
+            .navigationTitle("Screen")
+        case .displays: EmptyView()
         case .unpaired:
             ContentUnavailableView {
-                Label("This phone isn't paired with \(name) yet.", moss: .monitor, size: 48)
+                Label(phoneText("This phone isn't paired with {0} yet.", name), moss: .monitor, size: 48)
             } actions: {
-                Button("Pair with \(name)") { pairing = PairingModel(client: model.client, app: app) }
+                Button(phoneText("Pair with {0}", name)) { pairing = PairingModel(client: model.client, app: app) }
                     .buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
                     .accessibilityIdentifier("environment-screen-pair")
             }
+            .navigationTitle(name)
         case .refused(let words):
-            ContentUnavailableView {
-                Label(words, moss: .monitor, size: 48)
-            } actions: {
-                Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
-            }
+            ScreenNotHad(words: words) { await model.retry() }.navigationTitle(name)
         case .failed:
-            ContentUnavailableView {
-                Label(name.isEmpty ? "No environment can be reached right now." : "\(name) can't be reached right now.", moss: .monitor, size: 48)
-            } actions: {
-                Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
-            }
+            ScreenNotHad(words: name.isEmpty ? phoneText("No environment can be reached right now.") : phoneText("{0} can't be reached right now.", name)) { await model.retry() }.navigationTitle(name)
         }
     }
 }

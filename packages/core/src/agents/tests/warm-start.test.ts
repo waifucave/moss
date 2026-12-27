@@ -2,7 +2,9 @@
 // so the first message does not pay for it: only where no card is needed, with no request to a provider, never for a
 // bot's agent, and the first message then finds it running. Step timings are one line in the log (`start-timing.ts`).
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { WARM_IDLE_MS } from "../driver";
+import { lateAgentMethods } from "../rpc";
 import { FirstTurn, StepTimer } from "../start-timing";
 import { World, waitFor } from "./world";
 
@@ -19,6 +21,21 @@ const send = (w: World, id: string, text: string, n: number) => w.host.sendUser(
 const driverEvents = (w: World, id: string) => w.host.history(id).filter((x) => x.type === "driver").map((x) => (x as { event: { type: string } }).event.type);
 
 describe("an agent starts when its session is opened, where no card is needed", () => {
+  test("opening New session brings the pending tool listings forward without creating a session", async () => {
+    const w = (world = new World({}));
+    let prepared = 0;
+    const methods = lateAgentMethods(() => ({ manager: w.manager, backends: () => [w.backend], computer: w.computer }), {
+      localDevice: () => "d".repeat(16), preparingStart: () => { prepared++; },
+      startOptions: { recent: () => ({ roots: [] }), remember: () => {}, options: async backend => ({ backend, known: false, models: [], source: "unknown" }) },
+    });
+    const recent = methods["agent.recent"]!;
+    expect(await recent({}, { caller: { kind: "user", client: "cli" } })).toEqual({ roots: [] });
+    expect(prepared).toBe(0);
+    expect(await recent({}, { caller: { kind: "user", client: "app" } })).toEqual({ roots: [] });
+    expect(prepared).toBe(1);
+    expect(w.report("started")).toEqual([]);
+  });
+
   test("opened with no message: the agent is up before anyone types; the first message and the second run on that one process, and the start is recorded once", async () => {
     const lines: string[] = [];
     const w = (world = new World({ script: [[{ say: "one" }], [{ say: "two" }]], log: (l) => lines.push(l) }));
@@ -102,6 +119,25 @@ describe("an agent started early does not wait for ever", () => {
     expect(w.report("started").length).toBe(2);
     expect(alive(pidOf(w, 1))).toBe(true);
     expect(driverEvents(w, r.sessionId).filter((t) => t === "agent_started").length).toBe(1);
+  });
+
+  test("a message that comes just as it is let go: the agent started for it has MOSS's tools, in that turn and after it", async () => {
+    const w = (world = new World({ held: true, script: [[{ mcp: { server: "$bridge", tool: "Sessions", input: { do: "list" }, ask: false } }, { say: "one" }]], sessionCalls: async () => ({ sessions: [] }) }));
+    const base = w.clock.pending();
+    const r = await w.manager.start({ caller: USER(1), backend: "fake", prompt: "", root: "home/Studio/project1" });
+    await waitFor(() => w.report("started").length === 1 || undefined, "the agent up");
+    await waitFor(() => w.clock.pending() > base || undefined, "the idle timer armed on the clock");
+    const first = pidOf(w);
+    w.clock.advance(WARM_IDLE_MS);
+    expect(alive(first)).toBe(true); // on its way out, not gone yet
+    await send(w, r.sessionId, "hi", 2);
+    const called = await waitFor(() => w.report("mcp-result")[0], "the call of the agent started for the message");
+    expect([called["isError"], called["text"]]).toEqual([false, expect.any(String)]);
+    await waitFor(() => w.host.get(r.sessionId)!.status === "idle" || undefined, "the turn's end");
+    await waitFor(() => !alive(first) || undefined, "the first one gone");
+    expect(w.report("started").length).toBe(2);
+    expect(w.tokens.has(r.sessionId)).toBe(true);
+    expect(existsSync(w.manager.setupDir(r.sessionId))).toBe(true);
   });
 
   test("a message before then keeps it: the timer is gone once a turn has begun", async () => {

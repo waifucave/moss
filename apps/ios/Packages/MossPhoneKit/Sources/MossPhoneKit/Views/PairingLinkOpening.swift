@@ -16,7 +16,11 @@ struct PairingLinkOpening: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { if $0.isFileURL { PhoneDoors.shared.take($0) } else { hold($0.absoluteString) } }
+            .onOpenURL {
+                // (MOSS opening MOSS Code: the app is in front, and that is all. No other link of that kind is read either.)
+                if MossCodeApp.isLink($0) { return }
+                if $0.isFileURL { PhoneDoors.shared.take($0) } else { hold($0.absoluteString) }
+            }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let u = $0.webpageURL { hold(u.absoluteString) } }
             .onChange(of: checked) { _, _ in drain() }
             .alert("Already paired", isPresented: $alreadyPaired) {

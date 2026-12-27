@@ -72,27 +72,13 @@ final class CommandApprovalTests: XCTestCase {
         ])
     }
 
-    /// The desktop window's words (`approvalNote()` in apps/moss/src/main/engine.ts), read from the repository: each of the
-    /// phone's sentences must appear there, a `${…}` placeholder standing for any text. Fails when the desktop's words change.
-    func testEachSentenceIsInTheDesktopsWords() throws {
+    /// The Mac draws no line for a command the person answered, so its sentences are the phones' alone: each has its Japanese.
+    func testEachSentenceHasItsJapanese() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<7 { url.deleteLastPathComponent() }  // …/apps/ios/Packages/MossPhoneKit/Tests/MossPhoneKitTests/<file>
-        url.appendPathComponent("apps/moss/src/main/engine.ts")
-        guard FileManager.default.fileExists(atPath: url.path) else { XCTFail("APPROVAL the desktop's engine.ts is missing at \(url.path)"); return }
-        let whole = try String(contentsOf: url, encoding: .utf8)
-        // Only approvalNote()'s own body: from its `export function` line to the closing brace at the line's start.
-        guard let start = whole.range(of: "export function approvalNote"), let end = whole.range(of: "\n}\n", range: start.upperBound..<whole.endIndex) else {
-            XCTFail("APPROVAL approvalNote() was not found in engine.ts"); return
-        }
-        let desktop = String(whole[start.lowerBound..<end.upperBound])
+        url.appendPathComponent("apps/android/shared/src/main/assets/locales/ja.json")
+        let words = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: String])
         XCTAssertEqual(CommandApproval.Words.all.count, 11)
-        for template in CommandApproval.Words.all {
-            let fragments = template.components(separatedBy: CharacterSet(charactersIn: "$")).enumerated().map { i, part -> String in
-                guard i > 0, part.hasPrefix("{"), let close = part.firstIndex(of: "}") else { return part }
-                return String(part[part.index(after: close)...])
-            }.filter { !$0.isEmpty }
-            for f in fragments { XCTAssertTrue(desktop.contains(f), "APPROVAL the desktop no longer says \"\(f)\" (phone sentence: \(template))") }
-            print("APPROVAL parity ok: \(template)")
-        }
+        for sentence in CommandApproval.Words.all { XCTAssertFalse((words[sentence] ?? "").isEmpty, sentence) }
     }
 }

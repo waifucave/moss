@@ -33,12 +33,14 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
     link: { interfaces: () => (s.online ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => s.online, env: {} },
   });
-  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id) });
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id) });
   const scripted = (list: string[], from: string): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => { ctl.inputsTaken?.(1); list.push((input as { text: string }).text); return { reason: "end_turn", text: from }; },
   });
+  const bell: string[] = [];
   const driver = withLocalModel({
+    tell: (w) => bell.push(`${w.title}. ${w.said}`),
     own: () => scripted(asked.own, "mine"), small: () => scripted(asked.small, "from the local model"), local: () => (s.local ? LOCAL : undefined), offline, routine: () => "wait",
     endpointOf: (m) => (m.startsWith("local/") ? "http://127.0.0.1:1/v1" : "https://api.example.com/v1"), meanwhile: (id) => keptMeanwhile(home, id),
   });
@@ -49,7 +51,7 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
   const say = (bot: string, text: string) => host.sendUser(`b_${bot}`, { text, device: "d_user", sentAt: 1, clientMessageId: crypto.randomUUID() });
   const ends = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []));
   const notes = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "driver" && r.event.type === "continuity_warning" ? [r.event] : []));
-  return { home, s, cards, asked, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
+  return { home, s, cards, asked, bell, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
 }
 
 describe("no internet: ask", () => {
@@ -63,6 +65,7 @@ describe("no internet: ask", () => {
     expect(c.asked).toEqual({ own: [], small: [] });
     await flush();
     expect(c.notes("luna").map((n) => [n.warning, n.text])).toEqual([[WAITING_NOTE, WAITING_TEXT]]);
+    expect(c.bell[0]).toBe("No internet. What you write is sent when the connection is back.");
     expect([c.host.waiting("b_luna"), c.host.waiting("b_wren"), c.host.get("b_luna")!.status]).toEqual([1, 1, "idle"]);
   });
 
@@ -73,6 +76,7 @@ describe("no internet: ask", () => {
     await until(() => c.open().length === 1 && c.host.waiting("b_wren") === 1, "both wait");
     c.open()[0]!.answer(true);
     await until(() => c.asked.small.length === 2, "both answered");
+    expect(c.bell.at(-1)).toMatch(/^The local model answers\. No internet: .+ answers on this environment\. Your own model is back when the connection is\.$/);
     expect(c.asked.small.sort()).toEqual(["one", "two"]);
     await c.say("ember", "three");
     await until(() => c.asked.small.length === 3, "the third");
@@ -99,6 +103,9 @@ describe("no internet: ask", () => {
     await Bun.sleep(40);
     expect(c.open()).toEqual([]);
     expect(c.asked).toEqual({ own: [], small: [] });
+    // Each message that waits is told so after it: the next one takes the card before it away.
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.requeues === undefined ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    expect(said).toEqual(["one", WAITING_NOTE, "two", WAITING_NOTE]);
     c.s.online = true;
     await until(() => c.asked.own.length === 3, "sent");
     expect(c.asked.own.filter((t) => t !== "three")).toEqual(["one", "two"]);
@@ -201,7 +208,7 @@ describe("no internet: routines", () => {
     const engine = new RoutineEngine({
       home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC",
       bots: { has: () => true, runSideThread: async (_b, run): Promise<RoutineRunView> => { runs.push(run); return { routine: run.routine, session: "s_1", startedAt: 1, endedAt: 2, outcome: "done", summary: "Done." }; } },
-      internet: { rule: () => o.rule, local: () => o.local !== false, none: async () => !s.online, whenBack: (_b, _m, fn) => { back.push(fn); } },
+      internet: { rule: () => o.rule, local: () => o.local !== false, none: async () => !s.online, whenBack: (_b, fn) => { back.push(fn); } },
     });
     await engine.start();
     cleanUpWith(() => engine.stop());

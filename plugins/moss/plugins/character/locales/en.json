@@ -1,0 +1,28 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.character.noFigure": "No figure to show yet. Add an avatar pack in Plugins.",
+    "moss.character.noRenderer": "Nothing here draws {format} figures. Add a plugin that does, or turn it on.",
+    "moss.character.settingsDetail": "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs.",
+    "moss.character.pick": "Figure",
+    "moss.character.none": "No avatar packs are installed yet. Find one in Plugins.",
+    "moss.character.from": "From {by}",
+    "moss.character.own": "Your own model",
+    "moss.character.notDrawn": "Nothing draws {format} figures now",
+    "moss.character.onScreen": "Show it on the screen",
+    "moss.character.onScreenDetail": "The figure stands over your other windows while MOSS runs.",
+    "moss.character.followBots": "Follow my bots too",
+    "moss.character.yours": "Your own models",
+    "moss.character.yoursDetail": "A model of yours, from a folder or a file: a copy is kept with this plugin, only for you.",
+    "moss.character.addFolder": "Add a model folder…",
+    "moss.character.addFile": "Add a model file…",
+    "moss.character.remove": "Remove {name}",
+    "moss.character.adding": "Copying your model…",
+    "moss.character.added": "{name} was added.",
+    "moss.character.license": "Licence",
+    "moss.character.entry.figure.title": "Avatar",
+    "moss.character.entry.on-screen.title": "Avatar on screen",
+    "moss.character.entry.settings.title": "Avatar"
+  }
+}

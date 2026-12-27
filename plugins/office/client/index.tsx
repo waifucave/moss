@@ -1,3 +1,4 @@
+import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +28,13 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
     return new PanelController({
       api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
       // The editor's own title row, File tab and ribbon never show: the strip names the file, and the bar's More has the rest.
-      ...(find !== undefined ? { bundle: find, beforeStart: async () => ed.setChrome?.("none") } : {}),
+      ...(find !== undefined ? { bundle: find, beforeStart: async () => {
+        ed.setChrome?.("none");
+        if (app.id !== "wordcraft" || !ed.canvas) return;
+        const author = (await api.settings.get<string>("commentAuthor"))?.trim();
+        if (author) ed.canvas.setAttribute("data-author", author);
+        else ed.canvas.removeAttribute("data-author");
+      } } : {}),
     });
   }, [api, app, ed]);
   // MOSS's look, live: every change of the tokens (a theme, light and dark) reaches the editor.
@@ -61,13 +68,13 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
-          <span>{app.title} made {view.held.name}.</span>
-          <button type="button" onClick={() => void ctl.saveHeld()}>Save as…</button>
-          <button type="button" className="office__quiet" onClick={() => ctl.dismissHeld()}>Dismiss</button>
+          <span>{editorText("moss.kit.editor.made", { app: app.title, name: view.held.name })}</span>
+          <button type="button" onClick={() => void ctl.saveHeld()}>{editorText("moss.kit.editor.saveAs")}</button>
+          <button type="button" className="office__quiet" onClick={() => ctl.dismissHeld()}>{editorText("moss.kit.editor.dismiss")}</button>
         </div>
       ) : null}
-      {view.editor === "loading" ? <p className="office__line">Starting {app.title}…</p> : null}
-      {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      {view.editor === "loading" ? <p className="office__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
+      {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
       <div className="office__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
@@ -81,7 +88,7 @@ function Unbundled({ app }: { app: OfficeApp }) {
   return (
     <section className="office__card" aria-label={app.title} data-office-unbundled="">
       <h2 className="office__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
+      <p>{editorText("moss.kit.editor.missingBundle", { app: app.title, kind: app.kind })}</p>
       <p className="office__credit">{creditOf(app)}</p>
     </section>
   );
@@ -89,24 +96,24 @@ function Unbundled({ app }: { app: OfficeApp }) {
 
 function DownloadCard({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: PanelController }) {
   return (
-    <section className="office__card" aria-label={`${app.title}: get the editor`}>
+    <section className="office__card" aria-label={editorText("moss.kit.editor.getNamed", { app: app.title })}>
       <h2 className="office__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel.{app.bundled === undefined ? ` It downloads once, ${aboutSize(view.size)}, from ${app.source}.` : ""}</p>
+      <p>{editorText("moss.kit.editor.runs", { app: app.title, kind: app.kind })}{app.bundled === undefined ? editorText("moss.kit.editor.download", { size: aboutSize(view.size), host: app.source }) : ""}</p>
       <p className="office__credit">{creditOf(app)}</p>
       {view.fetched === "fetching" ? (
         <div className="office__progress" data-office-progress="">
           <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+          <span>{editorText("moss.kit.editor.progress", { got: mb(view.got ?? 0), total: mb(view.size) })}</span>
         </div>
       ) : view.fetched === "failed" ? (
         <>
-          <p className="office__line office__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+          <p className="office__line office__line--error" role="alert">{editorText("moss.kit.editor.downloadFailed", { why: view.fetchError ?? editorText("moss.kit.editor.noReason") })}</p>
+          <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.retry")}</button>
         </>
       ) : view.fetched === "absent" ? (
-        <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+        <button type="button" className="office__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.get")}</button>
       ) : (
-        <p className="office__line">Starting {app.title}…</p>
+        <p className="office__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p>
       )}
     </section>
   );
@@ -139,14 +146,14 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
   const ready = view.editor === "ready" && view.busy === undefined;
   return (
     <>
-      {about ? <p className="office__note" data-office-about="">{creditOf(app)} Its licence and notice files (LICENSE-MIT, LICENSE-APACHE, NOTICE) come with it.</p> : null}
+      {about ? <p className="office__note" data-office-about="">{creditOf(app)}{editorText("moss.kit.editor.licence")}</p> : null}
       {view.busy !== undefined || view.note !== undefined ? (
         <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{view.busy ?? view.note?.text}</p>
       ) : null}
       {view.busy === undefined && view.note?.saveAs === true ? (
-        <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">Save as…</button>
+        <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">{editorText("moss.kit.editor.saveAs")}</button>
       ) : null}
-      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">Missing: {view.note.missing}</p> : null}
+      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">{editorText("moss.kit.editor.missing", { name: view.note.missing })}</p> : null}
     </>
   );
 }
@@ -168,7 +175,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
   const api = usePluginApi();
   const app = props.mediaType !== undefined ? appForMediaType(props.mediaType) : appForFile(props.path);
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
-  if (app === undefined) return <p className="office__line">No Office editor opens {baseName(props.path)}.</p>;
+  if (app === undefined) return <p className="office__line">{editorText("moss.kit.editor.noOffice", { file: baseName(props.path) })}</p>;
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal
     // is said, never swallowed: the person then opens the panel from the bar, and the file waits for it there.
@@ -209,7 +216,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
   return (
     <section className="office__preview" data-office-preview={app.id}>
       <p className="office__name">{baseName(props.path)}</p>
-      <button type="button" className="office__primary" onClick={press}>Open in {app.title}</button>
+      <button type="button" className="office__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
       {said !== undefined ? <p className={`office__line${said.error === true ? " office__line--error" : ""}`} role="status">{said.text}</p> : null}
     </section>
   );
@@ -251,11 +258,11 @@ export function OfficeView({ app, props, editor }: { app: OfficeApp; props: View
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {failed ? (
         <div className="office__unshown" role="alert" data-view-failed="">
-          <p className="office__line">{props.name} couldn't be shown here.{why === undefined ? "" : ` ${why}`}</p>
-          <button type="button" className="office__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>Try again</button>
+          <p className="office__line">{editorText("moss.kit.editor.previewFailed", { file: props.name })}{why === undefined ? "" : ` ${why}`}</p>
+          <button type="button" className="office__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>{editorText("moss.kit.editor.retry")}</button>
         </div>
-      ) : started && !shows ? <p className="office__line" role="status">Opening {props.name}…</p> : null}
-      {shows && file.says.dropped === true ? <p className="office__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
+      ) : started && !shows ? <p className="office__line" role="status">{editorText("moss.kit.editor.opening", { file: props.name })}</p> : null}
+      {shows && file.says.dropped === true ? <p className="office__line" role="status">{editorText("moss.kit.editor.readOnly")}</p> : null}
       <div ref={stage} className="office__stage" data-shown={started && !failed ? "true" : "false"} />
     </div>
   );
@@ -292,7 +299,7 @@ export function OfficeEdit({ app, props, editor }: { app: OfficeApp; props: Edit
   }, [at, documentId]);
   return (
     <>
-      {why !== undefined ? <p className="office__line office__line--error" role="alert">{at === undefined ? why : `${baseName(at)} wasn't opened: ${why}`}</p> : null}
+      {why !== undefined ? <p className="office__line office__line--error" role="alert">{at === undefined ? why : editorText("moss.kit.editor.openFailed", { file: baseName(at), why })}</p> : null}
       <OfficePanel key={props.id} aside={aside} {...(props.save !== undefined ? { save: props.save } : {})} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
     </>
   );
