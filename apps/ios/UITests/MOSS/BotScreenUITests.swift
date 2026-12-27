@@ -19,7 +19,8 @@ final class BotScreenUITests: XCTestCase {
         let entry = pad ? identified("side-Screen") : app.buttons["place-screen"].firstMatch
         if pad {
             XCTAssertTrue(app.buttons["side-open"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
-            if !entry.exists { app.buttons["side-open"].firstMatch.tap() }
+            // (A closed sidebar lies beside the window, with its entries.)
+            if !entry.isHittable { app.buttons["side-open"].firstMatch.tap() }
         }
         XCTAssertTrue(entry.waitForExistence(timeout: 60), "no way to the page")
         for _ in 0..<4 where !entry.isHittable { app.swipeUp() }

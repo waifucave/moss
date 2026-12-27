@@ -728,13 +728,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
-    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> MossPhoneKit.BotScreenNow? {
         try await mapped {
             let r = try await c.botScreen(bot: bot, after: after, on: on)
             guard let n = r.now else { return nil }
             var at: CGPoint?
             if let x = n.pointerX, let y = n.pointerY { at = CGPoint(x: x, y: y) }
-            return BotScreenNow(whole: n.whole, app: n.app, doing: n.doing, number: r.picture?.number ?? n.picture, picture: r.picture.map { Data($0.jpeg) }, pointer: at, taken: n.taken)
+            return MossPhoneKit.BotScreenNow(whole: n.whole, app: n.app, doing: n.doing, number: r.picture?.number ?? n.picture, picture: r.picture.map { Data($0.jpeg) }, pointer: at, taken: n.taken)
         }
     }
     func giveBackScreen(bot: String, on: String?) async throws { try await mapped { try await c.giveBackScreen(bot: bot, on: on) } }
