@@ -648,6 +648,9 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
     }
 }
 
+/** The session list's menu, and the two parts of it that stand behind one of its rows. */
+private enum class ListMenu { Whole, View, More }
+
 /**
  * MOSS Code's first screen: the same top row and plain rows as MOSS, with a session's mark where a bot's face is, grouped by
  * project folder under small grey headings.
@@ -685,6 +688,7 @@ fun SessionsScreen(
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var part by remember { mutableStateOf(ListMenu.Whole) }
     var archived by remember { mutableStateOf(false) }
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
@@ -770,35 +774,52 @@ fun SessionsScreen(
                             RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { back() }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(if (archived) phoneText("Archived") else "MOSS Code", style = MossType.title) }
                             Box {
-                                RoundButton(MossIcon.More.vector, phoneText("Session list actions")) { more = true }
+                                RoundButton(MossIcon.More.vector, phoneText("Session list actions")) { part = ListMenu.Whole; more = true }
+                                // As on the iPhone: what is needed often in sight at once, the rest behind View and More.
                                 DropdownMenu(more, { more = false }) {
-                                    DropdownMenuItem({ Text(phoneText("New session")) }, { more = false; scope.launch { drawer.close() }; onNew() })
-                                    if (onNewProject != null) DropdownMenuItem({ Text(phoneText("New project")) }, { more = false; onNewProject() })
-                                    DropdownMenuItem({ Text(if (showSearch) phoneText("Close search") else phoneText("Search")) }, { more = false; showSearch = !showSearch; query = "" })
-                                    HorizontalDivider()
-                                    if (returnTo != null) listOf(-1 to phoneText("Go back"), 1 to phoneText("Go forward")).forEach { (delta, title) ->
-                                        if (model.neighbour(delta) != null) DropdownMenuItem({ Text(title) }, {
-                                            more = false
-                                            model.travel(delta)?.let { scope.launch { drawer.close() }; returnTo(it) }
-                                        }, modifier = Modifier.testTag(if (delta == -1) "go-back" else "go-forward"))
+                                    @Composable fun entry(title: String, tag: String = "", chosen: Boolean = false, go: () -> Unit) =
+                                        DropdownMenuItem({ Text(title) }, { more = false; go() }, modifier = if (tag.isEmpty()) Modifier else Modifier.testTag(tag),
+                                            trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, phoneText("Chosen")) }) else null)
+                                    @Composable fun within(title: String, to: ListMenu, tag: String) =
+                                        DropdownMenuItem({ Text(title) }, { part = to }, modifier = Modifier.testTag(tag), trailingIcon = { Icon(MossIcon.ChevronRight.vector, null) })
+                                    @Composable fun back(title: String) {
+                                        DropdownMenuItem({ Text(title) }, { part = ListMenu.Whole }, leadingIcon = { Icon(MossIcon.ChevronLeft.vector, phoneText("Back")) })
+                                        HorizontalDivider()
                                     }
-                                    val features = model.client.code.controls.collectAsState().value.features
-                                    listOfNotNull(CodePage.Projects, CodePage.Routines, CodePage.Memory, CodePage.Usage,
-                                        CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features }).forEach { page ->
-                                        DropdownMenuItem({ Text(phoneText(page.title)) }, { more = false; workspace = page })
+                                    when (part) {
+                                        ListMenu.View -> {
+                                            back(phoneText("View"))
+                                            listOf("Priority", "By folder", "By time", "By label").forEach { sort -> entry(phoneText(sort), chosen = order == sort) { order = sort } }
+                                            HorizontalDivider()
+                                            entry(phoneText("Newest first"), chosen = newest) { newest = !newest }
+                                            HorizontalDivider()
+                                            entry(if (archived) phoneText("Sessions") else phoneText("Archived")) { archived = !archived; query = ""; environment = null; restoreFailed = false }
+                                        }
+                                        ListMenu.More -> {
+                                            back(phoneText("More"))
+                                            val features = model.client.code.controls.collectAsState().value.features
+                                            if (client != null && !archived) entry(phoneText("Library")) { library = true }
+                                            listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).forEach { page -> entry(phoneText(page.title)) { workspace = page } }
+                                            val old = listOfNotNull(CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features })
+                                            if (old.isNotEmpty()) HorizontalDivider()
+                                            old.forEach { page -> entry(phoneText(page.title)) { workspace = page } }
+                                        }
+                                        ListMenu.Whole -> {
+                                            entry(phoneText("New session")) { scope.launch { drawer.close() }; onNew() }
+                                            if (onNewProject != null) entry(phoneText("New project")) { onNewProject() }
+                                            entry(if (showSearch) phoneText("Close search") else phoneText("Search")) { showSearch = !showSearch; query = "" }
+                                            if (cards.waitingCount > 0) entry(phoneText("Needs you ({0})", cards.waitingCount)) { onBell() }
+                                            HorizontalDivider()
+                                            if (returnTo != null) listOf(-1 to phoneText("Go back"), 1 to phoneText("Go forward")).forEach { (delta, title) ->
+                                                if (model.neighbour(delta) != null) entry(title, if (delta == -1) "go-back" else "go-forward") {
+                                                    model.travel(delta)?.let { scope.launch { drawer.close() }; returnTo(it) }
+                                                }
+                                            }
+                                            within(phoneText("View"), ListMenu.View, "list-menu-view")
+                                            within(phoneText("More"), ListMenu.More, "list-menu-more")
+                                            entry(phoneText("Settings")) { onSettings() }
+                                        }
                                     }
-                                    HorizontalDivider()
-                                    listOf("Priority", "By folder", "By label", "By time").forEach { sort ->
-                                        DropdownMenuItem({ Text(phoneText(sort)) }, { more = false; order = sort },
-                                            trailingIcon = { if (order == sort) Icon(MossIcon.Check.vector, null) })
-                                    }
-                                    DropdownMenuItem({ Text(phoneText("Newest first")) }, { newest = !newest; more = false },
-                                        trailingIcon = { if (newest) Icon(MossIcon.Check.vector, null) })
-                                    if (cards.waitingCount > 0) DropdownMenuItem({ Text(phoneText("Needs you ({0})", cards.waitingCount)) }, { more = false; onBell() })
-                                    DropdownMenuItem({ Text(if (archived) phoneText("Sessions") else phoneText("Archived")) }, {
-                                        more = false; archived = !archived; query = ""; environment = null; restoreFailed = false
-                                    })
-                                    DropdownMenuItem({ Text(phoneText("Settings")) }, { more = false; onSettings() })
                                 }
                             }
                         }

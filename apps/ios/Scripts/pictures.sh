@@ -76,6 +76,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       list-menu) test=testListMenu ;;
       list-menu-largest) test=testListMenuLargest ;;
+      list-menu-view|list-menu-more|list-menu-account) test=testListMenuPlaces ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
@@ -333,6 +334,9 @@ for AP in light dark; do
   if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE list-menu
     shoot $AP code $CODE list-menu-largest
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testListMenuPlaces(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in view more account; do shoot $AP code $CODE list-menu-$n; done
   fi
   shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
   shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

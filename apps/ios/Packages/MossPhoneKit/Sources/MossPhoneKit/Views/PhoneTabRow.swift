@@ -382,17 +382,40 @@ enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room =
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
+    /// A list's page: its rows are gone into this where the bar ends, instead of running on, blurred and pale, behind the tab row's icons and beside them.
+    var fadesInto: Color? = nil
     @Environment(\.phoneTabTop) private var tabTop
-    /// Where this ends in the window.
+    /// Where this ends in the window, and how tall what stands in it is.
     @State private var foot: CGFloat = 0
+    @State private var tall: CGFloat = 0
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         // Never more than the row and the room under it: a page that was away while the iPad was turned still has the old height.
         accessory()
             .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tall = $0 }
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
+            .background {
+                if let fadesInto, tabTop != nil {
+                    FadeInto(page: fadesInto).padding(.top, max(0, tall - FadeInto.height)).ignoresSafeArea(.container, edges: .bottom)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                }
+            }
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
+    }
+}
+
+/// The page's colour from here down, with a soft start.
+private struct FadeInto: View {
+    static let height: CGFloat = 28
+    let page: Color
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.height)
+            page
+        }
     }
 }
 
@@ -404,15 +427,8 @@ private struct FadesUnderTabs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                PhoneBar { Color.clear.frame(height: 28) }
-                    .background {
-                        VStack(spacing: 0) {
-                            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 28)
-                            page
-                        }
-                        .ignoresSafeArea(.container, edges: .bottom)
-                    }
+                PhoneBar { Color.clear.frame(height: FadeInto.height) }
+                    .background { FadeInto(page: page).ignoresSafeArea(.container, edges: .bottom) }
                     .accessibilityHidden(true).allowsHitTesting(false)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)

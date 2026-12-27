@@ -107,6 +107,16 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("zoom-close").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("zoom-close").assertIsDisplayed()
             compose.onNodeWithTag("library-filter").assertDoesNotExist()
+            // A swipe goes on to the next one of the list, and back.
+            fun shown(name: String) = compose.waitUntil(10_000) {
+                compose.waitForIdle()
+                compose.onAllNodesWithContentDescription(name).let { it.fetchSemanticsNodes().isNotEmpty() && it[0].isDisplayed() }
+            }
+            shown("Picture: Harbour.jpg")
+            compose.onNodeWithTag("zoom").performTouchInput { swipeLeft() }
+            shown("Film: Walkthrough.mp4")
+            compose.onNodeWithTag("zoom").performTouchInput { swipeRight() }
+            shown("Picture: Harbour.jpg")
             compose.onNodeWithTag("zoom-close").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("zoom").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("library-filter").assertIsDisplayed()

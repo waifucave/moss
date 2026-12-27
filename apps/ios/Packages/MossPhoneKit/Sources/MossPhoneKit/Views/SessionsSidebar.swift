@@ -154,25 +154,20 @@ struct SessionsSidebar: View {
                         ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling.
                         Menu {
                             Section {
                                 Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
                                 Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
-                            }
-                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
-                                .accessibilityIdentifier("sessions-search")
-                            if !archived {
-                                Button(phoneText("Actions"), menu: .controls) { query = ">"; searching = true }
-                                    .keyboardShortcut("k")
-                                Button(phoneText("Library"), menu: .library) { showLibrary = true }
-                            }
-                            CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
-                            if cards.waitingCount > 0 {
-                                Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
+                                Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+                                    .accessibilityIdentifier("sessions-search")
+                                if cards.waitingCount > 0 {
+                                    Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
+                                }
                             }
                             if let onSwitchHost, hosts.count > 1 {
-                                Section("Environments") {
+                                Section {
                                     ForEach(hosts) { host in
                                         Button(host.name, menu: host.isActive ? .check : .monitor) {
                                             onSwitchHost(host)
@@ -182,50 +177,9 @@ struct SessionsSidebar: View {
                                     }
                                 }
                             }
-                            Section("Manage") {
-                                Menu {
-                                    Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
-                                    if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
-                                    Button(phoneText("This phone"), menu: .phone) { onSettings(.phone) }
-                                    ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
-                                        Button(phoneText(tab.title), menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
-                                    }
-                                    Section {
-                                        if let docs = URL(string: "https://moss.waifucave.com/docs/") {
-                                            Link(destination: docs) { Label(phoneText("Help"), moss: .help) }
-                                        }
-                                        if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
-                                            Link(destination: feedback) { Label(phoneText("Feedback"), moss: .chat) }
-                                        }
-                                        if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
-                                            Link(destination: apps) { Label(phoneText("Phone apps"), moss: .devices) }
-                                        }
-                                    }
-                                } label: { Label(phoneText("Account"), moss: .account) }
-                                if !available.isEmpty {
-                                    Button(phoneText("Projects"), menu: .folder) { place = .projects }
-                                    Button(phoneText("Routines"), menu: .list) { place = .routines }
-                                    Button(phoneText("Instructions and memory"), menu: .list) { place = .instructions }
-                                }
-                                if available.contains("archive") {
-                                    Button(phoneText(DirectoryPlace.archive.rawValue), menu: .archive) { place = .archive }
-                                }
-                                if available.contains("plugins") {
-                                    Button(phoneText("Plugins"), menu: .plugin) { place = .plugins }
-                                }
-                                if available.contains("outside") {
-                                    Button(phoneText(DirectoryPlace.outside.rawValue), menu: .folderOpen) { place = .outside }
-                                }
-                                if !available.isEmpty {
-                                    Button(phoneText("Usage"), menu: .chart) { place = .usage }
-                                    Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
-                                }
-                                Button(archived ? phoneText("Sessions") : phoneText("Archived"), menu: .archive) {
-                                    archived.toggle()
-                                    selected = nil
-                                    query = ""
-                                }
-                                Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+                            Section {
+                                Menu { shown } label: { Label(phoneText("View"), moss: .filterLines, size: CodeMark.menuSide) }
+                                Menu { places } label: { Label(phoneText("More"), moss: .more, size: CodeMark.menuSide) }
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
@@ -272,6 +226,73 @@ struct SessionsSidebar: View {
                 .sheet(item: $place) { sheet in
                     DirectorySheet(place: sheet, client: client, sessions: model, pick: onPick)
                 }
+        }
+    }
+
+    /// What the list shows, and in which order.
+    @ViewBuilder private var shown: some View {
+        CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
+        Button(archived ? phoneText("Sessions") : phoneText("Archived"), menu: .archive) {
+            archived.toggle()
+            selected = nil
+            query = ""
+        }
+    }
+
+    /// The other places, the ones a person goes to most first.
+    @ViewBuilder private var places: some View {
+        Section {
+            if !archived { Button(phoneText("Library"), menu: .library) { showLibrary = true } }
+            if !available.isEmpty {
+                Button(phoneText("Projects"), menu: .folder) { place = .projects }
+                Button(phoneText("Routines"), menu: .list) { place = .routines }
+                Button(phoneText("Usage"), menu: .chart) { place = .usage }
+            }
+            if available.contains("plugins") {
+                Button(phoneText("Plugins"), menu: .plugin) { place = .plugins }
+            }
+            if !available.isEmpty {
+                Button(phoneText("Instructions and memory"), menu: .list) { place = .instructions }
+            }
+        }
+        Section {
+            if available.contains("archive") {
+                Button(phoneText(DirectoryPlace.archive.rawValue), menu: .archive) { place = .archive }
+            }
+            if available.contains("outside") {
+                Button(phoneText(DirectoryPlace.outside.rawValue), menu: .folderOpen) { place = .outside }
+            }
+        }
+        Section {
+            if !archived {
+                Button(phoneText("Actions"), menu: .controls) { query = ">"; searching = true }
+                    .keyboardShortcut("k")
+            }
+            Menu { account } label: { Label(phoneText("Account"), moss: .account, size: CodeMark.menuSide) }
+        }
+    }
+
+    @ViewBuilder private var account: some View {
+        Section {
+            Button(phoneText("This phone"), menu: .phone) { onSettings(.phone) }
+            ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
+                Button(phoneText(tab.title), menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
+            }
+            Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+            if !available.isEmpty {
+                Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
+            }
+        }
+        Section {
+            if let docs = URL(string: "https://moss.waifucave.com/docs/") {
+                Link(destination: docs) { Label(phoneText("Help"), moss: .help, size: CodeMark.menuSide) }
+            }
+            if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
+                Link(destination: feedback) { Label(phoneText("Feedback"), moss: .chat, size: CodeMark.menuSide) }
+            }
+            if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
+                Link(destination: apps) { Label(phoneText("Phone apps"), moss: .devices, size: CodeMark.menuSide) }
+            }
         }
     }
 
@@ -428,7 +449,9 @@ struct SessionsSidebar: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             // The conversation's message field, and named as it is.
             if !searching {
-                PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+                PhoneBar(fadesInto: Theme.panel) { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+            } else {
+                PhoneBar(fadesInto: Theme.panel) { Color.clear.frame(height: 28).accessibilityHidden(true) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)

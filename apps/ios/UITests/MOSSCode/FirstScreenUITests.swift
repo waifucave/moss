@@ -76,7 +76,8 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sessions-more"].waitForExistence(timeout: 10))
         XCTAssertFalse(row(app, name).exists)
         app.buttons["sessions-more"].tap()
-        app.buttons["Archived"].tap()
+        app.buttons["View"].firstMatch.tap()
+        app.buttons["Archived"].firstMatch.tap()
         let old = row(app, name)
         XCTAssertTrue(old.waitForExistence(timeout: 10))
         XCTAssertTrue(old.label.contains("Restore"))
@@ -137,6 +138,58 @@ final class FirstScreenCodeUITests: XCTestCase {
         openHostMenu()
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    /// With three environments the whole menu is in sight as it opens, no place stands in it twice, and the rest is behind View and More.
+    @MainActor
+    func testTheListMenuShowsAllItHoldsAtOnce() {
+        let top = ["New session", "New project", "Search", "Studio", "Workstation", "Laptop", "View", "More", "Settings"]
+        let view = ["Priority", "By folder", "By time", "By label", "Newest first", "Archived"]
+        let more = ["Library", "Projects", "Routines", "Usage", "Plugins", "Instructions and memory", "Earlier conversations", "From other agents", "Actions", "Account"]
+        let account = ["This phone", "Appearance", "Keys and sign-ins", "Devices", "Add environment", "Settings as JSON", "Help", "Feedback", "Phone apps"]
+        for (path, names) in [([], top), (["View"], view), (["More"], more), (["More", "Account"], account)] {
+            let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
+            // What lies behind an open menu can't be pressed, so these are the menu's own.
+            func there(_ name: String) -> Int {
+                app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.count { $0.isHittable }
+            }
+            func stands(_ name: String) {
+                let shown = expectation(for: NSPredicate { _, _ in there(name) == 1 }, evaluatedWith: nil)
+                XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 10), .completed, "\(name) in \(path), seen \(there(name)) times")
+            }
+            XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
+            app.buttons["sessions-more"].tap()
+            for step in path {
+                stands(step)
+                app.buttons.matching(NSPredicate(format: "label == %@", step)).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+            }
+            names.forEach(stands)
+            if path.isEmpty { XCTAssertEqual(there("Usage"), 0) }
+        }
+    }
+
+    /// The Library opens from this list too, and a swipe goes on from an open photo to the next one there.
+    @MainActor
+    func testTheLibrarysPhotosAreSwipedThrough() {
+        let app = launch(["-screen", "sessions", "-scenario", "keptFiles", "-libraryPhotos"])
+        let library = app.buttons["open-library"].firstMatch
+        XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        library.tap()
+        let first = app.buttons["library-Photo 1.jpg"].firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        first.tap()
+        func whole(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch }
+        XCTAssertTrue(whole("Picture: Photo 1.jpg").waitForExistence(timeout: 10))
+        for name in ["Picture: Photo 2.jpg", "Film: Film 3.mp4", "Picture: Photo 4.jpg"] {
+            app.swipeLeft(velocity: .fast)
+            XCTAssertTrue(whole(name).wait(for: \.isHittable, toEqual: true, timeout: 10), name)
+        }
+        app.swipeRight(velocity: .fast)
+        XCTAssertTrue(whole("Film: Film 3.mp4").wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let close = app.buttons["zoom-close"].firstMatch
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(first.isHittable, "back in the Library")
     }
 
     func testPanelSearchFiltersProjectsFromTheMenu() {

@@ -13,6 +13,22 @@ final class CodePadPictures: XCTestCase {
         try deletionPictures(looks: ["ja"])
     }
 
+    func testListMenu() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let menu = app.buttons["sessions-more"].firstMatch
+            XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            menu.tap()
+            XCTAssertTrue(app.buttons["rail-settings"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            Thread.sleep(forTimeInterval: 0.8)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-list-menu-\(look).png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+        }
+    }
+
     func testLibrarySourceSession() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try librarySourcePictures()
