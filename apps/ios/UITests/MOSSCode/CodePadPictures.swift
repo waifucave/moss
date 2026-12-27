@@ -17,7 +17,7 @@ final class CodePadPictures: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
             app.launch()
             let menu = app.buttons["sessions-more"].firstMatch
             XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))

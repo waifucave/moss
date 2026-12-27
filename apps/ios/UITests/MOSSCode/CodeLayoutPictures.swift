@@ -32,7 +32,7 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     private func launch(_ screen: String, session: String = "c1", scenario: String = "codeLayout") throws {
-        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-open", session, "-stillMotion"]
+        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-open", session, "-stillMotion"] + (scenario == "threeHosts" ? ["-everyPlace"] : [])
         app.launch()
         if screen == "session" {
             try ready(identified("session-title"))
@@ -364,7 +364,7 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     func testListMenuLargest() throws {
-        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-stillMotion",
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         try ready(app.buttons["sessions-more"])

@@ -1316,7 +1316,7 @@ public actor FakeEngineClient: EngineClient {
         return ToolPictures(items: [])
     }
     public func phoneControls() async throws -> PhoneControls {
-        guard scenario == .work else { throw SessionPanelUnavailable() }
+        guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "deleteSession"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]

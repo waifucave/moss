@@ -140,32 +140,40 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     }
 
-    /// With three environments the whole menu is in sight as it opens, no place stands in it twice, and the rest is behind View and More.
+    /// The rows of the menu that `path` opens, with three environments and every place there is: all in sight as it opens, each once.
     @MainActor
-    func testTheListMenuShowsAllItHoldsAtOnce() {
-        let top = ["New session", "New project", "Search", "Studio", "Workstation", "Laptop", "View", "More", "Settings"]
-        let view = ["Priority", "By folder", "By time", "By label", "Newest first", "Archived"]
-        let more = ["Library", "Projects", "Routines", "Usage", "Plugins", "Instructions and memory", "Earlier conversations", "From other agents", "Actions", "Account"]
-        let account = ["This phone", "Appearance", "Keys and sign-ins", "Devices", "Add environment", "Settings as JSON", "Help", "Feedback", "Phone apps"]
-        for (path, names) in [([], top), (["View"], view), (["More"], more), (["More", "Account"], account)] {
-            let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
-            // What lies behind an open menu can't be pressed, so these are the menu's own.
-            func there(_ name: String) -> Int {
-                app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.count { $0.isHittable }
-            }
-            func stands(_ name: String) {
-                let shown = expectation(for: NSPredicate { _, _ in there(name) == 1 }, evaluatedWith: nil)
-                XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 10), .completed, "\(name) in \(path), seen \(there(name)) times")
-            }
-            XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
-            app.buttons["sessions-more"].tap()
-            for step in path {
-                stands(step)
-                app.buttons.matching(NSPredicate(format: "label == %@", step)).allElementsBoundByIndex.first { $0.isHittable }?.tap()
-            }
-            names.forEach(stands)
-            if path.isEmpty { XCTAssertEqual(there("Usage"), 0) }
+    private func menuHolds(_ rows: [String], at path: [String] = [], file: StaticString = #filePath, line: UInt = #line) throws {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
+        app.buttons["sessions-more"].tap()
+        for step in path {
+            let way = app.buttons[step].firstMatch
+            XCTAssertTrue(way.wait(for: \.isHittable, toEqual: true, timeout: 20), step, file: file, line: line)
+            way.tap()
         }
+        // It scrolls when it is too long, and its last row then isn't there.
+        let last = app.buttons[rows.last!].firstMatch
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 20), "\(rows.last!) is out of sight", file: file, line: line)
+        let place = last.frame
+        // Its rows stand under each other, all as wide; what lies behind the menu doesn't.
+        let said = AuditRunner.descendants(try app.snapshot()).filter { $0.elementType == .button && abs($0.frame.minX - place.minX) < 1 && abs($0.frame.width - place.width) < 1 }
+        for name in rows { XCTAssertEqual(Set(said.filter { $0.label == name }.map(\.frame.minY)).count, 1, name, file: file, line: line) }
+    }
+    @MainActor
+    func testTheListMenuShowsAllItHoldsAtOnce() throws {
+        try menuHolds(["New session", "New project", "Search", "Needs you (1)", "Studio", "Workstation", "Laptop", "View", "More", "Settings"])
+    }
+    @MainActor
+    func testTheListMenusViewHoldsTheOrders() throws {
+        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived"], at: ["View"])
+    }
+    @MainActor
+    func testTheListMenusMoreHoldsThePlaces() throws {
+        try menuHolds(["Library", "Projects", "Routines", "Plugins", "Instructions and memory", "Earlier conversations", "From other agents", "Actions", "Account"], at: ["More"])
+    }
+    @MainActor
+    func testTheListMenusAccountHoldsTheRest() throws {
+        try menuHolds(["Usage", "Add environment", "Settings as JSON", "Help", "Feedback", "Phone apps"], at: ["More", "Account"])
     }
 
     /// The Library opens from this list too, and a swipe goes on from an open photo to the next one there.

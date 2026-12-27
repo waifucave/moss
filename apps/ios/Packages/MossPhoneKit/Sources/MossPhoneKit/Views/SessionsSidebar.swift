@@ -154,7 +154,7 @@ struct SessionsSidebar: View {
                         ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling.
+                        // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
                             Section {
                                 Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
@@ -246,7 +246,6 @@ struct SessionsSidebar: View {
             if !available.isEmpty {
                 Button(phoneText("Projects"), menu: .folder) { place = .projects }
                 Button(phoneText("Routines"), menu: .list) { place = .routines }
-                Button(phoneText("Usage"), menu: .chart) { place = .usage }
             }
             if available.contains("plugins") {
                 Button(phoneText("Plugins"), menu: .plugin) { place = .plugins }
@@ -272,12 +271,10 @@ struct SessionsSidebar: View {
         }
     }
 
+    /// What is about the person and their environments. The pages of Settings stand in Settings, one press away.
     @ViewBuilder private var account: some View {
         Section {
-            Button(phoneText("This phone"), menu: .phone) { onSettings(.phone) }
-            ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
-                Button(phoneText(tab.title), menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
-            }
+            if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
             Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
             if !available.isEmpty {
                 Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
@@ -451,12 +448,13 @@ struct SessionsSidebar: View {
             if !searching {
                 PhoneBar(fadesInto: Theme.panel) { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
             } else {
-                PhoneBar(fadesInto: Theme.panel) { Color.clear.frame(height: 28).accessibilityHidden(true) }
+                PhoneBar(fadesInto: Theme.panel) { Color.clear.frame(height: 28).accessibilityHidden(true).allowsHitTesting(false) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .launchScroll()
+        .endsAtTabs()
     }
 
     private func sessionButton(_ nested: Nested, waiting: Bool) -> some View {

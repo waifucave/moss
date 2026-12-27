@@ -382,40 +382,31 @@ enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room =
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
-    /// A list's page: its rows are gone into this where the bar ends, instead of running on, blurred and pale, behind the tab row's icons and beside them.
+    /// The page of a list that ends here (`endsAtTabs`): its rows go into this colour behind the bar instead of being cut off.
     var fadesInto: Color? = nil
     @Environment(\.phoneTabTop) private var tabTop
-    /// Where this ends in the window, and how tall what stands in it is.
+    /// Where this ends in the window.
     @State private var foot: CGFloat = 0
-    @State private var tall: CGFloat = 0
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         // Never more than the row and the room under it: a page that was away while the iPad was turned still has the old height.
         accessory()
             .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tall = $0 }
-            .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
-            .background {
-                if let fadesInto, tabTop != nil {
-                    FadeInto(page: fadesInto).padding(.top, max(0, tall - FadeInto.height)).ignoresSafeArea(.container, edges: .bottom)
-                        .accessibilityHidden(true).allowsHitTesting(false)
-                }
+            .background(alignment: .bottom) {
+                if let fadesInto, tabTop != nil { FadeInto(page: fadesInto).frame(height: FadeInto.height).accessibilityHidden(true).allowsHitTesting(false) }
             }
+            .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
     }
 }
 
-/// The page's colour from here down, with a soft start.
+/// The page's colour, with a soft start.
 private struct FadeInto: View {
     static let height: CGFloat = 28
     let page: Color
     var body: some View {
-        VStack(spacing: 0) {
-            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.height)
-            page
-        }
+        LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -428,14 +419,30 @@ private struct FadesUnderTabs: ViewModifier {
         content
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 PhoneBar { Color.clear.frame(height: FadeInto.height) }
-                    .background { FadeInto(page: page).ignoresSafeArea(.container, edges: .bottom) }
+                    .background {
+                        VStack(spacing: 0) { FadeInto(page: page).frame(height: FadeInto.height); page }.ignoresSafeArea(.container, edges: .bottom)
+                    }
                     .accessibilityHidden(true).allowsHitTesting(false)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
     }
 }
 
+/// A list with a bar of its own over the tab row: it ends where the row begins, and nothing of it lies under the row's icons or beside them.
+private struct EndsAtTabs: ViewModifier {
+    @Environment(\.phoneTabTop) private var tabTop
+    /// Where the page ends in the window.
+    @State private var end: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, end - $0)) } ?? 0)
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end = $0 }
+            .ignoresSafeArea(.container, edges: tabTop == nil ? [] : .bottom)
+    }
+}
+
 extension View {
+    func endsAtTabs() -> some View { modifier(EndsAtTabs()) }
     /// `under`: whether a tab row stands there; in the iPad's right sidebar none does. `page`: the ground it fades into.
     @ViewBuilder func fadesUnderTabs(_ under: Bool = true, page: Color = Color(uiColor: .systemBackground)) -> some View { if under { modifier(FadesUnderTabs(page: page)) } else { self } }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {

@@ -144,7 +144,7 @@ class ProjectScreensTest {
         rows(listOf("Priority", "By folder", "By time", "By label", "Newest first", "Archived"))
         compose.onNode(hasText("View") and hasAnyAncestor(isPopup())).performClick()
         compose.onNodeWithTag("list-menu-more").performClick()
-        rows(listOf("Library", "Projects", "Routines", "Usage", "Instructions and memory", "Earlier conversations", "From other agents"))
+        rows(listOf("Library", "Projects", "Routines", "Instructions and memory", "Earlier conversations", "From other agents"))
         compose.onNode(hasText("Library") and hasAnyAncestor(isPopup())).performClick()
         compose.onNodeWithTag("library-filter").assertIsDisplayed()
     }

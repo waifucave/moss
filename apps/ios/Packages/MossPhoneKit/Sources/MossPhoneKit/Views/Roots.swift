@@ -901,6 +901,7 @@ public struct MossCodeRoot: View {
                             }
                         }
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .endsAtTabs()
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                     }
                 }
