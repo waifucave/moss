@@ -25,10 +25,11 @@ describe("who works with the screen", () => {
 
   test("the first use waits until the window can be small, later ones and those with the switch off don't", async () => {
     const waited = async (use: ScreenUseList) => { const from = performance.now(); await use.used("s_code", CODE); return performance.now() - from; };
-    const on = world({ roomMs: 80 }), off = world({ roomMs: 80, small: false });
-    expect(await waited(on.use)).toBeGreaterThan(70);
-    expect(await waited(on.use)).toBeLessThan(50);
-    expect(await waited(off.use)).toBeLessThan(50);
+    // (A second, so that a busy machine's own pause is not taken for the wait: 73 ms with a wait of 80 in 52185749341.)
+    const on = world({ roomMs: 1000 }), off = world({ roomMs: 1000, small: false });
+    expect(await waited(on.use)).toBeGreaterThan(990);
+    expect(await waited(on.use)).toBeLessThan(500);
+    expect(await waited(off.use)).toBeLessThan(500);
   });
 
   test("between two calls it stays; without another it is let go by itself", async () => {
