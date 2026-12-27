@@ -10,6 +10,12 @@ if [ "$1" = prepare ]; then
   after=70465cf7dafad15c95610b4a3c0c80f117688e86
   original=$after
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
+  # The shared version is the merge's second parent. Pin both tested sources
+  # so a change to the probe itself never becomes one of the two app builds.
+  if [ "$FULL_WINDOW_SCENES" = compare-shared ] || [ "$FULL_WINDOW_SCENES" = compare-answers ]; then
+    before=f803d95aa136077258593c4ecc1f2eaab8810e6f
+    after=b0ea6a107d664d2064d4c77cf16b1e3dbab492ce
+  fi
   # Compare one change with its first parent, also in a shallow runner checkout.
   if [ "$FULL_WINDOW_SCENES" = compare-conversation ]; then
     before="$(git cat-file -p "$GITHUB_SHA" | awk '/^parent / && !found { print $2; found=1 }')"
@@ -63,6 +69,7 @@ for round in 1 2 3 4 5; do
     (
       cd "$RUNNER_TEMP/compare-$side"
       export MEASURE_HEAD="$(git rev-parse HEAD)" MEASURE_PAIR="$round-$side"
+      if [ "$FULL_WINDOW_SCENES" = compare-answers ]; then export MEASURE_INSTANT=1; fi
       echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
       bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts
     ) || failed=1

@@ -113,7 +113,7 @@ export async function run(ctx: Context) {
   const roots = { engine: ctx.again.enginePid(), code: codePid, moss: mossPid };
   await measure("moss conversation", () => moss.conversation(bots[0]!.id, bots[1]!.id));
   await measure("moss for work", () => moss.open(bots[1]!.id, "prepare", OTHER));
-  if (!process.env.MEASURE_PAIR) {
+  if (!process.env.MEASURE_PAIR || process.env.MEASURE_INSTANT) {
     await Bun.sleep(20_000);
     let before = sample(roots);
     for (let i = 0; i < 3; i++) {
