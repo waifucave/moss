@@ -25,6 +25,13 @@ interface Context {
   };
 }
 
+// Each coding session chooses a fresh bridge name. Compare the actual tool
+// names across new homes as well as the unmodified sets within each session.
+export function toolSet(names: string[], acrossHomes = false): string {
+  const sorted = names.map(name => acrossHomes ? name.replace(/^mcp__moss_[0-9a-f]{16}__/, "mcp__moss__") : name).sort();
+  return createHash("sha256").update(JSON.stringify(sorted)).digest("hex").slice(0, 16);
+}
+
 async function library(rpc: MossClient) {
   interface Page { items: { id: string }[]; asking: boolean; more: boolean; cursor?: string }
   const first = () => rpc.request<Page>("library.list", { limit: 100 });
@@ -172,7 +179,8 @@ export async function run(ctx: Context) {
         report(round + "_requests_ms", requests().map(r => (r.at ?? sent) - sent));
         report(round + "_answers_ms", working.map((_, i) => seen.get(i)));
         report(round + "_tool_counts", requests().map(r => r.tools.length).sort((a, b) => a - b));
-        report(round + "_tool_sets", requests().map(r => createHash("sha256").update(JSON.stringify([...r.tools].sort())).digest("hex").slice(0, 16)).sort());
+        report(round + "_tool_sets", requests().map(r => toolSet(r.tools)).sort());
+        report(round + "_tool_names", requests().map(r => toolSet(r.tools, true)).sort());
       });
       if (process.env.MEASURE_POINTS) await measure("both rewind points", async () => {
         const { git, points } = await client.request<{ git: boolean; points: { text: string }[] }>("session.points", { id: working[0] });

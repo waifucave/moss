@@ -2,7 +2,7 @@
 // instant provider as the multi-session walk, in a separate disposable home.
 import type { FakeProvider } from "../acceptance/fake-anthropic";
 import { begin } from "./new-session";
-import { checkEngine } from "./run";
+import { checkEngine, toolSet } from "./run";
 import { MODEL } from "./seed";
 import { cost, millis, report, sample } from "./meter";
 import { until } from "./window";
@@ -34,7 +34,7 @@ export async function run(ctx: One) {
     const visible = millis(began);
     const req = fake.requests.slice(first).find(r => !r.job && r.stream && r.lastUserText.includes(tag));
     if (!req?.at || !req.tools.length) throw new Error("the coding request or its tools were absent");
-    report("one_" + round, { visible, provider: req.at - sent, tools: req.tools.length });
+    report("one_" + round, { visible, provider: req.at - sent, tools: req.tools.length, names: toolSet(req.tools, true) });
     await until("finished", async () => (await rpc.request<{ session: { status: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined);
   }
   if (checkout) {
