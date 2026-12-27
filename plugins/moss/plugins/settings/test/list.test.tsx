@@ -41,6 +41,7 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
   entry("computer.smallWindow", { title: "Small window while an agent uses your screen", kind: "toggle", value: true }),
+  entry("computer.attachedPointer", { title: "Show a pointer in attached apps", kind: "toggle", value: true }),
   entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
   entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),
@@ -245,6 +246,20 @@ describe("the Coding agent page", () => {
 
 describe("OpenSky's apps", () => {
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
+  for (const app of ["moss", "code"] as const) test(app + " can hide the pointer independently of the small window", async () => {
+    const { of } = mount("opensky", { app });
+    await settle();
+    const switches = screen.getAllByRole("switch");
+    const pointer = screen.getByRole("switch", { name: "Show a pointer in attached apps" });
+    const small = screen.getByRole("switch", { name: "Small window while an agent uses your screen" });
+    expect(switches.indexOf(pointer)).toBe(switches.indexOf(small) + 1);
+    expect(pointer.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(pointer);
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "computer.attachedPointer", value: false }]);
+    expect(small.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("each app with its icon, its name and its three answers, the mouse and keyboard first; a press sends the new answer", async () => {
     const { of } = mount("opensky");
     await settle();

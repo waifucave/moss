@@ -71,6 +71,21 @@ describe("the settings list on a real daemon", () => {
     const ranks = here.entries.map((e) => order.indexOf(e.section)).filter((r) => r >= 0);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
 
+    const pointer = "computer.attachedPointer";
+    const small = ids.indexOf("computer.smallWindow");
+    if (small < 0) {
+      expect(ids).not.toContain(pointer);
+    } else {
+      expect(here.entries[small + 1]).toMatchObject({ id: pointer, section: "opensky", kind: "toggle", value: true });
+      const off = await app.request("settings.set", { computer: "Studio", id: pointer, value: false });
+      expect(off.result?.entry.value).toBe(false);
+      expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).attachedPointer).toBe(false);
+      const refreshed = (await mossCall(daemon.socketPath, cli, "settings.list", {})) as Listed;
+      const entries = refreshed.computers.find((c) => c.self)!.entries;
+      expect(entries.find((e) => e.id === pointer)?.value).toBe(false);
+      expect(entries.find((e) => e.id === "computer.smallWindow")?.value).toBe(true);
+    }
+
     // The terminal changes Light or dark: the app's ui.settings reads it.
     const set = (await mossCall(daemon.socketPath, cli, "settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" })) as { applied: boolean; entry: Entry };
     expect([set.applied, set.entry.value]).toEqual([true, "dark"]);
