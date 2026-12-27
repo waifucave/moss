@@ -2,7 +2,8 @@
 // (ios-engine.yml and android-engine.yml; both platforms' harness engines use it). The engine gets the real screen helper (MOSS_E2E_SCREEN_HELPER, `moss-screen`);
 // what stands on that screen is the screen harness's own card (MOSS_E2E_SCREEN_CARD, `screen-harness card`): a window that never stands still and says what
 // came to it. With neither named the engine is as it was: it has no screen to share.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const core = join(resolve(import.meta.dir, "../../../.."), "packages/core");
@@ -57,6 +58,12 @@ export class ScreenHarness {
 
   /** The card stands still, or moves again (the Mac's card alone knows these words): Apple's UI tests touch nothing in an app that is never at rest. */
   still(on: boolean): boolean { return this.card?.stdin?.write(on ? "still\n" : "moving\n") ?? false; }
+
+  /** What this Mac has on its screen now, kept beside the logs for whoever reads a red row: "kept", or why not. */
+  async now(): Promise<string> {
+    const file = join(process.env.RUNNER_TEMP ?? tmpdir(), "moss-screen-on-engine-computer.png");
+    return await new Promise((done) => execFile("/usr/sbin/screencapture", ["-x", "-t", "png", file], { timeout: 15_000 }, (e) => done(e === null ? "kept" : `not kept (${String(e.code ?? e.signal)})`)));
+  }
 
   stop(): void { this.card?.stdin?.end(); this.card = undefined; }
 }

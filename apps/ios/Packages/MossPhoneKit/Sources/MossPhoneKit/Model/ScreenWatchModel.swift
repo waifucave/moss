@@ -84,6 +84,8 @@ public final class ScreenWatchModel {
     /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
     public private(set) var framesShown = 0
+    /// A picture can be seen. `framesShown` counts what was handed to the video layer, which shows its first one a moment later: until then the page is still opening.
+    public private(set) var seen = false
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
     public var directTouch = true { didSet { pointer.direct = directTouch } }
     /// What the person chose for it, kept on this phone; nil: they never did.
@@ -179,7 +181,7 @@ public final class ScreenWatchModel {
     /// Watches again after an end or a failure.
     public func retry() {
         stop()
-        picture = nil; showsVideo = false; framesShown = 0; controlNote = nil; computerNotice = nil
+        picture = nil; showsVideo = false; framesShown = 0; seen = false; controlNote = nil; computerNotice = nil
         start()
     }
 
@@ -533,6 +535,7 @@ public final class ScreenWatchModel {
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)
+                if framesShown == 1 { video.whenSeen { [weak self, generation] in if self?.generation == generation { self?.seen = true } } }
             } else if !waiting || key {
                 watch.requestKeyframe()
             }
@@ -541,6 +544,7 @@ public final class ScreenWatchModel {
             if let image {
                 picture = image
                 shown(timestamp, since: began)
+                seen = true
             }
         case .vp8, nil:
             break
