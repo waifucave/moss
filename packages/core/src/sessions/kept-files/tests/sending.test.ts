@@ -8,6 +8,7 @@ import type { ReplyFile, SessionView } from "@waifucave/moss-protocol";
 import { filesInWords, messageWithFiles } from "../../../bots/file-forms";
 import { ContractError } from "../../../contracts/common";
 import { FILE_IDS, filesNamedLine, getFileTool, givenTo } from "../../get-file-tool";
+import { fileById } from "../../file-by-id";
 import { phoneViewOf } from "../../history";
 import { sessionLogPath } from "../../ids";
 import { Library } from "../../library";
@@ -39,6 +40,7 @@ function world() {
     const checks = (session: string): ReplyFilesDeps => ({
       locateTree: () => undefined, treePathOf: (p) => `home/${self}${p.slice(userHome.length)}`, refusal: (p) => (p.includes("secret") ? "that file is one of the engine's own guarded places" : undefined), preview: async () => undefined,
       keep: (at, f) => kept.take({ name: f.name, by: "session", session, from: { path: (at as { real: string }).real } }),
+      byId: (id) => fileById({ kept, session, records: () => records(session), real: (e) => e.written, out }, id),
     });
     const tool = (session: string) => sendFileTool({ checks: checks(session), resolve: async (given) => ({ place: { path: given }, picture: false }), record: (files, caption) => { say(session, { type: "driver", event: { type: "reply_files", threadId: session, files: [...files], ...(caption === undefined ? {} : { caption }) } }); return true; } });
     const files = (computer = "Laptop"): NamedFilesDeps => ({
@@ -97,6 +99,18 @@ test("while neither can be reached it is said in words; deleted from the library
   studio.say("s2", { type: "driver", event: { type: "reply_files", files: [{ n: 1, written: old, name: "old.txt", kind: "file", state: "ok", size: 3 }] } });
   writeFileSync(old, "changed");
   expect(await read(studio.files("Studio"), "s2", 1)).toBe("changed");
+});
+
+test("a coding session shows a file again by its id, beside one by its path; one of another session's is refused", async () => {
+  const { laptop } = world(), plan = laptop.file("plan.txt", "plan"), more = laptop.file("more.txt", "more"), tool = laptop.tool("s1");
+  await tool.run({ files: [plan] });
+  await laptop.tool("s2").run({ files: [more] });
+  const id = entry(laptop.records("s1")[0]).file!, theirs = entry(laptop.records("s2")[0]).file!;
+  const said = await tool.run({ files: [more, id, theirs], caption: "Both" });
+  const [a, b] = laptop.records("s1")[1]!.event!["files"] as ReplyFile[];
+  expect([[a!.n, a!.name], [b!.n, b!.name, b!.file]]).toEqual([[1, "more.txt"], [2, "plan.txt", id]]);
+  expect(said).toEqual({ text: `Shown to the person: ${more} (${a!.file}), plan.txt (${id}).\nNot shown: ${theirs}: it isn't a file of this conversation.`, isError: false });
+  expect((await laptop.kept.list()).files).toHaveLength(3);
 });
 
 test("a file the session may not read is refused before anything is copied; one the library can't take is shown from its path, with one line that names transfer_files", async () => {

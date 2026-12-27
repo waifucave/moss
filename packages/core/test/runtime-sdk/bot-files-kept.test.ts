@@ -49,7 +49,7 @@ test("a file the person sends to a bot and one the bot made open on the other en
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
   // (A bot has no `send_file`: its file goes with its message.)
-  api.answer("show-me-the-report", { call: "MessagePerson", input: { text: "Here it is.", files: [report], ends_turn: true } });
+  api.answer("show-me-the-report", { call: "MessagePerson", input: { body: "Here it is.", attachmentIds: [report] } });
   await say(studio, bot.mainSession, "show-me-the-report");
   await turns(3);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
@@ -59,7 +59,7 @@ test("a file the person sends to a bot and one the bot made open on the other en
   // A picture its words show goes the same way.
   const bed = join(folder, "bed.png");
   copyFileSync(join(import.meta.dir, "..", "local-model", "note.png"), bed);
-  api.answer("show-me-the-bed", { call: "MessagePerson", input: { text: `This is the bed.\n\n![The bed](${bed})` } });
+  api.answer("show-me-the-bed", { call: "MessagePerson", input: { body: `This is the bed.\n\n![The bed](${bed})` } });
   await say(studio, bot.mainSession, "show-me-the-bed");
   await turns(4);
   const picture = (await events()).flatMap((e) => (e.type === "assistant_message" ? e.files ?? [] : [])).find((f) => f.name === "bed.png");

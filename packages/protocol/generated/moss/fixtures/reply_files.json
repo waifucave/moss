@@ -13,7 +13,9 @@
       "name": "app.dmg",
       "size": 5600000,
       "kind": "file",
-      "state": "ok"
+      "state": "ok",
+      "title": "Version 2",
+      "caption": "For both kinds of Mac"
     }
   ]
 }

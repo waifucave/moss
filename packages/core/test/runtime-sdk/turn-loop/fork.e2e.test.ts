@@ -18,7 +18,7 @@ const LIMIT = 120_000;
 const mark = (title: string): string => JSON.stringify(taskWords(title)).slice(1, 200);
 const isCopy = (a: Asked): boolean => a.text.includes("You are the copy of yourself that you just started");
 const fork = (title: string, task: string) => ({ call: "mcp__moss_core__Fork", input: { title, task } });
-const say = (text: string) => ({ call: "mcp__moss_core__MessagePerson", input: { text } });
+const say = (text: string) => ({ call: "mcp__moss_core__MessagePerson", input: { body: text } });
 const withTools = (a: Asked): boolean => (a.body.tools?.length ?? 0) > 0;
 const asksOf = (w: World, title: string): Asked[] => w.api.asked.filter((a) => withTools(a) && a.text.includes(mark(title)));
 const inputs = (w: World) => daemon!.mossParts.bots()!.host.history(w.bot).flatMap((r) => (r.type === "input" && r.requeues === undefined && r.input.from === "task-notification" ? [r.input] : []));

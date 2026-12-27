@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { cleanup } from "node-datachannel";
 import { RTCPeerConnection } from "node-datachannel/polyfill";
 
-import { type Connect, connectWebSocket, HandshakeClient, signerFromKeyPair } from "@waifucave/moss-service-handshake/client";
+import { type Connect, connectWebSocket, HandshakeClient, HandshakeError, signerFromKeyPair } from "@waifucave/moss-service-handshake/client";
 import { harnessReady, type HandshakeHarness, startHandshake } from "@waifucave/moss-service-handshake/harness";
 import { Companion, MemoryStore, PairingError, type PairRecord } from "@waifucave/moss-service-web/app";
 import { readInvite, type RtcEnvironment, type RtcLink } from "@waifucave/moss-service-web/protocol";
@@ -88,7 +88,7 @@ interface Computer {
   shown: string[][];
 }
 
-async function computer(options: { confirm?: boolean; store?: MemoryPairStore; registry?: FakeRegistry; connect?: Connect } = {}): Promise<Computer> {
+async function computer(options: { confirm?: boolean; store?: MemoryPairStore; registry?: FakeRegistry; connect?: Connect; before?: (request: Request) => Promise<void>; rtc?: RtcEnvironment } = {}): Promise<Computer> {
   const registry = options.registry ?? (await FakeRegistry.create());
   const store = options.store ?? new MemoryPairStore();
   const links: RtcLink[] = [];
@@ -98,7 +98,8 @@ async function computer(options: { confirm?: boolean; store?: MemoryPairStore; r
   const host = new WebLinkHost({
     client: new HandshakeClient({
       origin: harness.url,
-      fetch: (request) => {
+      fetch: async (request) => {
+        await options.before?.(request);
         const headers = new Headers(request.headers);
         headers.set("cf-connecting-ip", address);
         return fetch(new Request(request, { headers }));
@@ -108,7 +109,7 @@ async function computer(options: { confirm?: boolean; store?: MemoryPairStore; r
     webOrigin: "https://moss.test",
     inviteHandshake: harness.url,
     computerName: "Studio",
-    rtc,
+    rtc: options.rtc ?? rtc,
     store,
     registry,
     confirm: async ({ words }) => {
@@ -143,6 +144,16 @@ async function serviceSeesOffline(record: PairRecord, timeoutMs = 10_000): Promi
   const end = Date.now() + timeoutMs;
   while ((await pair.get()).peer.online) {
     if (Date.now() > end) throw new Error(`the service still counts the environment online after ${timeoutMs} ms`);
+    await Bun.sleep(20);
+  }
+}
+
+/** Waits until the SERVICE has ended the pair: the environment cuts the browser off first and tells the service then. */
+async function serviceEnded(record: PairRecord, timeoutMs = 10_000): Promise<void> {
+  const pair = new HandshakeClient({ origin: harness.url }).pair(record.pair, await signerFromKeyPair(record.signer));
+  const end = Date.now() + timeoutMs;
+  while (await pair.get().then(() => true, (err: unknown) => { if (err instanceof HandshakeError && err.status === 410) return false; throw err; })) {
+    if (Date.now() > end) throw new Error(`the service still keeps the pair after ${timeoutMs} ms`);
     await Bun.sleep(20);
   }
 }
@@ -313,7 +324,62 @@ describe.skipIf(!ready)("the web companion", () => {
     second.host.stop();
   }, 30_000);
 
-  tracedTest("revoking the browser ends its pairing on both ends; forgetting on the page ends it on the environment", async () => {
+  tracedTest("revoking the browser cuts it off at once, before the handshake has answered", async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const asked: string[] = [];
+    const c = await computer({ before: async (request) => { if (request.method === "DELETE") { asked.push(new URL(request.url).pathname); await answered; } } });
+    await c.host.start();
+    const { record, b } = await pairUp(c);
+    const connection = await b.connect(record);
+    const closed = new Promise((resolve) => connection.link.onClose(resolve));
+    await c.registry.revoke(record.device);
+    await closed;
+    for (let i = 0; i < 100 && (await c.store.list()).length > 0; i++) await Bun.sleep(10);
+    expect([await c.store.list(), c.host.links().size]).toEqual([[], 0]);
+    // The handshake hears of it too, once it answers.
+    answer();
+    await serviceEnded(record);
+    expect(asked).toContain(`/v1/pairs/${record.pair}`);
+    connection.close();
+    c.host.stop();
+  }, 30_000);
+
+  tracedTest("a browser revoked while it is connecting never comes in", async () => {
+    let connected: () => void = () => undefined;
+    const c = await computer({
+      rtc: { ...rtc, createPeerConnection: (config) => {
+        const pc = rtc.createPeerConnection(config);
+        // The two ends have met, and the environment hasn't taken the link yet.
+        (pc as unknown as EventTarget).addEventListener("connectionstatechange", () => { if (pc.connectionState === "connected") connected(); });
+        return pc;
+      } },
+    });
+    await c.host.start();
+    const { record, b } = await pairUp(c);
+    connected = () => void c.host.revoke(record.device);
+    const connecting = b.connect(record).then((connection) => new Promise<string>((resolve) => connection.link.onClose(() => resolve("closed"))), () => "refused");
+    expect(["closed", "refused"]).toContain(await connecting);
+    expect([c.links.length, c.host.links().size, await c.store.list()]).toEqual([0, 0, []]);
+    c.host.stop();
+  }, 30_000);
+
+  tracedTest("a browser revoked while its pairing is being finished is not kept", async () => {
+    const box: { c?: Computer } = {};
+    // The registry has the browser, and the environment still tells it so over the handshake.
+    const c = (box.c = await computer({ before: async (request) => {
+      const added = box.c?.registry.added[0];
+      if (added !== undefined && request.method === "POST" && request.url.endsWith("/messages")) await box.c!.registry.revoke(added.device.id);
+    } }));
+    await c.host.start();
+    const { record, b } = await pairUp(c);
+    await serviceEnded(record);
+    expect(await c.store.list()).toEqual([]);
+    await expect(b.connect(record, { timeoutMs: 3000 })).rejects.toBeInstanceOf(PairingError);
+    c.host.stop();
+  }, 30_000);
+
+  tracedTest("revoking the browser ends its pairing on both ends", async () => {
     const c = await computer();
     await c.host.start();
     const { record, b } = await pairUp(c);
@@ -323,14 +389,20 @@ describe.skipIf(!ready)("the web companion", () => {
     await closed;
     for (let i = 0; i < 100 && (await c.store.list()).length > 0; i++) await Bun.sleep(10);
     expect(await c.store.list()).toEqual([]);
+    await serviceEnded(record);
     await expect(b.connect(record, { timeoutMs: 3000 })).rejects.toBeInstanceOf(PairingError);
+    connection.close();
+    c.host.stop();
+  }, 30_000);
 
+  tracedTest("forgetting on the page ends the pairing on the environment", async () => {
+    const c = await computer();
+    await c.host.start();
     const other = await pairUp(c);
     await other.b.forget(other.record);
     for (let i = 0; i < 200 && (await c.store.list()).length > 0; i++) await Bun.sleep(10);
     expect(await c.store.list()).toEqual([]);
     expect(await other.b.paired()).toEqual([]);
-    connection.close();
     c.host.stop();
   }, 30_000);
 

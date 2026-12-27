@@ -48,7 +48,7 @@ import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentOffers, AgentPauseGate, MessageMore, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
-import { FILE_IDS } from "../sessions/get-file-tool";
+import { isFileId } from "../sessions/file-by-id";
 import { forgetPlaced } from "../deletion/agent-sessions";
 import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
@@ -118,7 +118,7 @@ export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fe
 const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
 /** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
 /** Whether a file of the library was given to the agent: its conversation, kept on A, names it. */
-const GivenParams = z.object({ id: AgentId, file: z.string().regex(new RegExp(`^${FILE_IDS.source}$`)), ...Fence });
+const GivenParams = z.object({ id: AgentId, file: z.string().refine(isFileId), ...Fence });
 const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
 /** A has deleted the session whose agent ran here: what the runtime keeps of that agent goes too. */
 const ForgetParams = z.object({ id: AgentId, saved: z.array(z.string().min(1).max(256)).max(1_000), ...Fence });
