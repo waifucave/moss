@@ -945,7 +945,8 @@ export class ModelPlugins {
     // user turned off. The same set with the same of both is the same file.
     const off = loadCatalog().providers.filter((p) => turnedOff(p.id)).map((p) => p.id);
     const unserved = [...set.adapters].filter(([, a]) => a.handler !== undefined && !served.has(a.adapterId)).map(([provider]) => provider);
-    const fields = this.#o.settings?.valuesOf(BEDROCK_PLUGIN).account;
+    const owner = set.byProvider.get("bedrock")?.input;
+    const fields = owner?.trusted && owner.pluginId === BEDROCK_PLUGIN ? this.#o.settings?.valuesOf(BEDROCK_PLUGIN).account : undefined;
     const bedrock = bedrockChoice(fields?.[regionKey], fields?.[placeKey]);
     const connection = bedrock ? { bedrock } : {};
     const key = JSON.stringify([unserved, off, bedrock]);
