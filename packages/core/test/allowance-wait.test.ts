@@ -60,7 +60,7 @@ describe("the allowance is used up", () => {
     await Bun.sleep(40);
     expect([c.asked.length, c.host.waiting("b_luna"), c.host.waiting("b_wren")]).toEqual([1, 2, 1]);
     // "three" waits too, and its message took the card of the first away: said again, after it.
-    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.requeues === undefined ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
     expect(said).toEqual(["one", ALLOWANCE_NOTE, "three", ALLOWANCE_NOTE]);
     c.s.now += 2 * HOUR;
     c.s.spent = false;

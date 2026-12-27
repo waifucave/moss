@@ -100,7 +100,7 @@ describe("no internet: ask", () => {
     expect(c.open()).toEqual([]);
     expect(c.asked).toEqual({ own: [], small: [] });
     // Each message that waits is told so after it: the next one takes the card before it away.
-    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.requeues === undefined ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
     expect(said).toEqual(["one", WAITING_NOTE, "two", WAITING_NOTE]);
     c.s.online = true;
     await until(() => c.asked.own.length === 3, "sent");

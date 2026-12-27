@@ -79,25 +79,12 @@ class CommandApprovalTest {
         ), notes.map { it.sentence("Alpha") })
     }
 
-    /** Every outcome must still be referenced by approvalNote, with the same English and Japanese sentences. */
-    @Test fun eachSentenceIsInTheDesktopsWords() {
-        val path = "apps/moss/src/main/engine.ts"
+    /** The Mac draws no line for a command the person answered, so its sentences are the phones' alone: each has its Japanese. */
+    @Test fun eachSentenceHasItsJapanese() {
+        val path = "apps/android/shared/src/main/assets/locales/ja.json"
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }
-        val whole = File(root, path).readText()
-        val words = DesktopWords(root)
-        // Only approvalNote()'s own body: from its `export function` line to the closing brace at the line's start.
-        val from = whole.indexOf("export function approvalNote")
-        val to = if (from < 0) -1 else whole.indexOf("\n}\n", from)
-        assertTrue("APPROVAL approvalNote() was not found in engine.ts", from >= 0 && to > from)
-        val desktop = whole.substring(from, to + 3)
+        val words = File(root, path).readText()
         assertEquals(11, CommandApproval.Words.all.size)
-        val names = listOf("running", "allowed", "declined", "finished", "exit", "pause", "stopped", "timedOut", "cutOff", "notRun", "lapsed")
-        assertEquals(names.size, CommandApproval.Words.all.size)
-        for ((key, template) in names.zip(CommandApproval.Words.all)) {
-            val id = "moss.bots.report.$key"
-            assertTrue("APPROVAL $id is not in approvalNote()", desktop.contains("windowText(\"$id\""))
-            words.check(id, template)
-            println("APPROVAL parity ok: $template")
-        }
+        for (sentence in CommandApproval.Words.all) assertTrue(sentence, Regex("\"" + Regex.escape(sentence) + "\": \"[^\"]+\"").containsMatchIn(words))
     }
 }
