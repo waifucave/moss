@@ -132,13 +132,16 @@ final class ScreenOnEngineUITests: XCTestCase {
         enter.tap()
         let field = app.secureTextFields["pair-entry"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "the code's field")
-        field.tap()
+        // On a busy runner the keyboard comes late, or the touch before the field took any: nothing is typed before it is there.
+        for _ in 0..<4 where !app.keyboards.firstMatch.exists { field.tap(); _ = app.keyboards.firstMatch.waitForExistence(timeout: 15) }
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard for the code")
         field.typeText(begun["qr"] as! String)
         app.buttons["Join"].firstMatch.tap()
         let words = try await harness.run("words", ["pairingId": pairing]) as! [String]
         let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "The four words: \(words.joined(separator: ", "))")).firstMatch
         XCTAssertTrue(shown.waitForExistence(timeout: 30), "the engine's own four words")
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
+        print("IW screen: paired")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
         XCTAssertTrue(element("bot-top-name").waitForExistence(timeout: 90), app.debugDescription)
         if ask.exists { ask.tap() }
