@@ -166,6 +166,16 @@ describe("project", () => {
     expect(project(events).items[0]).toMatchObject({ from: { name: "agent_Mw" } });
   });
 
+  test("a message's own line stands on its row, at the receiver and on the sender's step; without one both are as before", () => {
+    const p = project([
+      ev("session_message", { fromSession: "c_1", text: "The API moved to v2.", summary: "API v2\nis out" }),
+      ev("bot_message", { from: "luna", text: "Done." }),
+      ev("tool_call", { callId: "s1", name: "mcp__moss_0123456789abcdef__SendMessage", argsJson: JSON.stringify({ to: "c_2", message: "Please update the client.", summary: "Update the client" }) }),
+      ev("tool_call", { callId: "s2", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", message: "Hi." }) }),
+    ]);
+    expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", undefined]);
+  });
+
   test("questions, reports from bots, agents and plugins, finished agents, routines and notes", () => {
     const p = project([
       ev("question_asked", { callId: "q1", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B", description: "the second" }], multiSelect: false }] }),

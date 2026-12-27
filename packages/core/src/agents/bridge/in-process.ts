@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import type { BridgeHandlers } from "./handlers";
+import { bridgeMessage } from "../../sessions/send-message";
 import { RUNTIME_LOAD_KEY } from "../../runtime-sdk/turn-loop/glossary";
 import { CROSS_SESSION_TOOLS } from "@waifucave/moss-protocol";
 import { ASK_PERSON, GLOSSARY, glossaryResultText, listedBridgeTool, reachableSessionsText, type BridgeToolDef } from "./tools";
@@ -37,9 +38,9 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
       if (!o.live()) return result("Not run: this agent's bridge was closed.", true);
       try {
         if (name === CROSS_SESSION_TOOLS.send) {
-          const text = String(args["message"] ?? args["text"] ?? "");
-          if (!text) return result("SendMessage needs a message.", true);
-          const sent = await h.sendMessage(o.sessionId, { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) });
+          const m = bridgeMessage(args);
+          if ("refused" in m) return result(m.refused, true);
+          const sent = await h.sendMessage(o.sessionId, m);
           return result(sent?.said ?? "Sent.", false);
         }
         if (name === CROSS_SESSION_TOOLS.list) return result(reachableSessionsText((await h.listSessions(o.sessionId)).sessions), false);

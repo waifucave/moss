@@ -14,6 +14,7 @@ import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreeP
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
+import { SEND_SUMMARY_MAX } from "./session-graph";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
 import { CodeRoutineBy, CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
@@ -479,9 +480,13 @@ export const AGENTS_METHODS = {
     name: "bridge.sendMessage", owner: "K", roles: ["bridge"],
     /** `to`: a session's id, or its title when one session this agent may reach has it (spec revision 20, §9.5; lane CM
      *  resolves it under `reachRefusal`). Absent: a bot's agent's bot; refused for a session the person drives. */
-    params: z.object({ text: utf16(1_000_000, 1), to: utf16(200, 1).optional() }),
-    result: z.object({ ok: z.literal(true) }),
-    doc: "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message.",
+    params: z.object({
+      /** Left out: only the notice is asked for (`notifyWhenIdle`). */
+      text: utf16(1_000_000, 1).optional(), to: utf16(200, 1).optional(),
+      summary: utf16(SEND_SUMMARY_MAX, 1).optional(), notifyWhenIdle: z.boolean().optional(),
+    }),
+    result: z.object({ ok: z.literal(true), /** What became of it, in the words the agent is answered with. */ said: z.string().optional() }),
+    doc: "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message. It may ask for one notice when that session has nothing left to do.",
   }),
   bridgeListSessions: defineMethod({
     name: "bridge.listSessions", owner: "CM", roles: ["bridge"],

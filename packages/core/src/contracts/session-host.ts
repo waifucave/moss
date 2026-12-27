@@ -85,15 +85,17 @@ type DeliveredBody =
    *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
    *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
    *  still queued across a restart starts its turn at the depth it was sent with. */
-  | { from: "bot"; bot: string; session: string; text: string; depth?: number }
-  | { from: "agent"; agent: string; text: string; depth?: number }
+  /** `summary` (the same three): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
+   *  environment that takes it (`inputForPeer`). */
+  | { from: "bot"; bot: string; session: string; text: string; depth?: number; summary?: string }
+  | { from: "agent"; agent: string; text: string; depth?: number; summary?: string }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; depth?: number }
+  | { from: "session"; session: string; text: string; depth?: number; summary?: string }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
       /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
@@ -124,7 +126,10 @@ type DeliveredBody =
   | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
     /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
      *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
-    label?: string; approval?: CommandApprovalNote };
+    label?: string; approval?: CommandApprovalNote;
+    /** Of the notice a session asked for with `SendMessage` (`sessions/session-watches.ts`): how far the exchange it belongs to has gone, this
+     *  notice counted as an answer. A background task's own has none. */
+    depth?: number };
 
 export type TurnInput = UserInput | DeliveredInput;
 
