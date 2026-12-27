@@ -14,6 +14,7 @@ import com.waifucave.moss.phone.client.KeptFileSamples
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.TerminalText
 import com.waifucave.moss.phone.model.WorkProposal
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossCodeApp
@@ -95,7 +96,10 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.onNodeWithTag("library-filter").assertIsDisplayed()
         compose.onNode(sheet).assertIsDisplayed()
         compose.waitForIdle()
-        capture("library") { compose.onNodeWithContentDescription("作成者と並び順").assertIsDisplayed() }
+        capture("library") {
+            compose.onNodeWithContentDescription("作成者と並び順").assertIsDisplayed()
+            compose.onNodeWithText("ファイル2件をコピー中です。", substring = true).assertIsDisplayed()
+        }
         // Code presents the Library in a dialog. Its viewer must be above that dialog and close back into it.
         forgetTheSharedFolder()
         try {
@@ -113,6 +117,52 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Fix the flaky pairing test")
         compose.waitForIdle()
         capture("session") { compose.onNodeWithContentDescription("セッションの操作").assertIsDisplayed() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneTerminal() = terminal("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletTerminal() = terminal("tablet")
+
+    /** Open the session's terminal from its own menu and wait for its tab to deliver output. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun terminal(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Read aloud").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Terminal").performClick()
+        val create = "New terminal on ${SampleData.computerName}"
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(create).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(create).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("terminal-output").fetchSemanticsNodes().isNotEmpty() }
+        val sample = """
+            Studio > git status --short --branch
+            ## lane/pairing
+             M tests/pairing.test.ts
+
+            Studio > git diff --stat
+             tests/pairing.test.ts | 4 ++--
+             1 file changed, 2 insertions(+),
+             2 deletions(-)
+
+            Studio >
+        """.trimIndent()
+        compose.runOnIdle {
+            val tab = fake.code.terminalText.value.keys.single()
+            org.junit.Assert.assertTrue(("c1" to tab) in fake.code.watching)
+            fake.code.terminalText.value = mapOf(tab to TerminalText(sample))
+        }
+        compose.onNodeWithTag("terminal-output").assertTextEquals(sample).assertIsDisplayed()
+        compose.onNodeWithTag("terminal-input").assertExists()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-terminal-${if (dark) "dark" else "light"}.png")
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")

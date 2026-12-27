@@ -245,7 +245,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
                         .padding(.top, lowered)
-                        .padding(docked ? still : insets)
+                        // Code's full-width navigation already avoids the keyboard. Using its
+                        // height as padding again obscures the first result on a short phone.
+                        .padding(docked || fullWidth ? still : insets)
                         .background(ground)
                         .ignoresSafeArea(docked ? .keyboard : [])
                         .environment(\.drawerFacesPaused, !out && !settling)

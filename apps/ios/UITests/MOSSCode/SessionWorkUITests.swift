@@ -118,6 +118,8 @@ extension XCTestCase {
             if !ready { try workShot("search-failure", look: look) }
             XCTAssertTrue(ready, "The project is visible above the keyboard")
             XCTAssertEqual(project.label, "Shop")
+            XCTAssertFalse(project.frame.intersects(search.frame), "Search must leave the entire project result visible")
+            XCTAssertLessThanOrEqual(project.frame.maxY, app.keyboards.firstMatch.frame.minY)
             try workShot("search", look: look)
             project.tap()
             XCTAssertTrue(app.navigationBars["Shop"].firstMatch.waitForExistence(timeout: 10))
