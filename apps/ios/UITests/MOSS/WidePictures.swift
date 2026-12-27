@@ -97,6 +97,45 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    private func codeBlock(_ letters: [String]) -> XCUIElement {
+        app.launchArguments = ["-screen", "conversation", "-open", "ember", "-settingsTab", "more", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+        app.launch()
+        let block = app.buttons["open-moss-code"]
+        XCTAssertTrue(block.waitForExistence(timeout: 40))
+        for _ in 0..<8 where !block.isHittable { app.swipeUp() }
+        Thread.sleep(forTimeInterval: 1)
+        if !letters.isEmpty { try? shot("code-block-largest") }
+        block.tap()
+        return block
+    }
+    /// Whether the picture script put MOSS Code on this phone or took it off; anywhere else these two have nothing to draw (`MossCodeBlockUITests` has the row).
+    private func mossCode(_ stands: String) -> Bool { ProcessInfo.processInfo.environment["MOSS_CODE"] == stands }
+    /// The MOSS Code block on a phone without that app.
+    func testMossCodeMissing() throws {
+        guard mossCode("Missing") else { return }
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for (name, letters) in [("code-block-missing", []), ("code-block-missing-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                _ = codeBlock(letters)
+                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+                try shot(name)
+            }
+        }
+    }
+    /// And on one that has it: it comes to the front. (The system may ask first, as for any app that opens another.)
+    func testMossCodeThere() throws {
+        guard mossCode("There") else { return }
+        _ = codeBlock([])
+        let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
+        XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
+        try shot("code-block-opened")
+    }
+
     /// Swiped on from a photo of the library to a film, which waits for a press. On whichever device runs it.
     func testSwipe() throws {
         continueAfterFailure = true

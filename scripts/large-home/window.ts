@@ -66,9 +66,41 @@ export class Window {
     const code = this.name === "code";
     const row = code ? `.cl-sidebar__row[data-session="${id}"]` : `[data-bot-row="${id}"]`;
     if (code) await this.cdp.sessionRowCenter(this.page, id);
+    const trace = !code && !!process.env.MEASURE_PAIR;
+    if (trace) await this.read(`(() => {
+      const marks = {}, once = { capture: true, once: true };
+      for (const name of ["ask", "reply"]) performance.clearMarks("moss-open-" + name);
+      document.addEventListener("pointerdown", e => { marks.down = e.timeStamp; }, once);
+      document.addEventListener("click", e => { marks.click = e.timeStamp; }, once);
+      const observer = new MutationObserver(() => {
+        if (marks.click === undefined || !document.querySelector(".messages")?.textContent.includes(${j(text)})) return;
+        marks.rows = performance.now();
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          marks.frame = performance.now();
+          requestAnimationFrame(() => { marks.paint = performance.now(); });
+        });
+      });
+      observer.observe(document, { subtree: true, childList: true, characterData: true });
+      window.mossReading = started => {
+        observer.disconnect();
+        delete window.mossReading;
+        for (const name of ["ask", "reply"]) {
+          const at = performance.getEntriesByName("moss-open-" + name, "mark").find(m => m.startTime >= marks.down);
+          if (at) marks[name] = at.startTime;
+        }
+        return { opaque: document.documentElement.hasAttribute("data-opaque"), toDown: Math.round(performance.timeOrigin + marks.down - started),
+          ...Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)])) };
+      };
+    })()`);
     const since = await this.press(row);
-    await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
-    report(this.name + "_" + label + "_ms", millis(since));
+    const dispatch = millis(since), started = Date.now() - dispatch;
+    try {
+      await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
+      report(this.name + "_" + label + "_ms", millis(since));
+    } finally {
+      if (trace) report("moss_" + label + "_phases", { dispatch, ...await this.read<object>("window.mossReading(" + started + ")") });
+    }
   }
 
   async conversation(long: string, other: string) {
@@ -101,16 +133,45 @@ export class Window {
     await this.press(".cl-sidebar__action", "Search");
     await this.paint("document.querySelector('.cl-search__field') === document.activeElement");
     await time("code_search", async () => {
+      const start = performance.now();
       for (const c of NEEDLE) await this.key(c);
+      const typed = performance.now();
       await this.paint(`document.querySelector('.cl-search__said')?.innerText.includes(${j(NEEDLE)})`);
+      report("search_phases", { typingMs: Math.round(typed - start), finalKeyToHitMs: millis(typed) });
     });
     for (const type of ["keyDown", "keyUp"]) await this.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, this.page);
   }
 
   async library() {
+    // Keep the full press-to-paint measure below. Also time the actual trusted input
+    // inside the document to distinguish two IPC trips from mounting and drawing.
+    await this.read(`(() => {
+      const marks = {}, once = { once: true, capture: true };
+      document.addEventListener("pointerdown", e => { marks.down = e.timeStamp; }, once);
+      document.addEventListener("click", e => { marks.click = e.timeStamp; }, once);
+      const observe = new MutationObserver(() => {
+        if (marks.click === undefined) return;
+        if (!marks.route && document.querySelector('[data-moss-spot="main"][data-moss-key="library"]')) marks.route = performance.now();
+        if (!marks.page && document.querySelector('.cl-library:not([data-made])')) marks.page = performance.now();
+        if (marks.page && document.querySelector('.cl-library__file')?.title.startsWith('review-')) {
+          marks.file = performance.now();
+          observe.disconnect();
+          requestAnimationFrame(() => requestAnimationFrame(() => { marks.paint = performance.now(); }));
+        }
+      });
+      observe.observe(document, { subtree: true, childList: true });
+      window.libraryReading = () => {
+        observe.disconnect();
+        delete window.libraryReading;
+        return Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)]));
+      };
+    })()`);
     const since = await this.press(".cl-sidebar__action", "Library");
+    const pressed = performance.now();
     await this.paint("document.querySelector('.cl-library__file')?.title.startsWith('review-')");
     report("code_library_ms", millis(since));
+    report("library_phases", { pressMs: Math.round(pressed - since), afterPressMs: millis(pressed) });
+    report("library_from_pointer_ms", await this.read("window.libraryReading()"));
   }
 
   async front() {

@@ -28,6 +28,21 @@ const session = (dir: string, id: string, log: string, more: Partial<SaidSession
 };
 
 describe("words said in sessions", () => {
+  test("a first match reaches the window while the reading continues, and the final answer has both sessions", async () => {
+    const dir = folder();
+    const s = words([session(dir, "a", asked("First lantern") + printed("x".repeat(300_000)), { updatedAt: 2 }), session(dir, "b", answered("Second lantern"))]);
+    const early = await s.search("lántErn", 10, true);
+    expect(early.reading).toBe(true);
+    expect(early.hits.map(h => h.text)).toEqual(["First lantern"]);
+    const refined = await s.search("first lantern", 10, true);
+    expect(refined.reading).toBe(true);
+    expect(refined.hits.map(h => h.text)).toEqual(["First lantern"]);
+    const done = await s.search("lantern", 10, true);
+    const complete = done.reading ? await s.search("lantern", 10) : done;
+    expect(complete.reading).toBe(false);
+    expect(complete.hits.map(h => h.session)).toEqual(["a", "b"]);
+  });
+
   test("the person's messages and the agent's answers are found, the newest of each session, the lately used session first", async () => {
     const dir = folder();
     const first = seq;

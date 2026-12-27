@@ -48,13 +48,23 @@ export function topOf(id: string, parents: ReadonlyMap<string, string>): string 
 /** A folder's rows with each one's own under it, in the order they came. */
 export function nested(rows: readonly SidebarSession[], parents: ReadonlyMap<string, string>): SidebarSession[] {
   const here = new Set(rows.map((r) => r.id));
-  const over = (id: string) => { const up = parents.get(id); return up !== undefined && here.has(up) ? up : undefined; };
+  // Build each sibling list once, in display order. A navigation used to visit
+  // all the sessions again for every row, even when they all stood alone.
+  const children = new Map<string, SidebarSession[]>(), roots: SidebarSession[] = [];
+  for (const row of rows) {
+    const up = parents.get(row.id);
+    if (up === undefined || !here.has(up)) roots.push(row);
+    else {
+      const list = children.get(up);
+      if (list === undefined) children.set(up, [row]); else list.push(row);
+    }
+  }
   const out: SidebarSession[] = [];
   const place = (row: SidebarSession, depth: number) => {
     out.push(depth > 0 ? { ...row, depth } : row);
-    for (const r of rows) if (over(r.id) === row.id) place(r, depth + 1);
+    for (const r of children.get(row.id) ?? []) place(r, depth + 1);
   };
-  for (const r of rows) if (over(r.id) === undefined) place(r, 0);
+  for (const r of roots) place(r, 0);
   return out;
 }
 

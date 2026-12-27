@@ -3,8 +3,7 @@
 //
 // The log is NDJSON, one `SessionRecord` per line, in `seq` order from 0, append-only. The file is the truth: the host
 // keeps only each record's byte offset in memory and reads records back on demand, a page at a time, so a bot's one
-// long conversation (§6.3) never has to fit in memory. Each append opens, writes and closes the file, so nothing stays
-// open between records (a temp home can always be removed, on Windows too).
+// long conversation (§6.3) never has to fit in memory. Each batch closes its file beside the engine's thread.
 //
 // * **Written at once, flushed beside the main thread.** An append is in the file when it returns, in order. The records
 //   that must survive a power cut (inputs, turn boundaries, status changes) are then flushed to the drive itself
@@ -78,7 +77,8 @@ export function logFlushForTests(fn?: LogFlush): void { flushOf = fn ?? flushFd;
 const underWay = new Set<Promise<void>>();
 /** Resolves once the flushes under way now have ended (`contracts/fakes/clock.ts`, `flush`); undefined when none is, or while a test holds them itself. */
 export function logFlushesForTests(): Promise<unknown> | undefined { return underWay.size === 0 || flushOf !== flushFd ? undefined : Promise.all(underWay); }
-const closeLater = (fd: number): Promise<void> => new Promise((done) => close(fd, () => done()));
+const closeLater = (fd: number, warn?: (err: Error) => void): Promise<void> =>
+  new Promise((done) => close(fd, err => { if (err) warn?.(err); done(); }));
 
 /** A failed flush: the log takes no more records in this process. */
 export class FlushError extends Error {}
@@ -120,8 +120,10 @@ export class SessionLogFile {
   readonly #recent = new Map<number, SessionRecord>();
   /** The records that still wait for their flush, by seq, oldest first. */
   #unflushed: number[] = [];
-  /** The open file the next flush takes, while one is asked for. */
+  /** One handle for the writes in this step. A durable record anywhere in
+   *  the batch asks for a flush before the handle is closed. */
   #fd: number | undefined;
+  #needsFlush = false;
   #flushing = false;
   #newFolders = false;
   /** Told after each flush: `told` has moved. With an error, the log is `broken` and holds only what was told. */
@@ -324,13 +326,14 @@ export class SessionLogFile {
     this.#offsets.push(this.#size);
     this.#size += line.length;
     this.#remember(record);
-    if (flush) this.#flushSoon(fd);
-    else if (this.#fd === undefined) closeSync(fd);
+    this.#finishSoon(fd, flush);
   }
 
-  /** Asks for a flush of all written so far, and of what is still written in this step of the engine. */
-  #flushSoon(fd: number): void {
+  /** Even a close without a flush can take seconds on Windows. The same
+   *  queue keeps at most one handle being closed and one being written. */
+  #finishSoon(fd: number, flush: boolean): void {
     this.#fd = fd;
+    this.#needsFlush ||= flush;
     if (this.#flushing) return;
     this.#flushing = true;
     const going = this.#flush();
@@ -343,6 +346,11 @@ export class SessionLogFile {
     while (this.#fd !== undefined) {
       const fd = this.#fd;
       this.#fd = undefined;
+      if (!this.#needsFlush) {
+        await closeLater(fd, err => this.#warn(`session ${this.#sessionId}: closing its log failed: ${err.message}`));
+        continue;
+      }
+      this.#needsFlush = false;
       const upTo = this.#offsets.length;
       const folders = this.#newFolders;
       this.#newFolders = false;

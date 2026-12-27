@@ -1544,7 +1544,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (dataDir !== undefined) { mkdirSync(dataDir, { recursive: true }); writeFileSync(join(dataDir, "marker.txt"), "the plugin's own data\n"); }
     await clickText("Remove and delete its data…", "button", "Remove and delete its data");
     const removeCard = await ctx.pressCard!("its removal card", (c) => c.kind === "change" && c.change === "plugin-remove");
-    await until(`${pick!.id} removed`, 30_000, async () => ((await rpc.request("plugin.get", { id: pick!.id }).then(() => false, () => true)) ? true : undefined));
+    // The engine can finish before the page leaves the removed plugin's detail.
+    // Its Back button disappears at that moment. Check the actual return to
+    // the list before choosing the next view from it, in the same time budget.
+    await until(`${pick!.id} removed and the installed list back`, 30_000, async () => {
+      if (await rpc.request("plugin.get", { id: pick!.id }).then(() => true, () => false)) return;
+      const row = `li[data-plugin=${JSON.stringify(pick!.id)}]`;
+      const listed = await inTree<boolean>(cdp, `((${PLUGINS_VIEW}) === "installed" &&
+        !!document.querySelector(".cl-plugin-index__result") && !document.querySelector(${JSON.stringify(row)})) || null`);
+      return listed?.value === true ? true : undefined;
+    }, () => dumpFrames(cdp));
     if (dataDir !== undefined) await until("its data folder gone with it", 15_000, async () => (existsSync(dataDir) ? undefined : true), async () => `${dataDir} still holds ${JSON.stringify(readdirSync(dataDir))}`);
     const dataSaid = dataDir !== undefined ? "Remove and delete its data… pressed on its card, the plugin and its data folder gone" : "Remove and delete its data… pressed on its card, the plugin gone";
     const controls = ctx.setPick !== undefined ? await pluginsPageControls() : "development folders and adult not driven (no picker control)";

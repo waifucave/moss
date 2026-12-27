@@ -240,7 +240,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, windows-latest]
+        runner: ${{ inputs.scenes == 'edge-cost' && fromJSON('["ubuntu-24.04","ubuntu-24.04-arm"]') || fromJSON('["ubuntu-24.04","windows-latest"]') }}
     timeout-minutes: 30
     env:
       MOSS_PINNED_BUN: "0"
@@ -267,7 +267,15 @@ jobs:
         run: |
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\", "/"))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: Measure the moving faces over the soft edge and compare their paint areas
+        if: inputs.scenes == 'edge-cost'
+        working-directory: apps/moss
+        env:
+          MOSS_UI_TESTS: "1"
+          MOSS_EDGE_STUDY: "1"
+        run: xvfb-run -a bun test ./test/ui.test.ts -t "the list rests, one thinking bot"
       - name: Render the scenes
+        if: inputs.scenes != 'edge-cost'
         working-directory: apps/moss
         env:
           MOSS_RENDER_SCENES: ${{ inputs.scenes }}

@@ -342,11 +342,13 @@ public struct ConversationScreen: View {
                 atEnd = end
                 if end { unseenAnswer = false }
             }
-            .onScrollPhaseChange { _, phase, context in
+            .onScrollPhaseChange { before, phase, context in
+                let settled = phase == .idle && (before == .tracking || before == .interacting || before == .decelerating)
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                 if phase == .interacting { leftInitialPosition = true }
-                // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
-                if userScrolling {
+                // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs. (Settled a little before its
+                // end it is at its end, though the last row said it was out of sight: the way there stayed on the page.)
+                if userScrolling || settled {
                     let end = context.geometry.chatAtEnd
                     atEnd = end
                     if end { unseenAnswer = false }
