@@ -43,7 +43,7 @@ test("signed out: the routine is made, and the bot is told in plain words why it
     home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, clock: new FakeClock(),
     routines: { secrets: new MemorySecretStore(), watchFiles: false, triggers: registry, ingress: { registry, host, poll: false } },
   });
-  const r = await b.side.tools("b_alpha").find((t) => t.name === "Routine")!.run({ name: "Deploys", instructions: "Check the deploy.", webhook: true, schedule: "every 1h" });
+  const r = await b.side.tools("b_alpha").find((t) => t.name === "CreateRoutine")!.run({ name: "Deploys", instructions: "Check the deploy.", trigger: { type: "webhook" }, thread: "new" });
   expect(r.isError).toBe(false);
   expect(r.text).toContain("It has no webhook URL yet (");
   expect(r.text).toContain("no waifucave account is signed in on this environment, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud environment can take them instead)");

@@ -2500,7 +2500,7 @@ button.cl-conv-diff:hover {
   font-size: var(--moss-font-size-control);
 }
 
-/* Routine results, task notifications and agent reports: events with a header. */
+/* Task notifications and agent reports: events with a header. */
 
 .cl-conv-event {
   display: flex;

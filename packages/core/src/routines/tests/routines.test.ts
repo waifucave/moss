@@ -1,12 +1,11 @@
-// D-M3's routines (spec §7): files, time zones, the engine (live files, ids, duplicates, missed runs, raised levels,
+// D-M3's routines (spec §7): files, time zones, the engine (live files, ids, duplicates, missed runs, lower levels,
 // webhooks), on fake bots and a fake clock in temp homes.
-import { ENDING_WORDS } from "../ending";
+import { ENDING_WORDS, LOOK_WORDS } from "../ending";
 import { afterEach, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, RoutineRunView } from "@waifucave/moss-protocol";
-import type { ApprovalDecision, ApprovalRequest } from "../../contracts/approval-broker";
 import { MOSS_ERR } from "@waifucave/moss-protocol";
 import { MethodError } from "../../bots/rpc";
 import { routineMethods } from "../rpc";
@@ -66,7 +65,7 @@ describe("routine files", () => {
     expect(bare.ok && bare.routine.name).toBe("tidy");
     for (const [frontmatter, why] of [
       ["level: everything", "level"], ["timezone: Mars/Olympus", "time zone"], ["triggers:\n  - schedule: \"61 * * * *\"", "schedule"],
-      ["id: not-an-id", "routine id"], ["missed: sometimes", "missed"], ["triggers: 3", "list"],
+      ["id: not-an-id", "routine id"], ["agent: moss-code\nmissed: sometimes", "missed"], ["triggers: 3", "list"],
     ] as const) {
       const r = parseRoutine(`---\n${frontmatter}\n---\nx\n`, "x");
       expect(r.ok).toBe(false);
@@ -94,13 +93,13 @@ function fakeBots(installed = new Set(["alpha"])) {
   };
 }
 
-function engineOn(home: string, clock: FakeClock, opts: { bots?: ReturnType<typeof fakeBots>; level?: Level; approvals?: { request(req: ApprovalRequest): Promise<ApprovalDecision> }; secrets?: MemorySecretStore; tz?: string } = {}) {
+function engineOn(home: string, clock: FakeClock, opts: { bots?: ReturnType<typeof fakeBots>; level?: Level; secrets?: MemorySecretStore; tz?: string } = {}) {
   const bots = opts.bots ?? fakeBots();
   const warnings: string[] = [];
   const engine = new RoutineEngine({
     home, computer: "Studio", clock, bots: bots.bots, computerLevel: () => opts.level ?? "ask-risky", watchFiles: false,
     userTimeZone: () => opts.tz ?? "UTC", warn: (m) => warnings.push(m),
-    ...(opts.approvals ? { approvals: opts.approvals } : {}), ...(opts.secrets ? { secrets: opts.secrets } : {}),
+    ...(opts.secrets ? { secrets: opts.secrets } : {}),
   });
   return { engine, bots, warnings };
 }
@@ -127,17 +126,17 @@ describe("the routine engine", () => {
     clock.advance(60_000);
     await flush();
     expect(bots.runs).toHaveLength(1);
-    expect(bots.runs[0]).toMatchObject({ routine: id, name: "Brief", text: `Do the thing.\n\n${ENDING_WORDS}`, computer: "Studio", level: "ask-risky" });
+    expect(bots.runs[0]).toMatchObject({ routine: id, name: "Brief", text: `Do the thing.\n\n${LOOK_WORDS}\n\n${ENDING_WORDS}`, computer: "Studio", level: "ask-risky" });
     expect(engine.get(id!)!.nextRunAt).toBe(iso("2026-11-07T08:00:00Z"));
     expect(engine.runs(id!).runs.map((r) => r.outcome)).toEqual(["done"]);
     engine.stop();
   });
 
-  test("missed runs: run once on wake by default, or recorded missed with skip", async () => {
+  test("missed runs: a coding routine's run once on wake by default, a bot's are recorded missed", async () => {
     const home = tempHome();
     const clock = new FakeClock({ start: iso("2026-11-06T07:00:00Z") });
-    write(home, "once", "id: r_onceonce\ntriggers:\n  - schedule: every 1h");
-    write(home, "skip", "id: r_skipskip\nmissed: skip\ntriggers:\n  - schedule: every 1h");
+    write(home, "once", "id: r_onceonce\nagent: moss-code\nfolder: home/Studio/shop\ntriggers:\n  - schedule: every 1h");
+    write(home, "skip", "id: r_skipskip\nmissed: run-once\ntriggers:\n  - schedule: every 1h");
     const first = engineOn(home, clock);
     await first.engine.start();
     first.engine.stop();
@@ -170,88 +169,33 @@ describe("the routine engine", () => {
     engine.stop();
   });
 
-  test("a raised level waits for the user's card, bound to the file's hash; a lowered one applies at once", async () => {
-    const home = tempHome();
-    const clock = new FakeClock();
-    const asked: ApprovalRequest[] = [];
-    let answer: ApprovalDecision = { allowed: true, by: "card", cardId: "card_1" };
-    const approvals = { request: async (req: ApprovalRequest) => (asked.push(req), answer) };
-    const path = write(home, "deploy", "id: r_deploy01\nlevel: automatic\ntriggers:\n  - webhook: true");
-    write(home, "lower", "id: r_lower001\nlevel: ask\ntriggers: []");
-    answer = { allowed: true, by: "level" };
-    const { engine } = engineOn(home, clock, { approvals });
+  test("an old file runs as before: its zone and its lower level hold, `chat` says where, and what a routine no longer has is passed over", async () => {
+    const home = tempHome(), clock = new FakeClock({ start: iso("2026-12-27T06:00:00Z") });
+    const old = (more: string) => `${more}level: ask\ntimezone: Europe/Berlin\nmissed: run-once\noffline: local\nmodel: openai/gpt-6.2-sol\neffort: high\ntriggers:\n  - schedule: "0 8 * * *"`;
+    const first = write(home, "one", old("id: r_oneone01\nname: One\nchat: true\n"));
+    write(home, "two", old("id: r_twotwo01\nname: Two\n"));
+    const text = readFileSync(first, "utf8"), { engine, bots } = engineOn(home, clock, { tz: "America/New_York" });
     await engine.start();
+    expect(engine.list("alpha").map((r) => [r.name, r.thread, r.chat, r.level, r.nextRunAt])).toEqual([["One", "fork", true, "ask", iso("2026-12-27T07:00:00Z")], ["Two", "new", undefined, "ask", iso("2026-12-27T07:00:00Z")]]);
+    expect(engine.list("alpha").map((r) => r.zone)).toEqual(["Europe/Berlin", "Europe/Berlin"]);
+    clock.advance(3_600_000);
     await flush();
-    // A yes that isn't the user's on the card doesn't raise it.
-    expect(engine.get("r_deploy01")).toMatchObject({ state: "waiting-for-ok", level: "ask-risky" });
-    expect(engine.get("r_lower001")).toMatchObject({ state: "active", level: "ask" });
-    expect(asked[0]).toMatchObject({ kind: "change", change: "routine-level", bot: "alpha", computers: ["Studio"] });
-    expect(JSON.stringify(asked[0]!.fields)).toContain("Anyone with its webhook URL can start it");
-    // The title is the engine's own words with no name in it, the level is said by the engine, and the routine's name (chosen by whoever wrote the file) is a row marked as a name.
-    const f = asked[0]!.fields as Record<string, { text?: string; rows?: { label: string; value: string; name?: true }[] }>;
-    expect(f["title"]!.text).toBe("Let a routine run at a higher level?");
-    expect(f["what"]!.text).toContain("The routine named below asks to run at automatic, above this environment's level (");
-    expect(f["detail"]!.rows).toEqual([{ label: "The routine", value: engine.get("r_deploy01")!.name, name: true }]);
-    answer = { allowed: true, by: "card", cardId: "card_1" };
-    writeFileSync(path, readFileSync(path, "utf8").replace("Do the thing.", "Deploy."));
-    await engine.rescan();
-    await flush();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ state: "active", level: "automatic" });
-    // Any edit drops it back until a new OK.
-    answer = { allowed: false, by: "card", cardId: "card_2" };
-    writeFileSync(path, readFileSync(path, "utf8").replace("Deploy.", "Deploy now."));
-    await engine.rescan();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ state: "waiting-for-ok", level: "ask-risky" });
-    expect(readFileSync(join(home, "settings", "routine-oks.json"), "utf8")).toContain("r_deploy01");
+    expect(bots.runs.map((r) => [r.name, r.chat, r.level, "model" in r])).toEqual([["One", true, "ask", false], ["Two", undefined, "ask", false]]);
+    expect(readFileSync(first, "utf8")).toBe(text);
     engine.stop();
   });
 
-  test("a raised level's OK is the bot's and the file's: moved or copied to another bot, or another name, it waits again (review B1)", async () => {
-    const home = tempHome();
-    const clock = new FakeClock();
-    let answer: ApprovalDecision = { allowed: true, by: "card", cardId: "card_1" };
-    const approvals = { request: async () => answer };
-    const bots = fakeBots();
-    bots.installed.add("luna");
-    const path = write(home, "deploy", "id: r_deploy01\nlevel: automatic\ntriggers: []", "Deploy the site.");
-    const { engine } = engineOn(home, clock, { approvals, bots });
+  test("a file's level only lowers: one below the environment's holds, one above it runs at the environment's", async () => {
+    const home = tempHome(), clock = new FakeClock();
+    write(home, "deploy", "id: r_deploy01\nlevel: automatic\ntriggers: []");
+    write(home, "lower", "id: r_lower001\nlevel: ask\ntriggers: []");
+    const { engine, bots } = engineOn(home, clock);
     await engine.start();
+    expect(engine.get("r_deploy01")).toMatchObject({ state: "active", level: "ask-risky" });
+    expect(engine.get("r_lower001")).toMatchObject({ state: "active", level: "ask" });
+    for (const id of ["r_deploy01", "r_lower001"]) await engine.runNow(id);
     await flush();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ bot: "alpha", state: "active", level: "automatic" });
-    answer = { allowed: false, by: "card", cardId: "card_2" };
-    // Moved, unchanged, into luna's folder: luna's now, at the computer's level until a new OK.
-    const luna = routineFilePath(home, "luna", "deploy");
-    mkdirSync(join(luna, ".."), { recursive: true });
-    renameSync(path, luna);
-    await engine.rescan();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ bot: "luna", state: "waiting-for-ok", level: "ask-risky" });
-    await expect(engine.runNow("r_deploy01")).rejects.toThrow("waiting-for-ok");
-    // Back where the user said yes, it runs at its level again.
-    renameSync(luna, path);
-    await engine.rescan();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ bot: "alpha", state: "active", level: "automatic" });
-    // Copied to another bot whose folder sorts first ("a-bot" before "alpha"): the copy has no OK.
-    bots.installed.add("a-bot");
-    const copy = routineFilePath(home, "a-bot", "deploy");
-    mkdirSync(join(copy, ".."), { recursive: true });
-    copyFileSync(path, copy);
-    await engine.rescan();
-    await flush();
-    const both = engine.list().filter((v) => v.id.startsWith("r_deploy01"));
-    expect(both.find((v) => v.bot === "a-bot")).toMatchObject({ level: "ask-risky" });
-    expect(both.find((v) => v.bot === "a-bot")!.state).not.toBe("active");
-    rmSync(copy);
-    // Copied under another name for the same bot: also no OK.
-    const renamed = routineFilePath(home, "alpha", "deploy-2");
-    renameSync(path, renamed);
-    await engine.rescan();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ bot: "alpha", state: "waiting-for-ok", level: "ask-risky" });
+    expect(bots.runs.map((r) => r.level)).toEqual(["ask-risky", "ask"]);
     engine.stop();
   });
 
@@ -353,14 +297,13 @@ describe("the routine engine", () => {
     engine.stop();
   });
 
-  test("a plugin's trigger starts at most 30 runs of a routine in an hour; the next pauses it, says why once, and the user's resume clears it", async () => {
+  test("a plugin's trigger starts at most 30 runs of a routine in an hour; the next pauses it, with why, and the user's resume clears it", async () => {
     const home = tempHome();
     const clock = new FakeClock();
     const path = write(home, "slack", "id: r_slack002\nname: Ops\ntriggers:\n  - type: slack\n    channel: \"#ops\"");
     const bots = fakeBots();
-    const notes: string[] = [];
     const engine = new RoutineEngine({
-      home, computer: "Studio", clock, bots: { ...bots.bots, note: async (id, label, text) => { notes.push(`${id} ${label}: ${text}`); } },
+      home, computer: "Studio", clock, bots: bots.bots,
       computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC", triggerOwners: () => ["pack/slack"],
     });
     await engine.start();
@@ -373,11 +316,10 @@ describe("the routine engine", () => {
     await expect(engine.fire("r_slack002", "slack", from)).rejects.toThrow("is paused: Slack started it 30 times in an hour");
     expect(engine.get("r_slack002")).toMatchObject({ state: "paused", pausedWhy: "Paused: Slack started it 30 times in an hour" });
     expect(readFileSync(path, "utf8")).toMatch(/^paused: true$/m);
-    // Paused, the next fires are refused plainly, start nothing and tell no one again.
+    // Paused, the next fires are refused plainly, start nothing.
     await expect(engine.fire("r_slack002", "slack", from)).rejects.toThrow("is paused (Paused: Slack started it 30 times in an hour)");
     await engine.rescan();
     expect(bots.runs).toHaveLength(PLUGIN_FIRES_PER_HOUR);
-    expect(notes).toEqual([`alpha Routine paused: Paused: Slack started it 30 times in an hour: the routine "Ops" won't run until you resume it (take \`paused: true\` out of its file).`]);
     // The user resumes it (their ordinary resume: the file without `paused`): the why goes, and it fires again.
     writeFileSync(path, readFileSync(path, "utf8").replace(/^paused: true\n/m, ""));
     await engine.rescan();

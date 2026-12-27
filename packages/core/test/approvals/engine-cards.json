@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_Jm_DFTrNosYD",
+    "session": "agent_bEidFuVhNSYA",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-ycF2wu/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-H1MCo2/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -166,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-ycF2wu/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-H1MCo2/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -204,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_5GnsRpyAgYfB",
+    "session": "agent_3AjeNkNWL0sG",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -429,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "59bac8ac946aa282794b5deb4a1ac663658f014c7657cfa537749011516da379"
+     "params": "86b92c73b519d77025ebde9c7c7c28f0cb8035d51c5b291bfe66f90ad5a0555a"
     },
     "fields": {
      "title": {
@@ -445,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "4982 fc5c 6905 f798 6208 6047 4a4d 255b"
+        "value": "e43b 80a2 9c65 0400 de19 7303 8d5c 02be"
        },
        {
         "label": "New key",
-        "value": "7171 0305 6d77 3a2d 46e8 ff27 f16e 44d7"
+        "value": "61cb ee33 423f 3f11 4363 85cd 082e 8863"
        },
        {
         "label": "Kept in",
@@ -497,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "4982 fc5c 6905 f798 6208 6047 4a4d 255b"
+        "value": "e43b 80a2 9c65 0400 de19 7303 8d5c 02be"
        },
        {
         "label": "New key",
-        "value": "7171 0305 6d77 3a2d 46e8 ff27 f16e 44d7"
+        "value": "61cb ee33 423f 3f11 4363 85cd 082e 8863"
        },
        {
         "label": "Kept in",
@@ -877,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-qwFa7E"
+        "value": "/tmp/run/lane-c-escape-JeWqvk"
        }
       ]
      },
@@ -1005,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-qwFa7E"
+        "value": "/tmp/run/lane-c-escape-JeWqvk"
        }
       ]
      }
@@ -3152,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-A0sVPJ/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-aJvoBF/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3160,7 +3160,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-A0sVPJ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-aJvoBF/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3172,7 +3172,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Any file in …/accept-edits-elsewhere-A0sVPJ/x"
+      "label": "Any file in …/accept-edits-elsewhere-aJvoBF/x"
      },
      {
       "id": "deny",
@@ -3232,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-A0sVPJ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-aJvoBF/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3240,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-A0sVPJ/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-aJvoBF/x/y.txt"
      }
     }
    ]
@@ -4110,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-fsFcBi/scratch/alpha"
+        "value": "/tmp/run/moss-d-R7IT29/scratch/alpha"
        }
       ]
      },
@@ -4230,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-fsFcBi/scratch/alpha"
+        "value": "/tmp/run/moss-d-R7IT29/scratch/alpha"
        }
       ]
      }
@@ -5617,9 +5617,89 @@
    ]
   },
   {
-   "site": "deletion/person.ts",
+   "site": "computers/rpc.ts",
    "card": {
     "id": "card_engine0041",
+    "kind": "confirm",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Have you checked this folder?"
+     },
+     "what": {
+      "type": "text",
+      "text": "Commands from your other environments will be able to change files here again."
+     },
+     "paths": {
+      "type": "code",
+      "code": "D:\\Work\\Spring"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow changes"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Have you checked this folder?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "paths": "Folder"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Have you checked this folder?",
+     "line": "Commands from your other environments will be able to change files here again.",
+     "acts": [
+      "paths"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Have you checked this folder?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Commands from your other environments will be able to change files here again."
+     }
+    },
+    {
+     "name": "paths",
+     "label": "Folder",
+     "value": {
+      "type": "code",
+      "code": "D:\\Work\\Spring"
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0042",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5732,7 +5812,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0042",
+    "id": "card_engine0043",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5854,7 +5934,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0043",
+    "id": "card_engine0044",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5943,7 +6023,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0044",
+    "id": "card_engine0045",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6032,7 +6112,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0045",
+    "id": "card_engine0046",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6121,7 +6201,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0046",
+    "id": "card_engine0047",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6138,7 +6218,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-9UZScV/luna"
+        "value": "/tmp/run/moss-b2-dev-EcRRy5/luna"
        }
       ]
      },
@@ -6196,7 +6276,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-9UZScV/luna"
+        "value": "/tmp/run/moss-b2-dev-EcRRy5/luna"
        }
       ]
      }
@@ -6216,7 +6296,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0047",
+    "id": "card_engine0048",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6231,7 +6311,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-bhFyGc/luna",
+       "/tmp/run/moss-b2-dev-3F3Jqh/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6280,7 +6360,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-bhFyGc/luna",
+       "/tmp/run/moss-b2-dev-3F3Jqh/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6290,7 +6370,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0048",
+    "id": "card_engine0049",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6372,7 +6452,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0049",
+    "id": "card_engine0050",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6466,7 +6546,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0050",
+    "id": "card_engine0051",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6567,7 +6647,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0051",
+    "id": "card_engine0052",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6645,7 +6725,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0052",
+    "id": "card_engine0053",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6720,7 +6800,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0053",
+    "id": "card_engine0054",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6746,7 +6826,7 @@
        },
        {
         "label": "Key",
-        "value": "decal blimp tux dusk",
+        "value": "lure tasty final ahead",
         "name": true
        }
       ]
@@ -6812,7 +6892,7 @@
        },
        {
         "label": "Key",
-        "value": "decal blimp tux dusk",
+        "value": "lure tasty final ahead",
         "name": true
        }
       ]
@@ -6823,7 +6903,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0054",
+    "id": "card_engine0055",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6893,7 +6973,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0055",
+    "id": "card_engine0056",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6998,7 +7078,7 @@
   {
    "site": "local-model/card.ts",
    "card": {
-    "id": "card_engine0056",
+    "id": "card_engine0057",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7069,7 +7149,7 @@
   {
    "site": "migration/old-home/offer.ts",
    "card": {
-    "id": "card_engine0057",
+    "id": "card_engine0058",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7158,7 +7238,7 @@
   {
    "site": "model-retention.ts",
    "card": {
-    "id": "card_engine0058",
+    "id": "card_engine0059",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7229,7 +7309,7 @@
   {
    "site": "plugin-host/api/confirm.ts",
    "card": {
-    "id": "card_engine0059",
+    "id": "card_engine0060",
     "kind": "confirm",
     "computer": null,
     "pluginId": "deck",
@@ -7336,7 +7416,7 @@
   {
    "site": "plugin-host/api/settings.ts",
    "card": {
-    "id": "card_engine0060",
+    "id": "card_engine0061",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7433,7 +7513,7 @@
   {
    "site": "plugin-host/part-connect.ts",
    "card": {
-    "id": "card_engine0061",
+    "id": "card_engine0062",
     "kind": "plugin-ok",
     "computer": "Beta",
     "session": "s_cook",
@@ -7453,7 +7533,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "macOS asks next. Choose Allow Full Access."
+      "text": "macOS asks next, on Beta. Choose Allow Full Access."
      },
      "detail": {
       "type": "text",
@@ -7519,7 +7599,7 @@
      "label": "Next",
      "value": {
       "type": "text",
-      "text": "macOS asks next. Choose Allow Full Access."
+      "text": "macOS asks next, on Beta. Choose Allow Full Access."
      }
     },
     {
@@ -7535,7 +7615,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0062",
+    "id": "card_engine0063",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7607,7 +7687,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0063",
+    "id": "card_engine0064",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7715,7 +7795,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0065",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -7865,7 +7945,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0066",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "deck",
@@ -7971,7 +8051,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0067",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -8054,7 +8134,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0067",
+    "id": "card_engine0068",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -8144,129 +8224,6 @@
      "value": {
       "type": "text",
       "text": "Found on disk"
-     }
-    }
-   ]
-  },
-  {
-   "site": "routines/engine.ts",
-   "card": {
-    "id": "card_engine0068",
-    "kind": "change",
-    "computer": "Beta",
-    "bot": "cook",
-    "ownedBy": [
-     "cook"
-    ],
-    "origin": "user",
-    "issuedAt": 1000,
-    "expiresAt": null,
-    "change": "routine-level",
-    "fields": {
-     "title": {
-      "type": "text",
-      "text": "Let a routine run at a higher level?"
-     },
-     "what": {
-      "type": "text",
-      "text": "The routine named below asks to run at automatic."
-     },
-     "detail": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "The routine",
-        "value": "Morning",
-        "name": true
-       }
-      ]
-     },
-     "computer": {
-      "type": "text",
-      "text": "Beta"
-     },
-     "command": {
-      "type": "code",
-      "code": "# Morning\n\nRead the news.",
-      "language": "markdown"
-     }
-    },
-    "options": [
-     {
-      "id": "approve",
-      "kind": "approve",
-      "label": "Allow"
-     },
-     {
-      "id": "deny",
-      "kind": "deny",
-      "label": "Deny"
-     }
-    ],
-    "say": {
-     "ask": "Let a routine run at a higher level?",
-     "labels": {
-      "title": "Request",
-      "what": "What it asks",
-      "detail": "Which one",
-      "computer": "Environment",
-      "command": "What it does"
-     },
-     "said": [
-      "title"
-     ],
-     "title": "Let a routine do more?",
-     "line": "Cook wants Morning to run fully automatic.",
-     "acts": []
-    },
-    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
-   "drawn": [
-    {
-     "name": "title",
-     "label": "Request",
-     "value": {
-      "type": "text",
-      "text": "Let a routine run at a higher level?"
-     }
-    },
-    {
-     "name": "what",
-     "label": "What it asks",
-     "value": {
-      "type": "text",
-      "text": "The routine named below asks to run at automatic."
-     }
-    },
-    {
-     "name": "command",
-     "label": "What it does",
-     "value": {
-      "type": "code",
-      "code": "# Morning\n\nRead the news.",
-      "language": "markdown"
-     }
-    },
-    {
-     "name": "computer",
-     "label": "Environment",
-     "value": {
-      "type": "text",
-      "text": "Beta"
-     }
-    },
-    {
-     "name": "detail",
-     "label": "Which one",
-     "value": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "The routine",
-        "value": "Morning",
-        "name": true
-       }
-      ]
      }
     }
    ]
@@ -8825,7 +8782,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "e154eae5f72d649b439a5fa35ff2fa5d517f6e259c50bd0d62bd2b66f316aa5a"
+     "params": "c7c5d1a4b3326ec1c5820cb5ce0d7cc12cfbabca977f3fae9805bed75a1681ee"
     },
     "fields": {
      "title": {
@@ -8846,7 +8803,7 @@
        },
        {
         "label": "New key",
-        "value": "blob bulge wagon float"
+        "value": "mango push yahoo duo"
        }
       ]
      }
@@ -8895,7 +8852,7 @@
        },
        {
         "label": "New key",
-        "value": "blob bulge wagon float"
+        "value": "mango push yahoo duo"
        }
       ]
      }
@@ -8931,7 +8888,7 @@
        },
        {
         "label": "New key",
-        "value": "deaf kick fried fact"
+        "value": "cargo otter crept alarm"
        }
       ]
      }
@@ -8992,7 +8949,7 @@
        },
        {
         "label": "New key",
-        "value": "deaf kick fried fact"
+        "value": "cargo otter crept alarm"
        }
       ]
      }
@@ -9012,7 +8969,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "252d095a30c2695ed3426ac112184de8c46d556301642e7373c617b16cc4061d"
+     "params": "351a12f5b549896bcfc89edbef68808e88184b6c272aba0fb24f15475faf7e28"
     },
     "fields": {
      "title": {
@@ -9028,11 +8985,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d6db a612 6e36 6763 911c ab74 e19b ff4d"
+        "value": "084d 4d24 1eeb e201 61c8 235e af7f 056c"
        },
        {
         "label": "New key",
-        "value": "750c 4194 6788 54ce ade9 b4fc af07 0c02"
+        "value": "d0d2 86ef 2bbe 19b1 dbd7 16b4 d6aa 37c6"
        },
        {
         "label": "Kept in",
@@ -9080,97 +9037,17 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d6db a612 6e36 6763 911c ab74 e19b ff4d"
+        "value": "084d 4d24 1eeb e201 61c8 235e af7f 056c"
        },
        {
         "label": "New key",
-        "value": "750c 4194 6788 54ce ade9 b4fc af07 0c02"
+        "value": "d0d2 86ef 2bbe 19b1 dbd7 16b4 d6aa 37c6"
        },
        {
         "label": "Kept in",
         "value": "app-keychain"
        }
       ]
-     }
-    }
-   ]
-  },
-  {
-   "site": "computers/rpc.ts",
-   "card": {
-    "id": "card_engine0077",
-    "kind": "confirm",
-    "computer": null,
-    "origin": "user",
-    "issuedAt": 1000,
-    "expiresAt": null,
-    "fields": {
-     "title": {
-      "type": "text",
-      "text": "Have you checked this folder?"
-     },
-     "what": {
-      "type": "text",
-      "text": "Commands from your other environments will be able to change files here again."
-     },
-     "paths": {
-      "type": "code",
-      "code": "D:\\Work\\Spring"
-     }
-    },
-    "options": [
-     {
-      "id": "approve",
-      "kind": "approve",
-      "label": "Allow changes"
-     },
-     {
-      "id": "deny",
-      "kind": "deny",
-      "label": "Not now"
-     }
-    ],
-    "say": {
-     "ask": "Have you checked this folder?",
-     "labels": {
-      "title": "Request",
-      "what": "What it asks",
-      "paths": "Folder"
-     },
-     "said": [
-      "title"
-     ],
-     "title": "Have you checked this folder?",
-     "line": "Commands from your other environments will be able to change files here again.",
-     "acts": [
-      "paths"
-     ]
-    },
-    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
-   "drawn": [
-    {
-     "name": "title",
-     "label": "Request",
-     "value": {
-      "type": "text",
-      "text": "Have you checked this folder?"
-     }
-    },
-    {
-     "name": "what",
-     "label": "What it asks",
-     "value": {
-      "type": "text",
-      "text": "Commands from your other environments will be able to change files here again."
-     }
-    },
-    {
-     "name": "paths",
-     "label": "Folder",
-     "value": {
-      "type": "code",
-      "code": "D:\\Work\\Spring"
      }
     }
    ]

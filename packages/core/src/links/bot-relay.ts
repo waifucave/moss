@@ -200,6 +200,11 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
     const { said: _s, ...rest } = input;
     return rest;
   }
+  // (Its text says by itself what it is. Routines run where the bots do, so only an environment that hasn't taken them over yet sends one.)
+  if (input.from === "routine" && input.wakes !== undefined) {
+    const { wakes: _w, ...rest } = input;
+    return rest;
+  }
   if ((input.from === "bot" || input.from === "agent" || input.from === "session") && input.summary !== undefined && peerFeatures?.includes(LINK_FEATURE_SUMMARY) !== true) {
     const { summary: _s, ...rest } = input;
     return rest;

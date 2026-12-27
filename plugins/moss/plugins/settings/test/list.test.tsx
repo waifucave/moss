@@ -100,7 +100,6 @@ describe("every place is a row", () => {
     "plugin:moss/shell.appearance.shard": () => document.querySelector("[data-item='appearance.shard']"),
     "plugin:moss/notifications.needsYou": () => screen.queryByRole("switch", { name: "When a bot needs you" }),
     "plugin:moss/notifications.agentDone": () => screen.queryByRole("switch", { name: "When a background agent finishes" }),
-    "plugin:moss/notifications.routineFailed": () => screen.queryByRole("switch", { name: "When a routine fails" }),
     "plugin:moss/notifications.sounds": () => screen.queryByRole("switch", { name: "Sounds" }),
     // A step on the phone itself has no control here: it is behind the question mark of "Phone notifications".
     "push.setup": () => { const mark = document.querySelector("[data-item='push.enabled'] [data-help-mark]")!; fireEvent.mouseEnter(mark); return document.body.textContent!.includes("Open the paired app.") ? mark : null; },
@@ -109,7 +108,7 @@ describe("every place is a row", () => {
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
   };
-  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "approvals", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
+  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "approvals", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
   const { DEFAULT_SHARD } = require("@waifucave/moss-plugin-sdk/ui") as typeof import("@waifucave/moss-plugin-sdk/ui");
   const mode = { title: "How agents reach your other environments", value: "attached", choices: [{ value: "attached", title: "Attached" }], change: "yes" };
   // The bots' panel, and the pages other plugins (or MOSS alone) draw, have their own tests.

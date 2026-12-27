@@ -14,7 +14,6 @@ export type { ToolRunProps } from "./messages/ToolRun";
 export { ApprovalMessage } from "./messages/ApprovalMessage";
 export { QuestionMessage, answerOf } from "./messages/QuestionMessage";
 export type { QuestionDraft } from "./messages/QuestionMessage";
-export { RoutineResult } from "./messages/RoutineResult";
 export { TaskNotification } from "./messages/TaskNotification";
 export { AgentReport } from "./messages/AgentReport";
 export { NoteMessage } from "./messages/NoteMessage";

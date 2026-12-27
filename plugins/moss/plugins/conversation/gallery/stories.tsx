@@ -427,7 +427,7 @@ export const stories: Story[] = [
   {
     id: "conversation/events",
     title: "Routines, background agents and other bots",
-    notes: "Routine results from side threads; an agent reporting mid-work; another bot's message; finished, stalled and command notifications.",
+    notes: "An agent reporting mid-work; another bot's message; finished, stalled and command notifications.",
     render: () => <View items={EVENTS} />,
   },
   {

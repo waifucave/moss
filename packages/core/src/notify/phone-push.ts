@@ -21,8 +21,7 @@ function seal(pair: Pair, notice: Notice, preview: string, by?: string) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(pair.key, "base64url"), nonce);
   const title = by ?? (pair.app === "moss" ? "MOSS" : "MOSS Code");
-  const fallback = notice.kind === "message" ? "New reply" : notice.kind === "agent-finished" ? "Agent finished" :
-    notice.kind === "routine-result" ? "Routine finished" : "Your answer is needed";
+  const fallback = notice.kind === "message" ? "New reply" : notice.kind === "agent-finished" ? "Agent finished" : "Your answer is needed";
   const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
   const data = JSON.stringify({ title, body, bot: notice.bot, session: notice.session });
   if (Buffer.byteLength(data) > 2200) return undefined;

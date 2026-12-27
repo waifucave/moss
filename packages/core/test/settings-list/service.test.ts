@@ -416,9 +416,9 @@ describe("settings.set on this environment", () => {
     expect(await line()).toBeUndefined();
   });
 
-  test("no internet: two choices in Models, changed like any other; without the local model only the routines' one, without it", async () => {
+  test("no internet: two choices in Models, changed like any other; without the local model there is nothing to choose", async () => {
     const w = world();
-    const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
+    const chosen = { when: "ask", routines: "skip" } as ReturnType<NonNullable<typeof w.sources.offline>>;
     w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
     w.sources.setLocalModel = async () => {};
     w.sources.offline = () => chosen;
@@ -427,14 +427,14 @@ describe("settings.set on this environment", () => {
     const values = (e: Awaited<ReturnType<typeof entry>>) => (e as { choices?: { value: string }[] }).choices!.map((c) => c.value);
     expect(await entry("model.offline")).toMatchObject({ section: "models", kind: "choice", value: "ask", change: "yes" });
     expect(values(await entry("model.offline"))).toEqual(["ask", "always", "never"]);
-    expect(values(await entry("model.routinesOffline"))).toEqual(["wait", "local", "skip"]);
+    expect(values(await entry("model.routinesOffline"))).toEqual(["skip", "local"]);
     await w.list.set(phone, { computer: "Studio", id: "model.offline", value: "never" });
     await w.list.set(phone, { computer: "Studio", id: "model.routinesOffline", value: "local" });
     expect([(await entry("model.offline"))!.value, (await entry("model.routinesOffline"))!.value]).toEqual(["never", "local"]);
     await expect(w.list.set(phone, { computer: "Studio", id: "model.offline", value: "sometimes" })).rejects.toThrow();
     w.sources.localModel = () => ({ state: "off", name: "Small", model: "local/small" });
     expect(await entry("model.offline")).toBeUndefined();
-    expect([values(await entry("model.routinesOffline")), (await entry("model.routinesOffline"))!.value]).toEqual([["wait", "skip"], "wait"]);
+    expect(await entry("model.routinesOffline")).toBeUndefined();
   });
 
   test("phone and desktop share independent choices for two bots and coding sessions", async () => {
@@ -787,15 +787,14 @@ describe("the record stream's source", () => {
 import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
-import { RoutineEngine, routineFilePath } from "../../src/routines/engine";
 
-function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOrigin = () => "user", routines?: RoutineEngine) {
+function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOrigin = () => "user") {
   const w = world();
   const cards: ApprovalRequest[] = [];
   let approved = false;
   const defs = settingsTools({
     home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin,
-    granted: () => true, list: w.list, routines: () => routines,
+    granted: () => true, list: w.list, routines: () => undefined,
     request: async req => { cards.push(req); return approved; },
     dispatch: async (method, params) => {
       w.calls.push({ method, params });
@@ -837,29 +836,19 @@ describe("Settings from the conversation", () => {
     expect((await set("computer.level", "ask")).isError).toBe(false);
     expect(cards).toHaveLength(0);
   });
-  test("what happens with no internet is MOSS's to change when asked: both settings, and one routine's own choice, each read back, with no card", async () => {
-    const home = mkdtempSync(join(tmpdir(), "settings-chat-"));
-    const file = routineFilePath(home, "alpha", "brief");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, "---\nid: r_7k2m9q4x1c8v\nname: Brief\ntriggers:\n  - schedule: \"0 8 * * *\"\n---\nPost a brief.\n");
-    const engine = new RoutineEngine({ home, computer: "Studio", clock: new FakeClock(), computerLevel: () => "ask-risky", watchFiles: false, bots: { has: () => true, runSideThread: () => { throw new Error("not run here"); } } });
-    await engine.start();
-    try {
-      const { w, set, call, act, cards } = conversation("ask", undefined, engine);
-      const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
-      w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
-      w.sources.offline = () => chosen;
-      w.sources.setOffline = async (p) => { if (p.whenOffline) chosen.when = p.whenOffline; if (p.routines) chosen.routines = p.routines; };
-      await w.list.refresh();
-      expect((await call("SettingsSearch", { query: "no internet" })).text).toContain("model.offline");
-      expect((await set("model.offline", "always")).isError).toBe(false);
-      expect((await set("model.routinesOffline", "skip")).isError).toBe(false);
-      expect(chosen).toEqual({ when: "always", routines: "skip" });
-      expect(JSON.parse((await call("SettingsGet", { id: "model.offline" })).text).value).toBe("always");
-      expect((await act("routine.edit", { bot: "alpha", id: "r_7k2m9q4x1c8v", patch: { offline: "local" } })).isError).toBe(false);
-      expect(JSON.parse((await act("routine.get", { bot: "alpha", id: "r_7k2m9q4x1c8v" })).text).routine.offline).toBe("local");
-      expect(cards).toHaveLength(0);
-    } finally { engine.stop(); }
+  test("what happens with no internet is MOSS's to change when asked: both settings, each read back, with no card", async () => {
+    const { w, set, call, cards } = conversation("ask");
+    const chosen = { when: "ask", routines: "skip" } as ReturnType<NonNullable<typeof w.sources.offline>>;
+    w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
+    w.sources.offline = () => chosen;
+    w.sources.setOffline = async (p) => { if (p.whenOffline) chosen.when = p.whenOffline; if (p.routines) chosen.routines = p.routines; };
+    await w.list.refresh();
+    expect((await call("SettingsSearch", { query: "no internet" })).text).toContain("model.offline");
+    expect((await set("model.offline", "always")).isError).toBe(false);
+    expect((await set("model.routinesOffline", "local")).isError).toBe(false);
+    expect(chosen).toEqual({ when: "always", routines: "local" });
+    expect(JSON.parse((await call("SettingsGet", { id: "model.offline" })).text).value).toBe("always");
+    expect(cards).toHaveLength(0);
   });
   test("account sign-out, archive and restore take effect immediately and say how to undo", async () => {
     const { w, act, cards } = conversation();
@@ -912,7 +901,7 @@ test("phone and desktop share notification preferences and see the setup state",
   const rows = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries;
   expect((await rows(phone)).find(e => e.id === "push.setup")?.title).toBe("Notifications need a set-up step");
   expect((await rows(app)).find(e => e.id === "push.enabled")?.help).toBe("Notifications need a set-up step");
-  for (const id of ["push.enabled", "push.message", "push.attention", "push.approvals", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
+  for (const id of ["push.enabled", "push.message", "push.attention", "push.approvals", "push.agent-finished", "push.bot.pip", "push.session.s_one"]) {
     await w.list.set(phone, { computer: "Studio", id, value: false });
     expect((await rows(app)).find(e => e.id === id)?.value).toBe(false);
     await w.list.set(app, { computer: "Studio", id, value: true });

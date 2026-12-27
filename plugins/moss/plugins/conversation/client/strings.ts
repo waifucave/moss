@@ -228,8 +228,6 @@ export const S = {
   get questionOwnAnswer() { return t("moss.conversation.questionOwnAnswer"); },
 
   // Routines.
-  routineRan: (computer: string) => t("moss.conversation.routineRan", { computer }),
-  get routineFailed() { return t("moss.conversation.routineFailed"); },
   get routineOpenRun() { return t("moss.conversation.routineOpenRun"); },
 
   // Task notifications.

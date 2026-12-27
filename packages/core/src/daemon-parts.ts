@@ -175,6 +175,7 @@ import { asPersonThere } from "./links/as-person";
 import { opensAt } from "./fence/open-level";
 import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { KeptFiles } from "./sessions/kept-files";
+import { answerRoutines, askRoutines, knowsRoutines, RoutineHandOver } from "./routines/hand-over";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
 import { getFileTool, givenTo } from "./sessions/get-file-tool";
 import { smallPreview } from "./sessions/picture-previews";
@@ -631,6 +632,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    /** A bot's routines on the other environments that can be asked now. */
+    const routinesThere = async (bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> => {
+      const at = there, method = SESSIONS_METHODS.routineList;
+      if (at === undefined) return [];
+      return (await Promise.all(at.others().filter((c) => at.linked(c)).map(async (computer) => {
+        const late = new Promise<undefined>((r) => { (setTimeout(() => r(undefined), 3_000) as { unref?(): void }).unref?.(); });
+        const said = await Promise.race([at.carry(computer, method.name, { bot }, async () => undefined).then((r) => method.result.safeParse(r).data).catch(() => undefined), late]);
+        return (said?.routines ?? []).filter((r) => r.bot === bot).map((r) => ({ id: r.id, name: r.name, computer, webhook: r.triggers.some((t) => t.type === "webhook") }));
+      }))).flat();
+    };
     let place: AnyPlace | undefined;
     /** The person's own call on another environment, for what is carried live from there. */
     const personThere = (transport: DeviceLinks["transport"], device: (computer: string) => string | undefined) => asPersonThere({ transport, device, there: () => (place === undefined ? undefined : there), timeoutMs: 60_000 });
@@ -1152,7 +1163,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(input.ownWork ? { ownWork: input.ownWork } : {}),
         ...(agentsFactory ? { agents: agentsFactory } : {}),
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
-        ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
+        ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}), routinesThere }),
         warn: (line) => log(`[bots] ${line}`),
         log: (line) => log(`[bots] ${line}`),
       }));
@@ -1196,6 +1207,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // A message from one session (or the person) to another (§9.5 `session_link`, no words): sent as the person hears
           // it, each connection gated by both ends' kinds (`sendCoreEvent`).
           closers.push(s.host.graph.watchLinks({ kind: "user" }, (l) => send(l)));
+        }
+        // The bots' routines live on the main environment: those here go to it when this isn't it (routines/hand-over.ts).
+        if (links && s.routines) {
+          const engine = s.routines, mainNow = (): string | undefined => (main === undefined ? (otherEnvironments().length === 0 ? here : undefined) : main.main());
+          closers.push(answerRoutines({ transport: links.transport, registry: links.registry, engine, isMain: () => keptFiles.isMain() }));
+          const hand = new RoutineHandOver({
+            engine, clock: links.clock, self: () => here, main: mainNow, knows: knowsRoutines({ transport: links.transport, registry: links.registry }), out: outOf,
+            ask: askRoutines({ transport: links.transport, registry: links.registry, self: () => here }), log,
+          });
+          closers.push(() => hand.close(), links.transport.watch((v) => { if (v.up) hand.soon(); }));
+          if (main !== undefined) closers.push(main.watch(() => hand.soon()));
+          if (links.main) closers.push(links.main.choice.watch(() => hand.soon()));
         }
         // Lane D's bot-side options, the receiving half: other computers' messages to the bots this computer runs.
         if (links) {
@@ -1730,7 +1753,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
  *   triggers' arming run on the plugin host, once there is one (#277).
  * * **Push-to-talk** (§6.6, the listening half) runs on the plugin host too.
  * * **Compaction** takes the daemon's numbers; **assets**, the app's URL for a plugin's file. */
-export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox }): Partial<BotSideOptions> {
+export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox; routinesThere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> }): Partial<BotSideOptions> {
   const { b, links, node } = o;
   const host = b.pluginHost;
   const relay = links === null ? undefined : outboxRelay(linkBotRelay({
@@ -1740,14 +1763,8 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.routines?.secrets ? { secrets: b.routines.secrets } : {}),
     ...(b.routines?.userTimeZone ? { userTimeZone: b.routines.userTimeZone } : {}),
     ...(b.routines?.webhookBase !== undefined ? { webhookBase: b.routines.webhookBase } : {}),
-    triggers: b.registry,
+    triggers: b.registry, ...(links === null || o.routinesThere === undefined ? {} : { elsewhere: o.routinesThere }),
     watchSleep: (onWake) => watchSleep(() => onWake()),
-    ...(node ? {
-      computers: () => node.registry.list().map((c) => ({ name: c.name, level: c.level })),
-      // The tree path names the computer (`home/<computer>/…`), so the tree reaches it from the path alone. It writes as
-      // the core: the routine tool (the bot's level, its card for a raised one) is the gate (#313 review Q).
-      writeRemote: (_computer: string, treePath: string, text: string) => node.tree.write(treePath, { encoding: "utf8", text }, { as: { kind: "core" } }),
-    } : {}),
     ...(host ? { ingress: { registry: b.registry, host }, ...(host.triggers ? { pluginTriggers: host.triggers } : {}) } : {}),
     ...(!host?.triggers && b.pluginTriggers ? { pluginTriggers: b.pluginTriggers } : {}),
   };

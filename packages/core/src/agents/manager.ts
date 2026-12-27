@@ -44,7 +44,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
-import { ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
+import { isRoutinesTool, ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
 import { SETTINGS, settingsCall } from "./bridge/settings";
 import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
@@ -3901,13 +3901,13 @@ export class AgentManager {
               mayRemove: async (paths) => (await judged({ served: `mcp__moss__${WORKSPACE.name}`, input: { remove: [...paths] }, removesWorktrees: paths }))
                 ?? { allowed: false, message: "Nothing was removed: this environment has no approvals to judge it." },
             })
-            : c.tool === ROUTINES.name
-            ? await routinesCall(c.input, {
+            : isRoutinesTool(c.tool)
+            ? await routinesCall(c.tool, c.input, {
               environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
               readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", backend: e.backend.id, root: this.#o.host.get(e.id)?.root ?? `home/${e.computer}`,
               ask: (call, params) => this.#o.sessionCalls!(call, params), by: { session: e.id, atMost: this.#routineLevelOf(e) ?? this.#levelOf(e) },
-              // By the level, as its own acts; with nothing to judge it, none is made.
-              may: async (instructions, makesRoutine) => (await judged({ served: `mcp__moss__${ROUTINES.name}`, input: { instructions }, makesRoutine }))
+              // By the level, as its own acts; with nothing to judge it, none is made, changed or deleted.
+              may: async (instructions, makesRoutine) => (await judged({ served: `mcp__moss__${c.tool}`, input: { instructions }, makesRoutine }))
                 ?? { allowed: false, message: "The routine was refused: this environment has no approvals to judge it." },
             })
             : c.tool === SETTINGS.name
@@ -4013,7 +4013,7 @@ export class AgentManager {
     // (A held agent has none of these: each does what one of the tools it may not have would.)
     if (e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
     if (e.bot !== undefined) return this.#o.sessionCalls === undefined ? [] : [SESSIONS];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : ROUTINES)];
   }
 
   /** Whether the bridge serves this tool itself for the session, always there or on demand: never a plugin's. */

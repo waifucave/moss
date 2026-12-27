@@ -71,7 +71,7 @@ export const SETTINGS_ACTIONS = {
   "account.delete": "Permanently delete the waifucave account, no undo",
   "routine.list": "Optional bot. Create with the Routine tool",
   "routine.get": "bot, id",
-  "routine.edit": "bot, id, patch with schedule, name, instructions, paused or offline (wait, local, skip or null for the setting). Restore previous fields with routine.edit",
+  "routine.edit": "bot, id, patch with schedule, name, instructions, thread (main, fork or new) or paused. Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",
   "routine.remove": "bot, id. Takes it away for good; routine.edit with paused is what can be undone",
   "coding.list": "MOSS's coding agent: the projects here, each with its instruction file and the names of its notes",
