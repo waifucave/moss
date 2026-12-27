@@ -217,6 +217,8 @@ val PICTURES = listOf(
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
     Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
     Picture("code-61-list-actions", true, FakeLaunch.of(Screen.search, scenario = Scenario.longNames).still(), press = "Session list actions"),
+    Picture("code-list-menu", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions"),
+    Picture("code-list-menu-largest", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), fontScale = 2f, press = "Session list actions"),
     moss("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     code("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     moss("daybreak-pair", FakeLaunch.of(Screen.pairScan), waitFor = "Scan a code"),

@@ -342,6 +342,23 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("layout-list-menu", when: item("By folder"))
     }
 
+    /// The list's menu with three environments, as an ordinary iPhone shows it when it opens.
+    func testListMenu() throws {
+        try launch("sessions", scenario: "threeHosts")
+        app.buttons["sessions-more"].tap()
+        try capture("list-menu", when: item("New session"))
+    }
+
+    func testListMenuLargest() throws {
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try ready(app.buttons["sessions-more"])
+        try ready(identified("list-row"))
+        app.buttons["sessions-more"].tap()
+        try capture("list-menu-largest", when: item("New session"))
+    }
+
     func testEffort() throws {
         try launch("session")
         try focus()
