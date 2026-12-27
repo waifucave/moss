@@ -31,7 +31,7 @@ export function sessionSearch(o: { home: string; list(): SessionView[]; old?(que
     handlers: {
       [M.name]: handler(M, async ({ query, limit }, ctx) => {
         requireUser(ctx, "search their sessions");
-        const [found, old] = await Promise.all([said.search(query, limit ?? LIMIT), o.old?.(query).catch(() => []) ?? []]);
+        const [found, old] = await Promise.all([said.search(query, limit ?? LIMIT, true), o.old?.(query).catch(() => []) ?? []]);
         return { ...found, old };
       }),
     },

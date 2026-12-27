@@ -1856,6 +1856,8 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
+        // For tests (`-slowStart`): an environment that takes its time.
+        if ProcessInfo.processInfo.arguments.contains("-slowStart") { try await Task.sleep(for: .seconds(3)) }
         return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches, sideChats: $0.sideChats) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {

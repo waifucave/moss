@@ -212,7 +212,7 @@ enum Records {
             return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
-        case .fromPlugin(let text): return m(.note, text)
+        case .fromPlugin(let text): return text.isEmpty ? .other : .message(.fromPlugin(id: i.id, text: text, at: i.at))
         case .turnError(let text, let shorten, let retry, let details, let code):
             var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
             note.shortenChat = shorten

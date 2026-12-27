@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 
 /**
  * A bot's message with a connector's page, on the runner's engine and in the app's own screen, which shows that bot's conversation: drawn under the words
@@ -56,6 +57,13 @@ class ConnectorPageOnEngine(private val compose: ComposeTestRule) {
         }
         says("pressed told")
         eventually("the press reaching the bot") { Runner.json("/page/told").getInt("told") == 1 }
+        // What only the bot is told isn't in its chat: the page's words to it neither.
+        // The screen goes on only while the test waits by its clock: the bot's turn ends and its thinking bubble goes, then three seconds more.
+        compose.waitUntil(60_000) { at("Thinking") == null }
+        val since = SystemClock.uptimeMillis()
+        compose.waitUntil(30_000) { SystemClock.uptimeMillis() - since > 3_000 }
+        assertNull("the bot's turn has ended, and it still says it thinks", at("Thinking"))
+        assertNull("the page's words to the bot stand in its chat", at("ACCEPTANCE-TAG-MOSSPAGEPRESS the person pressed the page's button"))
         val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
         File(dir, "moss-engine-page.png").outputStream().use { check(ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)) }
         Log.i("MossE2E", "a connector's page was drawn, refused by itself, and after a touch the bot was told once")

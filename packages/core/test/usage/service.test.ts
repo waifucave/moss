@@ -23,6 +23,26 @@ function service(now: () => number) {
   return { db, svc };
 }
 
+test("the daily usage reader sees committed turns and keeps each model's exact totals across replacements", async () => {
+  const db = new UsageDb(join(tempDir("daily"), "usage.db"));
+  const source = "sample", day = 86_400_000;
+  const row = (i: number) => ({ source, dedupe: "r" + i, at: i * 91_001, model: "m" + i % 7, input: i, output: 100,
+    cacheRead: 11, cacheWrite: 23, costBasis: "unknown" as const, synthetic: i % 10 === 0 });
+  try {
+    db.insert([row(1)]);
+    expect(await db.daysForIngest(source)).toEqual(db.dailyRealTotals(source, 0));
+    db.insert(Array.from({ length: 8_000 }, (_, i) => row(i)));
+    let yielded = false;
+    setImmediate(() => { yielded = true; });
+    const answer = await db.daysForIngest(source);
+    expect(yielded).toBe(true);
+    expect(answer).toEqual(db.dailyRealTotals(source, 0));
+    db.replaceDay(source, day, 2 * day, [{ ...row(1_001), input: 17 }]);
+    expect(await db.daysForIngest(source)).toEqual(db.dailyRealTotals(source, 0));
+    expect(await db.daysForIngest("absent")).toEqual([]);
+  } finally { db.close(); }
+});
+
 describe("turnModelUsageOf (the projector's per-model turn figures)", () => {
   const row = (input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, priced: boolean) => ({
     inputTokens: input, outputTokens: output, cacheReadInputTokens: cacheRead, cacheCreationInputTokens: cacheWrite, webSearchRequests: 0,

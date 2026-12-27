@@ -60,7 +60,7 @@ export interface ApiRouterOptions {
    *  opens (`picture.read.<kind>`), never by anything the call says. A picture that isn't there has none. */
   pictureKind?: (id: string) => DataKind | undefined;
   /** While the engine's sides are still coming up: settles when their start has ended. Undefined once it has. */
-  starting?: () => Promise<unknown> | undefined;
+  starting?: (path: string) => Promise<unknown> | undefined;
   /** The longest a call is held for that. */
   startWaitMs?: number;
 }
@@ -95,7 +95,7 @@ export function createApiRouter(o: ApiRouterOptions): ApiRouter {
       const held = call.process === "ui" || listenerArgOf(call.path) !== undefined;
       if (!held || !isContractError(err, "not_yet")) throw err;
       // None: the start ended just now.
-      const up = o.starting?.();
+      const up = o.starting?.(call.path);
       if (up !== undefined) await within(up, o.startWaitMs ?? START_WAIT_MS);
       return await route(call);
     }

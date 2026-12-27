@@ -248,7 +248,7 @@ export interface BotSide {
   /** A key or a sign-in changed (own-work.ts: a bot still to begin asks for its model again). */
   modelsChanged(): void;
   /** Starts the bots (`BotService.start`). */
-  start(): Promise<void>;
+  start(restored?: () => void): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
   close(): Promise<void>;
 }
@@ -743,12 +743,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => unaskedTurn(host, id, sentOffNow(id)),
-    start: async () => {
+    start: async (restored) => {
       // Private chats never outlive the engine they were written in.
       await privateChats.clearLeft();
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+      // The local session views are ready. Reattaching every agent can take much longer.
+      restored?.();
       await bots.start();
       compaction.rearm();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.

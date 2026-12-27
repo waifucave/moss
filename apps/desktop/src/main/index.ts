@@ -2959,26 +2959,23 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   }).catch(() => undefined);
   if (pair.client !== client) return;
   const acceptSnapshot = registryReads.begin();
-  const [ui, settingsRaw, statusRaw] = await Promise.all([
+  // The list supplies source labels and the empty-answer check. It needs no result
+  // from the other three calls, and all four belong to the same snapshot.
+  const [ui, settingsRaw, statusRaw, list] = await Promise.all([
     optional.call(client, "plugin.ui"),
     optional.call(client, "ui.settings"),
     client.request<unknown>("pair.status").catch(() => undefined),
+    client.request<{ plugins?: unknown }>("plugin.list").catch(() => undefined),
   ]);
   void pluginKeys.refresh((method, params) => client.request(method, params ?? {})).catch((err) => log(`keys: reading the commands' keys failed: ${why(err)}`));
   const views = ui !== null && typeof ui === "object" && Array.isArray((ui as { plugins?: unknown }).plugins) ? (ui as { plugins: unknown[] }).plugins : [];
   const settings = UiSettings.safeParse(settingsRaw);
   if (!settings.success && settingsRaw !== undefined) log("pair: the daemon's UI settings aren't valid; the defaults apply");
   const status = statusRaw === undefined ? undefined : PairStatus.safeParse(statusRaw);
-  let extras: Record<string, UiPluginExtras> = {};
-  let listed = 0;
-  try {
-    const list = await client.request<{ plugins?: unknown }>("plugin.list");
-    const rows = Array.isArray(list?.plugins) ? (list.plugins as { id?: unknown; source?: unknown }[]) : [];
-    listed = rows.length;
-    extras = Object.fromEntries(rows.filter((p) => typeof p?.id === "string").map((p) => [p.id as string, { source: p.source === "bundled" ? "bundled" : p.source === "dev" ? "dev" : "installed" } as UiPluginExtras]));
-  } catch {
-    // An older daemon, or the fake: the view's own fields, else the defaults.
-  }
+  // An older daemon, or the fake: the view's own fields, else the defaults.
+  const rows = Array.isArray(list?.plugins) ? (list.plugins as { id?: unknown; source?: unknown }[]) : [];
+  const listed = rows.length;
+  const extras = Object.fromEntries(rows.filter((p) => typeof p?.id === "string").map((p) => [p.id as string, { source: p.source === "bundled" ? "bundled" : p.source === "dev" ? "dev" : "installed" } as UiPluginExtras]));
   // The next plugin change can finish its read while this one waits for the list.
   if (pair.client !== client || !acceptSnapshot()) return;
   // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
