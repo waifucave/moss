@@ -95,14 +95,24 @@ final class NameContrastUITests: XCTestCase {
         for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
     }
     /// The iPad's bar over a busy chat, its messages lying under it, as on the iPhone: upright, beside the sidebar, and on its side.
-    func testOnTheIPad() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("the iPad's") }
+    func testOnTheIPad() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        over(["-scenario", "visualReply", "-scrollTo", "v3"], "busy", [("ink", true, false, "0"), ("ink,flat,tile", true, false, "30"), ("ink,flat,tile", true, true, "0"), ("ink,flat,tile", true, true, "30"), ("coral", true, false, "30"),
+            ("ink", false, false, "0"), ("coral", false, false, "30"), ("coral", false, true, "0")])
+    }
+    /// The person's own bubble wears the bot's colour: white in the dark and black in the light, the hardest ground its name can have.
+    func testOverThePersonsOwnLongMessages() {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        over(["-scenario", "longSaid", "-scrollTo", "l5"], "own", [("ink", true, false, "0"), ("ink", true, false, "40"), ("ink,flat,tile", true, pad, "20"), ("gold", true, false, "20"),
+            ("ink", false, false, "0"), ("ink", false, false, "40"), ("ink", false, pad, "20"), ("iris", false, false, "20")])
+    }
+    private func over(_ chat: [String], _ name: String, _ looks: [(look: String, dark: Bool, turned: Bool, by: String)]) {
         continueAfterFailure = true
-        for (look, dark, turned, by) in [("ink", true, false, "0"), ("ink,flat,tile", true, false, "30"), ("ink,flat,tile", true, true, "0"), ("ink,flat,tile", true, true, "30"), ("coral", true, false, "30"),
-                                         ("ink", false, false, "0"), ("coral", false, false, "30"), ("coral", false, true, "0")] {
-            let tag = "ipad busy \(dark ? "dark" : "light") \(look.replacingOccurrences(of: ",", with: " "))\(turned ? " turned" : "") \(by)"
+        executionTimeAllowance = 480
+        for (look, dark, turned, by) in looks {
+            let tag = "\(name) \(dark ? "dark" : "light") \(look.replacingOccurrences(of: ",", with: " "))\(turned ? " turned" : "") \(by)"
             XCUIDevice.shared.orientation = .portrait
-            let app = launch(["-screen", "conversation", "-scenario", "visualReply", "-scrollTo", "v3", "-scrollBy", by, "-draft", "A short note", "-alphaLook", look], dark: dark, size: nil)
+            let app = launch(["-screen", "conversation"] + chat + ["-scrollBy", by, "-draft", "A short note", "-alphaLook", look], dark: dark, size: nil)
             let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
             XCTAssertTrue(bar.waitForExistence(timeout: 60), tag)
             if turned { XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 3) }
@@ -110,7 +120,7 @@ final class NameContrastUITests: XCTestCase {
             let image = upright(XCUIScreen.main.screenshot().image, turned: turned), frame = bar.frame
             let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: nil, of: image)
             print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame), picture \(image.size))")
-            AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -90, dy: -4), of: image)
+            AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -90, dy: -30), of: image)
             XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
             app.terminate()
         }

@@ -90,14 +90,11 @@ sealed class RoutineSchedule {
     }
 }
 
-/** What the person changed on a routine; only that is sent (`routine.edit`). A [Pick] of null is the bot's own again. */
-data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null,
-                        val model: Pick? = null, val effort: Pick? = null) {
-    data class Pick(val value: String?)
+/** What the person changed on a routine; only that is sent (`routine.edit`). */
+data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null) {
     val isEmpty get() = this == RoutinePatch()
     val json: JSONObject get() = JSONObject().apply {
         name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }
-        model?.let { put("model", it.value ?: JSONObject.NULL) }; effort?.let { put("effort", it.value ?: JSONObject.NULL) }
     }
 }
 

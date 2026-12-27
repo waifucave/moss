@@ -29,6 +29,7 @@
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
 //   /folder/write?path&text  /folder/read?path  /folder/names   the phone's MOSS folder, as this engine reaches it
 //   /page/told                   how often a connector's page told a bot something (`connector-page.ts`; "show me the page" has the bot send one)
+//   /screen/show, /screen/came   the card on this runner's screen (where it is), and what came to it since the last time (`screen.ts`)
 //   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -64,6 +65,8 @@ const phoneFolder = new PhoneFolderHarness();
 const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/harness/connector-page"));
 const connectorPage = new ConnectorPageHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
+const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
+const screen = new ScreenHarness();
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -198,6 +201,7 @@ async function boot(): Promise<void> {
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
     },
     parts: {
+      ...(await screen.part()),
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       browser: { attachSocketPaths: [browser.socket] },
@@ -395,6 +399,8 @@ Bun.serve({
         }
         case "/folder/write": return json(await phoneFolder.write(u.searchParams.get("path")!, u.searchParams.get("text")!));
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
+        case "/screen/show": return json(await screen.show());
+        case "/screen/came": return json({ came: screen.take() });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":
@@ -453,6 +459,7 @@ log(`control ready on ${CONTROL_PORT}; link on ${LINK_PORT}`);
 async function stop(): Promise<void> {
   await laptop?.stop();
   connectorPage.stop();
+  screen.stop();
   app.close();
   await daemon.stop();
   rmSync(root, { recursive: true, force: true });

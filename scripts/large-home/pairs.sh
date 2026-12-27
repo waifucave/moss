@@ -10,6 +10,13 @@ if [ "$1" = prepare ]; then
   after=70465cf7dafad15c95610b4a3c0c80f117688e86
   original=$after
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
+  # Cold and warm replies, a single session on the large repository, or
+  # the ten sessions at rest after the normal end-of-turn cleanup.
+  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(first|checkout|rest)$ ]]; then
+    NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
+    before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
+    after=$GITHUB_SHA
+  fi
   # The shared version is the merge's second parent. Pin both tested sources
   # so a change to the probe itself never becomes one of the two app builds.
   if [ "$FULL_WINDOW_SCENES" = compare-shared ] || [ "$FULL_WINDOW_SCENES" = compare-answers ]; then
@@ -48,7 +55,27 @@ if [ "$1" = prepare ]; then
     ')
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
+    cp scripts/check-idle-wakeups.ts "$at/scripts/"
+    if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
+      # Generate the checkout before the engine or the window starts, as in
+      # the larger fixture. Never block a running window's CDP connection on Git.
+      (cd "$at" && bun -e '
+        const path = "scripts/acceptance/ui-probe.ts", open = "let daemon = startEngine();";
+        const code = await Bun.file(path).text();
+        if (code.split(open).length !== 2) throw new Error("cannot locate engine launch");
+        await Bun.write(path, code.replace(open, `(await import("../large-home/seed")).repository(userHome);\n${open}`));
+      ')
+    fi
     (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
+      echo "[pair] idle wake-ups $side"
+      (cd "$at" && env -u NODE_AUTH_TOKEN bun run check:idle-wakeups)
+      if [ "$side" = after ]; then
+        (cd "$at/packages/core" && unset NODE_AUTH_TOKEN &&
+          bun test ./src/sessions/tests/points.test.ts -t 'list and shutdown wait|two file scans|files go back to before' &&
+          bun test ./src/agents/tests/moss-code.test.ts -t 'coding answer can arrive|first write waits for the point|the base options.*hooks are kept')
+      fi
+    fi
   done
   exit
 fi
@@ -70,8 +97,21 @@ for round in 1 2 3 4 5; do
       cd "$RUNNER_TEMP/compare-$side"
       export MEASURE_HEAD="$(git rev-parse HEAD)" MEASURE_PAIR="$round-$side"
       if [ "$FULL_WINDOW_SCENES" = compare-answers ]; then export MEASURE_INSTANT=1; fi
+      if [ "$FULL_WINDOW_SCENES" = compare-rest ]; then export MEASURE_INSTANT=1 MEASURE_POINTS=1; fi
       echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
-      bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts
+      result=0
+      if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
+        bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts
+        exit $?
+      fi
+      if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
+        # A separate home and engine so the one session warms nothing for the ten.
+        bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts || result=1
+        export MEASURE_INSTANT=1
+        export MEASURE_POINTS=1
+      fi
+      bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts || result=1
+      exit "$result"
     ) || failed=1
   done
 done

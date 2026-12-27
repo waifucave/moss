@@ -15,7 +15,6 @@
 // timezone: Europe/London # optional: the user's zone when left out
 // missed: run-once        # or skip: what to do about runs missed while the computer was off
 // offline: wait           # or local, skip: what a run does with no internet; the setting when left out
-// model: anthropic/claude-sonnet-5-5 # optional: the model its runs go on (and effort: its effort); its bot's own when left out
 // ---
 // Read my inbox and post a short brief.
 // ```
@@ -23,6 +22,8 @@
 // * **The id** is what the same-id rule and the webhook URL use; a file without one gets one when it is loaded.
 // * **Secrets stay out:** a webhook's key lives in the credential store, never in the file.
 // * A trigger of a plugin's type (`triggers` point) is `{ type: <its type>, …its fields }`.
+// * **`model:` and `effort:` are a coding routine's alone** (one with an `agent:`). A bot's routine runs on its bot's own (the owner, 2026-12-27), so in its file,
+//   where they once could stand, they are passed over whatever they say, and no edit touches or writes them.
 import { createHash, randomBytes } from "node:crypto";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { joinFrontmatter, keyRange, splitFrontmatter } from "../runtime-sdk/host/run-home/frontmatter";
@@ -49,12 +50,11 @@ export interface RoutineFile {
   /** What a run does with no internet: it waits for the connection (and runs once), runs on the local model, or is skipped; absent: the setting
    *  (`localModel.routines`). */
   offline?: RoutineOffline;
-  /** The model its runs go on, and its effort; absent: its bot's own model (and effort). Whether the model is
-   *  available is the run's business (`BotService.runSideThread` falls back with a line in its notification). */
+  /** A coding routine's (`code-routines/`): the agent each run starts, on which model and effort, and the folder it works in (a path of the folder tree).
+   *  A bot's has none of them. */
+  agent?: string;
   model?: string;
   effort?: string;
-  /** A coding routine's (`code-routines/`): the agent each run starts, and the folder it works in (a path of the folder tree). A bot's has neither. */
-  agent?: string;
   folder?: string;
   /** The coding session whose agent made a coding routine. */
   madeBy?: string;
@@ -149,9 +149,8 @@ export function parseRoutine(text: string, fallbackName: string, stored = false)
   let missed = m["missed"] ?? "run-once";
   if (future(missed) && missed !== "run-once") missed = "skip";
   if (missed !== "run-once" && missed !== "skip") return { ok: false, reason: "`missed` is run-once or skip" };
-  const model = m["model"];
+  const coding = m["agent"] !== undefined, model = coding ? m["model"] : undefined, effort = coding ? m["effort"] : undefined;
   if (model !== undefined && (typeof model !== "string" || model.trim() === "" || model.length > 256)) return { ok: false, reason: "its `model` is a model tag of at most 256 characters" };
-  const effort = m["effort"];
   if (effort !== undefined && (typeof effort !== "string" || effort.trim() === "" || effort.length > 128)) return { ok: false, reason: "its `effort` is text of at most 128 characters" };
   const own = (key: string, max: number) => (typeof m[key] === "string" && m[key].trim() !== "" && m[key].length <= max ? { [key]: m[key].trim() } : {});
   for (const key of ["chat", "unasked"]) if (m[key] !== undefined && typeof m[key] !== "boolean") return { ok: false, reason: `\`${key}\` is true or false` };
@@ -208,8 +207,8 @@ export function serializeRoutine(r: Omit<RoutineFile, "triggers"> & { triggers: 
   return joinFrontmatter({ lines, body: `\n${r.body.trimEnd()}\n`, newline: "\n" });
 }
 
-/** What the user's `routine.edit` changes (§7). `model`/`effort`: a string sets it in the file, null takes it out
- *  (its bot's own model runs it then). */
+/** What the user's `routine.edit` changes (§7). `model`/`effort`: a coding routine's; a string sets it in the file, null takes it out. For a bot's routine, for
+ *  which an app from before 2026-12-27 still sends them, they change nothing. */
 export interface RoutinePatch {
   name?: string;
   schedule?: string;
@@ -246,6 +245,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
   if (!parsed.ok) return parsed;
   if (parsed.minted) return { ok: false, reason: "the file has no id yet; it gets one when it is loaded" };
   const r = parsed.routine;
+  if (r.agent === undefined) { const { model: _model, effort: _effort, ...rest } = patch; patch = rest; }
   const doc = splitFrontmatter(text)!;
   const lines = [...doc.lines];
   let body = doc.body;
@@ -288,7 +288,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     const at = keyRange(lines, "ran");
     if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
   }
-  // The model and effort, set or taken out in place like `paused` above.
+  // Set or taken out in place like `paused` above.
   for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16], ["agent", patch.agent, 128], ["folder", patch.folder, 4096], ["level", patch.level, 16], ["own", patch.own, 300]] as const) {
     if (value === undefined) continue;
     const at = keyRange(lines, key);

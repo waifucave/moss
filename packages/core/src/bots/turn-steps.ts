@@ -2,13 +2,11 @@
 // write out while its turn runs. One reader per followed conversation, fed with the records and live events that connection
 // is already given; nothing of it is kept in the log.
 //
-// The newest step stands, and it is true: a tool's words never outlive the tool. It is, whichever came last:
+// The newest step stands until something new is said, also once its tool is done (the owner, 2026-12-27: no filler between two steps). It is, whichever came last:
 // * the reasoning's live title, when it says something (`stepOfTitle`);
 // * the tool that starts, in the words of the one list (`stepOfTool`). "Running commands" and "Working" say less than a
 //   title: they never take a title's place, since the title says what those commands are for;
 // * a tool that ends while another runs: the other one's words;
-// * "Reading what came back", once no tool runs and nothing new was said for `BACK_MS`: tools that follow each other quickly
-//   go from one's words to the next one's without it;
 // * "Writing", as soon as the bot writes after a tool and after each bubble of an answer that isn't complete (`reply_bubble`);
 //   after "Thinking" or a title only when they have stood for `THINK_AGAIN_MS`: a short answer comes without it;
 // * "Thinking", at the turn's start, and again when the bot reasons without a usable title, no tool runs and the last words
@@ -18,26 +16,22 @@ import { STATUS_WORDS, stepOfTitle, stepOfTool } from "@waifucave/moss-protocol/
 import type { SessionRecord } from "../contracts/session-host";
 
 export const THINK_AGAIN_MS = 2_000;
-export const BACK_MS = 800;
 const SAYS_LITTLE: ReadonlySet<string> = new Set([STATUS_WORDS.working, STATUS_WORDS.shell]);
 
 export interface TurnStepsOptions {
   session: string;
   now(): number;
   say(text: string | null): void;
-  /** Runs `fn` after `ms`; what it returns takes that back. */
-  later(ms: number, fn: () => void): () => void;
 }
 
 export class TurnSteps {
   #inTurn = false;
   #text: string | null = null;
-  #from: "title" | "tool" | "back" | "thinking" = "thinking";
+  #from: "title" | "tool" | "thinking" = "thinking";
   #at = 0;
   /** The tools that run, by call, in the order they started, with their words. */
   #running = new Map<string, string>();
   #live = false;
-  #off: (() => void) | undefined;
 
   constructor(private readonly o: TurnStepsOptions) {}
 
@@ -47,14 +41,9 @@ export class TurnSteps {
     if (running) this.#text = STATUS_WORDS.thinking;
     for (const r of records) this.record(r);
     if (!running) { this.#inTurn = false; this.#text = null; }
-    // Its last tool may have ended long ago.
-    if (this.#inTurn && this.#from === "tool" && this.#running.size === 0) this.#set(STATUS_WORDS.back, "back");
     this.#live = true;
     if (this.#inTurn) this.o.say(this.#text);
   }
-
-  /** Nobody follows any more. */
-  close(): void { this.#still(); }
 
   record(r: SessionRecord): void {
     if (r.type === "turn_started") {
@@ -66,7 +55,6 @@ export class TurnSteps {
       this.#inTurn = false;
       this.#running.clear();
       this.#text = null;
-      this.#still();
     } else if (r.type === "driver") this.event(r.event);
   }
 
@@ -78,17 +66,15 @@ export class TurnSteps {
     if (e.type === "tool_call" && call !== undefined && typeof e["name"] === "string") {
       const words = stepOfTool(e["name"], typeof e["argsJson"] === "string" ? e["argsJson"] : undefined, typeof e["displayTitle"] === "string" ? e["displayTitle"] : undefined);
       this.#running.set(call, words);
-      this.#still();
       if (this.#from !== "title" || this.#text === null || !SAYS_LITTLE.has(words)) this.#set(words, "tool");
     } else if (e.type === "tool_result" && call !== undefined) {
       if (!this.#running.delete(call) || this.#from !== "tool") return;
       const others = [...this.#running.values()];
-      if (others.length > 0) { if (!others.includes(this.#text ?? "")) this.#set(others.at(-1)!, "tool"); }
-      else this.#off = this.o.later(BACK_MS, () => { this.#off = undefined; if (this.#inTurn && this.#from === "tool" && this.#running.size === 0) this.#set(STATUS_WORDS.back, "back"); });
+      if (others.length > 0 && !others.includes(this.#text ?? "")) this.#set(others.at(-1)!, "tool");
     } else if (e.type === "assistant_message") this.#set(null, "thinking");
     else if (e.type === "reply_bubble") this.#set(STATUS_WORDS.writing, "thinking");
     else if (e.type === "assistant_delta") {
-      const done = this.#running.size === 0 && (this.#from === "tool" || this.#from === "back");
+      const done = this.#running.size === 0 && this.#from === "tool";
       if (done || this.o.now() - this.#at >= THINK_AGAIN_MS) this.#set(STATUS_WORDS.writing, "thinking");
     } else if (e.type === "thinking_delta" || e.type === "thinking_block") {
       const title = typeof e["title"] === "string" ? stepOfTitle(e["title"]) : undefined;
@@ -97,10 +83,7 @@ export class TurnSteps {
     }
   }
 
-  #still(): void { this.#off?.(); this.#off = undefined; }
-
-  #set(text: string | null, from: "title" | "tool" | "back" | "thinking"): void {
-    this.#still();
+  #set(text: string | null, from: "title" | "tool" | "thinking"): void {
     this.#from = from;
     if (this.#text === text) return;
     this.#text = text;

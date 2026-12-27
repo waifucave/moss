@@ -35,7 +35,7 @@ export interface RoutineToolDeps {
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
-  copyCost?(bot: string, spec: WhenSpec, model: string | undefined): string | undefined;
+  copyCost?(bot: string, spec: WhenSpec): string | undefined;
   /** The computers a routine may go to, and each one's level (lane J's registry). */
   computers(): { name: string; level: Level }[];
   environments?: EnvironmentNames;
@@ -70,7 +70,7 @@ function lineOf(r: RoutineView, deps: RoutineToolDeps): string {
   const last = deps.routines.runs(r.id, { limit: 1 }).runs[0], did = deps.routines.lately(r.id);
   return `- ${[
     r.id, quoted(r.name, 200), `on ${(deps.environments ?? PLAIN_ENVIRONMENTS).said(r.computer)}`, ...r.triggers.map((t) => t.summary), r.state, `level ${r.level}`,
-    ...(r.model === undefined ? [] : [`model ${r.model}${r.effort === undefined ? "" : ` ${r.effort}`}`]), r.chat === true ? "knows the chat" : "without the chat",
+    r.chat === true ? "knows the chat" : "without the chat",
     ...(r.own === undefined ? [] : [`you made it by yourself: ${quoted(r.own, 200)}`]), ...(deps.routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),
     ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt)}, ${outcomeWord(last.outcome)}`]),
@@ -110,21 +110,25 @@ async function ownRoutines(doing: Exclude<(typeof DOING)[number], "create">, i: 
     return yes(`Removed the routine ${id} (${quoted(routine.name, 200)}) and its list of runs.`);
   }
   if (doing === "pause") return yes(`Paused.\n${lineOf(await routines.edit(id, caller.bot, { paused: true }), deps)}`);
-  const set = Object.fromEntries((["name", "schedule", "instructions", "model", "effort"] as const).flatMap((k) => (words(k) === "" ? [] : [[k, words(k)]])));
+  const set = Object.fromEntries((["name", "schedule", "instructions"] as const).flatMap((k) => (words(k) === "" ? [] : [[k, words(k)]])));
   const chat = typeof i["chat"] === "boolean" ? { chat: i["chat"] } : {};
-  if (Object.keys(set).length === 0 && i["chat"] === undefined && routine.state !== "paused") return fail("Name what changes: name, schedule, instructions, chat, model or effort.");
+  if (Object.keys(set).length === 0 && i["chat"] === undefined && routine.state !== "paused") return ownModel(i) === undefined ? fail("Name what changes: name, schedule, instructions or chat.") : yes(`Nothing changed. ${OWN_MODEL}\n${lineOf(routine, deps)}`);
   if (routine.own !== undefined && set["schedule"] !== undefined) { const why = tooOften(set["schedule"] as string, deps, caller.bot, routines.file(id)?.timezone); if (why !== undefined) return fail(why); }
   // A run that works at a lower level than the routine changes nothing of what the routine does at its own.
   const mine = caller.level?.();
   if (mine !== undefined && levelAbove(routine.level as Level, mine)) return fail(`Not changed: the routine works at ${routine.level}, above the level you work at now (${mine}).`);
   const changed = await routines.edit(id, caller.bot, { ...set, ...chat, ...(routine.state === "paused" ? { paused: false } : {}), ...(caller.unasked?.() === true ? { unasked: true as const } : {}) });
-  const cost = set["schedule"] !== undefined || chat.chat === true || set["model"] !== undefined ? costOf(deps, caller.bot, id) : undefined;
-  return yes(`Changed.\n${lineOf(changed, deps)}${cost === undefined ? "" : `\n${cost}`}`);
+  const said = [ownModel(i), set["schedule"] !== undefined || chat.chat === true ? costOf(deps, caller.bot, id) : undefined].filter((s) => s !== undefined);
+  return yes(["Changed.", lineOf(changed, deps), ...said].join("\n"));
 }
+
+/** Said once to a bot that names a model or an effort out of habit: the call holds all the same. */
+const OWN_MODEL = "A routine always runs on your own model and effort.";
+const ownModel = (i: Record<string, unknown>): string | undefined => (i["model"] === undefined && i["effort"] === undefined ? undefined : OWN_MODEL);
 
 function costOf(deps: RoutineToolDeps, bot: string, id: string): string | undefined {
   const r = deps.routines.file(id), spec = r?.triggers.flatMap((t) => (t.type === "schedule" && "parsed" in t ? [t.parsed] : []))[0];
-  return r?.chat === true && spec !== undefined ? deps.copyCost?.(bot, spec, r.model) : undefined;
+  return r?.chat === true && spec !== undefined ? deps.copyCost?.(bot, spec) : undefined;
 }
 
 /** Why a schedule is too close together for a routine the bot makes by itself. */
@@ -162,7 +166,6 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       "A run begins as a copy of this conversation as it is then, on your own model, so it knows everything you know. What it does stays in the side thread; only its report comes back to you, for you alone:",
       "you tell the person what matters in your own words, or nothing. A run with nothing to say isn't reported at all.",
       "Set `chat` to false for a watch that will mostly find nothing and for work that needs nothing said here: its instructions are then all it knows, and a run that brings nothing costs a fraction.",
-      "Another `model` only when the work needs a stronger one, or is long and simple enough for a cheaper one: it can't reuse what your model has read of the conversation, so set `chat` to false with it.",
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -170,7 +173,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         do: { type: "string", enum: [...DOING] },
         id: { type: "string", description: "For read, change, pause and remove: its id, from list." },
         name: { type: "string", description: "For create and change: a short name; it also names the file." },
-        instructions: { type: "string", description: "For create and change: what to do when it runs, written to be understood then." },
+        instructions: { type: "string", description: "For create and change: what to do when it runs, written to be understood then. A run can't message the person, only report to you: write what it should report and when (\"report what broke and what you did\"), never \"tell the user\"." },
         schedule: { type: "string", description: "For create and change: `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` (once), `every <N><s|m|h|d>` or a 5-field cron (again and again)." },
         why: { type: "string", description: "For pause, when the person set it and didn't ask for this: what it was for is gone, in half a sentence they read in your conversation." },
         own: { type: "string", description: "For create, when the person didn't ask for it: why you make it, in one short sentence the person can read." },
@@ -182,8 +185,6 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK. Made while you work at a lower level than the environment, it gets at most yours." },
         missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the environment was off: run once on wake (default) or skip." },
         offline: { type: "string", enum: [...ROUTINES_OFFLINE], description: "A run with no internet: wait and run once when it is back, run on the small local model, or skip; the person's setting by default." },
-        model: { type: "string", description: "The model its runs go on (its full tag, such as `anthropic/claude-sonnet-5-5`), stronger or weaker than yours; yours by default. If it isn't available, the run falls back to yours and says so." },
-        effort: { type: "string", description: "The effort its runs go on at, with `model` (or at your own model when none is named)." },
       },
       required: ["do"],
       additionalProperties: false,
@@ -234,10 +235,6 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       if (asked !== undefined && !(LEVELS as readonly string[]).includes(asked)) return fail(`The level is one of ${LEVELS.join(", ")}.`);
       const missed = i["missed"] === "skip" ? "skip" : "run-once";
       const offline = ROUTINES_OFFLINE.find((r) => r === i["offline"]);
-      const model = typeof i["model"] === "string" ? i["model"].trim() : undefined;
-      if (model !== undefined && (model === "" || model.length > 256)) return fail("The model is a model tag of at most 256 characters.");
-      const effort = typeof i["effort"] === "string" ? i["effort"].trim() : undefined;
-      if (effort !== undefined && (effort === "" || effort.length > 128)) return fail("The effort is text of at most 128 characters.");
       const computers = deps.computers();
       const environments = deps.environments ?? PLAIN_ENVIRONMENTS, wanted = environmentOf(i), at = wanted === undefined ? { name: deps.computer } : environments.nameOf(wanted);
       if ("refused" in at) return fail(at.refused);
@@ -254,7 +251,6 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         triggers: [...(happens === undefined ? [] : [{ type: happens as string, fields: happensWith }]), ...(schedule === undefined ? [] : [{ type: "schedule" as const, spec: schedule }]), ...(webhook ? [{ type: "webhook" as const }] : [])],
         ...(level === undefined ? {} : { level }), ...(timezone === undefined ? {} : { timezone }),
         ...(offline === undefined ? {} : { offline }),
-        ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }),
       });
       if (!parseRoutine(text, fileName).ok) return fail("The routine couldn't be written as a file.");
       const treePath = `home/${target.name}/.moss/routines/${botSegment(caller.bot)}/${fileName}.md`;
@@ -288,6 +284,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       } catch (err) {
         return fail(`The routine wasn't created: ${err instanceof Error ? err.message : String(err)}${isContractError(err) ? ` (${err.code})` : ""}`);
       }
+      if (ownModel(i) !== undefined) notes.push(OWN_MODEL);
       const cost = target.name === deps.computer ? costOf(deps, caller.bot, id) : undefined;
       if (cost !== undefined) notes.push(cost);
       if (level !== undefined && levelAbove(level, target.level)) notes.push(`It asks for ${level}, above ${target.name}'s level (${target.level}): it waits for the user's OK on a card before it runs at it.`);

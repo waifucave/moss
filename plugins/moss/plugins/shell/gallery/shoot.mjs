@@ -1186,6 +1186,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
     // were put), and says whether the edge still held it.
+    // The page may have scrolled under it since (it did once, and the clip then lay outside the picture): it is brought back into view first, which moves
+    // nothing where it stands there already.
+    if (focusEdges.has(id) || act) await frame.scrollIntoViewIfNeeded();
     const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })

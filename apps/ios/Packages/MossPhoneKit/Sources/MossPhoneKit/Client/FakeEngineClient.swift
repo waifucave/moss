@@ -122,6 +122,8 @@ public actor FakeEngineClient: EngineClient {
         case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; the person's own long messages from edge to edge, so one lies under the bot's name wherever the chat stands.
+        case longSaid
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
@@ -311,7 +313,7 @@ public actor FakeEngineClient: EngineClient {
         case .keptFiles:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = SampleData.keptConversation
+            conversations["s_alpha"] = ProcessInfo.processInfo.arguments.contains("-chatPhotos") ? SampleData.photoConversation : SampleData.keptConversation
         case .fileStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -580,6 +582,10 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .longSaid:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = (1...9).map { ChatMessage(id: "l\($0)", role: .user, text: "Compare the early train with the late one: what each costs, how long I wait at the change, whether there is a quiet coach, and which leaves me time for lunch at the harbour before the boat goes at two.", at: SampleData.ago(Int64(1000 - $0 * 60))) }
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1495,7 +1501,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var keptAsked: [[String]] = []
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
         keptAsked.append(ids)
-        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
+        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: $0.hasPrefix("o.photo.") ? .ready : .none) }
     }
     /// The small pictures of sent ones, by their id, as the message carries it.
     public var smallPictures: [String: Data] = SampleData.smallPictures
@@ -1519,7 +1525,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         previewsAsked.append(id)
         if smallFails { throw Failure("off") }
-        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+        return libraryBytes[id] ?? SampleData.photo(id) ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
     }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
@@ -1532,11 +1538,11 @@ public actor FakeEngineClient: EngineClient {
         case .attached(let session, let seq, let file):
             if offset == 0 { attachedRequests.append((session, seq, file)) }
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-            data = Data("attached".utf8)
+            data = SampleData.photo(file) ?? Data("attached".utf8)
         case .library(let id):
             // (What a film's sample holds is its still.)
             if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
-            else if let had = libraryBytes[id] { data = had }
+            else if let had = libraryBytes[id] ?? SampleData.photo(id) { data = had }
             else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
@@ -1663,6 +1669,9 @@ public actor FakeEngineClient: EngineClient {
     /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
     private var offersScreen = true
     public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The displays the computer lists, in its order; nil: the sample's.
+    private var screenDisplays: [ComputerDisplay]?
+    public func setScreenDisplays(_ all: [ComputerDisplay]) { screenDisplays = all }
     /// The computer refuses the next watches in these words (empty: with none).
     private var screenRefusal: String?
     public func setScreenRefusal(_ words: String?) { screenRefusal = words }
@@ -1674,14 +1683,14 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
-        return ComputerDisplays(displays: FakeScreenSamples.displays, away: FakeScreenSamples.away)
+        return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
     public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if let words = screenRefusal { throw ScreenRefused(words: words) }
-        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
                                 copies: ProcessInfo.processInfo.arguments.contains("-screen") ? "The numbers from the sheet" : nil)

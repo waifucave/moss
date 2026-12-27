@@ -120,16 +120,19 @@ describe("the Antigravity plan", () => {
     });
   }
 
-  test("a hung agy (it ignored its own --print-timeout) is not asked again for hours, and the back-off survives a restart", async () => {
+  test("a hung agy (it ignored its own --print-timeout) is asked again after an hour, or once the network is back, and the back-off survives a restart", async () => {
     const s = stub(() => ok({ code: null, timedOut: true }));
-    const first = await plan(args(), ctx(s.outside), { backoffMs: 6 * 3_600_000 });
+    const first = await plan(args(), ctx(s.outside));
     expect(first.failure).toBe("timeout");
-    expect(first.retryAfterMs).toBe(6 * 3_600_000);
-    const again = await plan(args(NOW + 3_600_000, first.state), ctx(s.outside));
+    expect(first.retryAfterMs).toBe(3_600_000);
+    const again = await plan(args(NOW + 59 * 60_000, first.state), ctx(s.outside));
     expect(again.failure).toBe("backoff");
     expect(s.usages()).toBe(1);
-    await plan(args(NOW + 6 * 3_600_000 + 60_000, first.state), ctx(s.outside));
+    await plan(args(NOW + 3_600_000, first.state), ctx(s.outside));
     expect(s.usages()).toBe(2);
+    const back = await plan({ ...args(NOW + 5 * 60_000, first.state), networkBack: true }, ctx(s.outside));
+    expect(s.usages()).toBe(3);
+    expect(back.retryAfterMs).toBe(3_600_000); // out of time again: another hour
   });
 
   test("not on this computer: no slot", async () => {

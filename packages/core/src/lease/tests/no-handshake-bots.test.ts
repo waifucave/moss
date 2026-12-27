@@ -173,7 +173,7 @@ test("the main one is moved while it is off: back again it runs no bot, and what
   const watch = (async () => { while (!done) { if (runs(studio)) ran++; await Bun.sleep(5); } })();
   w.cut(false);
   await w.link();
-  const whole = ["one", "three", "note:Earlier on Studio", "two"];
+  const whole = ["one", "three", "two"];
   await waitFor("one conversation on both", () => said(laptop).length === whole.length && said(studio).length === whole.length);
   await Bun.sleep(1_500);
   done = true;

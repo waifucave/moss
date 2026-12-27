@@ -3,7 +3,7 @@
 
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
-import { NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
+import { LAST_KNOWN, NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
 import type { PlanReading, UsageRow } from "./model/usage";
 import { UsageView } from "./ui/UsageView";
 
@@ -92,6 +92,19 @@ export const USAGE_STORIES: UsageStory[] = [
       render: () => (
         <SettingsPage>
           <UsageView api={memoryUsage(CLOUD_ROWS, CLOUD_PLANS)} now={now} />
+        </SettingsPage>
+      ),
+    },
+    {
+      id: `usage/settings-last-known-${look}`,
+      title: `Settings → Usage, ${look}: a week as last read, a window that is over as it was, an app never read`,
+      width: 720,
+      height: 820,
+      theme: `base-${look}`,
+      ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage(ROWS, LAST_KNOWN.readings, LAST_KNOWN)} now={now} timeZone="UTC" />
         </SettingsPage>
       ),
     },

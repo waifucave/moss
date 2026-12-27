@@ -797,6 +797,9 @@
 "Dismiss reminder" = "Dismiss reminder";
 "Dispatch" = "Dispatch";
 "Display" = "Display";
+"Display {0}" = "Display {0}";
+"Display %@" = "Display %1$@";
+"Display %lld" = "Display %1$lld";
 "Distance" = "Distance";
 "Do not allow" = "Do not allow";
 "Document" = "Document";
@@ -1343,6 +1346,7 @@
 "Low" = "Low";
 "Lozenge" = "Lozenge";
 "MCP server" = "MCP server";
+"MOSS Code isn’t on this iPad" = "MOSS Code isn’t on this iPad";
 "MOSS Code isn’t on this phone" = "MOSS Code isn’t on this phone";
 "MOSS Code settings" = "MOSS Code settings";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "MOSS couldn't clear this folder. Check the list with moss device folders.";
@@ -1797,7 +1801,6 @@
 "Opened in MOSS's window: tick the boxes there." = "Opened in MOSS's window: tick the boxes there.";
 "Opening" = "Opening";
 "Opening Home" = "Opening Home";
-"Opening displays" = "Opening displays";
 "Opening file" = "Opening file";
 "Opening plugins" = "Opening plugins";
 "Opening preview" = "Opening preview";
@@ -2543,6 +2546,7 @@
 "Talking" = "Talking";
 "Tall" = "Tall";
 "Tap and hold a block to pin it to the tab bar" = "Tap and hold a block to pin it to the tab bar";
+"Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom." = "Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom.";
 "Tap to connect" = "Tap to connect";
 "Tap to customize. Hold for bot settings." = "Tap to customize. Hold for bot settings.";
 "Task" = "Task";
@@ -2822,7 +2826,6 @@
 "Tools loaded on demand" = "Tools loaded on demand";
 "Total" = "Total";
 "Totals" = "Totals";
-"Touch where you want to click. Drag with two fingers to scroll, pinch to zoom." = "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom.";
 "Transcript" = "Transcript";
 "Transfer main" = "Transfer main";
 "Translation" = "Translation";
@@ -3091,9 +3094,6 @@
 "You have reached {0}'s limit for now. Wait a moment, then try again." = "You have reached {0}'s limit for now. Wait a moment, then try again.";
 "You have reached %@'s limit for now. Wait a moment, then try again." = "You have reached %1$@'s limit for now. Wait a moment, then try again.";
 "You have reached %lld's limit for now. Wait a moment, then try again." = "You have reached %1$lld's limit for now. Wait a moment, then try again.";
-"You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do." = "You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do.";
-"You see the screen live and can control it with touches and the keyboard. Anyone at %@ sees what you do." = "You see the screen live and can control it with touches and the keyboard. Anyone at %1$@ sees what you do.";
-"You see the screen live and can control it with touches and the keyboard. Anyone at %lld sees what you do." = "You see the screen live and can control it with touches and the keyboard. Anyone at %1$lld sees what you do.";
 "You to {0}" = "You to {0}";
 "You to %@" = "You to %1$@";
 "You to %lld" = "You to %1$lld";
@@ -3120,6 +3120,9 @@
 "Your draft is kept until you answer" = "Your draft is kept until you answer";
 "Your environment" = "Your environment";
 "Your environment can't be reached right now." = "Your environment can't be reached right now.";
+"Your environment can't share its screen: {0}" = "Your environment can't share its screen: {0}";
+"Your environment can't share its screen: %@" = "Your environment can't share its screen: %1$@";
+"Your environment can't share its screen: %lld" = "Your environment can't share its screen: %1$lld";
 "Your environment can’t be reached right now." = "Your environment can’t be reached right now.";
 "Your environment couldn't keep sharing its screen." = "Your environment couldn't keep sharing its screen.";
 "Your environment couldn't keep showing this tab." = "Your environment couldn't keep showing this tab.";
@@ -3580,9 +3583,6 @@
 "%@%% zoom, %lld connections" = "%1$@%% zoom, %2$lld connections";
 "%lld%% zoom, %@ connections" = "%1$lld%% zoom, %2$@ connections";
 "%lld%% zoom, %lld connections" = "%1$lld%% zoom, %2$lld connections";
-"{0}'s own" = "{0}'s own";
-"%@'s own" = "%1$@'s own";
-"%lld's own" = "%1$lld's own";
 "{0}'s screen" = "{0}'s screen";
 "%@'s screen" = "%1$@'s screen";
 "%lld's screen" = "%1$lld's screen";

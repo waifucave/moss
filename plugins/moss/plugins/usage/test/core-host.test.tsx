@@ -18,7 +18,7 @@ describe("the usage entries over the core's usage methods", () => {
   test("coreUsageApi maps rows, plans and summary onto usage.rows, usage.plans and usage.summary", async () => {
     const core = fakeCore(handlers() as never);
     const api = coreUsageApi(core);
-    expect(await api.plans()).toEqual([]);
+    expect(await api.plans()).toEqual({ readings: [] });
     expect(await api.summary({ from: 1, to: 2, groupBy: "source" })).toEqual([{ key: "moss", inputTokens: 900, outputTokens: 300 }]);
     expect(await api.rows({ since: 1 })).toEqual({ rows: [] });
     expect(core.calls.map((c) => c.method)).toEqual(["usage.plans", "usage.summary", "usage.rows"]);

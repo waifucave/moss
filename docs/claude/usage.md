@@ -24,7 +24,10 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 
 - The engine checks everything a source answers, prices the records and stores them in one transaction, together with the source's own progress.
 - It keeps each plan's last good reading, so a program that fails or is slow doesn't empty the page. The reading keeps its own time, and says when it is stale.
+- `usage.plans` keeps apart what runs now (`readings`) from the last known windows that are over (`last`) and the programs never read (`unread`). Whatever decides by a plan (a bot's own work, the side bar's ring, the composer's note) reads `readings` alone; the page and the island show the other two as words, with the time and without a bar.
+- A source's log lines are written once while they stay the same, again when they change, and once more when the plan is read again. Codex's refusals name the method, its error code and, for the known cases, what it was about; never its own text.
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
+- A program that ran out of time may ask for a pause (`retryAfterMs`; Antigravity: an hour). The pause ends early when the links' network watch sees a wake or a new address (`networkBack`): then it is asked once at the next read.
 - Reading happens when someone looks, not all the time. Plans are also read every half hour, and more often while an alarm is set.
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).

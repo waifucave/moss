@@ -227,7 +227,7 @@ export function routineShownId(sideThread: string): string {
 }
 
 /** A side thread's finished result, as its bot's conversation is told it (`#postRoutineResult`). `note` is one plain
- *  line the notification carries beside the report (a routine model that fell back to the bot's own). */
+ *  line the notification carries beside the report: only MOSS from before 2026-12-27 wrote one, which another environment may still run. */
 interface RoutineResultNotice {
   routine: string;
   name: string;
@@ -316,8 +316,6 @@ export interface BotServiceOptions {
   modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
   /** Where a model that has ended goes, and the sentence that says so (`model-ended.ts`); undefined for one that is still served. */
   movedOn?(model: string, effort?: string): { model: string; effort?: string; from: string; text: string } | undefined;
-  /** The name of a model that has ended, for the line that says so; undefined for one that is still served. */
-  endedName?(model: string): string | undefined;
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
    *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
   refreshModels?(): Promise<void>;
@@ -348,10 +346,9 @@ export interface SideThreadRun {
   computer?: string;
   /** The level the run gets: the routine's own, once its card was answered, else its computer's (§7). */
   level?: Level;
-  /** The model (and effort) the routine's file names for its runs; without them, the bot's own. An unavailable
-   *  model falls back to the bot's own, said in one plain line in the result notification. */
-  model?: string;
-  effort?: string;
+  /** A look's (`own-work.ts`): the light model it goes on where that can be used. Every other run goes on the bot's own model and effort as they are when it
+   *  begins (the owner, 2026-12-27), so it reads what that model has read already. */
+  light?: { model: string; effort?: string };
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
   /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
@@ -443,8 +440,7 @@ export class BotService {
   readonly #bots = new Map<string, Live>();
   /** By session, the model as checked for the turn or compaction running now (`ctx.current()`, #311 B1). */
   readonly #pins = new Map<string, Pick<EffectiveBot, "model" | "modelFrom" | "modelBundled">>();
-  /** By side thread, the model its routine's file named (checked at the run's start): `ctx.current()` runs on it
-   *  instead of the bot's own for that run alone. */
+  /** By side thread, the model a look or a task (`fork`) goes on: `ctx.current()` runs on it instead of the bot's own for that one alone. */
   readonly #sideModels = new Map<string, { model: string; effort?: string }>();
   /** The sessions that began as a copy of their bot's conversation (`isCopy`). */
   readonly #copies = new Set<string>();
@@ -910,10 +906,8 @@ export class BotService {
     const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
-    // The model the routine's file names, when it is available (offered, keyed, its provider allowed as for an
-    // agent the bot starts); else the bot's own, said in one plain line in the result notification.
-    const chosen = await this.#routineModel(live, eff, session, run);
-    if (chosen.model !== eff.model || chosen.effort !== eff.effort) this.#sideModels.set(session, { model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }) });
+    const light = await this.#lookModel(live, eff, session, run), { model, effort } = light ?? eff;
+    if (light !== undefined) this.#sideModels.set(session, light);
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
     if (run.chat === true) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
@@ -922,14 +916,13 @@ export class BotService {
     // can't be now (a turn runs), the run gets it as MOSS keeps it in words.
     // (On another environment than the one that runs the bot only those words are there.)
     let inWords = run.chat === true && computer !== this.#runner();
-    if (run.chat === true && !inWords && this.#o.nearlyFull?.(live.mainSession, chosen.model) === true) {
+    if (run.chat === true && !inWords && this.#o.nearlyFull?.(live.mainSession, model) === true) {
       inWords = host.turnOrigin(live.mainSession) !== undefined || await host.compact(live.mainSession, "full").then((r) => r !== "compacted", () => true);
     }
-    // (Another model or effort reads the conversation for itself.)
-    const readOver = run.chat === true && !inWords && chosen.model === eff.model && chosen.effort === eff.effort ? this.#o.copyReads?.(live.mainSession) : undefined;
+    const readOver = run.chat === true && !inWords ? this.#o.copyReads?.(live.mainSession) : undefined;
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
-      model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
+      model, ...(effort === undefined ? {} : { effort }), shellMode,
     }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? undefined : inWords ? "words" : "copy")));
     run.onSession?.(session);
     const turnOver = (): Promise<TurnEnd> => new Promise<TurnEnd>((resolve) => {
@@ -970,7 +963,7 @@ export class BotService {
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
     if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
-      ...(chosen.note === undefined ? {} : { note: chosen.note }), ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
+      ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
@@ -982,34 +975,17 @@ export class BotService {
     };
   }
 
-  /** The model a routine's run goes on: its file's, when offered, keyed and its provider allowed as for a model an
-   *  agent the bot starts runs on (`checkAgentModel`); else the bot's own, with the one plain line the result
-   *  notification carries saying so. Its effort: its file's, else the bot's own one's when the model is the bot's. */
-  async #routineModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string; note?: string }> {
-    const named = run.model?.trim();
-    if (named === undefined || named === "") {
-      const effort = run.effort ?? eff.effort;
-      return { model: eff.model, ...(effort === undefined ? {} : { effort }) };
-    }
-    // The model the routine names has ended: the one that takes its place, said once in the bot's conversation.
-    const to = this.#o.movedOn?.(named, run.effort);
-    const wanted = to?.model ?? named;
-    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => r.type === "input" && r.input.from === "routine" && (r.input as { note?: string }).note === to.text);
-    const fallback = (): { model: string; effort?: string; note: string } => ({
-      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      note: ((ended) => (ended === undefined ? `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`
-        : `${ended} has ended, so this run used the bot's own model (${eff.model}). Another can be picked in the routine.`))(this.#o.endedName?.(named)),
-    });
-    const offer = this.#o.modelOffer?.(wanted);
-    if (offer === "absent" || offer === "not-running") return fallback();
-    if (this.#o.hasKeyFor?.(wanted) === false) return fallback();
-    const consent = this.#o.providerConsent;
-    if (consent !== undefined) {
-      const verdict = await consent.checkAgentModel(eff, wanted, live.mainSession, { asker: session, origin: "routine" });
-      if (!verdict.ok) return fallback();
-    }
-    const effort = to !== undefined && run.effort !== undefined ? to.effort : run.effort ?? (wanted === eff.model ? eff.effort : undefined);
-    return { model: wanted, ...(effort === undefined ? {} : { effort }), ...(to === undefined || said ? {} : { note: to.text }) };
+  /** The light model a look goes on (`own-work.ts`), when it is offered, keyed and its provider allowed as for a model an agent the bot starts runs on
+   *  (`checkAgentModel`); undefined: it goes on the bot's own. */
+  async #lookModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string } | undefined> {
+    const { model, effort } = run.light ?? {};
+    if (model === undefined) return undefined;
+    const offer = this.#o.modelOffer?.(model);
+    if (offer === "absent" || offer === "not-running" || this.#o.hasKeyFor?.(model) === false) return undefined;
+    const verdict = await this.#o.providerConsent?.checkAgentModel(eff, model, live.mainSession, { asker: session, origin: "routine" });
+    if (verdict?.ok === false) return undefined;
+    const at = effort ?? (model === eff.model ? eff.effort : undefined);
+    return { model, ...(at === undefined ? {} : { effort: at }) };
   }
 
   /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
@@ -1950,7 +1926,7 @@ export class BotService {
   }
 
   /** The bot now, with the model pinned while a checked turn or compaction runs (#311 B1): the rest stays fresh.
-   *  A side thread whose routine named a model runs on that one instead (checked at its start, `#routineModel`). */
+   *  A look on its light model (`#lookModel`) and a task (`fork`) run on theirs instead. */
   #current(live: Live, sessionId: string): EffectiveBot {
     const bot = this.#effective(live);
     const pin = this.#pins.get(sessionId);

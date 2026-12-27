@@ -18,14 +18,12 @@ struct FakeHostSettings {
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
     struct Routine {
         var id: String, name: String, state: String, schedule: String, text: String
-        var model: String?
-        var effort: String?
         var own: String?
         var bot = "alpha"
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort, own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
-            o["model"] = model; o["effort"] = effort; o["own"] = own
+            o["own"] = own
             return o
         }
     }
@@ -186,7 +184,7 @@ struct FakeHostSettings {
         case "routine.create":
             guard let bot = p["bot"] as? String, let name = p["name"] as? String, let line = p["schedule"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name, a schedule and instructions") }
             if case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
-            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, model: p["model"] as? String, effort: p["effort"] as? String, bot: bot))
+            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, bot: bot))
             return .json(json(["routine": routines[routines.count - 1].wire]))
         case "routine.get", "routine.edit":
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
@@ -196,8 +194,6 @@ struct FakeHostSettings {
                 if let v = patch["schedule"] as? String { routines[i].schedule = v }
                 if let v = patch["instructions"] as? String { routines[i].text = v }
                 if let v = patch["paused"] as? Bool { routines[i].state = v ? "paused" : "active" }
-                if patch["model"] != nil { routines[i].model = patch["model"] as? String }
-                if patch["effort"] != nil { routines[i].effort = patch["effort"] as? String }
                 return .json(json(["routine": routines[i].wire]))
             }
             return .json(json(["routine": routines[i].wire, "instructions": routines[i].text + "\n"]))
