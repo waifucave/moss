@@ -88,12 +88,11 @@ struct ZoomPages: UIViewControllerRepresentable {
         pages.dataSource = pager; pages.delegate = pager
         pager.press = press
         pager.begin(pages)
-        let sideways = UIPanGestureRecognizer()
-        sideways.maximumNumberOfTouches = 1
-        sideways.cancelsTouchesInView = false
-        sideways.delegate = pager
-        pager.sideways = sideways
-        pages.view.addGestureRecognizer(sideways)
+        // It takes no touch: its delegate only hears of each finger before anything else decides about it.
+        let hears = UITapGestureRecognizer()
+        hears.delegate = pager
+        pager.hears = hears
+        pages.view.addGestureRecognizer(hears)
         return pages
     }
     func updateUIViewController(_ pages: UIPageViewController, context: Context) { pager.changed() }
@@ -113,22 +112,19 @@ struct ZoomPages: UIViewControllerRepresentable {
     @ObservationIgnored private var beside: [String?] = []
     @ObservationIgnored private var reading: Set<Bool> = []
 
-    /// Follows a swipe to the side while there is one more on that side, and does nothing with it. The system puts what it zoomed out away with a swipe to the
-    /// right, unless something scrolls there, and its pages know their neighbours only once they have been turned: the first swipe back closed the picture.
-    @ObservationIgnored fileprivate weak var sideways: UIPanGestureRecognizer?
+    /// The system's pages know of no neighbour until they have been turned once: until then they stand at an edge on both sides. A swipe onwards asks them, but
+    /// at a swipe back the system puts away what it zoomed out before they are asked, for nothing scrolls that way. So they are told as the finger comes.
+    @ObservationIgnored fileprivate weak var hears: UIGestureRecognizer?
 
     init(_ zoom: FileZoom) { self.zoom = zoom }
 
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard gesture === sideways, let pan = gesture as? UIPanGestureRecognizer else { return true }
-        let v = pan.velocity(in: pan.view)
-        return abs(v.x) > abs(v.y) && has(v.x > 0 ? -1 : 1)
-    }
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    /// What lies around the pages waits for it: the putting away. What is in them goes on as ever.
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard gesture === sideways, let pages = gesture.view, let around = other.view else { return false }
-        return around !== pages && pages.isDescendant(of: around)
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gesture === hears else { return true }
+        if !turning, let list = pages?.view.subviews.compactMap({ $0 as? UIScrollView }).first, !list.isDragging, !list.isDecelerating {
+            if has(-1), list.contentInset.left < 0 { list.contentInset.left = 0 }
+            if has(1), list.contentInset.right < 0 { list.contentInset.right = 0 }
+        }
+        return false
     }
 
     func begin(_ pages: UIPageViewController) {
