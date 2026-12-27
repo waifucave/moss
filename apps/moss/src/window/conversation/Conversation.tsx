@@ -518,8 +518,16 @@ function Beside({ since, messages, asker, askerName, accent, line }: { since: st
 export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
+/** A warning that waits stays until the bot answers, any other until the person's next message; of each kind only the newest. */
+function withStandingWarnings(all: Shown[]): Shown[] {
+  if (!all.some((m) => m.warning !== undefined)) return all;
+  return all.filter((m, i) => m.warning === undefined || !all.slice(i + 1).some((n) => n.warning === m.warning
+    || n.from === (m.warning === "waiting_for_internet" || m.warning === "waiting_for_allowance" ? "bot" : "user")));
+}
+
 /** An error stays only while nothing was said after it, and only the newest: the engine's own words before the plain "ended with an error". */
-export function withNewestError(all: Shown[]): Shown[] {
+export function withNewestError(messages: Shown[]): Shown[] {
+  const all = withStandingWarnings(messages);
   if (!all.some((m) => m.failed === true)) return all;
   const said = all.findLastIndex((m) => m.from === "user" || m.from === "bot"), open = all.filter((m, i) => m.failed === true && i > said);
   const keep = open.findLast((m) => !m.id.endsWith(":failed")) ?? open.at(-1);
@@ -753,6 +761,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} />;
+  if (m.warning !== undefined) return <FailedNote text={m.text} {...(m.warning === "model_ended" ? {} : { orange: true })} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -969,10 +978,10 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
-/** A failed turn's red card. Nothing to press: the person writes a new message, and the card is gone. */
-function FailedNote(props: { text: string }) {
+/** A failed turn's red card, or in orange a warning. Nothing to press: the person writes a new message, and the card is gone. */
+function FailedNote(props: { text: string; orange?: true }) {
   return (
-    <div className="error-card" role="alert" data-bubble="note" data-failed>
+    <div className={`error-card${props.orange === true ? " error-card--orange" : ""}`} role="alert" data-bubble="note" {...(props.orange === true ? { "data-warning": "" } : { "data-failed": "" })}>
       <MossIcon name="alert" size={18} />
       <span className="error-card__words">{props.text}</span>
     </div>

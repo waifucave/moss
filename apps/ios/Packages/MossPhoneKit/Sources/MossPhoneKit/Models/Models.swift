@@ -231,10 +231,26 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         m.forBot = true
         return m
     }
-    /// Whose room it takes: an error stands where the bot's answer would.
-    var stands: MessageRole { error ? .bot : role }
+    /// Something about the connection, a plan or the model that the bot can't say itself: a card like a failed turn's, orange, or red when the
+    /// model is gone for good. One that waits goes when the bot answers, any other with the person's next message.
+    public enum Warning: String, Sendable { case internet = "waiting_for_internet", localModel = "local_model", allowance = "waiting_for_allowance", plan, modelEnded = "model_ended"
+        var isRed: Bool { self == .modelEnded }
+        var waits: Bool { self == .internet || self == .allowance }
+    }
+    public var warning: Warning?
+    public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text, at: at)
+        m.warning = warning
+        return m
+    }
+    /// Whose room it takes: an error or a warning stands where the bot's answer would.
+    var stands: MessageRole { error || warning != nil ? .bot : role }
     /// Only the newest error stays, and only while nothing was said after it.
-    static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
+    static func settled(_ messages: [ChatMessage]) -> [ChatMessage] {
+        let all = messages.contains { $0.warning != nil } ? messages.enumerated().filter { i, m in
+            guard let w = m.warning else { return true }
+            return !messages[(i + 1)...].contains { $0.warning == w || $0.role == (w.waits ? .bot : .user) }
+        }.map(\.element) : messages
         guard all.contains(where: \.error) else { return all }
         let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }
         return all.enumerated().filter { !$1.error || $0 == last }.map(\.element)
@@ -247,8 +263,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public static func note(id: String, label: String, text: String, at: Int64) -> ChatMessage {
         var note = ChatMessage(id: id, role: .note, text: text, at: at)
         note.forBot = ["Browser", "Not delivered", "Agent report", "Message from your agent", "Approval needed", "Tools loading", "Tools not read again",
-                        "Connected", "Its agent waits", "Project", "Routine paused"].contains(label)
-            || ["Background task", "Moved to ", "Getting ready to move"].contains { label.hasPrefix($0) }
+                        "Connected", "Its agent waits", "Project", "Routine paused", "Plugin stopped"].contains(label)
+            || ["Background task", "Moved to ", "Getting ready to move", "Earlier on "].contains { label.hasPrefix($0) }
+        // The plan nearly used up: the person's own, and no bot says it.
+        if label == "Paused by itself" { note.warning = .plan }
         return note
     }
 

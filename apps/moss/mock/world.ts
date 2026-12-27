@@ -112,6 +112,8 @@ const ANSWERS = [
 const FAILS = "ember";
 let failing = 0;
 const lastSaid = new Map<string, string>();
+/** The bot whose chat holds every warning. */
+const WARNS = "pip";
 const fail = (fake: FakeEngine, message: string): void => { fake.say(FAILS, { type: "agent_error", message }); fake.say(FAILS, { type: "turn_completed", stopReason: "error" }); };
 
 /** What a bot says it is doing, and how long each stands (ms). */
@@ -160,6 +162,15 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   // A turn that failed; the next message fails too, for another reason, and the one after is answered.
   fake.say(FAILS, { type: "user_message", text: "Open my wallpaper app and find the picture of the harbour.", clientName: "MOSS" });
   fail(fake, "Anthropic refused this message. Try again, or choose another model.");
+  // Every warning there is, in the engine's words.
+  const warn = (warning: string, text: string): void => fake.say(WARNS, { type: "continuity_warning", warning, text });
+  fake.say(WARNS, { type: "user_message", text: "Is the 9:40 still on time?", clientName: "MOSS" });
+  warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
+  warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
+  fake.say(WARNS, { type: "assistant_message", text: "I can't look it up without internet. When I last looked, it was on time." });
+  fake.say(WARNS, { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+  warn("waiting_for_allowance", "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.");
+  warn("waiting_for_internet", "No internet. This is sent when the connection is back.");
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
   fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too" });

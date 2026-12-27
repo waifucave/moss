@@ -427,6 +427,23 @@ To build: the card must come from the start itself, whether or not the bot write
 - No "Try again" in it on any device (the owner, 2026-12-27: "ok moss bot app shouldnt have the try again only moss code / try again simply send a new message"): the person writes a new message, which takes the card away. MOSS Code keeps its own. In the built app the card may still hold "Shorten chat" (the chat is too long) and "Details"; the mockup shows neither.
 - MOSS Code keeps its errors as lines. Samples: Ember; the next message fails for another reason, the one after is answered.
 
+## Warnings (bots' chats, all devices, the owner's word, 2026-12-27)
+
+"no internet make it an orage warnning similar to the red we made earlier, moss cloud free allowance is used make an orange warnning also, discontinued uses red warnning, usage almost used up orange also". What was a small grey line is a failed turn's card, in orange:
+
+| What | Card | Until |
+|---|---|---|
+| No internet, the message waits (`waiting_for_internet`) | orange | the bot answers |
+| No internet, the local model answered (`local_model`) | orange, over the answer | the person's next message |
+| MOSS Cloud's allowance is used up (`waiting_for_allowance`) | orange | the bot answers |
+| The plan is nearly used up (the engine's note "Paused by itself", without that label) | orange | the person's next message |
+| The model has ended (`model_ended`) | red | the person's next message |
+
+- Of each kind only the newest. How long each stays is our proposal, not yet the owner's word. Rules: `ChatMessage.settled`, `withStandingWarnings`.
+- Dark: words #FFC88A, rim rgb(255 159 10 / 55%), ground the same at 12%. Light: words #8F4A00, rim rgb(217 122 0 / 55%), ground rgb(230 130 0 / 9%). `--warning-text`, `--warning-rim`, `--warning-bg`; `Theme.warningInk`, `warningRim`, `warningGround`. Sign, width and corners are the red card's; cards under one another stand 4 apart.
+- Gone from a bot's chat: "Plugin stopped" ("plugin yes remove bot tells you") and "Earlier on Studio" ("the last warnning is stupidity": a bot always runs on its main computer, and who changes it knows). MOSS Code keeps its lines.
+- Samples: Pip on the Mac; `-scenario warnings` on the phone.
+
 "Interrupted" (the owner, 2026-12-26: "Don't show the interrupted"): a bot's chat doesn't show that a turn was stopped. A coding session still does.
 
 ## A computer's screen on the phone, and the bot's (iPhone, 2026-12-27)

@@ -399,8 +399,8 @@ public final class ConversationModel {
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
-        // A coding session keeps its errors as lines.
-        return AgentReport.named(all.map { m in guard m.error else { return m }; var line = m; line.error = false; return line })
+        // A coding session keeps its errors and warnings as lines.
+        return AgentReport.named(all.map { m in guard m.error || m.warning != nil else { return m }; var line = m; line.error = false; line.warning = nil; return line })
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.

@@ -59,6 +59,9 @@
   --error-text: #B02018;
   --error-rim: rgba(215, 38, 28, 0.5);
   --error-bg: rgba(215, 38, 28, 0.07);
+  --warning-text: #8F4A00;
+  --warning-rim: rgba(217, 122, 0, 0.55);
+  --warning-bg: rgba(230, 130, 0, 0.09);
   --live: #D2392B;
   --on-live: #FFFFFF;
   --screen-bg: #1A1A1A;
@@ -131,6 +134,9 @@
     --error-text: #FFA69E;
     --error-rim: rgba(255, 69, 58, 0.6);
     --error-bg: rgba(255, 69, 58, 0.13);
+    --warning-text: #FFC88A;
+    --warning-rim: rgba(255, 159, 10, 0.55);
+    --warning-bg: rgba(255, 159, 10, 0.12);
     --live: #D2392B;
     --screen-bg: #0A0A0A;
     --knob: #111111;
@@ -475,6 +481,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .note--failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
 /* A turn that failed: a card of a set width in a thin red with a red rim, its words the size of a message. */
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.error-card--orange { border-color: var(--warning-rim); background: var(--warning-bg); color: var(--warning-text); }
+.error-card + .error-card { margin-top: 0; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }

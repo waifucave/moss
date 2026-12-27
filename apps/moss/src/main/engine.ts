@@ -138,7 +138,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.trim() === "" ? "Something went wrong." : e.message.slice(0, 500), at, failed: true };
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning };
   // A turn that ended in an error: the conversation's red card; the engine's own words above (`agent_error`) stand in its place.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -187,9 +187,11 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
+    const core = (e.from as { kind?: unknown } | undefined)?.kind === "core";
+    // The person's plan is nearly used up: no bot says it.
+    if (core && label === "Paused by itself") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
     // The engine's own note is written to the bot ("The person lets you use …"); a plugin's is for the person.
-    const forBot = (e.from as { kind?: unknown } | undefined)?.kind === "core" && label !== "Plugin stopped" && !label.startsWith("Paused");
-    return { id, from: "note", ...(forBot ? { forBot: true as const } : {}), text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
+    return { id, from: "note", ...(core ? { forBot: true as const } : {}), text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
 }
