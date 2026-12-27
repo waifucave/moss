@@ -6,7 +6,8 @@ extension SessionRow {
     var deletionDescription: String {
         let name = Sealed.visible((title?.isEmpty == false ? title : nil) ?? untitled)
         let identity = name + "\n" + Sealed.visible(computer) + " · " + id
-        let scope = chat ? "All versions of this chat and its chat folder will be deleted." : "Files in your working folders will stay."
+        let scope = chat ? "All versions of this chat and its chat folder will be deleted." :
+            (isProjectLead ? "This also deletes the project. " : "") + "Files in your working folders will stay."
         return identity + "\n\nWork will stop. Messages, attachments, outputs, side chats and the agents it started will be deleted for good. " + scope + " This can’t be undone."
     }
 }

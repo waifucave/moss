@@ -349,7 +349,19 @@ class TabBarModel(
     fun stop() { loop?.cancel(); loop = null }
 
     fun apply(event: EngineEvent) {
+        val reconnecting = sessions.connection != ConnectionState.Connected
         sessions.apply(event)
+        if (event is EngineEvent.EventsMissed ||
+            (event is EngineEvent.Connection && event.state == ConnectionState.Connected && (reconnecting || sessions.loadFailed))) {
+            val before = sessions.sessions.filter { it.canDeleteFromCode }.map { it.id }.toSet()
+            scope.launch {
+                sessions.load()
+                if (!sessions.loadFailed && sessions.connection == ConnectionState.Connected) {
+                    for (id in before - sessions.sessions.map { it.id }.toSet()) apply(EngineEvent.SessionRemoved(id))
+                    reconcile()
+                }
+            }
+        }
         if (event is EngineEvent.SessionChanged) {
             val row = event.session
             // The person's icon stays until the session says it (or says anything once the computer accepted it).

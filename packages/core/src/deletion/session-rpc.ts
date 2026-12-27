@@ -167,7 +167,7 @@ async function phoneDelete(deps: SessionDeletionMethodsDeps, id: string, by: { d
   if (elsewhere) {
     const computer = row.computer;
     if (carried || !deps.phoneDeleteThere || !deps.there || deps.there.out?.(computer) || !deps.there.up(computer)) {
-      throw new ContractError("computer_offline", computer + " is offline. Delete this session when it is back.");
+      throw new ContractError("computer_offline", computer + " is offline, so this session can’t be deleted now.");
     }
     // Never use the desktop's older unqualified delete or the remove-from-lists fallback.
     await deps.phoneDeleteThere(computer, id, by);

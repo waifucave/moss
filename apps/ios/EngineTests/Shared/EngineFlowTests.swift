@@ -273,6 +273,16 @@ class EngineFlowTests: XCTestCase {
         let onLaptop = try XCTUnwrap(far2)
         try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
+        // The separate, disposable chat made on Laptop was listed here. Both ends must agree on deletion.
+        _ = try await client.deleteCodingSession(there, confirmed: true)
+        let fresh = try await client.sessions()
+        XCTAssertFalse(fresh.contains { $0.id == there })
+        XCTAssertTrue(fresh.contains { $0.id == onLaptop })
+        let laptopList = try await harness.run("onLaptop", ["run": "sessions"]) as? [String: Any]
+        let keptThere = try XCTUnwrap(laptopList?["sessions"] as? [[String: Any]])
+        XCTAssertFalse(keptThere.contains { $0["id"] as? String == there })
+        XCTAssertTrue(keptThere.contains { $0["id"] as? String == onLaptop })
+        print("IW deletion: the linked environment and the session keeper both dropped the selected chat")
     }
 
     /// The MOSS folder of this very app, which the Files app shows whole: after a start it holds nothing at all; the engine puts a file in it and

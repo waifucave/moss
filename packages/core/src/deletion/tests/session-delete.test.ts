@@ -199,12 +199,18 @@ describe("confirmed deletion on a paired phone", () => {
     w.host.open({ id, kind: "coding", computer: "Studio" }, driver);
     w.host.open({ id: child, kind: "agent", parent: id, computer: "Studio" }, new FakeSessionDriver());
     w.host.open({ id: other, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await w.host.sendUser(id, { device, text: "Continue the task", sentAt: 1, clientMessageId: "m-active" });
+    expect(driver.turns).toHaveLength(1);
+    expect(driver.stopped).toBe(false);
     const gone: string[] = [];
     const remove = sessionDeletionMethods({ ...w.deps, phoneMay, phoneDeleted: (ids) => gone.push(...ids) })["session.delete"]!;
     await expect(remove({ id }, phone(client))).rejects.toThrow("Confirm deletion");
     await expect(remove({ id: child, confirm: true }, phone(client))).rejects.toThrow("Only a coding session");
     await expect(remove({ id, confirm: true }, phone("web"))).rejects.toThrow("only the person");
+    const revoked = sessionDeletionMethods({ ...w.deps, phoneMay: () => false })["session.delete"]!;
+    await expect(revoked({ id, confirm: true }, phone(client))).rejects.toThrow("only the person");
     expect(w.host.get(id)).toBeDefined();
+    expect(driver.stopped).toBe(false);
     expect(w.removed).toEqual([]);
     expect(await remove({ id, confirm: true }, phone(client))).toEqual({ applied: true });
     expect(driver.stopped).toBe(true);
@@ -260,6 +266,17 @@ describe("confirmed deletion on a paired phone", () => {
       expect(await remove({ id, confirm: true }, phone("ios"))).toEqual({ applied: true });
       for (const w of [a, b, c]) { expect(w.host.get(id)).toBeUndefined(); expect(w.removed).toEqual([id]); }
       expect(c.host.get(other)).toBeDefined();
+      const reconnect = world({ computer: "Desk" });
+      reconnect.host.listAs(entry.view, entry.meta, "Laptop");
+      reconnect.host.hasWhole(id);
+      const late = new SessionLists({ host: reconnect.host, up: () => [], offer: async () => ({}), removed: reconnect.deps.bots.sessionRemoved });
+      try {
+        late.hear("Laptop", { sessions: [], all: [] });
+        expect(reconnect.host.get(id)).toBeDefined();
+        late.hear("Laptop", { sessions: [], removed: [id] });
+        expect(reconnect.host.get(id)).toBeUndefined();
+        expect(reconnect.removed).toEqual([id]);
+      } finally { late.close(); }
     } finally { desk.close(); laptop.close(); }
   });
 });

@@ -30,6 +30,7 @@ internal fun DeleteSessionDialog(row: SessionRow, sessions: SessionsListModel, c
                 Text(name, style = MossType.name, modifier = Modifier.testTag("delete-session-name"))
                 Text(Sealed.visible(target.computer) + " · " + target.id, style = MossType.footnote)
                 Text("Work will stop. Messages, attachments, outputs, side chats and the agents it started will be deleted for good.")
+                if (target.isProjectLead) Text("This also deletes the project.")
                 Text(if (target.chat) "All versions of this chat and its chat folder will be deleted." else "Files in your working folders will stay.")
                 Text("This can’t be undone.")
                 if (op.busy) LinearProgressIndicator()
