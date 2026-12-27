@@ -34,7 +34,7 @@ import type { SideThreadRun } from "../bots/service";
 import { readOwnFile } from "../bots/own-file";
 import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
-import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
+import { callsText, entryText, heldIn, howMany, withCall, withCalls, type Brought, type WaitingCalls } from "./calls";
 import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Owed, type OwedRuns, type WhyNot } from "./not-run";
 import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
@@ -167,7 +167,7 @@ export interface RoutineEngineOptions {
     has(id: string): boolean;
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
     /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
-    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; carries?: true }): Promise<string | undefined>;
+    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined>;
     onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
   };
   /** This computer's approval level (lane J's registry). */
@@ -1296,7 +1296,7 @@ export class RoutineEngine {
     if (owed.due[bot] !== undefined) this.#tellSoon();
   }
 
-  async #run(l: Loaded, why: string, extra?: string, onSession?: (id: string) => void, once = false, plugin?: string, due?: number): Promise<RoutineRunView> {
+  async #run(l: Loaded, why: string, extra?: string | WaitingCalls, onSession?: (id: string) => void, once = false, plugin?: string, due?: number): Promise<RoutineRunView> {
     const id = l.routine.id, manual = onSession !== undefined && !once;
     // A fire while its run is going starts nothing: counted on that run (its summary says so when it ends), with no
     // record or change of its own, so a trigger firing in a loop doesn't rewrite the runs file each time. One that carries something waits for the end of it.
@@ -1320,9 +1320,11 @@ export class RoutineEngine {
       if (cannot !== undefined) return due === undefined ? this.#notRun(l, cannot, { at: this.#o.clock.now() }) : this.#tryAgain(l, due, cannot, undefined);
       if (this.#state.trying?.[id] !== undefined) { delete this.#state.trying[id]; this.#saveState(); }
       if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
-        const at = this.#o.clock.now(), begun = await this.#o.bots.wake(l.bot, {
-          routine: id, name: l.routine.name, text: [wakeWords(l.routine.name), l.routine.body.trim(), ...(extra === undefined ? [] : [extra])].join("\n\n"), at, delivery: `routine-wake:${id}:${at}`,
-          ...(l.routine.unasked === true ? { unasked: true as const } : {}), ...(extra === undefined ? {} : { carries: true as const }),
+        const at = this.#o.clock.now(), head = [wakeWords(l.routine.name), l.routine.body.trim()].join("\n\n");
+        const came: WaitingCalls | undefined = typeof extra === "string" ? { calls: [{ at, from: why, text: extra }] } : extra;
+        const begun = await this.#o.bots.wake(l.bot, {
+          routine: id, name: l.routine.name, ...(came === undefined ? { text: head } : { ...entryText(head, came), joined: (waiting) => entryText(head, withCalls(heldIn(waiting), came)) }),
+          at, delivery: `routine-wake:${id}:${at}`, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
         });
         if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
         opened(begun);
@@ -1330,7 +1332,7 @@ export class RoutineEngine {
         return this.#ended(id, { routine: id, session: begun, startedAt: at, endedAt: at, outcome: "done", summary: "It woke the bot in its conversation." });
       }
       const quiet = l.routine.byItself !== true && once ? 0 : this.lately(id).quiet, words = [
-        ...(extra === undefined ? [] : [extra]),
+        ...(extra === undefined ? [] : [typeof extra === "string" ? extra : callsText(extra)]),
         ...(once && l.routine.byItself !== true ? [] : [LOOK_WORDS, ENDING_WORDS]),
         ...(once || quiet < QUIET_ASKS ? [] : [`[Its last ${quiet} runs brought nothing. Decide now: keep it, change when it runs or what it looks at (EditRoutine), or delete it when nobody needs it any more (DeleteRoutine).]`]),
       ];
@@ -1363,8 +1365,9 @@ export class RoutineEngine {
   }
 
   /** A call that came while its run was going: kept, in the same file as every delivery's mark, so a restart loses none. */
-  #callWaits(id: string, why: string, text: string, plugin?: string): RoutineRunView {
-    const now = this.#o.clock.now(), had = this.#state.calls?.[id], c = withCall(had, { at: now, from: why, text, ...(plugin === undefined ? {} : { plugin }) });
+  #callWaits(id: string, why: string, what: string | WaitingCalls, plugin?: string): RoutineRunView {
+    const now = this.#o.clock.now(), had = this.#state.calls?.[id];
+    const c = typeof what === "string" ? withCall(had, { at: now, from: why, text: what, ...(plugin === undefined ? {} : { plugin }) }) : withCalls(had, what);
     (this.#state.calls ??= {})[id] = c;
     // (Once the earliest go, a trigger that fires in a loop is written down every few seconds, not each time.)
     if (c.left === undefined || now - this.#callsSaved >= 5_000) { this.#callsSaved = now; this.#saveState(); }
@@ -1382,7 +1385,7 @@ export class RoutineEngine {
     if (plugin !== undefined && !this.#mayFire(l, plugin)) return;
     const n = howMany(c);
     if (n > 1) this.#together.set(id, n);
-    void this.#run(l, n === 1 ? c.calls[0]!.from : `${n} calls that came during its last run`, callsText(c), undefined, false, plugin);
+    void this.#run(l, n === 1 ? c.calls[0]!.from : `${n} calls that came during its last run`, c, undefined, false, plugin);
   }
   #dropCalls(id: string): void {
     if (this.#state.calls?.[id] === undefined) return;

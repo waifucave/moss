@@ -105,6 +105,12 @@ export class FakeSessionHost implements SessionHost {
   }
 
   waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean { return this.#sessions.get(id)?.queue.some(is) === true; }
+  async rewordWaiting(id: string, is: (input: DeliveredInput) => boolean, to: (input: DeliveredInput) => DeliveredInput): Promise<boolean> {
+    const queue = this.#sessions.get(id)?.queue ?? [], at = queue.findLastIndex((i) => i.from !== "user" && is(i));
+    if (at < 0) return false;
+    queue[at] = to(queue[at] as DeliveredInput);
+    return true;
+  }
 
   owe(_from: string, to: string, input: DeliveredInput & { deliveryId: string }): void { void this.deliver(to, input).catch(() => {}); }
 

@@ -112,6 +112,9 @@ type DeliveredBody =
       /** With `notify`: no report, but what wakes the bot in its conversation (§7): a routine's instructions when it is time (`thread: main`), or the word that
        *  routines didn't run. It is a turn of its own, after a running one. An environment whose MOSS is older gets it without this, and reads its text. */
       wakes?: "due" | "missed";
+      /** What started it, where that brought words of its own (a message, a webhook): where each stands in `text`, in characters, and how many more were left out.
+       *  More that come while the entry waits are put into it (`SessionHost.rewordWaiting`). */
+      brought?: { calls: { at: number; start: number; end: number }[]; left?: number };
       /** Of a routine its bot made in a turn nobody asked for, which the person hasn't seen yet: its turns are judged as such (`bots/unasked.ts`). */
       unasked?: true;
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
@@ -354,6 +357,9 @@ export interface SessionHost {
    *  that computer answers but hasn't taken a message yet. */ waitingFor?: string }>;
   /** Whether an input that `is` one of these waits in the session's line, taken by no turn yet. */
   waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean;
+  /** Changes the latest input that `is` one of these and still waits in the session's line: it keeps its place, and the log has the new words before this answers.
+   *  False where none waits here. */
+  rewordWaiting(id: string, is: (input: DeliveredInput) => boolean, to: (input: DeliveredInput) => DeliveredInput): Promise<boolean>;
   /** `from`, a session here, owes `to` this input: kept on disk with it before it is tried, tried again until `to` takes it, a restart included, and taken once by
    *  its `deliveryId`. (A run's report to its bot.) */
   owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void;
