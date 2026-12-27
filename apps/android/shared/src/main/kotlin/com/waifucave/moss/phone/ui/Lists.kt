@@ -900,6 +900,8 @@ fun SessionsScreen(
                                             foldedFolders = if (folded) foldedFolders - key else foldedFolders + key
                                         }) { Icon((if (folded) MossIcon.Folder else MossIcon.FolderOpen).vector, if (folded) phoneText("Expand folder") else phoneText("Collapse folder")) }
                                         StatusDot(hosts.firstOrNull { it.name == first.computer }?.state ?: "Unknown")
+                                        // As far from its name as an environment's in the head.
+                                        Spacer(Modifier.width(8.dp))
                                         Column(Modifier.weight(1f)) {
                                             NameText(first.project.ifBlank { phoneText("No folder") }, MossType.name, c.text)
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
