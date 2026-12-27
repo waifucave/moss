@@ -216,6 +216,90 @@ jobs:
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
           find native/phone-core/android/build -path '*androidTest-results*' -name '*.xml' -exec cat {} \; 2>/dev/null | head -400 || true
 
+  # Keep the older Android app and its own binding together. Only the engine and the instrumented check come from this branch.
+  previous-code:
+    if: inputs.previous_phone
+    name: Code 1394 · paired Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - name: Build this engine's link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+      - name: Install this engine's dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9798504d4848c65594a1b4d70df6d3840655677a
+          path: previous-phone
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: on-main-phone-android
+          workspaces: previous-phone/native/phone-core -> target
+          save-if: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96
+        with:
+          gradle-version: "9.8.2"
+      - name: Build the earlier client with the instrumented test
+        run: |
+          cargo install cargo-ndk --version 3.5.4 --locked
+          cp native/phone-core/tests/harness/FollowCodeOnPhone.kt previous-phone/apps/android/code/src/androidTestReal/kotlin/com/waifucave/moss/code/android/
+          cd previous-phone/native/phone-core
+          cargo ndk -t x86_64 -o ../../apps/android/engine/phonecore/jniLibs build --release --locked --lib
+          cargo build --release --locked --lib
+          cargo run --release --locked --features bindgen --bin uniffi-bindgen -- generate --library target/release/libmoss_phone_core.so --language kotlin --out-dir ../../apps/android/engine/phonecore/kotlin
+          cd ../../apps/android
+          gradle --no-daemon :code:assembleRealDebug :code:assembleRealDebugAndroidTest
+      - name: Start this engine on loopback and enable KVM
+        env:
+          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts --transcript-events > "$RUNNER_TEMP/packing.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "control ready" "$RUNNER_TEMP/packing.log" && break; sleep 1; done
+          grep -q "control ready" "$RUNNER_TEMP/packing.log"
+      - name: Read the reply on screen and send the next message
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: previous-phone/apps/android
+          script: gradle --no-daemon --stacktrace :code:connectedRealDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.code.android.FollowCodeOnPhone
+      - name: Both replies followed the new events
+        run: test "$(grep -c 'Sent the Code transcript events before the answer' "$RUNNER_TEMP/packing.log")" -eq 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: previous-code
+          path: previous-phone/apps/android/code/build/outputs/connected_android_test_additional_output/**/previous-code.png
+          retention-days: 1
+          if-no-files-found: error
+
   # Proof C: the core as an XCFramework (the iPhone, its simulator, macOS) with its Swift package, and a Swift test in
   # the iPhone simulator that pairs with an engine running on this runner through the binding.
   ios:
