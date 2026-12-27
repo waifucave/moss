@@ -57,7 +57,7 @@ struct BotSideStrip: View {
                             if looks.live {
                                 HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
                             } else {
-                                Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 24, height: 24).accessibilityLabel(Text(verbatim: "OpenSky")).padding(.leading, 14)
+                                Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 24, height: 24).accessibilityLabel(Text(phoneText("OpenSky"))).padding(.leading, 14)
                             }
                         }
                         Spacer(minLength: 8)

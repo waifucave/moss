@@ -3054,7 +3054,11 @@
 "Whiteboard" = "Whiteboard";
 "Using this computer" = "Using this computer";
 "Using {0}" = "Using {0}";
+"Using %@" = "Using %1$@";
+"Using %lld" = "Using %1$lld";
 "{0}’s screen" = "{0}’s screen";
+"%@’s screen" = "%1$@’s screen";
+"%lld’s screen" = "%1$lld’s screen";
 "Whose" = "Whose";
 "Whose and order" = "Whose and order";
 "Why" = "Why";

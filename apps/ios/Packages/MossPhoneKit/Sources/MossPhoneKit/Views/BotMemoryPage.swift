@@ -131,7 +131,7 @@ struct BotScreenPage: View {
                     HStack(spacing: 12) {
                         Text(verbatim: screen.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
                         // What it works the screen with.
-                        Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(verbatim: "OpenSky"))
+                        Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(phoneText("OpenSky")))
                     }
                     .padding(.top, 12).padding(.horizontal, 4)
                     // In the iPad's strip it stays under the picture.
