@@ -320,7 +320,7 @@ data class AgentLook(val id: String, val name: String, val colorHex: String?, /*
         ).associateBy { it.id }
 
         fun of(backend: String?): AgentLook {
-            if (backend == null) return AgentLook("", "Agent", null, false)
+            if (backend == null) return AgentLook("", phoneText("Agent"), null, false)
             return known[backend] ?: AgentLook(backend, backend.replaceFirstChar { it.uppercase() }, null, false)
         }
     }

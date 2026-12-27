@@ -84,7 +84,27 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
+  # The app itself, driven from outside as a person does (a connector's page takes a touch).
+  MOSSPageUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [EngineTests/Shared/Harness.swift, EngineTests/MOSSPage]
+    dependencies:
+      - target: MOSS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios.pagetests
+        TEST_TARGET_NAME: MOSS
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
 schemes:
+  MOSSPageUITests:
+    build: {targets: {MOSSPageUITests: all}}
+    test:
+      targets: [MOSSPageUITests]
   MOSSEngineTests:
     build: {targets: {MOSSEngineTests: all}}
     test:

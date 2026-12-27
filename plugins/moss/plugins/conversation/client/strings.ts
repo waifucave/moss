@@ -259,11 +259,11 @@ export const S = {
   get noteHookFrom() { return t("moss.conversation.noteHookFrom"); },
   /** The failed turn's note: send the message that began it again. */
   get tryAgain() { return t("moss.conversation.tryAgain"); },
-  shortenChat: "Shorten chat",
-  failureDetails: "Details",
-  shorteningChat: "Shortening chat",
-  shortenedChat: "Chat shortened. Send a message to continue.",
-  shortenFailed: "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
+  get shortenChat() { return t("moss.conversation.shortenChat"); },
+  get failureDetails() { return t("moss.conversation.failureDetails"); },
+  get shorteningChat() { return t("moss.conversation.shorteningChat"); },
+  get shortenedChat() { return t("moss.conversation.shortenedChat"); },
+  get shortenFailed() { return t("moss.conversation.shortenFailed"); },
   /** The person's own message in a chat, written anew in its place; each time makes another version, with what followed it. */
   get editMessage() { return t("moss.conversation.editMessage"); },
   get editCancel() { return t("moss.conversation.editCancel"); },

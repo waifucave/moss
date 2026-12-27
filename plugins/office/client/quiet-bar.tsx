@@ -1,3 +1,4 @@
+import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Office editors' strip in the Quiet style (plugins/creative/client/quiet.tsx): the file's name with its menu, undo,
 // all options and the one black button, over the canvas. What the panel has to say rests under it as a small card.
 import type { ReactNode } from "react";
@@ -28,23 +29,23 @@ interface Words {
   pages: readonly (readonly [ask: string, label: string])[];
 }
 
-const WORDS: Partial<Record<AppId, Words>> = {
+const toolbarWords = (): Partial<Record<AppId, Words>> => ({
   wordcraft: {
-    left: "Outline",
-    main: { label: "Share", ask: "main" },
-    pages: [["page:export", "Export…"], ["page:print", "Print…"], ["page:info", "About this document"]],
+    left: editorText("moss.kit.editor.outline"),
+    main: { label: editorText("moss.kit.editor.share"), ask: "main" },
+    pages: [["page:export", editorText("moss.kit.editor.exportMore")], ["page:print", editorText("moss.kit.editor.print")], ["page:info", editorText("moss.kit.editor.aboutDoc")]],
   },
   gridcraft: {
-    left: "Sheets",
-    main: { label: "Share", ask: "main" },
-    pages: [["page:print", "Print…"], ["page:info", "About this workbook"]],
+    left: editorText("moss.kit.editor.sheets"),
+    main: { label: editorText("moss.kit.editor.share"), ask: "main" },
+    pages: [["page:print", editorText("moss.kit.editor.print")], ["page:info", editorText("moss.kit.editor.aboutBook")]],
   },
   deckcraft: {
-    left: "Slides",
-    main: { label: "Present", ask: "main" },
-    pages: [["page:export", "Export…"], ["page:print", "Print…"], ["page:info", "About this presentation"]],
+    left: editorText("moss.kit.editor.slides"),
+    main: { label: editorText("moss.kit.editor.present"), ask: "main" },
+    pages: [["page:export", editorText("moss.kit.editor.exportMore")], ["page:print", editorText("moss.kit.editor.print")], ["page:info", editorText("moss.kit.editor.aboutSlides")]],
   },
-};
+});
 
 /** The steps' names in what the editor answers. */
 export function stepNames(answer: unknown): string[] {
@@ -56,7 +57,7 @@ export function stepNames(answer: unknown): string[] {
 export function QuietBar({ app, view, act, canvas, appearance, children }: { app: OfficeApp; view: PanelView; act: OfficeActions; canvas?: HTMLCanvasElement; appearance: Appearance; children?: ReactNode }) {
   const state = useQuiet(canvas, appearance);
   useWants(canvas, (what) => { if (what === "copy") void act.saveAs(); });
-  const words = WORDS[app.id];
+  const words = toolbarWords()[app.id];
   if (words === undefined) return null;
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
@@ -76,17 +77,17 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         {...(view.target?.path !== undefined ? { rename: (name: string) => act.rename(name) } : {})}
         menu={[
           [
-            ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => act.open() }]),
-            { id: "save", label: "Save", run: () => act.save(), keys: shortcut("S"), data: { "data-office-save": "" } },
-            { id: "copy", label: "Save as…", run: () => act.saveAs() },
+            ...(view.aside === true ? [] : [{ id: "open", label: editorText("moss.kit.editor.openMore"), run: () => act.open() }]),
+            { id: "save", label: editorText("moss.kit.editor.save"), run: () => act.save(), keys: shortcut("S"), data: { "data-office-save": "" } },
+            { id: "copy", label: editorText("moss.kit.editor.saveAs"), run: () => act.saveAs() },
           ],
           words.pages.map(page),
-          [{ id: "about", label: `About ${app.title}`, run: () => act.about() }],
+          [{ id: "about", label: editorText("moss.kit.editor.about", { app: app.title }), run: () => act.about() }],
         ]}
         left={{ label: words.left, press: () => ask("left") }}
-        right={{ label: "All options", press: () => ask("right") }}
-        undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: shortcut("Z") }}
-        redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true) }}
+        right={{ label: editorText("moss.kit.editor.options"), press: () => ask("right") }}
+        undo={{ id: "undo", label: editorText("moss.kit.editor.undo"), run: () => history("undo"), keys: shortcut("Z") }}
+        redo={{ id: "redo", label: editorText("moss.kit.editor.redo"), run: () => history("redo"), keys: shortcut("Z", true) }}
         {...(app.id === "wordcraft" ? { steps: { list: () => act.steps(), undo: (count: number) => { canvas?.focus({ preventScroll: true }); return act.undoSteps(count); } } } : {})}
         main={{ id: "main", label: words.main.label, run: () => ask(words.main.ask) }}
       />

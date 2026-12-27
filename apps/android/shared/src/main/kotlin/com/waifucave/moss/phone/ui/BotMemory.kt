@@ -37,14 +37,14 @@ internal fun BotMemory(bot: String, name: String, client: EngineClient) {
     fun press(file: BotMemoryFile) {
         if (file.path in open) { open = open - file.path; return }
         scope.launch {
-            val words = try { client.memoryText(bot, file.path) } catch (e: CancellationException) { throw e } catch (_: Exception) { "It can\u2019t be read right now." }
+            val words = try { client.memoryText(bot, file.path) } catch (e: CancellationException) { throw e } catch (_: Exception) { phoneText("It can’t be read right now.") }
             texts = texts + (file.path to words); open = open + file.path
         }
     }
     val all = files
     when {
         all == null -> Loading { load() }
-        all.isEmpty() -> EmptyLine(if (failed) "Your environment can\u2019t be reached right now." else "What $name remembers about you and your work shows up here.", Modifier.padding(top = 80.dp))
+        all.isEmpty() -> EmptyLine(if (failed) phoneText("Your environment can’t be reached right now.") else phoneText("What {0} remembers about you and your work shows up here.", name), Modifier.padding(top = 80.dp))
         else -> Column(Modifier.padding(horizontal = 19.dp).padding(top = 16.dp).testTag("bot-memory")) {
             RowsCard {
                 all.forEachIndexed { i, file ->

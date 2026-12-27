@@ -19,12 +19,13 @@ import type { ProviderRefresher } from "../host-credentials";
 import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } from "./index";
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
-import { ModelPlugins, ModelPluginsStopped } from "./service";
+import { ModelPlugins, ModelPluginsStopped, type ModelPluginsOptions } from "./service";
 import type { StartLine } from "../../plugin-host/start-line";
 import { registryMacKey } from "../../registry/open";
 import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
+  settings?: ModelPluginsOptions["settings"];
   /** The line plugins start in by themselves (`plugin-host/start-line.ts`): the adapters are asked in it. */
   starts?: Pick<StartLine, "run">;
   registry: PluginRegistry;
@@ -136,6 +137,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     registry: opts.registry,
     host: opts.host,
     home: opts.home,
+    ...(opts.settings ? { settings: opts.settings } : {}),
     connectionFor: (pluginId, connection) => credentials.connectionFor(pluginId, connection),
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },

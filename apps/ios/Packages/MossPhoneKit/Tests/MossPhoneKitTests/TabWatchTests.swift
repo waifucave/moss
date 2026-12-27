@@ -149,7 +149,7 @@ final class TabWatchTests: XCTestCase {
         XCTAssertTrue(m.held)
         XCTAssertEqual(w.takes, 1)
         XCTAssertFalse(m.canTakeOver)
-        XCTAssertEqual(TabWatchModel.holdingWords, "You're controlling this tab. The bot waits until you give it back.")
+        XCTAssertEqual(TabWatchModel.holdingWords, "You're using this tab. The agent waits until you give it back.")
         await m.giveBack()
         XCTAssertFalse(m.held)
         XCTAssertEqual(w.giveBacks, 1)

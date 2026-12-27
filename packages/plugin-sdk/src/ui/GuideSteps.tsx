@@ -2,7 +2,12 @@
 // both apps' Settings. The words are the manifest's own; the page gives its list and link the classes it has.
 export interface GuideStep { text: string; url?: string }
 
-export const GUIDE_WORDS = { title: "Before it works", open: "Open the page" } as const;
+import { kitText } from "./kit-text";
+
+export const GUIDE_WORDS = {
+  get title() { return kitText("moss.kit.guide.before"); },
+  get open() { return kitText("moss.kit.guide.open"); },
+} as const;
 
 /** A manifest's steps in one language. */
 export function guideSteps(guide: unknown, words: (text: unknown) => string): GuideStep[] {

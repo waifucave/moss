@@ -102,7 +102,7 @@ export class IconMenu {
     const { platform, createWords, flags, program } = this.deps;
     if (platform !== "darwin" && (platform !== "win32" || program === undefined)) return false;
     const rows = newsFirst(all).slice(0, ICON_ROWS_MAX);
-    const now = JSON.stringify(rows.map((r) => [r.id, iconWords(r)]));
+    const now = JSON.stringify([createWords, ...rows.map((r) => [r.id, iconWords(r)])]);
     if (now === this.#said) return false;
     this.#said = now;
     try {

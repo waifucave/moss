@@ -139,7 +139,7 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
 private fun TabPictureArea(model: TabWatchModel) {
     val c = MossTheme.colors
     @Composable fun said(words: String) {
-        Text(words, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+        Text(phoneText(words), style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
     when (val s = model.state) {
         is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
@@ -201,7 +201,7 @@ private fun TabStatus(model: TabWatchModel) {
 private fun EndedRow(model: TabWatchModel, words: String) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (model.framesShown > 0) Text(words, style = MossType.footnote, color = c.secondary)
+        if (model.framesShown > 0) Text(phoneText(words), style = MossType.footnote, color = c.secondary)
         OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
     }
 }
@@ -217,8 +217,8 @@ private fun TabControl(model: TabWatchModel) {
         } else if (model.canTakeOver) {
             OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }
         }
-        model.inputNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
-        model.controlNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
+        model.inputNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
+        model.controlNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
     }
 }
 

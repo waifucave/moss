@@ -1,3 +1,4 @@
+import { kitText } from "../../../packages/plugin-sdk/src/ui/kit-text";
 import { oneOfEach, type VersionOf } from "@waifucave/moss-plugin-sdk/chat-versions";
 import type { AtWorkRow } from "../../../packages/app-release/src/menu-work";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
@@ -6,8 +7,8 @@ export function codeShard(value?: string) {
   return shardBot(readShard(value));
 }
 
-export type CodeRow = { id: string; title: string; folder: string; state: "Working" | "Needs you" | "Done" | "Stopped" | "Failed" };
-export type CodeView = { sessions: CodeRow[]; design?: string; atWork?: AtWorkRow[] };
+export type CodeRow = { id: string; title: string; untitled?: true; folder: string; state: "Working" | "Needs you" | "Done" | "Stopped" | "Failed" };
+export type CodeView = { sessions: CodeRow[]; language?: string; design?: string; atWork?: AtWorkRow[] };
 export type CodeMenuBridge = {
   read(): Promise<CodeView>;
   resize(height: number, reduced: boolean): void;
@@ -24,7 +25,7 @@ export function recentCode(sessions: Session[]): CodeRow[] {
   return oneOfEach(sessions.filter(s => !s.archived && s.sideOf === undefined).map(s => ({ ...s, title: s.title, chat: s.chat, needsYou: s.needsYou, updatedAt: s.updatedAt ?? 0 })) as (Session & VersionOf)[])
     .sort((a, b) => Number(active(b)) - Number(active(a)) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     .map(s => ({
-      id: s.id, title: s.title?.trim() || "New session",
+      id: s.id, title: s.title?.trim() || kitText("moss.kit.codeMenu.new"), ...(!s.title?.trim() ? { untitled: true as const } : {}),
       folder: s.root?.split("/").filter(Boolean).at(-1) ?? "",
       state: asks(s) ? "Needs you" : active(s) ? "Working" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : "Done",
     }));

@@ -1,4 +1,5 @@
 import { loadCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { estimateCostUsd } from "@waifucave/clover-provider-runtime";
 
 // Pricing for the usage DB (`docs/claude/usage.md`): the SAME catalog and the SAME price function the MOSS runtime
@@ -41,8 +42,10 @@ export class UsagePricer {
   private readonly byProvider = new Map<string, Map<string, WinterModelDescriptor>>();
   private readonly byKey = new Map<string, WinterModelDescriptor>();
 
-  constructor(models: readonly WinterModelDescriptor[] = loadCatalog().models) {
-    for (const m of models) {
+  private readonly live: boolean;
+  constructor(models?: readonly WinterModelDescriptor[]) {
+    this.live = models === undefined;
+    for (const m of models ?? loadCatalog().models) {
       this.byKey.set(m.key, m);
       let names = this.byProvider.get(m.providerId);
       if (names === undefined) { names = new Map(); this.byProvider.set(m.providerId, names); }
@@ -54,6 +57,11 @@ export class UsagePricer {
   /** The catalog row a `provider` + `model` names: the exact key, the provider's upstream id or alias, the twin
    *  provider's, then (Anthropic ids only) a dated id without its date and dashed versions as dotted. */
   descriptorFor(provider: string | undefined, model: string): WinterModelDescriptor | undefined {
+    if (this.live && (provider === "bedrock" || model.startsWith("bedrock/"))) {
+      const key = model.includes("/") ? model : "bedrock/" + model;
+      const row = activeCatalog().models.find((m) => m.key === key);
+      if (row?.pricing) return row;
+    }
     if (model.includes("/")) {
       const exact = this.byKey.get(model);
       if (exact?.pricing !== undefined) return exact;

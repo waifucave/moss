@@ -343,7 +343,7 @@ jobs:
         # own rename and flush; pairing: a device removed while its pairing is being written down.
         run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.160)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.161)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -358,7 +358,29 @@ jobs:
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
 
-      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.160)
+      - name: Core · script availability, Settings and network share rules on Windows
+        if: ${{ !cancelled() }}
+        working-directory: packages/core
+        run: |
+          bun test test/runtime-sdk/embedded.test.ts -t "where the engine keeps the sessions"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test src/agents/tests/many-agents.test.ts test/runtime-sdk/workflow-platform.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/settings-list/service.test.ts -t "script choice|without the worker"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/fence/person-reads.test.ts -t "a Windows share is the same rule"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/settings-list/by-hand.test.ts -t "a folder typed by its path"
+
+      - name: Core · a coding session's script, permission cards and held tools for workflow agents
+        if: ${{ !cancelled() }}
+        working-directory: packages/core
+        run: |
+          bun test src/agents/tests/moss-code.test.ts -t "many agents|a coding session starts in Script tool"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test src/agents/tests/held-tools.test.ts -t "workflow|Workflow"
+
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.161)
         # Read whatever the steps before it gave: the real-git rows are the pin's condition.
         if: ${{ !cancelled() }}
         working-directory: packages/core

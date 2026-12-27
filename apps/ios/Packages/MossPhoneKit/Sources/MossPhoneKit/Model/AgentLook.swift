@@ -28,7 +28,7 @@ public struct AgentLook: Hashable, Sendable {
     ]
 
     public static func of(_ backend: String?) -> AgentLook {
-        guard let backend else { return .init(id: "", name: "Agent", colorHex: nil, template: false) }
+        guard let backend else { return .init(id: "", name: phoneText("Agent"), colorHex: nil, template: false) }
         return known[backend] ?? .init(id: backend, name: backend.capitalized, colorHex: nil, template: false)
     }
     public var initial: String { String(name.first ?? "?").uppercased() }

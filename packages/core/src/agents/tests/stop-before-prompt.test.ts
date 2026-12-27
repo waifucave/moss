@@ -49,3 +49,23 @@ describe("an agent's turn stopped before its prompt goes out", () => {
     }
   });
 });
+
+test("a session stopped while its message waits for the agent before to be gone: no other agent is started, and the turn ends stopped", async () => {
+  const prompts: string[] = [], recorded: string[] = [];
+  let starts = 0, idle: (() => void) | undefined, gone: (() => void) | undefined;
+  const driver = new AgentDriver({
+    // An agent that takes its time to end.
+    start: async () => { starts++; return Object.assign(fakeSession(prompts, { n: 0 }), { stop: () => new Promise<void>((r) => { gone = r; }) }); },
+    after: (_ms, fn) => { idle = fn; return () => { idle = undefined; }; },
+    promptOf: async (i) => ({ text: (i as { text?: string }).text ?? "" }),
+    coalesceMs: 0,
+  });
+  await driver.warm();
+  idle!();
+  const turn = driver.turn({ from: "user", text: "go", device: "d", sentAt: 1, clientMessageId: "go" } as never, { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: (e: { type: string }) => void recorded.push(e.type) } as unknown as TurnControl);
+  const stopped = driver.stop();
+  gone!();
+  await stopped;
+  expect(await turn).toEqual({ reason: "stopped", unread: true }); // its next agent is given the message
+  expect([starts, prompts, recorded]).toEqual([1, [], []]);
+});

@@ -1151,6 +1151,21 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ];
   }
   // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  if (only === "language-3") {
+    const ready = (selector: string, word: string) => `(async () => {
+      for (let i = 0; i < 80; i++) {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (node && node.getBoundingClientRect().height > 0 && (node.getAttribute("aria-label") || node.innerText).includes(${JSON.stringify(word)})) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("Missing Japanese control on " + ${JSON.stringify(selector)});
+    })()`;
+    return [
+      { name: "language-3-connector", go: { bot: "fern", panel: false, strip: false }, run: ready(".mcp-page__frame", "からのページ") },
+      { name: "language-3-gone", go: { bot: "cobalt", panel: false, strip: false }, run: ready(".mcp-page--gone", "もう一度頼む") },
+      { name: "language-3-recovery", go: { bot: "wren", panel: false, strip: false }, run: ready(".error-card", "チャットを要約") },
+    ];
+  }
   if (only === "bot-page") return [
     { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
     { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },

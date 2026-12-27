@@ -226,14 +226,14 @@ export async function realDay(app: string, electron: string, pictures: string) {
       await w.waitFor("a single completed answer", "document.querySelector('.messages').textContent.split('ACCEPTANCE-STREAM-DONE').length === 2 && !document.querySelector('[data-message*=coming]')");
       return "One end of the stream, no unfinished bubble";
     });
-    await row("Send into a provider refusal and press Try again after recovery", "one retry succeeds and the button leaves", async () => {
+    await row("Send into a provider refusal and write again after recovery", "the card says why, and the next message clears it", async () => {
       await send("ACCEPTANCE-FAIL-DAY");
-      await w.waitFor("Try again", has("[data-try-again]"), 60_000);
+      await w.waitFor("the card", has("[data-failed]"), 60_000);
       home.fake.heal("DAY");
-      await w.click("[data-try-again]");
+      await send("ACCEPTANCE-FAIL-DAY");
       await said("ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-DAY");
-      await w.waitFor("Try again gone", "!document.querySelector('[data-try-again]')");
-      return "The next attempt answered and cleared the error action";
+      await w.waitFor("the card gone", "!document.querySelector('[data-failed]')");
+      return "The next message was answered and the card is gone";
     });
     const photo = join(home.user, "Badge.png"), file = join(home.user, "Travel.txt");
     copyFileSync(join(app, "build/icons/256x256.png"), photo);

@@ -243,6 +243,22 @@ describe("plugin.* over the registry", () => {
     }
   });
 
+  test("a part of MOSS's own tree has its picture in the list and from plugin.iconSource", async () => {
+    const home = temp("moss-own-icon-"), bundled = temp("moss-own-icon-tree-");
+    mkdirSync(join(bundled, "moss", "plugins", "eyes"), { recursive: true });
+    writeFileSync(join(bundled, "moss", "moss.json"), manifest("moss"));
+    writeFileSync(join(bundled, "moss", "plugins", "eyes", "moss.json"), JSON.stringify({ manifest: 1, name: "Eyes", icon: "assets/icon.png", engines: { moss: `^${PLUGIN_API_VERSION}` } }));
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets: new MemorySecretStore(), bundledDirs: [bundled] });
+    const m = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home });
+    try {
+      expect(summaryOf(opened.registry.get("moss/eyes")!).icon).toBe("assets/icon.png");
+      const r = (await m["plugin.iconSource"]!({ id: "moss/eyes" }, APP)) as { folder?: string; icon?: string };
+      expect([r.icon, r.folder?.endsWith("eyes")]).toEqual(["assets/icon.png", true]);
+    } finally {
+      opened.close();
+    }
+  });
+
   test("plugin.iconSource: a top plugin's folder and its manifest icon for the app alone; nothing for one without, a child or an unknown id", async () => {
     const home = temp("moss-b2-iconsrc-");
     const src = join(temp("moss-b2-src-"), "tarot");

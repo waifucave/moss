@@ -54,6 +54,6 @@ internal fun AskToSave(name: String, save: () -> Unit, leave: () -> Unit, stay: 
         onDismissRequest = stay, containerColor = c.card,
         title = { Text(phoneText("Save what {0} should do?", name), style = MossType.title, color = c.text) },
         confirmButton = { TextButton(onClick = save) { Text(phoneText("Save"), color = c.text) } },
-        dismissButton = { TextButton(onClick = leave) { Text("Don\u2019t save", color = c.text) } },
+        dismissButton = { TextButton(onClick = leave) { Text(phoneText("Don’t save"), color = c.text) } },
     )
 }

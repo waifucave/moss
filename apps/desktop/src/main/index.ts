@@ -1568,14 +1568,14 @@ const PRIVATE_CHAT_PARTS = ["moss/shell", "moss/conversation", "moss/composer"] 
  *  the page a new one is begun on. The host has no icon. */
 const iconSessions = new IconSessions();
 const iconMenu = new IconMenu({
-  platform: process.platform, createWords: "New session", flags: CODE_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  platform: process.platform, get createWords() { return translate(runtime.coreStrings(), "moss.kit.codeMenu.new"); }, flags: CODE_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
   setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
   setTasks: (tasks) => { app.setUserTasks(tasks); },
   go: (ask) => openAsked(ask),
   log: (line) => log(line),
 });
 function tellIconMenu(): void {
-  if (program === "code" && !quiet) iconMenu.show(iconSessions.rows(waiting.rows()));
+  if (program === "code" && !quiet) iconMenu.show(iconSessions.rows(waiting.rows(), key => translate(runtime.coreStrings(), key)));
 }
 function openAsked(ask: IconAsk): void {
   void openFromAnywhere("create" in ask ? { newSession: true } : { session: ask.open }).catch((err: unknown) => log(`icon menu: it didn't open: ${why(err)}`));
@@ -2657,6 +2657,7 @@ function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   codePanel = new CodePanel(here, () => pair?.client, sends, async session => {
     await openFromAnywhere(session === undefined ? { newSession: true } : { session });
   });
+  codePanel.language = () => runtime.language;
   codePanel.stopWork = stopWork;
   return item.withPanel(codePanel);
 }
@@ -5067,6 +5068,7 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
 
 function refreshMenuLanguage(): void {
   setMenu();
+  tellIconMenu();
   if (trayState !== undefined) {
     trayState = { ...trayState, strings: runtime.coreStrings() };
     refreshTray();

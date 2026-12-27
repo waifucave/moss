@@ -25,7 +25,7 @@
  */
 import type { SecretStore } from "../auth/secret-store";
 import { INTERNAL_JOBS_LOGIN_HINT as LOGIN_HINT } from "./internal-login-hint";
-import { credentialInventory, credentialPresenceFrom } from "../runtime-sdk/keychain";
+import { BEDROCK_PRESENCE, credentialInventory, credentialPresenceFrom } from "../runtime-sdk/keychain";
 import {
   internalEligibleProviderIds,
   internalProviderPreferenceOrder,
@@ -141,7 +141,7 @@ export function createInternalProviderView(deps: {
     async refresh(opts) {
       // Only the ELIGIBLE slots, never the whole ~150-row inventory: this runs on every credential
       // write and the rows for providers MOSS's jobs can never use would be pure cost.
-      const slots = credentialInventory().filter((s) => eligible().has(s.provider));
+      const slots = [...credentialInventory(), BEDROCK_PRESENCE].filter((s) => eligible().has(s.provider));
       let next: ReadonlySet<string>;
       try {
         const presence = await credentialPresenceFrom(deps.secrets, slots);

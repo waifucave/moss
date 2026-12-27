@@ -8,9 +8,45 @@ const { act, render, fireEvent } = await import("@testing-library/react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { showLanguage, windowText } = await import("../src/window/window-text");
 const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
+const { listedWords } = await import("../../../plugins/moss/plugins/settings/client/listed-words");
+const { turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
+
+test("a failure follows the chosen language, retaining the provider and unknown codes verbatim", () => {
+  const sold = "Your account with North has no credit left or has reached its spending limit. Add credit there, or choose another model. North said: Please contact {0}.";
+  const busy = "North is busy or not working right now. Try again in a moment.";
+  try {
+    showLanguage("ja");
+    expect(turnFailureText("billing", sold)).toContain("Northからのメッセージ：Please contact {0}.");
+    expect(turnFailureText("server", busy)).toStartWith("現在、North");
+    expect(turnFailureText("network", "North stopped answering. Try again.")).toBe("Northからの応答が途絶えました。もう一度お試しください。");
+    expect(turnFailureText("network", "Studio didn't answer. Check that it is running, then try again.")).toContain("起動しているか");
+    expect(turnFailureText("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.")).toStartWith("このチャットはまだ長すぎます。");
+    expect(turnFailureText("retry_still_failed", "The agent stopped again. Reopen this chat and check what finished before continuing.")).toStartWith("エージェントが再び停止しました。");
+    expect(turnFailureText("refusal", "This happened again. The model declined to answer this. Ask in another way, or choose another model.")).toStartWith("同じ問題が再び発生しました。モデルが");
+    for (const code of [undefined, "unknown_future_code", "constructor", "__proto__"]) expect(turnFailureText(code, busy)).toBe(busy);
+  } finally { showLanguage("en-US"); }
+  expect(turnFailureText("billing", sold)).toBe(sold);
+});
+
+test("Office and connector labels follow the selected language without translating names or saved values", () => {
+  const author = {
+    id: "plugin:office.commentAuthor", kind: "text", change: "yes", section: "plugin:office", title: "Your name in Documents",
+    value: "Settings", help: "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+  };
+  try {
+    showLanguage("ja");
+    expect(listedWords(author)).toMatchObject({ title: "Documentsで使う名前", value: "Settings" });
+    expect(listedWords(author).help).toContain("コメントと変更履歴");
+    expect(listedWords({ ...author, id: "plugin:other.commentAuthor" }).title).toBe(author.title);
+    expect(windowText("moss.bots.connector.gone", { from: "Settings" })).toBe("現在、Settingsからのページを表示できません。");
+    expect(windowText("moss.bots.connector.ask")).toBe("もう一度頼む");
+  } finally { showLanguage("en-US"); }
+  expect(listedWords(author)).toEqual(author);
+  expect(windowText("moss.bots.connector.ask")).toBe("Ask for it again");
+});
 
 test("the shared Library and routine editor change language without rewriting a schedule", () => {
   try {

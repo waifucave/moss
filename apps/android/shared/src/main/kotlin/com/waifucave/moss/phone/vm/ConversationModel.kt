@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -238,14 +240,14 @@ class ConversationModel(
         private set
     suspend fun retryTurn(after: String) {
         val last = messages.lastOrNull() ?: return
-        if (!canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
+        if (source is Source.OfBot || !canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
         pressInFlight = true
         try {
             client.act(sessionID, BoxAct.Resend)
             retriedAfter = after
             errorText = null
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            errorText = "MOSS couldn't send that again. Check the chat before continuing."
+            errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.")
         } finally { pressInFlight = false }
     }
     suspend fun shortenChat(after: String) {
@@ -258,7 +260,7 @@ class ConversationModel(
             errorText = null
             readBox()
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+            errorText = phoneText("MOSS couldn't shorten this chat. Send a shorter message or use a new chat.")
         } finally { pressInFlight = false }
     }
     val placeholder: String get() = when (source) {

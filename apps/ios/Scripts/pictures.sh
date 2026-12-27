@@ -424,6 +424,7 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
     shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
+    shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy

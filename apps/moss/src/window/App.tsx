@@ -169,8 +169,9 @@ export function App() {
   const [, setTick] = useState(0);
   useEffect(() => {
     let updated = false;
-    const off = bridge().onView(v => { updated = true; setView(v); });
-    void bridge().view().then(v => { if (!updated) setView(v); });
+    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
+    const off = bridge().onView(v => { updated = true; show(v); });
+    void bridge().view().then(v => { if (!updated) show(v); });
     return () => { updated = true; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.

@@ -156,6 +156,28 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 // A bot's commands always run sandboxed (`BOT_SANDBOX`), and the runtime's sandbox is Seatbelt today: elsewhere it
 // refuses every command, so the tests that run one are macOS only (darwinTest) until lane C's fence.
 describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) => {
+  test("a bot reads two files through the script worker on its next turn", async () => {
+    const home = tempHome();
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    writeFileSync(join(ctx.paths.scratch, "first.txt"), "spring");
+    writeFileSync(join(ctx.paths.scratch, "second.txt"), "ocean");
+    let script = false;
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { execTool: () => script }));
+    try {
+      expect((await driver.turn(user('CALL Read {"file_path":"first.txt"}'), control())).reason).toBe("end_turn");
+      script = true;
+      const code = 'text(await tools.read_file({path: "first.txt"})); text(await tools.read_file({path: "second.txt"}));';
+      const ctl = control();
+      const end = await driver.turn(user(`CALL functions__exec ${JSON.stringify({ code })}`), ctl);
+      expect(end.reason).toBe("end_turn");
+      expect(results(end)).toEqual([{ name: "functions__exec", isError: false, content: expect.stringMatching(/spring[\s\S]*ocean/) }]);
+      const calls = ctl.records.filter((row) => row.type === "tool_call");
+      expect(calls.map((row) => row["name"])).toEqual(["exec", "read", "read"]);
+      expect(calls.slice(1).map((row) => row["parentCallId"])).toEqual([calls[0]!["callId"], calls[0]!["callId"]]);
+    } finally { await driver.stop(); }
+  }, 60_000);
+
   test("a tool type change reaches the next turn once and leaves the attachment mode alone", async () => {
     const home = tempHome();
     let script = false;

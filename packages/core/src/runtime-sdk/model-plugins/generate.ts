@@ -10,6 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
+import { bedrockSettings } from "./bedrock";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
 
@@ -32,9 +33,9 @@ const escapeHidden = (text: string): string =>
 const json = (value: unknown): string => `${escapeHidden(JSON.stringify(value, null, 2))}\n`;
 
 /** The `auth` a declarative provider declares: its API key, or nothing for a sign-in the core runs by a flow of its own. */
-function declarativeAuth(authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
+function declarativeAuth(provider: string, authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
   if (!authKinds.includes("api-key")) return [];
-  const placement = keyPlacementFor(protocol);
+  const placement = keyPlacementFor(provider, protocol);
   return [{ method: "api-key", secret: API_KEY_SECRET, help: `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
 }
 
@@ -102,7 +103,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
         ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.id, provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
@@ -111,6 +112,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
+      ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
       capabilities: [...new Set([...code.capabilities, ...(own.capabilities ?? [])])],
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...own.contributes },

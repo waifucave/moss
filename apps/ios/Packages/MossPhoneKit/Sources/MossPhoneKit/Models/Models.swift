@@ -247,6 +247,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// Only a classified failure of this conversation can offer the action.
     public var shortenChat = false
     public var retryTurn = false
+    public var failureCode: String?
     public var failureDetails: String?
     public var error = false
 

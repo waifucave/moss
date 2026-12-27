@@ -12,6 +12,7 @@
 //   the credential store (`SecretStore`, owner the plugin, named by the key), so `plugin.settings.get` says only
 //   whether one is stored.
 // * The values sit in the fenced settings folder (`<home>/settings/plugins/<id>.json`), which no bot writes (§9.1).
+import { BEDROCK_PLUGIN, bedrockFields } from "../../runtime-sdk/model-plugins/bedrock";
 import { BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
 import { verbs } from "../../approvals/verbs";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -328,7 +329,7 @@ export class PluginSettings {
       ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
     const manifest = this.#o.registry.get(pluginId)?.manifest;
     // The mapping itself (each field's templated check walks the manifest): named, so a slow read says so in the loop records.
-    return blocking("plugin settings: views", () => fields.map(([key, f]) => {
+    const result = blocking("plugin settings: views", () => fields.map(([key, f]) => {
       const scope = f.scope ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
       // bounds, for a control; `asks` when the value feeds what the plugin runs or reaches (`settingTemplated`), so the
@@ -347,6 +348,7 @@ export class PluginSettings {
       const value = set ? effective(f, slot[key]) : f.default;
       return { ...base, ...(value === undefined ? {} : { value }), set };
     }));
+    return pluginId === BEDROCK_PLUGIN ? bedrockFields(result) : result;
   }
 
   /** What the plugin's own UI layer reads of its settings (`plugin.layer.call`'s `settings.get`): a field's value in

@@ -9,7 +9,7 @@ struct TurnFailure: View {
     @State private var details = false
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
     private var done: Bool { model.shortenedAfter == message.id }
-    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : message.text }
+    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : PhoneWords.current.failure(message.failureCode, message.text) }
 
     var body: some View {
         if card {
@@ -36,7 +36,8 @@ struct TurnFailure: View {
                 if message.shortenChat {
                     Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
                         .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
-                } else if message.retryTurn, model.retriedAfter != message.id {
+                } else if !card, message.retryTurn, // In a bot's chat the person writes again.
+                          model.retriedAfter != message.id {
                     Button("Try again") { Task { await model.retryTurn(after: message.id) } }
                         .disabled(!model.canPress).accessibilityIdentifier("retry-turn")
                 }
