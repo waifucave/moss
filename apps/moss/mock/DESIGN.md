@@ -410,7 +410,7 @@ One line in the messages' size (17; 15 on the Mac), grey, centred: what will be 
 
 ## What only the bot is told (all devices, the owner's word, 2026-12-24)
 
-An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on the Mac and the iPad and 280 on the iPhone, as wide as a bubble of plain words gets there (the owner's word), 60 high; a long name fades at its end. A routine's result still shows where its bot could not write it up.
+An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on the Mac and the iPad and 280 on the iPhone, as wide as a bubble of plain words gets there (the owner's word), 60 high; a long name fades at its end. A routine's raw result is never shown.
 
 A started session's card comes by itself, once, at its start; where the bot shows the same session in that moment (up to two minutes round it, and no word of the person's between) it isn't drawn a second time. Shown later, or after the person wrote, it is drawn again (the owner, 2026-12-26).
 
