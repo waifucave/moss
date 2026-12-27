@@ -244,10 +244,12 @@ enum Records {
             note.failureDetails = details
             note.failureCode = code
             return .message(note)
+        case .warning(let warning, let text): return .message(.warning(Self.warning(warning), id: i.id, text: text, at: i.at))
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
-        case .note(_, let text, let approval):
+        case .note(let label, let text, let approval):
             guard let a = approval else {
-                guard case .message(var note) = m(.note, text) else { return .other }
+                guard !text.isEmpty else { return .other }
+                var note = ChatMessage.note(id: i.id, label: label, text: text, at: i.at)
                 note.reportOf = i.reportOf
                 return .message(note)
             }
@@ -399,6 +401,16 @@ enum Records {
         }
         return MossPhoneKit.CommandApproval(outcome: outcome, exitCode: a.exitCode.map { Int($0) }, stoppedBy: a.stoppedBy, command: a.command)
     }
+    static func warning(_ w: MossPhoneCore.WarningKind) -> ChatMessage.Warning {
+        switch w {
+        case .waitingForInternet: return .internet
+        case .localModel: return .localModel
+        case .waitingForAllowance: return .allowance
+        case .plan: return .plan
+        case .modelEnded: return .modelEnded
+        }
+    }
+
     static func agentEnd(_ e: MossPhoneCore.AgentEnd) -> MossPhoneKit.AgentEnd {
         switch e {
         case .endTurn: return .finished

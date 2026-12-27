@@ -581,6 +581,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS colours-text -screen conversation -scenario cardColours -scrollTo x2
   # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
+  # What a bot can't say itself: a card of every kind, the lower ones, the upper ones, and at the largest letters.
+  shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
+  shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
+  shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
   shoot $AP moss $MOSS delivery -screen conversation -scenario delivery
   # The engine's notices: the row at the top of the list, and the From MOSS list.
@@ -845,6 +849,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
+  if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "-only-testing:$wide_test" > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }

@@ -65,6 +65,18 @@ final class MessageNoteMappingTests: XCTestCase {
         XCTAssertEqual(m.page, MossPhoneKit.SentPage(call: "walk", from: "Walks"))
     }
 
+    func testWhatABotCantSayItselfIsAWarning() throws {
+        let kinds: [(MossPhoneCore.WarningKind, ChatMessage.Warning)] = [(.waitingForInternet, .internet), (.localModel, .localModel), (.waitingForAllowance, .allowance), (.plan, .plan), (.modelEnded, .modelEnded)]
+        for (kind, warning) in kinds {
+            guard case .message(let m) = item(6, .warning(warning: kind, text: "Said.")) else { return XCTFail() }
+            XCTAssertEqual([m.role == .note, m.warning == warning, m.forBot], [true, true, false])
+        }
+        for (label, bots) in [("Plugin stopped", true), ("Earlier on Studio", true), ("Forecast", false)] {
+            guard case .message(let m) = item(7, .note(label: label, text: "Said.", approval: nil)) else { return XCTFail() }
+            XCTAssertEqual(m.forBot, bots, label)
+        }
+    }
+
     func testBubblesReactionsAndAMessageTakenBack() throws {
         XCTAssertEqual(item(6, .replyBubble(text: "At nine.", first: true, replyTo: to)), .replyBubble("At nine.", first: true, answers: link))
         XCTAssertEqual(item(7, .messageReaction(message: "m5-aaaaa", of: 5, byPerson: true, piece: "f1", emoji: nil)), .reacted(of: 5, mine: true, piece: "f1", emoji: nil))

@@ -326,6 +326,21 @@ public enum SampleData {
         ]
     }
 
+    // MARK: Warnings (`-scenario warnings`)
+
+    /// Every warning there is, in the engine's words.
+    public static func warningConversation() -> [ChatMessage] {
+        [
+            ChatMessage(id: "w1", role: .bot, text: "The 9:40 leaves from platform 3.", at: ago(900)),
+            ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
+            .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
+            .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+            .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+            .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
+        ]
+    }
+
     // MARK: Commands that waited for the person (`-scenario approvals`)
 
     /// Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the

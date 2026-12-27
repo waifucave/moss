@@ -413,6 +413,9 @@ export interface DurableSessionHostOptions {
   /** Whether a session may start a turn or a compaction now; inputs wait while it says no, until `resume` (the lease
    *  and the pause switch, through the bot service). Open when left out. */
   mayStart?: (view: SessionView) => boolean;
+  /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
+   *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
+  waits?: (view: SessionView) => { warning: string; text: string } | undefined;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -1213,6 +1216,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #approvals: DurableSessionHostOptions["approvals"];
   readonly #epoch: (() => number | undefined) | undefined;
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
+  readonly #waits: DurableSessionHostOptions["waits"];
   readonly #computer: string | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
@@ -1267,6 +1271,7 @@ export class DurableSessionHost implements SessionHost {
     this.#approvals = opts.approvals;
     this.#epoch = opts.epoch;
     this.#mayStart = opts.mayStart;
+    this.#waits = opts.waits;
     this.#computer = opts.computer;
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
@@ -3721,6 +3726,8 @@ export class DurableSessionHost implements SessionHost {
       const record = this.#record(s, { type: "input", input, disposition });
       if (input.from === "user") rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition });
       enqueue(s.queue, { seq: record.seq, input }, false);
+      const waits = startsNow || input.from !== "user" || s.meta.kind !== "bot" ? undefined : this.#waits?.(this.#viewOf(s));
+      if (waits !== undefined) this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", threadId: s.meta.id, ...waits } });
       this.#pump(s);
       return { disposition, seq: record.seq };
     }
