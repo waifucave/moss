@@ -212,7 +212,8 @@ enum Records {
             return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
-        case .fromPlugin(let text), .turnError(let text): return m(.note, text)
+        case .fromPlugin(let text): return text.isEmpty ? .other : .message(.fromPlugin(id: i.id, text: text, at: i.at))
+        case .turnError(let text): return m(.note, text)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }

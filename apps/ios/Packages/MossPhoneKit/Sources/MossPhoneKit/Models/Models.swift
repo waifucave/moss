@@ -266,7 +266,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
-    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    /// Something only the bot is told (an agent's end or message, another session's, bot's or plugin's words, those of a connector's page with it): its chat doesn't show it.
     public internal(set) var forBot = false
     /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
     var opened: String?
@@ -306,6 +306,13 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
+        message.forBot = true
+        return message
+    }
+
+    /// A plugin's words, plain as it wrote them.
+    public static func fromPlugin(id: String, text: String, at: Int64) -> ChatMessage {
+        var message = ChatMessage(id: id, role: .note, text: text, at: at)
         message.forBot = true
         return message
     }
