@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -81,6 +82,8 @@ class FileZoomTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("conversation-list").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         for (back in listOf("the cross", "a drag")) {
+            // (The list stands before its messages have come.)
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Picture: Harbour.jpg").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Picture: Harbour.jpg").performClick()
             compose.waitUntil(10_000) { open() }
             compose.onNodeWithContentDescription("Picture: Harbour.jpg").assertIsDisplayed()
