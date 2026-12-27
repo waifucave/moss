@@ -20,7 +20,7 @@ public struct NewSessionScreen: View {
                 } else if model.loadFailed {
                     Section { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 } else if model.loading {
-                    Section { DaybreakConnecting(loading: "Loading agents", compact: true, retry: { await model.load() }) }
+                    Section { DaybreakConnecting(loading: phoneText("Loading agents"), compact: true, retry: { await model.load() }) }
                 } else {
                     if model.creatingProject {
                         Section {
@@ -33,14 +33,14 @@ public struct NewSessionScreen: View {
                         }
                     }
                     Section {
-                        Picker(model.creatingProject ? "Main agent" : "Agent", selection: $model.backend) {
+                        Picker(model.creatingProject ? phoneText("Main agent") : phoneText("Agent"), selection: $model.backend) {
                             ForEach(model.backends) { b in
                                 Label { Text(b.name) } icon: { AgentMarkView(backend: b.id, size: 22) }.tag(b.id)
                             }
                         }
                         .pickerStyle(.navigationLink)
                         if model.creatingProject {
-                            Text(model.backends.isEmpty ? "No project leads available. Check the agents and MOSS version on this environment." : model.leadHint)
+                            Text(model.backends.isEmpty ? phoneText("No project leads available. Check the agents and MOSS version on this environment.") : model.leadHint)
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         if let o = model.options, !o.known {
@@ -65,7 +65,7 @@ public struct NewSessionScreen: View {
                                 .pickerStyle(.segmented)
                             }
                         }
-                    } header: { FormHeader(model.creatingProject ? "Project lead" : "Agent") }
+                    } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
                     Section {
                         ForEach(model.folders, id: \.self) { f in
                             Button {
@@ -85,22 +85,22 @@ public struct NewSessionScreen: View {
                                   prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
-                    } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your environment.").foregroundStyle(Theme.subtle) }
-                    if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
+                    } header: { FormHeader(phoneText("Folder")) } footer: { Text(model.creatingProject ? phoneText("Choose a recent folder or enter a path relative to your home folder.") : phoneText("Folders of your existing sessions come first. A path is the folder's place on your environment.")).foregroundStyle(Theme.subtle) }
+                    if let e = model.errorText { Section { Label(phoneText(e), moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
             // glass Start button, and the contrast audit read its grey against that shadow.
             .contentMargins(.top, 20, for: .scrollContent)
-            .navigationTitle(model.creatingProject ? "New project" : "New session")
+            .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.note == nil ? "Cancel" : "Close") { model.noted(); onCancel() }.disabled(model.creatingProject && model.starting)
+                    Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }.disabled(model.creatingProject && model.starting)
                 }
                 if model.note == nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(model.creatingProject ? "Create" : "Start") {
+                        Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
                             Task { if let id = await model.start() { onStarted(id) } }
                         }.disabled(!model.canStart)
                     }

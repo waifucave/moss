@@ -1,3 +1,5 @@
+import { windowText } from "./window-text";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The settings window: a dialog over the app, with a searchable list of sections on the left and the
 // chosen section's page of settings on the right. The sections are MOSS's own (spec §5.8, §12): the
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
@@ -29,24 +31,24 @@ export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models"
 
 const groups = S.groups;
 const sectionGroup: Record<SettingsSection, string> = {
-  account: groups.account, keys: groups.account, models: groups.account, appearance: groups.app, notifications: groups.app,
-  devices: groups.integrations, plugins: groups.integrations, coding: groups.coding, tools: groups.coding, opensky: groups.integrations, privacy: groups.privacy, levels: groups.coding,
+  get account() { return groups.account; }, get keys() { return groups.account; }, get models() { return groups.account; }, get appearance() { return groups.app; }, get notifications() { return groups.app; },
+  get devices() { return groups.integrations; }, get plugins() { return groups.integrations; }, get coding() { return groups.coding; }, get tools() { return groups.coding; }, get opensky() { return groups.integrations; }, get privacy() { return groups.privacy; }, get levels() { return groups.coding; },
 };
 
 /** The settings each page holds, for the search box. */
 export const INDEX: Record<SettingsSection, string[]> = {
-  account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
-  keys: [S.keysAdd, S.keysFind, "key", "sign in", S.secrets],
-  models: ["Default model"],
-  devices: [S.devices, S.relayTitle, S.rename, "attach", "environments"],
-  appearance: [S.shard, S.theme, S.themePlugin, S.textSize, S.language],
-  privacy: [S.privacyPlace, "read", "block"],
-  notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
-  coding: [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"],
-  plugins: [S.plugins, S.pluginManager, S.pluginLogs],
-  tools: [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"],
-  opensky: ["computer use", "apps", "mouse and keyboard"],
-  levels: [S.levels],
+  get account() { return [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything]; },
+  get keys() { return [S.keysAdd, S.keysFind, "key", "sign in", S.secrets]; },
+  get models() { return ["Default model"]; },
+  get devices() { return [S.devices, S.relayTitle, S.rename, "attach", "environments"]; },
+  get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
+  get privacy() { return [S.privacyPlace, "read", "block"]; },
+  get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds]; },
+  get coding() { return [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
+  get plugins() { return [S.plugins, S.pluginManager, S.pluginLogs]; },
+  get tools() { return [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"]; },
+  get opensky() { return ["computer use", "apps", "mouse and keyboard"]; },
+  get levels() { return [S.levels]; },
 };
 
 export function sectionsMatching(query: string, among: readonly SettingsSection[] = SECTIONS): SettingsSection[] {
@@ -86,7 +88,7 @@ function AccountRow({ account }: { account: AccountControls }) {
 }
 
 const AVAILABILITIES = ["off", "on-demand", "always"] as const;
-const AVAILABILITY_LABEL: Record<ToolAvailability, string> = { off: S.toolOff, "on-demand": S.toolOnDemand, always: S.toolAlways };
+const AVAILABILITY_LABEL: Record<ToolAvailability, string> = { get off() { return S.toolOff; }, get "on-demand"() { return S.toolOnDemand; }, get always() { return S.toolAlways; } };
 /** What a plugin's declaration gives with nothing chosen (spec §6.7): a preloaded tool is always on, the rest on demand. */
 const declaredAvailability = (declared: "preload" | "on-demand" | undefined): ToolAvailability | undefined => (declared === undefined ? undefined : declared === "preload" ? "always" : "on-demand");
 
@@ -201,7 +203,7 @@ function QrPicture({ text, label }: { text: string; label: string }) {
   );
 }
 
-const clock = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (ms: number): string => new Date(ms).toLocaleTimeString(windowLanguage(), { hour: "2-digit", minute: "2-digit" });
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
  *  joining screen shows the words to compare with the host's sealed card. */
@@ -223,11 +225,11 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      {joining ? <h3 className="cl-settings__subhead">Join your environments</h3> : <Subhead title={S.pairTitle} help={S.pairDetail} />}
-      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.</p>}
+      {joining ? <h3 className="cl-settings__subhead">{windowText("moss.settings.ui.joinYourEnvironments")}</h3> : <Subhead title={S.pairTitle} help={S.pairDetail} />}
+      {joining && <p className="cl-settings__note">{windowText("moss.settings.ui.botsEligibleKeysAndSupportedSignIns")}</p>}
       {!p ? (
         <>
-          {joining && <p className="cl-settings__note">Enter the code from Devices on your other environment.</p>}
+          {joining && <p className="cl-settings__note">{windowText("moss.settings.ui.enterTheCodeFromDevicesOnYour")}</p>}
           <div className="cl-settings__control cl-settings__pair-row">
             {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
@@ -303,7 +305,7 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   );
 }
 
-const last = (d: SettingsDevice): string => (d.online || d.here ? S.online : d.lastSeen !== undefined ? S.lastSeen(new Date(d.lastSeen).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) : S.neverSeen);
+const last = (d: SettingsDevice): string => (d.online || d.here ? S.online : d.lastSeen !== undefined ? S.lastSeen(new Date(d.lastSeen).toLocaleString(windowLanguage(), { dateStyle: "medium", timeStyle: "short" })) : S.neverSeen);
 
 /** Which relay the links use (§8.3): n0's public relays (the default), a server of the person's own, or none; kept by the engine at the
  *  press. A server of one's own is kept once its address is. */
@@ -405,7 +407,7 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
         }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? [S.transferMainTo, d.only === undefined || d.only === 0 ? "" : S.filesHandedOn(d.only, d.name)].filter(Boolean).join(" ") : asking?.id === d.id ? asking.files : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", twin(d) && d.since !== undefined ? S.pairedOn(new Date(d.since).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? [S.transferMainTo, d.only === undefined || d.only === 0 ? "" : S.filesHandedOn(d.only, d.name)].filter(Boolean).join(" ") : asking?.id === d.id ? asking.files : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", twin(d) && d.since !== undefined ? S.pairedOn(new Date(d.since).toLocaleString(windowLanguage(), { dateStyle: "medium", timeStyle: "short" })) : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
             {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
               <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
                 {others.map((x, i) => (
@@ -1017,16 +1019,16 @@ export function SettingsModal(input: SettingsModalProps) {
   // Keep the pairing page in its original capability-bearing frame. Only the
   // guide's entry omits the Settings navigation. Cards still render above it.
   if (section === "devices" && props.item === "setup-join" && props.onPairJoin) {
-    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label="Join your environments">
+    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label={windowText("moss.settings.ui.joinYourEnvironments")}>
       {props.cards}
       <SessionShard size={70} mood={props.pairing?.joining ? "working" : "idle"} />
       <Pairing props={props} />
       {props.failure && <p role="alert">{props.failure}</p>}
       <div className="cl-settings__control">
-        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>Skip for now</button>}
+        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>{windowText("moss.settings.ui.skipForNow")}</button>}
         {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
           <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
-            Set up separately
+            {windowText("moss.settings.ui.setUpSeparately")}
           </button>}
       </div>
     </section>;

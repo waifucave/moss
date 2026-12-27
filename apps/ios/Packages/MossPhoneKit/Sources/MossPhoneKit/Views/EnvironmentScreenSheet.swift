@@ -21,7 +21,7 @@ struct EnvironmentScreenRow: View {
                 .frame(minHeight: 48).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(name.map { "\($0)'s screen" } ?? "Screen")
+            .accessibilityLabel(name.map { phoneText("{0}'s screen", $0) } ?? phoneText("Screen"))
             .accessibilityIdentifier("environment-screen")
         }
     }
@@ -54,7 +54,7 @@ struct EnvironmentScreenSheet: View {
         let name = model.name ?? ""
         switch model.step {
         case .opening:
-            DaybreakConnecting(loading: "Opening the screen", retry: { await model.start() })
+            DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await model.start() })
         case .choosing(let names):
             PhoneList {
                 ForEach(names, id: \.self) { name in
@@ -71,9 +71,9 @@ struct EnvironmentScreenSheet: View {
             ScreenDisplaysScreen(model: displays, computerName: name, opensOnlyDisplay: true).id(ObjectIdentifier(displays))
         case .unpaired:
             ContentUnavailableView {
-                Label("This phone isn't paired with \(name) yet.", moss: .monitor, size: 48)
+                Label(phoneText("This phone isn't paired with {0} yet.", name), moss: .monitor, size: 48)
             } actions: {
-                Button("Pair with \(name)") { pairing = PairingModel(client: model.client, app: app) }
+                Button(phoneText("Pair with {0}", name)) { pairing = PairingModel(client: model.client, app: app) }
                     .buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
                     .accessibilityIdentifier("environment-screen-pair")
             }
@@ -85,7 +85,7 @@ struct EnvironmentScreenSheet: View {
             }
         case .failed:
             ContentUnavailableView {
-                Label(name.isEmpty ? "No environment can be reached right now." : "\(name) can't be reached right now.", moss: .monitor, size: 48)
+                Label(name.isEmpty ? phoneText("No environment can be reached right now.") : phoneText("{0} can't be reached right now.", name), moss: .monitor, size: 48)
             } actions: {
                 Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
             }

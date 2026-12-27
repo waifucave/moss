@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.phoneText
 import org.json.JSONObject
 import java.text.DateFormat
 import java.text.DateFormatSymbols
@@ -35,17 +37,21 @@ sealed class RoutineSchedule {
     val complete: Boolean get() = when (this) { is Every -> count > 0; is At -> days.isNotEmpty(); is Once -> at > System.currentTimeMillis(); is Written -> spec.isNotEmpty() }
 
     /** The same in words; a line of any other form is shown as it is written. */
-    fun words(locale: Locale = Locale.getDefault()): String = when (this) {
-        is Every -> "Every ${unit.words(count)}"
+    fun words(locale: Locale = PhoneWords.locale): String = when (this) {
+        is Every -> when (unit) {
+            Unit.minutes -> if (count == 1) phoneText("Every minute") else phoneText("Every {0} minutes", count)
+            Unit.hours -> if (count == 1) phoneText("Every hour") else phoneText("Every {0} hours", count)
+            Unit.days -> if (count == 1) phoneText("Every day") else phoneText("Every {0} days", count)
+        }
         is At -> {
             val names = DateFormatSymbols.getInstance(locale).shortWeekdays
             val which = when (days) {
-                EVERY_DAY -> "Every day"; WEEKDAYS -> "Weekdays"; setOf(0, 6) -> "Weekends"
-                else -> days.sortedBy { (it + 6) % 7 }.joinToString(", ") { names[it + 1] }
+                EVERY_DAY -> phoneText("Every day"); WEEKDAYS -> phoneText("Weekdays"); setOf(0, 6) -> phoneText("Weekends")
+                else -> days.sortedBy { (it + 6) % 7 }.joinToString(if (locale.language == "ja") "、" else ", ") { names[it + 1] }
             }
-            "$which at ${clock(hour, minute, locale)}"
+            phoneText("{0} at {1}", which, clock(hour, minute, locale))
         }
-        is Once -> "Once, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at))}"
+        is Once -> phoneText("Once, {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at)))
         is Written -> line
     }
 

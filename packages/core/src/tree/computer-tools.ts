@@ -109,7 +109,7 @@ export function computerField(names: readonly string[]): Record<string, unknown>
 /** How many characters of the device id an environment_id is. */
 export const ENVIRONMENT_ID_LENGTH = 8;
 
-/** `phone`: a paired phone (`phone-holder.ts`): an environment with the files of its MOSS folder and, on an iPhone, the built-in browser
+/** `phone`: a paired phone (`phone-holder.ts`): an environment with the files of its MOSS folder and, while available, the built-in browser
  *  (`browser/phone.ts`); no shell. It is online only while its app is open and connected. */
 export type EnvironmentKind = "desktop" | "headless" | "phone" | "unknown";
 export type EnvironmentOs = "macos" | "linux" | "windows" | "ios" | "android" | "unknown";
@@ -286,7 +286,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   return [
     {
       name: "list_environments",
-      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the files of its MOSS folder and, on an iPhone, MOSS's built-in browser; it is online only while its MOSS app is open.",
+      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the files of its MOSS folder. Its description says when MOSS's built-in browser is available.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       readOnly: true,
       async run() {

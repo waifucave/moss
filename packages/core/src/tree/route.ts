@@ -77,7 +77,7 @@ export interface PhoneEnvironment {
   os?: "ios" | "android";
   /** The name the person gave it, when it differs from `name`. */
   alias?: string;
-  /** It serves the built-in browser too (an iPhone). */
+  /** It serves the built-in browser too. */
   browser?: boolean;
 }
 

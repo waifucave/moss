@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { MOSS_PAGE_STEP, mossPageRow } from "./moss-page-step";
 import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -55,7 +56,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -158,6 +159,12 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
+    await row(MOSS_PAGE_STEP, async () => {
+      await openBot(s, "alpha", "MOSS");
+      const { mainSession: session } = await alpha(s.c), before = await cardIds(s.c);
+      return mossPageRow(s, { call: callText, turn: (text, reply) => turnInMoss(s, "MOSS", session, text, reply),
+        approve: async (card) => { await s.w.pressApprove((await newCard(s, before, "the connector's OK card", (k) => k.id === card || k.kind === "plugin-ok", 30_000)).id); } });
+    });
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
@@ -2003,7 +2010,6 @@ async function editorRow(s: UnitState): Promise<string> {
   return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
-/** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
 /** A bot's question while the person is in Settings: said there, answered in her conversation, and Settings as it was. */
 async function underSettingsRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
@@ -2192,7 +2198,19 @@ async function questionRow(s: UnitState): Promise<string> {
 async function tryAgainRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
   await openBot(s, "alpha", "MOSS");
-  const id = randomBytes(3).toString("hex").toUpperCase();
+  const suffix = randomBytes(3).toString("hex").toUpperCase();
+  // The fake refuses the history even after a repair. The next message must clear this warning.
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FAIL-HISTORY${suffix}`);
+  await s.w.waitFor("one warning with Shorten chat and the technical line only in Details", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    const card = cards[0];
+    return cards.length === 1 && card.querySelectorAll('[role=alert]').length === 1 && card.querySelector('[data-shorten]')
+      && !card.querySelector('[data-try-again]') && card.innerText.includes('Nothing was lost') && !card.innerText.includes('tool_result')
+      && card.querySelector('details:not([open])')?.textContent.includes('tool_result') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
+  s.x.fake.heal("HISTORY" + suffix);
+  // A transient conflict permits a resend. Keep the provider busy until the person's press.
+  const id = "CONFLICT" + suffix;
   const words = `ACCEPTANCE-FAIL-${id}`;
   // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
   // first moment takes the person's press nowhere.
@@ -2209,6 +2227,7 @@ async function tryAgainRow(s: UnitState): Promise<string> {
   })()`);
   await sendInMoss(s, "MOSS", words);
   await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
+  if (!await s.w.eval<boolean>(`document.querySelectorAll('.messages [data-failed]').length === 1 && !document.querySelector('.messages [data-shorten]')`)) s.x.fail("The earlier warning stayed after another message");
   const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
   s.x.fake.heal(id);
   await s.w.click(".messages [data-try-again]");

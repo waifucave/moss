@@ -16,9 +16,21 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
+        description: "A comma list of web (or editor-web), darwin-arm64, windows-x64, linux-x64, linux-arm64"
         type: string
         default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
+      checks:
+        description: "Also test the selected Photo, Sheets and Documents patches and capture the browser views"
+        type: boolean
+        default: false
+      pictures:
+        description: "Capture browser views on a web-only dry run"
+        type: boolean
+        default: false
+      native:
+        description: "With checks, run native tests for these editors only (comma list, blank for all selected)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -42,6 +54,9 @@ jobs:
     timeout-minutes: 30
     outputs:
       web: ${{ steps.targets.outputs.web }}
+      omit: ${{ steps.targets.outputs.omit }}
+      tests: ${{ steps.targets.outputs.tests }}
+      native: ${{ steps.targets.outputs.native }}
       cli: ${{ steps.targets.outputs.cli }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -54,17 +69,26 @@ jobs:
         id: targets
         env:
           TARGETS: ${{ inputs.targets || 'web,darwin-arm64,windows-x64,linux-x64,linux-arm64' }}
+          NATIVE: ${{ inputs.native }}
         run: |
           set -euo pipefail
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            const unknown = asked.filter((t) => t !== "web" && !(t in all));
+            const editors = Object.keys(require("./vendor/craft/pins.json").editors);
+            const selected = editors.filter(id => asked.includes("web") || asked.includes(id + "-web"));
+            const unknown = asked.filter(t => t !== "web" && !Object.hasOwn(all, t) && !selected.some(id => t === id + "-web"));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
             const fs = require("node:fs");
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "web=" + asked.includes("web") + "\ncli=" + JSON.stringify(cli) + "\n");
-            console.log("web: " + asked.includes("web") + "; cli: " + JSON.stringify(cli));
+            const omit = editors.filter(id => !selected.includes(id)).map(editor => ({ editor }));
+            const tests = selected.filter(id => ["gridcraft", "wordcraft", "photocraft"].includes(id));
+            const names = (process.env.NATIVE ?? "").split(",").map(s => s.trim()).filter(Boolean);
+            if (names.some(id => !tests.includes(id))) throw new Error("native tests need a selected editor with tests");
+            const native = names.length ? [...new Set(names)] : tests;
+            const outputs = { web: selected.length > 0, cli, omit, tests, native };
+            for (const [k,v] of Object.entries(outputs)) fs.appendFileSync(process.env.GITHUB_OUTPUT, k + "=" + JSON.stringify(v) + "\n");
+            console.log({ selected, cli, tests, native });
           '
       - name: Every patch against its pinned SHA-256
         run: bun scripts/craft/prepare.ts verify
@@ -72,13 +96,78 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -euo pipefail
-          [ "${{ steps.targets.outputs.web }}" = true ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
+          [ "${{ steps.targets.outputs.web }}" = true ] && [ '${{ steps.targets.outputs.omit }}' = '[]' ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
+
+  checks:
+    name: editor tests · ${{ matrix.editor }}
+    needs: prepare
+    if: inputs.checks && needs.prepare.outputs.native != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: ${{ fromJSON(needs.prepare.outputs.native) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      EDITOR_ID: ${{ matrix.editor }}
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
+      - name: The pinned sources, patched
+        run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - name: Native test libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev poppler-utils
+      - name: Printed cells, comment signatures and editable pages
+        working-directory: .craft-work/${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          test_case() {
+            cargo test "$@" | tee "$RUNNER_TEMP/results"
+            grep -qE 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/results"
+          }
+          case "$EDITOR_ID" in
+            gridcraft)
+              test_case -p gridcraft-pdf --lib
+              MOSS_SHEET_PDF="$RUNNER_TEMP/cells.pdf" test_case -p gridcraft-engine --lib cmd::print::tests
+              pdffonts "$RUNNER_TEMP/cells.pdf"
+              pdftotext "$RUNNER_TEMP/cells.pdf" - | grep -Fx First
+              pdftotext "$RUNNER_TEMP/cells.pdf" - | grep -Fx Second
+              pdftotext "$RUNNER_TEMP/cells.pdf" - | grep -Fx 'ŉ'
+              pdftoppm -singlefile -png -r 144 "$RUNNER_TEMP/cells.pdf" "$RUNNER_TEMP/cells"
+              ;;
+            wordcraft) test_case -p wordcraft-engine --lib moss_comment_authors ;;
+            photocraft) test_case -p photocraft-io --features pdf-editable --lib moss_photo_current ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.editor == 'gridcraft'
+        with:
+          name: pictures-gridcraft-print
+          path: ${{ runner.temp }}/cells.png
+          retention-days: 7
+          if-no-files-found: error
+      - name: Panel layouts
+        working-directory: .craft-work/${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          cargo test -p "$EDITOR_ID-ui-egui" --lib quiet | tee "$RUNNER_TEMP/layout"
+          grep -qE 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/layout"
 
   web:
     strategy:
       fail-fast: false
       matrix:
         editor: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft, photocraft]
+        exclude: ${{ fromJSON(needs.prepare.outputs.omit) }}
     env:
       EDITOR_ID: ${{ matrix.editor }}
     name: web (Trunk) · ${{ matrix.editor }}
@@ -153,6 +242,20 @@ jobs:
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
       - name: Every file's SHA-256 (for a build file's ci-artifact entry)
         run: bun scripts/craft/digests.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
+      - name: Pictures of the staged editor
+        if: (inputs.checks || inputs.pictures) && contains(fromJSON(needs.prepare.outputs.tests), matrix.editor)
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/pictures" --no-save playwright@1.63.0
+          "$RUNNER_TEMP/pictures/node_modules/.bin/playwright" install chromium
+          node scripts/craft/editor-pictures.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: (inputs.checks || inputs.pictures) && contains(fromJSON(needs.prepare.outputs.tests), matrix.editor)
+        with:
+          name: pictures-${{ matrix.editor }}
+          path: ${{ runner.temp }}/pictures/*.png
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: craft-${{ env.EDITOR_ID }}-web
@@ -200,7 +303,10 @@ jobs:
           exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
           cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
           for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
+          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL.txt" "$out/OFL-Carlito.txt"
+          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL-Inter.txt" "$out/OFL-inter.txt"
           printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
+          printf 'Carlito and Inter are embedded under the SIL Open Font License 1.1 (OFL-Carlito.txt and OFL-inter.txt).\n' >> "$out/MOSS-NOTICE.txt"
           ls -la "$out"
           "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
       - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)

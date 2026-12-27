@@ -51,19 +51,19 @@ internal fun OwnWorkLooks(bot: Bot, model: SettingsModel) {
     val lines = shown.lines
     val on = model.entry("bot:${bot.id}.ownWork")?.value != SettingValue.Bool(false)
     val quiet = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)
-    SettingsSectionHeader("What it did")
+    SettingsSectionHeader(phoneText("What it did"))
     SettingsGroup {
         shown.next?.takeIf { on }?.let {
             Text(OwnWorkListing.nextWords(it, now, whole24 = whole24), color = c.secondary, style = MossType.footnote, modifier = quiet.testTag("look-next"))
         }
-        if (lines.isEmpty()) Text("${bot.name} hasn’t done anything by itself yet.", color = c.secondary, modifier = Modifier.padding(16.dp))
+        if (lines.isEmpty()) Text(phoneText("{0} hasn’t done anything by itself yet.", bot.name), color = c.secondary, modifier = Modifier.padding(16.dp))
         (if (all) lines else lines.take(10)).forEachIndexed { i, line ->
             if (i > 0 || shown.next != null && on) RowLine(16.dp)
             when (line) {
                 is OwnWorkListing.Line.One -> LookRow(line.look, now, whole24)
                 is OwnWorkListing.Line.Quiet -> {
                     val unfolded = line.id in open
-                    Row(Modifier.clickable(role = Role.Button) { open = if (unfolded) open - line.id else open + line.id }.semantics { stateDescription = if (unfolded) "Open" else "Closed" }.then(quiet).testTag("looks-quiet"),
+                    Row(Modifier.clickable(role = Role.Button) { open = if (unfolded) open - line.id else open + line.id }.semantics { stateDescription = if (unfolded) phoneText("Open") else phoneText("Closed") }.then(quiet).testTag("looks-quiet"),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(line.words, Modifier.weight(1f), color = c.secondary, style = MossType.footnote)
                         Icon(MossIcon.ChevronDown.vector, null, Modifier.size(18.dp).rotate(if (unfolded) 180f else 0f), tint = c.quiet)
@@ -72,7 +72,7 @@ internal fun OwnWorkLooks(bot: Bot, model: SettingsModel) {
                 }
             }
         }
-        if (!all && lines.size > 10) TextButton(onClick = { all = true }, Modifier.padding(horizontal = 4.dp).testTag("looks-all")) { Text("Show all", color = c.text) }
+        if (!all && lines.size > 10) TextButton(onClick = { all = true }, Modifier.padding(horizontal = 4.dp).testTag("looks-all")) { Text(phoneText("Show all"), color = c.text) }
     }
 }
 

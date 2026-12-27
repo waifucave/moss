@@ -1,0 +1,889 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.conversation.today": "今日",
+    "moss.conversation.yesterday": "昨日",
+    "moss.conversation.seconds": "{n}秒",
+    "moss.conversation.minutes": "{n}分",
+    "moss.conversation.hours": "{n}時間",
+    "moss.conversation.days": {
+      "other": "{count}日"
+    },
+    "moss.conversation.justNow": "たった今",
+    "moss.conversation.took": "所要時間：{time}",
+    "moss.conversation.startedSession": "セッションを開始しました",
+    "moss.conversation.proposalStart": "開始",
+    "moss.conversation.proposalStarting": "起動中",
+    "moss.conversation.proposalNotNow": "今はしない",
+    "moss.conversation.proposalFailed": "開始できませんでした。もう一度お試しください。",
+    "moss.conversation.proposalAside": "未開始：{title}",
+    "moss.conversation.runLine": "ターミナルで実行",
+    "moss.conversation.runningLine": "実行中",
+    "moss.conversation.lineSays": "内容",
+    "moss.conversation.lineEnded": "完了",
+    "moss.conversation.lineFailed": "コード{code}で失敗",
+    "moss.conversation.lineStopped": "停止",
+    "moss.conversation.lineRefused": "実行できませんでした。もう一度押してください。",
+    "moss.conversation.openTerminal": "ターミナルを開く",
+    "moss.conversation.typeInTerminal": "ターミナルに入力",
+    "moss.conversation.openedTerminal": "ターミナルを開きました：{title}",
+    "moss.conversation.startingSession": "セッションを開始中",
+    "moss.conversation.newSession": "新しいセッション",
+    "moss.conversation.needsYou": "確認待ち",
+    "moss.conversation.empty": "ここから{bot}との会話が始まります。",
+    "moss.conversation.notHere": "この会話がある{environment}に現在接続できません。{environment}に再接続すると表示されます。",
+    "moss.conversation.showEarlier": "以前のメッセージを表示",
+    "moss.conversation.earlierFailed": "以前のメッセージを読み込めませんでした。",
+    "moss.conversation.showLater": "後のメッセージを表示",
+    "moss.conversation.turns": "会話のターン",
+    "moss.conversation.attachmentTurn": "添付ファイル",
+    "moss.conversation.pin": "ピン留め",
+    "moss.conversation.unpin": "ピン留めを解除",
+    "moss.conversation.jumpToLatest": "最新のメッセージへ",
+    "moss.conversation.newReplies": {
+      "other": "新しい返信{count}件"
+    },
+    "moss.conversation.newLine": "新規",
+    "moss.conversation.conversationLabel": "{bot}との会話",
+    "moss.conversation.turnThinking": "{bot}が考えています",
+    "moss.conversation.turnWorking": "{bot}が作業中です",
+    "moss.conversation.turnWaiting": "{bot}が回答を待っています",
+    "moss.conversation.turnCompacting": "会話を圧縮中",
+    "moss.conversation.needsInput": "入力が必要です",
+    "moss.conversation.dismissInput": "リマインダーを閉じる",
+    "moss.conversation.tokens": "{count}トークン",
+    "moss.conversation.tasksRunning": {
+      "other": "タスク{count}件を実行中"
+    },
+    "moss.conversation.agentAway": "バックグラウンド",
+    "moss.conversation.agentsWorking": {
+      "other": "エージェント{count}件が作業中"
+    },
+    "moss.conversation.waitsForAppYes": "{app}のロック解除待ち",
+    "moss.conversation.waitsForAppNo": "{app}の使用終了待ち",
+    "moss.conversation.commandsRunning": {
+      "other": "バックグラウンドでコマンド{count}件を実行中"
+    },
+    "moss.conversation.turnUnreachable": "プロバイダーに接続できません。再試行中（{attempt}/{max}）",
+    "moss.conversation.turnRetrying": "プロバイダーが混み合っています。再試行中（{attempt}/{max}）",
+    "moss.conversation.botSaid": "{bot}",
+    "moss.conversation.you": "自分",
+    "moss.conversation.openAttachment": "{name}を開く",
+    "moss.conversation.showInFolder": "フォルダに表示",
+    "moss.conversation.fileNotFound": "見つかりません",
+    "moss.conversation.fileDeleted": "ライブラリから削除済み",
+    "moss.conversation.fileAway": "{on}にありますが、オフラインです",
+    "moss.conversation.fileGetting": "取得中",
+    "moss.conversation.getAttachment": "{on}から{name}を取得して開く",
+    "moss.conversation.fileGone": "そのファイルはもうありません。",
+    "moss.conversation.arrivedLate": "遅れて到着",
+    "moss.conversation.interrupted": "中断しました",
+    "moss.conversation.copy": "コピー",
+    "moss.conversation.copied": "コピー済み",
+    "moss.conversation.copyMessage": "メッセージをコピー",
+    "moss.conversation.askBeside": "サイドチャットで質問",
+    "moss.conversation.branch": "ここから新しいセッションで続ける",
+    "moss.conversation.sendOn": "メインの会話に送信",
+    "moss.conversation.sentOn": "メインの会話に送信済み",
+    "moss.conversation.copyCode": "コードをコピー",
+    "moss.conversation.copyCommand": "コマンドをコピー",
+    "moss.conversation.copyOutput": "出力をコピー",
+    "moss.conversation.actionFailed": "うまくいきませんでした。",
+    "moss.conversation.imageLinkYes": "画像：{alt}",
+    "moss.conversation.imageLinkNo": "画像",
+    "moss.conversation.thinkingLive": "思考中",
+    "moss.conversation.thinkingDone": "思考",
+    "moss.conversation.thinkingFor": "思考完了・{duration}",
+    "moss.conversation.thinkingHidden": "この推論はプロバイダーが非公開にしています。",
+    "moss.conversation.thinkingTruncated": "長すぎるため、続きは保存されませんでした。",
+    "moss.conversation.toolRunning": "実行中",
+    "moss.conversation.agentStatus.starting": "起動中",
+    "moss.conversation.agentStatus.ready": "作業中",
+    "moss.conversation.agentStatus.prompting": "作業中",
+    "moss.conversation.agentStatus.working": "作業中",
+    "moss.conversation.agentStatus.cancelling": "停止中",
+    "moss.conversation.agentStatus.idle": "完了",
+    "moss.conversation.agentStatus.completed": "完了",
+    "moss.conversation.agentStatus.stopped": "停止",
+    "moss.conversation.agentStatus.failed": "失敗",
+    "moss.conversation.agentStatus.stalled": "進行停止",
+    "moss.conversation.agentStatus.crashed": "異常終了",
+    "moss.conversation.agentStatus.sign-in": "ログインが必要",
+    "moss.conversation.toolWaiting": "承認待ち",
+    "moss.conversation.toolSucceeded": "完了",
+    "moss.conversation.toolFailed": "失敗",
+    "moss.conversation.toolSomeFailed": "、{count}件失敗",
+    "moss.conversation.toolInterrupted": "中断しました",
+    "moss.conversation.agentAtWork": "作業中",
+    "moss.conversation.toolReviewing": "安全性の確認",
+    "moss.conversation.larger": "拡大",
+    "moss.conversation.pageLarger": "{name}を拡大表示",
+    "moss.conversation.pageBack": "会話に戻る",
+    "moss.conversation.toolOnComputer": "{computer}上",
+    "moss.conversation.toolNoOutput": "出力なし",
+    "moss.conversation.computerUse": "コンピュータ操作",
+    "moss.conversation.toolLines": {
+      "other": "{count}行"
+    },
+    "moss.conversation.toolMoreLines": {
+      "other": "あと{count}行"
+    },
+    "moss.conversation.toolMore": {
+      "other": "他{count}件"
+    },
+    "moss.conversation.toolMoreCharacters": "続きは長すぎてここに表示できません。",
+    "moss.conversation.resultGap": {
+      "other": "変更のない{count}行"
+    },
+    "moss.conversation.resultExitYes": "正常終了",
+    "moss.conversation.resultExitNo": "終了コード：{code}",
+    "moss.conversation.resultRangeYes": "{from}行目",
+    "moss.conversation.resultRangeNo": "{from}～{to}行目",
+    "moss.conversation.resultItems": {
+      "other": "{count}件"
+    },
+    "moss.conversation.resultFields": {
+      "other": "{count}項目"
+    },
+    "moss.conversation.resultRaw": "元の形式で表示",
+    "moss.conversation.resultTidy": "整形して表示",
+    "moss.conversation.resultCreated": "作成済み",
+    "moss.conversation.resultEdited": "編集済み",
+    "moss.conversation.toolOpenDiff": "{path}の差分を開く",
+    "moss.conversation.toolShowDetails": "詳細を表示",
+    "moss.conversation.showTasks": "バックグラウンドタスクを表示",
+    "moss.conversation.viewLiveOutput": "出力をリアルタイムで表示",
+    "moss.conversation.toolHideDetails": "詳細を隠す",
+    "moss.conversation.approvalPending": "承認が必要",
+    "moss.conversation.approvalShowAll": "承認する内容をすべて表示",
+    "moss.conversation.approvalShowAllShort": "すべて表示",
+    "moss.conversation.approvalAddNote": "メモを追加",
+    "moss.conversation.approvalNote": "エージェントへのメモ",
+    "moss.conversation.approvalNoteHint": "回答と一緒にエージェントに届きます",
+    "moss.conversation.approvalNoteNotKept": "回答にこのメモは添えられません。メッセージ欄に入力してください。",
+    "moss.conversation.approvalNoteLeft": "メモがエージェントに届きませんでした。今送信しますか？",
+    "moss.conversation.approvalNoteSend": "送信",
+    "moss.conversation.approvalNoteLeave": "送信しない",
+    "moss.conversation.approvalOtherWays": "他の許可方法",
+    "moss.conversation.approvalMoreOptions": "その他のオプション",
+    "moss.conversation.approvalOpen": "リクエスト内容を表示",
+    "moss.conversation.approvalAway": "現在{environment}に接続できません。再接続すると回答できます。",
+    "moss.conversation.approvalApproved": "承認済み",
+    "moss.conversation.approvalDenied": "拒否済み",
+    "moss.conversation.approvalExpired": "回答の期限切れにより拒否",
+    "moss.conversation.approvalWithdrawn": "ターン終了時に取り下げ",
+    "moss.conversation.approvalCancelled": "セッション停止のためキャンセル",
+    "moss.conversation.approvalWithdrawnInterrupt": "中断時に取り下げ",
+    "moss.conversation.answeredOn": "{device}上",
+    "moss.conversation.questionAsks": "{bot}からの質問",
+    "moss.conversation.questionOther": "その他",
+    "moss.conversation.questionTypeAnswer": "回答を入力",
+    "moss.conversation.questionSubmit": "回答を送信",
+    "moss.conversation.questionAnswered": "回答済み",
+    "moss.conversation.questionSkip": "スキップ",
+    "moss.conversation.questionSkipped": "この質問をスキップしました",
+    "moss.conversation.questionSkippedOne": "スキップ済み",
+    "moss.conversation.questionExpired": "回答の期限が切れたため、{bot}は回答なしで続けました。",
+    "moss.conversation.questionWithdrawn": "ターン終了時に取り下げ",
+    "moss.conversation.questionWithdrawnInterrupt": "中断時に取り下げ",
+    "moss.conversation.questionSendFailed": "回答を送信できませんでした。もう一度お試しください。",
+    "moss.conversation.questionGoesOnIn": {
+      "other": "{count}分後、{bot}は回答なしで続けます"
+    },
+    "moss.conversation.questionPreview": "プレビュー",
+    "moss.conversation.questionRecommended": "おすすめ",
+    "moss.conversation.questionOf": "{n}/{all}",
+    "moss.conversation.questionBefore": "前の質問",
+    "moss.conversation.questionNext": "次の質問",
+    "moss.conversation.questionSelected": "{n}件選択中",
+    "moss.conversation.questionGoOn": "次へ",
+    "moss.conversation.questionSend": "送信",
+    "moss.conversation.questionSendAll": "すべて送信",
+    "moss.conversation.plan": "計画",
+    "moss.conversation.planStart": "開始",
+    "moss.conversation.planKeep": "計画を続ける",
+    "moss.conversation.planSend": "送信",
+    "moss.conversation.planWords": "何を変更しますか？",
+    "moss.conversation.planThen": "続行時の設定",
+    "moss.conversation.planThenIs": "開始後の設定：{level}",
+    "moss.conversation.planStarted": "開始済み",
+    "moss.conversation.planKept": "計画を続行しました",
+    "moss.conversation.planOver": "未開始",
+    "moss.conversation.questionOwnAnswer": "自分の言葉で回答",
+    "moss.conversation.routineRan": "{computer}で実行",
+    "moss.conversation.routineFailed": "失敗",
+    "moss.conversation.routineOpenRun": "実行履歴を開く",
+    "moss.conversation.taskAgentStatus.completed": "完了",
+    "moss.conversation.taskAgentStatus.failed": "失敗",
+    "moss.conversation.taskAgentStatus.stopped": "停止しました",
+    "moss.conversation.taskAgentStatus.stalled": "進行が止まりました",
+    "moss.conversation.taskCommandStatus.completed": "バックグラウンドコマンドが完了しました",
+    "moss.conversation.taskCommandStatus.failed": "バックグラウンドコマンドが失敗しました",
+    "moss.conversation.taskCommandStatus.stopped": "バックグラウンドコマンドが停止しました",
+    "moss.conversation.taskCommandStatus.stalled": "バックグラウンドコマンドの進行が止まりました",
+    "moss.conversation.taskExitCode": "終了コード {code}",
+    "moss.conversation.taskOpenTab": "タブを開く",
+    "moss.conversation.taskOpenTranscript": "会話履歴を開く",
+    "moss.conversation.showMore": "もっと見る",
+    "moss.conversation.showLess": "表示を減らす",
+    "moss.conversation.messageFromNested": "子セッションからのメッセージ",
+    "moss.conversation.agentEnds": "エージェント",
+    "moss.conversation.openNamed": "{name}を開く",
+    "moss.conversation.messageFrom.agent": "エージェントからのメッセージ",
+    "moss.conversation.messageFrom.bot": "ボットからのメッセージ",
+    "moss.conversation.messageFrom.plugin": "プラグインからのメッセージ",
+    "moss.conversation.messageFrom.session": "セッションからのメッセージ",
+    "moss.conversation.reportAgentYes": "{backend}エージェント",
+    "moss.conversation.reportAgentNo": "エージェント",
+    "moss.conversation.reportBot": "ボット",
+    "moss.conversation.reportSession": "セッション",
+    "moss.conversation.reportPlugin": "プラグイン {id}",
+    "moss.conversation.reportFromApp": "アプリのページから",
+    "moss.conversation.reportFolded": "ターンに参加",
+    "moss.conversation.notePluginId": "プラグイン",
+    "moss.conversation.noteHookFrom": "フックの提供元",
+    "moss.conversation.tryAgain": "再試行",
+    "moss.conversation.editMessage": "編集",
+    "moss.conversation.editCancel": "キャンセル",
+    "moss.conversation.editSend": "送信",
+    "moss.conversation.editRefused": "送信できませんでした。もう一度お試しください。",
+    "moss.conversation.versionOf": "{n} / {all}",
+    "moss.conversation.versionBefore": "前のバージョン",
+    "moss.conversation.versionAfter": "次のバージョン",
+    "moss.conversation.versionFiles": "このチャットのファイルには、このメッセージ以降の変更も含まれます。",
+    "moss.conversation.tryAgainSending": "送信中…",
+    "moss.conversation.tryAgainRefused": "再送できませんでした。メッセージ欄から送信してください。",
+    "moss.conversation.deliveryQueued": "送信待ち",
+    "moss.conversation.deliveryNotDelivered": "未配信",
+    "moss.conversation.deliveryNotRun": "実行前に停止を押したため未実行",
+    "moss.conversation.agentNotStarted": "{backend}を起動できませんでした：{reason}",
+    "moss.conversation.editTitle.edited": {
+      "other": "{count}ファイルを編集"
+    },
+    "moss.conversation.editTitle.created": {
+      "other": "{count}ファイルを作成"
+    },
+    "moss.conversation.editTitle.deleted": {
+      "other": "{count}ファイルを削除"
+    },
+    "moss.conversation.editTitle.renamed": {
+      "other": "{count}ファイルの名前を変更"
+    },
+    "moss.conversation.editView": "変更内容を表示",
+    "moss.conversation.editMore": "さらに{n}件表示",
+    "moss.conversation.editChange.added": "新規",
+    "moss.conversation.editChange.deleted": "削除済み",
+    "moss.conversation.editChange.renamed": "名前変更済み",
+    "moss.conversation.editUncounted": "集計対象外",
+    "moss.conversation.sealedUnavailable": "この承認カードはMOSSのウィンドウにのみ表示できます。",
+    "moss.conversation.onEnvironment": "{environment}の{folder}",
+    "moss.conversation.worktree": "{place}（専用のワークツリー内）",
+    "moss.conversation.away": "現在、実行環境に接続できません。",
+    "moss.conversation.lineAway": "現在、{environment}に接続できません。",
+    "moss.conversation.turnPinned": "ターン{n}（ピン留め済み）：{prompt}",
+    "moss.conversation.turn": "ターン{n}：{prompt}",
+    "moss.conversation.runningDone": {
+      "other": "エージェント{count}件を実行中（{finished}件完了）"
+    },
+    "moss.conversation.runningAgents": {
+      "other": "エージェント{count}件を実行中"
+    },
+    "moss.conversation.editLines": {
+      "other": "{count}行追加、{removed}行削除"
+    },
+    "moss.conversation.openui.region": "ボットのインターフェース",
+    "moss.conversation.openui.noValue": "（なし）",
+    "moss.conversation.openui.yes": "はい",
+    "moss.conversation.openui.selectPlaceholder": "選択",
+    "moss.conversation.openui.chart": {
+      "other": "{kind}グラフ{title}。系列：{series}、ラベル：{labels}。"
+    },
+    "moss.conversation.openui.bar": "棒",
+    "moss.conversation.openui.line": "折れ線",
+    "moss.conversation.openui.title": "：{title}",
+    "moss.conversation.ui.interactiveReply": "対話形式の回答",
+    "moss.conversation.ui.copy": "コピー",
+    "moss.conversation.ui.previous": "前へ",
+    "moss.conversation.ui.next": "次へ",
+    "moss.conversation.ui.refreshFailed": "更新失敗・",
+    "moss.conversation.ui.snapshot": "保存時点・",
+    "moss.conversation.ui.timeUnknown": "時刻不明",
+    "moss.conversation.ui.refreshing": "更新中",
+    "moss.conversation.ui.refresh": "更新",
+    "moss.conversation.ui.askForUpdate": "更新を依頼",
+    "moss.conversation.ui.timeUnavailable": "時刻を取得できません",
+    "moss.conversation.ui.fixedTime": "固定時刻",
+    "moss.conversation.ui.rateUnavailable": "レートを取得できません",
+    "moss.conversation.ui.lastFive": "直近5件",
+    "moss.conversation.ui.all": "すべて",
+    "moss.conversation.ui.noUpdates": "更新なし",
+    "moss.conversation.ui.coordinatesUnavailable": "座標を取得できません",
+    "moss.conversation.ui.northUpCoordinatesOnly": "上が北・座標のみ",
+    "moss.conversation.ui.zoomIn": "拡大",
+    "moss.conversation.ui.fitAll": "全体を表示",
+    "moss.conversation.ui.locationPins": "地図のピン",
+    "moss.conversation.ui.missingCoordinates": "座標なし・",
+    "moss.conversation.ui.date": "日付",
+    "moss.conversation.ui.guests": "人数",
+    "moss.conversation.ui.noConfirmedTimes": "確定した日時なし",
+    "moss.conversation.ui.checkAvailability": "空き状況を確認",
+    "moss.conversation.ui.reviewOnSite": "サイトで確認",
+    "moss.conversation.ui.noReservationMade": "予約は確定していません",
+    "moss.conversation.ui.thatTimeIsNoLongerListedChoose": "その時間は選べなくなりました。別の時間を選んでください。",
+    "moss.conversation.ui.observationUnavailable": "観測データがありません",
+    "moss.conversation.ui.checkCurrentAvailabilityAndTermsAtThe": "最新の空き状況と条件は提供元で確認してください。",
+    "moss.conversation.ui.of": "/",
+    "moss.conversation.ui.correct": "正解",
+    "moss.conversation.ui.answerUnavailable": "回答がありません",
+    "moss.conversation.ui.hint": "ヒント",
+    "moss.conversation.ui.correctOther": "正解",
+    "moss.conversation.ui.finish": "終了",
+    "moss.conversation.ui.nextQuestion": "次の質問",
+    "moss.conversation.ui.checkAnswer": "答え合わせ",
+    "moss.conversation.ui.reviewComplete": "復習完了",
+    "moss.conversation.ui.remaining": "残り",
+    "moss.conversation.ui.restart": "再起動",
+    "moss.conversation.ui.showAnswer": "答えを表示",
+    "moss.conversation.ui.end": "終了",
+    "moss.conversation.ui.noStepsYet": "ステップはまだありません",
+    "moss.conversation.ui.progress": "進捗",
+    "moss.conversation.ui.to": "宛先",
+    "moss.conversation.ui.subject": "件名",
+    "moss.conversation.ui.code": "コード",
+    "moss.conversation.ui.draft": "下書き",
+    "moss.conversation.ui.askToRun": "実行を依頼",
+    "moss.conversation.ui.preview": "プレビュー",
+    "moss.conversation.ui.details": "詳細",
+    "moss.conversation.ui.search": "検索",
+    "moss.conversation.ui.group": "グループ",
+    "moss.conversation.ui.allGroups": "全グループ",
+    "moss.conversation.ui.noMatches": "一致なし",
+    "moss.conversation.ui.selected": "選択中・",
+    "moss.conversation.ui.filterRows": "行を絞り込む",
+    "moss.conversation.ui.unavailable": "利用不可",
+    "moss.conversation.ui.previewUnavailable": "プレビューできません",
+    "moss.conversation.ui.chooseImage": "画像を選択",
+    "moss.conversation.ui.removeLocalImage": "ローカル画像を削除",
+    "moss.conversation.ui.listen": "聞く",
+    "moss.conversation.ui.chooseLocalVideo": "ローカル動画を選択",
+    "moss.conversation.ui.openVideo": "動画を開く",
+    "moss.conversation.ui.playbackUnavailable": "再生できません",
+    "moss.conversation.ui.transcript": "会話履歴",
+    "moss.conversation.ui.noReadingsAvailable": "測定値がありません",
+    "moss.conversation.ui.inspectPoint": "点を調べる",
+    "moss.conversation.ui.missing": "欠損",
+    "moss.conversation.ui.noPositiveBreakdownAvailable": "正の値の内訳がありません",
+    "moss.conversation.ui.originalOrder": "元の順序",
+    "moss.conversation.ui.largestFirst": "大きい順",
+    "moss.conversation.ui.checkExpression": "式を確認",
+    "moss.conversation.ui.functions": "関数",
+    "moss.conversation.ui.addFunction": "関数を追加",
+    "moss.conversation.ui.zoomOut": "縮小",
+    "moss.conversation.ui.speed": "速度",
+    "moss.conversation.ui.angle": "角度",
+    "moss.conversation.ui.heightByDistanceM": "距離ごとの高さ（m）",
+    "moss.conversation.ui.range": "飛距離",
+    "moss.conversation.ui.mPeak": "m・最高点",
+    "moss.conversation.ui.mFlight": "m・飛行時間",
+    "moss.conversation.ui.copied": "コピーしました",
+    "moss.conversation.ui.copyManually": "テキストを選択して手動でコピーしてください",
+    "moss.conversation.named.goTo": "{title}に移動",
+    "moss.conversation.startedKnowing": "この会話を引き継いだセッションを開始しました",
+    "moss.conversation.proposalKnows": "この会話を引き継ぎます",
+    "moss.conversation.proposalFresh": "依頼内容だけを伝えます",
+    "moss.conversation.action.does.startFailed.done": {
+      "other": "セッションを{count}件開始できませんでした"
+    },
+    "moss.conversation.action.does.startFailed.doing": {
+      "other": "セッションを{count}件開始中"
+    },
+    "moss.conversation.action.does.taskUnsent.done": {
+      "other": "新しいセッション{count}件に依頼を送信できませんでした"
+    },
+    "moss.conversation.action.does.taskUnsent.doing": {
+      "other": "新しいセッション{count}件に依頼を送信中"
+    },
+    "moss.conversation.action.exec.done": {
+      "other": "スクリプトを{count}件実行"
+    },
+    "moss.conversation.action.exec.doing": {
+      "other": "スクリプトを{count}件実行中"
+    },
+    "moss.conversation.action.Bash.done": {
+      "other": "コマンドを{count}件実行"
+    },
+    "moss.conversation.action.Bash.doing": {
+      "other": "コマンドを{count}件実行中"
+    },
+    "moss.conversation.action.PowerShell.done": {
+      "other": "PowerShellコマンドを{count}件実行"
+    },
+    "moss.conversation.action.PowerShell.doing": {
+      "other": "PowerShellコマンドを{count}件実行中"
+    },
+    "moss.conversation.action.Read.done": {
+      "other": "ファイルを{count}件読み込み"
+    },
+    "moss.conversation.action.Read.doing": {
+      "other": "ファイルを{count}件読み込み中"
+    },
+    "moss.conversation.action.Write.done": {
+      "other": "ファイルを{count}件書き込み"
+    },
+    "moss.conversation.action.Write.doing": {
+      "other": "ファイルを{count}件書き込み中"
+    },
+    "moss.conversation.action.Edit.done": {
+      "other": "{count}か所を編集"
+    },
+    "moss.conversation.action.Edit.doing": {
+      "other": "{count}か所を編集中"
+    },
+    "moss.conversation.action.Glob.done": {
+      "other": "ファイルを{count}回検索"
+    },
+    "moss.conversation.action.Glob.doing": {
+      "other": "ファイルを{count}回検索中"
+    },
+    "moss.conversation.action.Grep.done": {
+      "other": "ファイル内を{count}回検索"
+    },
+    "moss.conversation.action.Grep.doing": {
+      "other": "ファイル内を{count}回検索中"
+    },
+    "moss.conversation.action.SendMessage.done": {
+      "other": "エージェントに{count}回送信"
+    },
+    "moss.conversation.action.SendMessage.doing": {
+      "other": "エージェントに{count}回送信中"
+    },
+    "moss.conversation.action.Agent.done": {
+      "other": "エージェントを{count}件起動"
+    },
+    "moss.conversation.action.Agent.doing": {
+      "other": "エージェント{count}件が作業中"
+    },
+    "moss.conversation.action.Workflow.done": {
+      "other": "複数のエージェントに{count}回依頼"
+    },
+    "moss.conversation.action.Workflow.doing": {
+      "other": "複数のエージェントに{count}回依頼中"
+    },
+    "moss.conversation.action.TaskStop.done": {
+      "other": "エージェントを{count}件停止"
+    },
+    "moss.conversation.action.TaskStop.doing": {
+      "other": "エージェントを{count}件停止中"
+    },
+    "moss.conversation.action.ListAgents.done": {
+      "other": "実行中のセッションを{count}回確認"
+    },
+    "moss.conversation.action.ListAgents.doing": {
+      "other": "実行中のセッションを{count}回確認中"
+    },
+    "moss.conversation.action.ListSessions.done": {
+      "other": "実行中のセッションを{count}回確認"
+    },
+    "moss.conversation.action.ListSessions.doing": {
+      "other": "実行中のセッションを{count}回確認中"
+    },
+    "moss.conversation.action.NotifyPerson.done": {
+      "other": "通知を{count}件送信"
+    },
+    "moss.conversation.action.NotifyPerson.doing": {
+      "other": "通知を{count}件送信中"
+    },
+    "moss.conversation.action.Suggest.done": {
+      "other": "コネクタを{count}回検索"
+    },
+    "moss.conversation.action.Suggest.doing": {
+      "other": "コネクタを{count}回検索中"
+    },
+    "moss.conversation.action.McpResources.done": {
+      "other": "コネクタを{count}回確認"
+    },
+    "moss.conversation.action.McpResources.doing": {
+      "other": "コネクタを{count}回確認中"
+    },
+    "moss.conversation.action.Routine.done": {
+      "other": "ルーチンを{count}件作成"
+    },
+    "moss.conversation.action.Routine.doing": {
+      "other": "ルーチンを{count}件作成中"
+    },
+    "moss.conversation.action.Glossary.done": {
+      "other": "用語集を{count}回検索"
+    },
+    "moss.conversation.action.Glossary.doing": {
+      "other": "用語集を{count}回検索中"
+    },
+    "moss.conversation.action.EnterPlanMode.done": {
+      "other": "計画を{count}回開始"
+    },
+    "moss.conversation.action.EnterPlanMode.doing": {
+      "other": "計画を{count}件作成中"
+    },
+    "moss.conversation.action.ExitPlanMode.done": {
+      "other": "計画を{count}件作成"
+    },
+    "moss.conversation.action.ExitPlanMode.doing": {
+      "other": "計画を{count}件作成中"
+    },
+    "moss.conversation.action.AskUserQuestion.done": {
+      "other": "{count}件質問"
+    },
+    "moss.conversation.action.AskUserQuestion.doing": {
+      "other": "{count}件質問中"
+    },
+    "moss.conversation.action.TaskCreate.done": {
+      "other": "タスクを{count}件追加"
+    },
+    "moss.conversation.action.TaskCreate.doing": {
+      "other": "タスクを{count}件追加中"
+    },
+    "moss.conversation.action.TaskUpdate.done": {
+      "other": "タスクを{count}件更新"
+    },
+    "moss.conversation.action.TaskUpdate.doing": {
+      "other": "タスクを{count}件更新中"
+    },
+    "moss.conversation.action.TaskList.done": {
+      "other": "タスク一覧を{count}回確認"
+    },
+    "moss.conversation.action.TaskList.doing": {
+      "other": "タスク一覧を{count}回確認中"
+    },
+    "moss.conversation.action.TaskGet.done": {
+      "other": "タスクを{count}件確認"
+    },
+    "moss.conversation.action.TaskGet.doing": {
+      "other": "タスクを{count}件確認中"
+    },
+    "moss.conversation.action.TaskOutput.done": {
+      "other": "コマンドの出力を{count}回確認"
+    },
+    "moss.conversation.action.TaskOutput.doing": {
+      "other": "コマンドの出力を{count}回確認中"
+    },
+    "moss.conversation.action.Monitor.done": {
+      "other": "コマンドを{count}件監視"
+    },
+    "moss.conversation.action.Monitor.doing": {
+      "other": "コマンドを{count}件監視中"
+    },
+    "moss.conversation.action.ListMcpResources.done": {
+      "other": "リソース一覧を{count}回取得"
+    },
+    "moss.conversation.action.ListMcpResources.doing": {
+      "other": "リソース一覧を{count}回取得中"
+    },
+    "moss.conversation.action.ReadMcpResource.done": {
+      "other": "リソースを{count}件読み込み"
+    },
+    "moss.conversation.action.ReadMcpResource.doing": {
+      "other": "リソースを{count}件読み込み中"
+    },
+    "moss.conversation.action.mcp__moss__WebSearch.done": {
+      "other": "ウェブを{count}回検索"
+    },
+    "moss.conversation.action.mcp__moss__WebSearch.doing": {
+      "other": "ウェブを{count}回検索中"
+    },
+    "moss.conversation.action.mcp__moss__WebFetch.done": {
+      "other": "ページを{count}件取得"
+    },
+    "moss.conversation.action.mcp__moss__WebFetch.doing": {
+      "other": "ページを{count}件取得中"
+    },
+    "moss.conversation.action.mcp__moss__Browser.done": {
+      "other": "ブラウザを{count}回使用"
+    },
+    "moss.conversation.action.mcp__moss__Browser.doing": {
+      "other": "ブラウザを{count}回使用中"
+    },
+    "moss.conversation.action.does.browser.done": {
+      "other": "お使いのブラウザを{count}回使用"
+    },
+    "moss.conversation.action.does.browser.doing": {
+      "other": "お使いのブラウザを{count}回使用中"
+    },
+    "moss.conversation.action.does.computer.done": {
+      "other": "コンピュータを{count}回操作"
+    },
+    "moss.conversation.action.does.computer.doing": {
+      "other": "コンピュータを{count}回操作中"
+    },
+    "moss.conversation.action.does.reset.done": {
+      "other": "コンピュータ操作を{count}回リセット"
+    },
+    "moss.conversation.action.does.reset.doing": {
+      "other": "コンピュータ操作を{count}回リセット中"
+    },
+    "moss.conversation.action.does.Terminal.list.done": {
+      "other": "ターミナル一覧を{count}回確認"
+    },
+    "moss.conversation.action.does.Terminal.list.doing": {
+      "other": "ターミナル一覧を{count}回確認中"
+    },
+    "moss.conversation.action.does.Terminal.read.done": {
+      "other": "ターミナルの出力を{count}回読み取り"
+    },
+    "moss.conversation.action.does.Terminal.read.doing": {
+      "other": "ターミナルの出力を{count}回読み取り中"
+    },
+    "moss.conversation.action.does.Terminal.open.done": {
+      "other": "ターミナルを{count}件開きました"
+    },
+    "moss.conversation.action.does.Terminal.open.doing": {
+      "other": "ターミナルを{count}件開いています"
+    },
+    "moss.conversation.action.does.Panel.show.done": {
+      "other": "会話の横に{count}件表示"
+    },
+    "moss.conversation.action.does.Panel.show.doing": {
+      "other": "会話の横に{count}件表示中"
+    },
+    "moss.conversation.action.does.Panel.close.done": {
+      "other": "会話の横の表示を{count}回解除"
+    },
+    "moss.conversation.action.does.Panel.close.doing": {
+      "other": "会話の横の表示を{count}回解除中"
+    },
+    "moss.conversation.action.does.Sessions.list.done": {
+      "other": "セッションを{count}回確認"
+    },
+    "moss.conversation.action.does.Sessions.list.doing": {
+      "other": "セッションを{count}回確認中"
+    },
+    "moss.conversation.action.does.Sessions.read.done": {
+      "other": "セッションを{count}回確認"
+    },
+    "moss.conversation.action.does.Sessions.read.doing": {
+      "other": "セッションを{count}回確認中"
+    },
+    "moss.conversation.action.does.Sessions.search.done": {
+      "other": "セッションを{count}回検索"
+    },
+    "moss.conversation.action.does.Sessions.search.doing": {
+      "other": "セッションを{count}回検索中"
+    },
+    "moss.conversation.action.does.Sessions.start.done": {
+      "other": "セッションの開始を{count}件試行"
+    },
+    "moss.conversation.action.does.Sessions.start.doing": {
+      "other": "セッションを{count}件開始中"
+    },
+    "moss.conversation.action.does.Sessions.propose.done": {
+      "other": "セッションを{count}件提案"
+    },
+    "moss.conversation.action.does.Sessions.propose.doing": {
+      "other": "セッションを{count}件提案中"
+    },
+    "moss.conversation.action.does.Sessions.rename.done": {
+      "other": "セッション{count}件の名前を変更"
+    },
+    "moss.conversation.action.does.Sessions.rename.doing": {
+      "other": "セッション{count}件の名前を変更中"
+    },
+    "moss.conversation.action.does.Sessions.pin.done": {
+      "other": "セッションを{count}件ピン留め"
+    },
+    "moss.conversation.action.does.Sessions.pin.doing": {
+      "other": "セッションを{count}件ピン留め中"
+    },
+    "moss.conversation.action.does.Sessions.unpin.done": {
+      "other": "セッション{count}件のピン留めを解除"
+    },
+    "moss.conversation.action.does.Sessions.unpin.doing": {
+      "other": "セッション{count}件のピン留めを解除中"
+    },
+    "moss.conversation.action.does.Sessions.group.done": {
+      "other": "セッションを{count}件グループ化"
+    },
+    "moss.conversation.action.does.Sessions.group.doing": {
+      "other": "セッションを{count}件グループ化中"
+    },
+    "moss.conversation.action.does.Sessions.archive.done": {
+      "other": "セッションを{count}件アーカイブ"
+    },
+    "moss.conversation.action.does.Sessions.archive.doing": {
+      "other": "セッションを{count}件アーカイブ中"
+    },
+    "moss.conversation.action.does.Sessions.unarchive.done": {
+      "other": "セッションを{count}件復元"
+    },
+    "moss.conversation.action.does.Sessions.unarchive.doing": {
+      "other": "セッションを{count}件復元中"
+    },
+    "moss.conversation.action.does.Sessions.model.done": {
+      "other": "セッション{count}件のモデルを変更"
+    },
+    "moss.conversation.action.does.Sessions.model.doing": {
+      "other": "セッション{count}件のモデルを変更中"
+    },
+    "moss.conversation.action.does.Sessions.watch.done": {
+      "other": "セッションを{count}件監視"
+    },
+    "moss.conversation.action.does.Sessions.watch.doing": {
+      "other": "セッションを{count}件監視中"
+    },
+    "moss.conversation.action.does.Sessions.unwatch.done": {
+      "other": "セッション{count}件の監視を終了"
+    },
+    "moss.conversation.action.does.Sessions.unwatch.doing": {
+      "other": "セッション{count}件の監視を終了中"
+    },
+    "moss.conversation.action.does.Workspace.awake.done": {
+      "other": "この環境のスリープを{count}回防止"
+    },
+    "moss.conversation.action.does.Workspace.awake.doing": {
+      "other": "この環境のスリープを{count}回防止中"
+    },
+    "moss.conversation.action.does.Workspace.let_sleep.done": {
+      "other": "この環境のスリープを{count}回許可"
+    },
+    "moss.conversation.action.does.Workspace.let_sleep.doing": {
+      "other": "この環境のスリープを{count}回許可中"
+    },
+    "moss.conversation.action.does.Workspace.open.done": {
+      "other": "ファイルを{count}件開きました"
+    },
+    "moss.conversation.action.does.Workspace.open.doing": {
+      "other": "ファイルを{count}件開いています"
+    },
+    "moss.conversation.action.does.Workspace.pulls.done": {
+      "other": "プルリクエストを{count}回確認"
+    },
+    "moss.conversation.action.does.Workspace.pulls.doing": {
+      "other": "プルリクエストを{count}回確認中"
+    },
+    "moss.conversation.action.does.Workspace.watch.done": {
+      "other": "プルリクエストを{count}件監視"
+    },
+    "moss.conversation.action.does.Workspace.watch.doing": {
+      "other": "プルリクエストを{count}件監視中"
+    },
+    "moss.conversation.action.does.Workspace.unwatch.done": {
+      "other": "プルリクエスト{count}件の監視を終了"
+    },
+    "moss.conversation.action.does.Workspace.unwatch.doing": {
+      "other": "プルリクエスト{count}件の監視を終了中"
+    },
+    "moss.conversation.action.does.Workspace.worktrees.done": {
+      "other": "ワークツリーを{count}回確認"
+    },
+    "moss.conversation.action.does.Workspace.worktrees.doing": {
+      "other": "ワークツリーを{count}回確認中"
+    },
+    "moss.conversation.action.does.Workspace.remove_worktrees.done": {
+      "other": "ワークツリーを{count}回整理"
+    },
+    "moss.conversation.action.does.Workspace.remove_worktrees.doing": {
+      "other": "ワークツリーを{count}回整理中"
+    },
+    "moss.conversation.action.does.Routines.list.done": {
+      "other": "ルーチンを{count}回確認"
+    },
+    "moss.conversation.action.does.Routines.list.doing": {
+      "other": "ルーチンを{count}回確認中"
+    },
+    "moss.conversation.action.does.Routines.read.done": {
+      "other": "ルーチンを{count}件読み込み"
+    },
+    "moss.conversation.action.does.Routines.read.doing": {
+      "other": "ルーチンを{count}件読み込み中"
+    },
+    "moss.conversation.action.does.Routines.create.done": {
+      "other": "ルーチンを{count}件作成"
+    },
+    "moss.conversation.action.does.Routines.create.doing": {
+      "other": "ルーチンを{count}件作成中"
+    },
+    "moss.conversation.action.does.Routines.change.done": {
+      "other": "ルーチンを{count}件変更"
+    },
+    "moss.conversation.action.does.Routines.change.doing": {
+      "other": "ルーチンを{count}件変更中"
+    },
+    "moss.conversation.action.does.Routines.pause.done": {
+      "other": "ルーチンを{count}件一時停止"
+    },
+    "moss.conversation.action.does.Routines.pause.doing": {
+      "other": "ルーチンを{count}件一時停止中"
+    },
+    "moss.conversation.action.does.Settings.search.done": {
+      "other": "設定を{count}件検索"
+    },
+    "moss.conversation.action.does.Settings.search.doing": {
+      "other": "設定を{count}件検索中"
+    },
+    "moss.conversation.action.does.Settings.get.done": {
+      "other": "設定を{count}件確認"
+    },
+    "moss.conversation.action.does.Settings.get.doing": {
+      "other": "設定を{count}件確認中"
+    },
+    "moss.conversation.action.does.Settings.set.done": {
+      "other": "設定を{count}件変更"
+    },
+    "moss.conversation.action.does.Settings.set.doing": {
+      "other": "設定を{count}件変更中"
+    },
+    "moss.conversation.action.connector": "{name}の{tool}",
+    "moss.conversation.action.connectorPlural": "{name}の{tool}",
+    "moss.conversation.action.editedSource": "{name}を編集しました",
+    "moss.conversation.action.editingSource": "{name}を編集中",
+    "moss.conversation.action.listedTitle": "{source} · {title}",
+    "moss.conversation.action.listedCount": "{label} × {count}",
+    "moss.conversation.action.used": {
+      "other": "{thing}を{count}回使用"
+    },
+    "moss.conversation.action.using": {
+      "other": "{thing}を{count}回使用中"
+    },
+    "moss.conversation.action.script": "スクリプト・{text}",
+    "moss.conversation.action.stopped": "（{count}件停止）",
+    "moss.conversation.action.finished": "（{count}件完了）",
+    "moss.conversation.action.rest": "他{count}件",
+    "moss.conversation.action.separator": "、",
+    "moss.conversation.fileAction.Read": "読み取り",
+    "moss.conversation.fileAction.Reading": "読み取り中",
+    "moss.conversation.fileAction.Edited": "編集",
+    "moss.conversation.fileAction.Editing": "編集中",
+    "moss.conversation.fileAction.Wrote": "書き込み",
+    "moss.conversation.fileAction.Writing": "書き込み中",
+    "moss.conversation.fileAction.Created": "作成",
+    "moss.conversation.fileAction.Deleted": "削除",
+    "moss.conversation.fileAction.Renamed": "名前変更",
+    "moss.conversation.filesAction.edited": {
+      "other": "ファイル{count}件を編集"
+    },
+    "moss.conversation.filesAction.created": {
+      "other": "ファイル{count}件を作成"
+    },
+    "moss.conversation.filesAction.deleted": {
+      "other": "ファイル{count}件を削除"
+    },
+    "moss.conversation.filesAction.renamed": {
+      "other": "ファイル{count}件を名前変更"
+    },
+    "moss.conversation.dynamic.stopped": "MOSSが起動していないため選択を送信できませんでした。",
+    "moss.conversation.dynamic.gesture": "選択を送信できませんでした。もう一度押してください。",
+    "moss.conversation.dynamic.other": "選択を送信できませんでした。",
+    "moss.conversation.dynamic.again": "もう一度押してください。",
+    "moss.conversation.dynamic.repeat": "送信できませんでした。もう一度押してください。",
+    "moss.conversation.dynamic.source": "出典",
+    "moss.conversation.dynamic.price": "価格",
+    "moss.conversation.dynamic.reviewAgain": "もう一度復習",
+    "moss.conversation.dynamic.gotIt": "わかった",
+    "moss.conversation.dynamic.voiceUnavailable": "ローカル音声を使えません",
+    "moss.conversation.dynamic.playing": "再生中",
+    "moss.conversation.dynamic.solid": "実線",
+    "moss.conversation.dynamic.dashed": "破線",
+    "moss.conversation.dynamic.dotted": "点線",
+    "moss.conversation.dynamic.allowed": "許可済み",
+    "moss.conversation.dynamic.denied": "拒否済み",
+    "moss.conversation.dynamic.endedError": "エラーでターンが終了しました。"
+  }
+}

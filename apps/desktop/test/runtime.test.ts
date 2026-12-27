@@ -309,6 +309,29 @@ describe("the themes' CSS (§5.5's stack, E-M2)", () => {
 });
 
 describe("each document's strings (§5.5's translations)", () => {
+  test("the installed sidebar and settings entries follow language changes without renaming the plugins", () => {
+    const s = setup();
+    // The general fake intentionally supplies no locale files. Exercise
+    // these entries with the declarations shipped in their manifests.
+    s.rt.setRegistry(s.rt.registry.map(plugin => {
+      if (plugin.topId !== "moss") return plugin;
+      const manifest = JSON.parse(readFileSync(join(plugin.assetBase, "moss.json"), "utf8"));
+      return { ...plugin, locales: manifest.contributes?.locales ?? [] };
+    }));
+    const shell = mountShell(s);
+    const settings = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "settings").items[0]!;
+    const titles = () => s.rt.entries(shell.shellFrame, settings.mount, "settings.section").map(e => e.fields.title);
+    const archive = () => s.rt.appButtons().find(e => e.id === "archive")?.title;
+    expect(archive()).toBe("Archive");
+    expect(titles()).toEqual(expect.arrayContaining(["Voice", "Usage", "Avatar", "Other apps"]));
+    s.rt.setChoices({ picks: [], lists: [], language: "ja-JP" });
+    expect(archive()).toBe("アーカイブ");
+    expect(titles()).toEqual(expect.arrayContaining(["音声", "使用量", "アバター", "他のアプリ"]));
+    s.rt.setChoices({ picks: [], lists: [], language: "en-US" });
+    expect(archive()).toBe("Archive");
+    expect(titles()).toContain("Usage");
+  });
+
   test("the core root reads the core's own; a layer reads its plugin's keys; a new language reaches every document", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-locale-"));
     writeFileSync(join(dir, "fr.json"), JSON.stringify({ locale: 1, lang: "fr", strings: { "moss.core.root.reload": "Recharger", "fixture-composer.send": "Envoyer" } }));

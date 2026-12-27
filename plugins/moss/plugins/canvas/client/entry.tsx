@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // MOSS Code's start page. The fixed canvas tab passes the session to bring into view.
 // Everything the page asks of MOSS goes through the part's own door:
 // * the sessions and their links (`session.list`, `session_changed`, `session_link`: source.ts);
@@ -116,7 +117,7 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
     else void apiRef.current.shell?.go?.({ session });
   }, [props.navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const call = (method: string, params: unknown) => (core === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(core.call(method, params)));
+  const call = (method: string, params: unknown) => (core === undefined ? Promise.reject(new Error(windowText("moss.canvas.dynamic.notRunning"))) : Promise.resolve(core.call(method, params)));
 
   return (
     <Canvas
@@ -132,13 +133,13 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       here={graph.here}
       loaded={graph.loaded && placesRead}
       onWaveDone={graph.waveDone}
-      onSend={(session, text) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text }))}
+      onSend={(session, text) => (send === undefined ? Promise.reject(new Error(windowText("moss.canvas.dynamic.noSend"))) : send({ session }, { text }))}
       onOpenTab={openTab}
       {...(props.navigate !== undefined ? { onProjects: () => props.navigate!({ route: "projects", params: {} }) } : {})}
       onOpenInMoss={async (bot) => {
         // (The place alone: which program shows it is the app's to say, and it refuses a page that names one.)
         const r = (await call("app.openIn", { what: { kind: "bot", bot } })) as { opened?: boolean; refused?: string } | undefined;
-        if (r?.opened === false) throw new Error(r.refused ?? "MOSS didn't open it");
+        if (r?.opened === false) throw new Error(r.refused ?? windowText("moss.canvas.dynamic.openFailed"));
       }}
       lastLine={(session) => readLastLine((page) => Promise.resolve(api.sessions?.history?.(session, page)), session)}
       places={places}
@@ -262,7 +263,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         // (A private chat stands in no list: its tab opens wherever the person is by now, or they couldn't get to it.)
         if (onPage.current || isPrivate) props.navigate?.({ route: "agent", params: { session } });
       }}
-      onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
+      onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error(windowText("moss.canvas.dynamic.noSend"))) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
     />
     {goal !== undefined && <ProjectDialog source={source} projects={projects} goal={goal} onClose={() => setGoal(undefined)} onDone={(session) => { setGoal(undefined); setDraft(""); props.navigate?.({ route: "agent", params: { session } }); }} />}
@@ -270,7 +271,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   );
 }
 
-const coreCall = (core: { current: ReturnType<typeof useCore> }) => (method: string, params: unknown): Promise<unknown> => (core.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(core.current.call(method, params)));
+const coreCall = (core: { current: ReturnType<typeof useCore> }) => (method: string, params: unknown): Promise<unknown> => (core.current === undefined ? Promise.reject(new Error(windowText("moss.canvas.dynamic.notRunning"))) : Promise.resolve(core.current.call(method, params)));
 
 export interface ProjectsStartProps {
   route?: string;

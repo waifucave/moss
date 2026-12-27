@@ -26,7 +26,7 @@ describe("the plugin's words", () => {
   test("locales/en.json is locale format 1, English, and the manifest declares it", () => {
     expect(LocaleSchema.safeParse(en).success).toBe(true);
     expect(en.lang).toBe("en");
-    expect((manifest.contributes as { locales?: unknown }).locales).toEqual([{ lang: "en", file: "locales/en.json" }]);
+    expect((manifest.contributes as { locales?: unknown }).locales).toEqual([{ lang: "en", file: "locales/en.json" }, { lang: "ja", file: "locales/ja.json" }]);
     for (const key of Object.keys(EN)) expect(key.startsWith("moss.")).toBe(true);
   });
 

@@ -72,11 +72,11 @@ final class CommandApprovalTests: XCTestCase {
         ])
     }
 
-    /// The desktop window's words (`approvalNote()` in apps/moss/src/main/engine.ts), read from the repository: each of the
-    /// phone's sentences must appear there, a `${…}` placeholder standing for any text. Fails when the desktop's words change.
+    /// Every outcome must still be referenced by approvalNote with matching English and Japanese sentences.
     func testEachSentenceIsInTheDesktopsWords() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<7 { url.deleteLastPathComponent() }  // …/apps/ios/Packages/MossPhoneKit/Tests/MossPhoneKitTests/<file>
+        let words = try DesktopWords(root: url)
         url.appendPathComponent("apps/moss/src/main/engine.ts")
         guard FileManager.default.fileExists(atPath: url.path) else { XCTFail("APPROVAL the desktop's engine.ts is missing at \(url.path)"); return }
         let whole = try String(contentsOf: url, encoding: .utf8)
@@ -86,12 +86,12 @@ final class CommandApprovalTests: XCTestCase {
         }
         let desktop = String(whole[start.lowerBound..<end.upperBound])
         XCTAssertEqual(CommandApproval.Words.all.count, 11)
-        for template in CommandApproval.Words.all {
-            let fragments = template.components(separatedBy: CharacterSet(charactersIn: "$")).enumerated().map { i, part -> String in
-                guard i > 0, part.hasPrefix("{"), let close = part.firstIndex(of: "}") else { return part }
-                return String(part[part.index(after: close)...])
-            }.filter { !$0.isEmpty }
-            for f in fragments { XCTAssertTrue(desktop.contains(f), "APPROVAL the desktop no longer says \"\(f)\" (phone sentence: \(template))") }
+        let names = ["running", "allowed", "declined", "finished", "exit", "pause", "stopped", "timedOut", "cutOff", "notRun", "lapsed"]
+        XCTAssertEqual(names.count, CommandApproval.Words.all.count)
+        for (key, template) in zip(names, CommandApproval.Words.all) {
+            let id = "moss.bots.report.\(key)"
+            XCTAssertTrue(desktop.contains("windowText(\"\(id)\""), "APPROVAL \(id) is not in approvalNote()")
+            try words.check(id, template)
             print("APPROVAL parity ok: \(template)")
         }
     }

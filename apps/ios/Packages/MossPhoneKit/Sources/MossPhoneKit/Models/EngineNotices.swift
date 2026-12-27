@@ -11,9 +11,9 @@ public enum NoticeWords {
     public static let moreTemplate = "and {} more"
     public static let unseenTemplate = "{} unseen"
 
-    public static func repeats(_ n: Int) -> String { repeatsTemplate.replacingOccurrences(of: "{}", with: String(n)) }
-    public static func more(_ n: Int) -> String { moreTemplate.replacingOccurrences(of: "{}", with: String(n)) }
-    public static func unseen(_ n: Int) -> String { unseenTemplate.replacingOccurrences(of: "{}", with: String(n)) }
+    public static func repeats(_ n: Int) -> String { phoneText(repeatsTemplate.replacingOccurrences(of: "{}", with: "{0}"), n) }
+    public static func more(_ n: Int) -> String { phoneText(moreTemplate.replacingOccurrences(of: "{}", with: "{0}"), n) }
+    public static func unseen(_ n: Int) -> String { phoneText(unseenTemplate.replacingOccurrences(of: "{}", with: "{0}"), n) }
 }
 
 /// The most notices the engine keeps (`NOTICES_MAX`).

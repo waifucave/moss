@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The conversation part on the runtime: the `conversation` entry. It reads the session through the plugin API
 // (`conversation.history`, then `conversation.follow` for what comes next), projects the core's events into the view's
 // items (`project.ts`), and points the spots it declares at <Spot>s: each message through `conversation.message`
@@ -177,11 +178,11 @@ const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "wo
 
 /** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
 const PRESS_REFUSED = {
-  stopped: "MOSS isn't running, so your choice wasn't sent.",
-  gesture: "Your choice wasn't sent: press it again.",
-  other: "Your choice wasn't sent.",
+  get stopped() { return windowText("moss.conversation.dynamic.stopped"); },
+  get gesture() { return windowText("moss.conversation.dynamic.gesture"); },
+  get other() { return windowText("moss.conversation.dynamic.other"); },
   /** After the engine's own sentence: the choice stays on the screen. */
-  again: "You can press it again.",
+  get again() { return windowText("moss.conversation.dynamic.again"); },
 };
 /** What the app puts in front of the sentence the engine gave for a refused send. A literal here: a plugin imports from neither the app
  *  (apps/desktop/src/main/ui/engine-send.ts) nor the composer (its client/strings.ts `engineSaid`), which both say the same text. */
@@ -199,7 +200,7 @@ export function sendOnRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  return said !== "" ? said : "It wasn't sent. Press again.";
+  return said !== "" ? said : windowText("moss.conversation.dynamic.repeat");
 }
 
 /** The commands of replies the person ran, whose terminals are there. */
@@ -763,7 +764,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
-        onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        onTryAgain={archived || !core ? undefined : (action) => action === "shorten"
+          ? core.call("session.compact", { id: props.session })
+          : core.call("session.resend", { session: props.session })}
         {...(archived || send === undefined
           ? {}
           : {

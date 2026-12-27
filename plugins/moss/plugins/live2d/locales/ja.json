@@ -1,0 +1,21 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.live2d.gettingReady": "{name}を準備中…",
+    "moss.live2d.cantShow": "{name}のアバターを表示できません",
+    "moss.live2d.noWebgl": "この環境ではアバターを表示できません。",
+    "moss.live2d.refused.too-large": "アバターが大きすぎて読み込めません。",
+    "moss.live2d.refused.too-many-files": "アバターのファイルが多すぎます。",
+    "moss.live2d.refused.outside-folder": "アバターが外部のファイルを参照しています。",
+    "moss.live2d.refused.missing": "必要なファイルがありません。",
+    "moss.live2d.refused.archive": "アバターのアーカイブが破損しています。",
+    "moss.live2d.refused.settings": "アバターの設定ファイルが破損しています。",
+    "moss.live2d.refused.moc": "アバターのモデルファイルが破損しています。",
+    "moss.live2d.refused.texture": "アバターのテクスチャを表示できません。",
+    "moss.live2d.refused.motion": "アバターのモーションが破損しています。",
+    "moss.live2d.refused.physics": "アバターの物理演算ファイルが破損しています。",
+    "moss.live2d.refused.budget": "アバターの負荷が高すぎて表示できません。",
+    "moss.live2d.refused.unreadable": "アバターを読み込めませんでした。"
+  }
+}

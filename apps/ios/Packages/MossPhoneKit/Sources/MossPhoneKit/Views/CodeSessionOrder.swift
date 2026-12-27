@@ -37,12 +37,12 @@ struct CodeSessionOrderMenu: View {
         Section {
             Picker("Order", selection: $order) {
                 ForEach(CodeSessionOrder.allCases, id: \.self) { choice in
-                    Label(choice.rawValue, moss: choice.symbol, size: CodeMark.menuSide).tag(choice)
+                    Label(phoneText(choice.rawValue), moss: choice.symbol, size: CodeMark.menuSide).tag(choice)
                 }
             }.pickerStyle(.inline)
         }
         Section {
-            Toggle(isOn: $newestFirst) { Label("Newest first", moss: .sort, size: CodeMark.menuSide) }
+            Toggle(isOn: $newestFirst) { Label(phoneText("Newest first"), moss: .sort, size: CodeMark.menuSide) }
         }
     }
 }

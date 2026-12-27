@@ -51,7 +51,7 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 
 ## Get started
 
-1. Build from source with [CONTRIBUTING.md](CONTRIBUTING.md). Today that runs the engine, the `moss` command and MOSS Code; there is no command yet that runs MOSS itself from source.
+1. Follow [First build](CONTRIBUTING.md#first-build), then run `bun run dev:moss` to open the bots app as **MOSS Dev**. It starts the development engine if needed and keeps its data separate from your installed apps. See [Running MOSS in development](CONTRIBUTING.md#running-moss-in-development) for macOS signing and MOSS Code.
 2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model, which it downloads once after the first start. Where your computer can run it, it answers when no provider is set up, and offers to step in when there is no internet.
 3. In MOSS Code, [start a session](services/site/content/docs/moss-code.md#starting-a-session). In MOSS, [make your first bot](services/site/content/docs/first-bot.md) and tell it what you need.
 

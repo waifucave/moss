@@ -56,12 +56,12 @@ struct SessionMap: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 ShardFrame(size: 22, time: nil)
-                                Text(row.title ?? row.untitled).font(.headline).fadesWhenLong(wrapLines: 1)
+                                Text(row.title ?? phoneText(row.untitled)).font(.headline).fadesWhenLong(wrapLines: 1)
                                 Spacer(minLength: 0)
                                 StateDot(state: row.badge.rawValue)
                             }
                             Text([AgentLook.of(row.backend).name, row.model].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).fadesWhenLong(wrapLines: 1)
-                            Text([row.isProjectLead ? "Project lead" : row.codingProject?.name, row.computer].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                            Text([row.isProjectLead ? phoneText("Project lead") : row.codingProject?.name, row.computer].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                         }
                         .padding(12).frame(width: 206, height: 100)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
@@ -69,7 +69,7 @@ struct SessionMap: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("block-" + row.id)
-                    .accessibilityValue(row.badge == .none ? row.status.rawValue : row.badge.rawValue)
+                    .accessibilityValue(phoneText(row.badge == .none ? row.status.rawValue : row.badge.rawValue))
                     .position(points[row.id] ?? .zero)
                 }
             }
@@ -77,12 +77,12 @@ struct SessionMap: View {
         }
         .background(Color(uiColor: .systemBackground))
         .overlay {
-            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(sessions.errorText ?? "No sessions", moss: .grid, size: 48) } }
+            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(sessions.errorText ?? phoneText("No sessions"), moss: .grid, size: 48) } }
         }
         .navigationTitle("Canvas").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Fit all", moss: .expand) { fit += 1 }
+                Button(phoneText("Fit all"), moss: .expand) { fit += 1 }
             }
         }
         .task {

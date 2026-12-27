@@ -29,7 +29,7 @@ struct CodeBubble: View {
                     MossGlyph(copied ? .check : .copy, size: 17).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                .accessibilityLabel(copied ? phoneText("Copied") : phoneText("Copy code"))
                 .padding(.trailing, -13)
                 .task(id: copied) { if copied { try? await Task.sleep(for: .seconds(1.6)); copied = false } }
             }

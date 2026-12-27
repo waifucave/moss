@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // How full the model's context is: a small meter at the end of the row under the box, and the card its press opens. It says what the engine
 // knows: the size against the point where the conversation is made short, what fills it as the agent last said it, and nothing in place of what
 // it doesn't know.
@@ -20,7 +21,7 @@ const AGO_MS = 30_000;
 /** `450.1K`, `28K`, `1M`. */
 export function amount(n: number): string {
   const [v, unit] = n >= 999_950 ? [n / 1_000_000, "M"] : n >= 1_000 ? [n / 1_000, "K"] : [n, ""];
-  return `${Number(v.toFixed(1)).toLocaleString("en-US")}${unit}`;
+  return `${Number(v.toFixed(1)).toLocaleString(windowLanguage())}${unit}`;
 }
 
 export function Meter({ used }: { used: number }) {

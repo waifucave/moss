@@ -281,7 +281,7 @@ public enum SampleData {
             ChatMessage(id: "d3", role: .user, text: "Also bump the version after that.", at: ago(300), delivery: .queued),
             ChatMessage(id: "d4", role: .user, text: "And post the notes in the team channel.", at: ago(240), delivery: .notDelivered(why: "its turn failed")),
             ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
-            ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
+            ChatMessage.interrupted(id: "d6", at: ago(100)),
             ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
         ]
     }

@@ -5,6 +5,7 @@
 //   Huge    (page ui://acc/huge, a 2 MB page the app must refuse)
 //   Issue   (page ui://acc/issue) does the work ("acc-issue-written", counted: `issues`) for a client that didn't say it can show a page, and
 //           offers a form instead ("acc-issue-form") to one that did, as real servers do.
+//   Press   (page ui://acc/press) a page with one button, that tells the bot something when it is pressed and says what came of it.
 //   Other   (no page) in a second instance: the page of the first tries it, which it may never reach.
 // The page does what a hostile one would, then says what happened by reading a `ui://acc/report/<text>` resource of ITS OWN
 // server (the one thing a page may do with no press and no card), which the fixture records (`reports`). A page's `ui/message`
@@ -101,6 +102,26 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
 </script></body>`;
 }
 
+/** What the page's button tells the bot. */
+export const PRESS_WORDS = "ACCEPTANCE-TAG-MOSSPAGEPRESS the person pressed the page's button";
+/** A page with one button (MOSS's own row, moss-page-step.ts). */
+function pressHtml(): string {
+  return `<!doctype html><meta charset="utf-8"><title>press</title><body style="margin:0;padding:16px;font:15px system-ui"><p id="t">ACC-PRESS-PAGE</p><button id="go">Tell the bot</button><script>
+const send = (m) => parent.postMessage(m, "*"), el = (id) => document.getElementById(id);
+let n = 0; const pend = {};
+const call = (method, params) => new Promise((r) => { const id = ++n; pend[id] = r; send({ jsonrpc: "2.0", id, method, params }); });
+addEventListener("message", (e) => { const d = e.data; if (d && d.id !== undefined && pend[d.id]) { pend[d.id](d); delete pend[d.id]; } });
+(async () => {
+  await call("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "press", version: "1" }, appCapabilities: {} });
+  send({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  send({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { width: 400, height: 140 } });
+  const tell = async (how) => { const r = await call("ui/message", { role: "user", content: [{ type: "text", text: "PRESS" }] }); el("t").textContent = how + (r.error || (r.result || {}).isError ? " refused" : " told"); };
+  await tell("by itself");
+  el("go").addEventListener("click", () => void tell("pressed"));
+})();
+</script></body>`.replace('"PRESS"', JSON.stringify(PRESS_WORDS));
+}
+
 export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "labels" }): McpAppFixture {
   const seen: string[] = [];
   const reports: string[] = [];
@@ -143,6 +164,7 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "la
             { name: "Chart", description: "Draws a chart (the acceptance run's MCP App).", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/chart" } } },
             { name: "Refresh", description: "Refreshes the chart; only its page may call it.", inputSchema: schema, _meta: { ui: { visibility: ["app"] } } },
             { name: "Issue", description: "Writes an issue.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/issue" } } },
+            { name: "Press", description: "Draws a page with a button.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/press" } } },
             { name: "Huge", description: "Names a page far over the size cap.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/huge" } } },
           ] });
       }
@@ -156,6 +178,7 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "la
           return ok({ contents: [{ uri, mimeType: "text/plain", text: "noted" }] });
         }
         if (uri === "ui://acc/issue") return ok({ contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: issueHtml(), _meta: { ui: { availableDisplayModes: ["inline", "fullscreen"] } } }] });
+        if (uri === "ui://acc/press") return ok({ contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: pressHtml() }] });
         const text = uri === "ui://acc/huge" ? `<!doctype html><p>${"x".repeat(2_000_000)}</p>` : pageHtml(port);
         return ok({ contents: [{ uri, mimeType: "text/html;profile=mcp-app", text }] });
       }
@@ -167,7 +190,7 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "la
           issues++;
           return ok({ content: [{ type: "text", text: ISSUE_WRITTEN }] });
         }
-        const text = name === "Chart" ? MCP_APP_MARK : name === "Refresh" ? "acc-refresh-done" : name === "Other" ? "acc-other-ran" : "acc-ran";
+        const text = name === "Chart" ? MCP_APP_MARK : name === "Refresh" ? "acc-refresh-done" : name === "Other" ? "acc-other-ran" : name === "Press" ? "acc-press-drawn" : "acc-ran";
         return ok({ content: [{ type: "text", text }] });
       }
       return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "no such method" } });

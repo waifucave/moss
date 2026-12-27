@@ -48,6 +48,7 @@
     "moss.island.declineLink": "Decline the link",
     "moss.island.openLink": "Open the link",
     "moss.island.deny": "Deny",
-    "moss.island.allowOnce": "Allow once"
+    "moss.island.allowOnce": "Allow once",
+    "moss.island.entry.island.title": "Island"
   }
 }

@@ -87,12 +87,12 @@ object ScreenClipboard {
     /** What the person copied there, on his clipboard here. True when the phone shows by itself that something was copied. */
     suspend fun put(context: Context, clip: ScreenClip): Boolean {
         val data = when (clip) {
-            is ScreenClip.Text -> ClipData.newPlainText("Copied", clip.text)
+            is ScreenClip.Text -> ClipData.newPlainText(phoneText("Copied"), clip.text)
             is ScreenClip.Picture -> withContext(Dispatchers.IO) {
                 // Read by the app it is pasted in, with a grant for that alone; one is kept, the last.
                 val file = File(File(context.cacheDir, "reply-files/copied").apply { mkdirs() }, "Picture.png")
                 file.writeBytes(clip.png)
-                ClipData.newUri(context.contentResolver, "Picture", FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file))
+                ClipData.newUri(context.contentResolver, phoneText("Picture"), FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file))
             }
         }
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(data)

@@ -8,6 +8,8 @@ data class ToolAction(
     val failed: Boolean?,
     val depth: Int = 0,
     val childCount: Int = 0,
+    /** Its result drew a page the engine holds for this call. */
+    val page: Boolean = false,
 )
 
 internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>): List<ChatMessage> {
@@ -16,10 +18,11 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
     val children = mutableMapOf<String, MutableList<ChatMessage>>()
     val roots = mutableListOf<ChatMessage>()
     val results = mutableMapOf<String, Boolean>()
+    val pages = mutableSetOf<String>()
     for (message in messages) {
         val action = message.action
         if (action == null) { roots.add(message); continue }
-        if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action.failed }; continue }
+        if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action.failed; if (action.page) pages.add(it.id) }; continue }
         // Only a preceding call can be a parent. An older page can supply one later.
         val parent = action.parentCallId?.let(calls::get)
         if (parent == null) roots.add(message)
@@ -35,7 +38,7 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
                 val action = message.action
                 if (action == null) { add(message); continue }
                 val nested = children[message.id].orEmpty()
-                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = results[message.id])))
+                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = results[message.id], page = message.id in pages)))
                 if (message.id in expanded) nested.asReversed().forEach { stack.addLast(it to depth + 1) }
             }
         }

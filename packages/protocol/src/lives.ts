@@ -95,7 +95,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
-  [{ of: "session", key: "session" }, "mcpApp.open mcpApp.request"],
+  [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
   [{ of: "environment", key: "environment" }, "mcpApp.read"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)

@@ -473,11 +473,19 @@ describe("the UI API in a layer", () => {
   });
 
   test("strings: the core's table, in its language, kept current; a key with no string reads as itself", async () => {
+    const api = hooks.api!;
     expect(hooks.t!("moss.sidebar.files", { count: 2 })).toBe("moss.sidebar.files");
     await act(async () => fake.emit({ type: "strings", strings: { lang: "fr", strings: { "moss.sidebar.files": { one: "{count} fichier", other: "{count} fichiers" } } } }));
     expect(hooks.t!("moss.sidebar.files", { count: 1 })).toBe("1 fichier");
     expect(hooks.t!("moss.sidebar.files", { count: 1200 })).toBe("1\u202f200 fichiers");
     expect(document.documentElement.lang).toBe("fr");
+    // Installing or disabling a plugin can change the document's table again without changing the language.
+    // A listener installed before that change keeps the same API and sees the new words.
+    expect(hooks.api === api).toBe(true);
+    expect(api.t("moss.sidebar.files", { count: 1 })).toBe("1 fichier");
+    await act(async () => fake.emit({ type: "strings", strings: { lang: "fr", strings: { "moss.sidebar.files": "Documents" } } }));
+    expect(hooks.api === api).toBe(true);
+    expect(api.t("moss.sidebar.files")).toBe("Documents");
   });
 
   test("a bot's tab layout is retired with the bot tab (G8): an item that still carries one draws only the retirement words, no layout and no spot", async () => {

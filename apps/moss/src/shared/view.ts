@@ -1,3 +1,4 @@
+import { windowText } from "./window-words";
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
@@ -108,6 +109,8 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** The window language shared by both desktop apps on this environment. */
+  language?: string;
   /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
   routinesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
@@ -283,6 +286,9 @@ export interface Message {
   files?: Attachment[];
   /** The one short line a `send_file` call gave over its files, drawn over the chips. */
   replyCaption?: string;
+  /** A connector's page (MCP Apps) a bot attached to its own message (`MessagePerson`'s `page`): `callId` names the call it was drawn from, for
+   *  `main/app-page.ts`; `from`: the connector, for whoever can't open it. `text` says what it is without it. */
+  page?: { callId: string; from: string };
   /** The person's answer to a bot's question: each question with what they answered, or "Skipped". */
   answered?: { question: string; answer: string }[];
   /** The question this bubble answers or skips, named small above it. */
@@ -293,6 +299,9 @@ export interface Message {
   failed?: true;
   /** A note that says why the turn that ends right after it failed: the two are drawn as one line. */
   why?: true;
+  /** Latest failed turn only. No button for a permanent error. */
+  recovery?: "shorten" | "none";
+  failureDetail?: string;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
@@ -596,6 +605,12 @@ export interface MossBridge {
   react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The whole thread of replies a message is in, oldest first, also what isn't loaded; `more`: some between its first message and these were left out. */
   replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
+  /** Opens a connector's page a message of `bot`'s names (`Message.page`): the address its frame loads, and the most height it gets. Undefined: it
+   *  can't be shown any more. */
+  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | undefined>;
+  pageClose?(src: string): void;
+  /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
+  pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -732,7 +747,7 @@ export interface MossBridge {
   restoreBot(id: string): Promise<boolean>;
   /** Try again on the bot's failed latest turn (`session.resend`): the engine sends the same words once more, after the
    *  person's own press. */
-  retry(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  retry(bot: string, action?: "shorten"): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Answers the bot's waiting question (`session.answer`), after the person's own press: the answers are keyed by the
    *  question's text, and a question that no longer waits is refused in plain words. */
   answer(bot: string, callId: string, answers: Record<string, string>, notes?: Record<string, string>): Promise<{ ok: true } | { ok: false; why: string }>;
@@ -811,7 +826,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
-  replyThread: "none",
+  replyThread: "none", pageOpen: "none", pageClose: "none", pageRequest: "none",
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",
@@ -920,16 +935,16 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
 
 /** The notices' words (the window's list), in one place. */
 export const NOTICE_WORDS = {
-  row: "Notices",
-  title: "From MOSS",
-  dismiss: "Dismiss",
-  dismissAll: "Dismiss all",
-  reviewFolder: "Allow changes again",
-  reviewing: "Waiting for your answer",
-  reviewFailed: "MOSS couldn't clear this folder. Check the list with moss device folders.",
-  repeats: "said {} times",
-  more: "and {} more",
-  unseen: "{} unseen",
+  get row() { return windowText("moss.bots.notice_words.row"); },
+  get title() { return windowText("moss.bots.notice_words.title"); },
+  get dismiss() { return windowText("moss.bots.notice_words.dismiss"); },
+  get dismissAll() { return windowText("moss.bots.notice_words.dismissAll"); },
+  get reviewFolder() { return windowText("moss.bots.notice_words.reviewFolder"); },
+  get reviewing() { return windowText("moss.bots.notice_words.reviewing"); },
+  get reviewFailed() { return windowText("moss.bots.notice_words.reviewFailed"); },
+  get repeats() { return windowText("moss.bots.notice_words.repeats"); },
+  get more() { return windowText("moss.bots.notice_words.more"); },
+  get unseen() { return windowText("moss.bots.notice_words.unseen"); },
 } as const;
 
 /** A name shown as a value: in quotes, cut in the middle past `max` characters. Control characters and newlines become a
@@ -945,14 +960,14 @@ export function asName(value: string, max = 40): string {
 
 /** A mood in words, said beside every face (the kit's README: "a mood is shown by motion alone"). */
 export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
-  idle: "Idle",
-  listening: "Listening",
-  thinking: "Thinking",
-  working: "Working",
-  asking: "Needs you",
-  stuck: "Stuck",
-  done: "Done",
-  asleep: "Asleep",
+  get idle() { return windowText("moss.bots.mood_words.idle"); },
+  get listening() { return windowText("moss.bots.mood_words.listening"); },
+  get thinking() { return windowText("moss.bots.mood_words.thinking"); },
+  get working() { return windowText("moss.bots.mood_words.working"); },
+  get asking() { return windowText("moss.bots.mood_words.asking"); },
+  get stuck() { return windowText("moss.bots.mood_words.stuck"); },
+  get done() { return windowText("moss.bots.mood_words.done"); },
+  get asleep() { return windowText("moss.bots.mood_words.asleep"); },
 };
 
 export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }

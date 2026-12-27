@@ -376,7 +376,7 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   },
   changed: (n) => {
     for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
-    tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(n === undefined ? {} : { status: n.kind === "waiting" || n.kind === "switching" ? "Waiting to switch to a newer MOSS…" : n.kind === "engine-down" ? "MOSS Code is waiting for the new engine to start" : n.kind === "offline" ? "Offline: MOSS Code can't update yet" : "Updating MOSS Code…" }) });
+    tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(n === undefined ? {} : { status: translate(runtime.coreStrings(), n.kind === "waiting" || n.kind === "switching" ? "moss.core.tray.waiting" : n.kind === "engine-down" ? "moss.core.tray.engineDown" : n.kind === "offline" ? "moss.core.tray.offline" : "moss.core.tray.updating") }) });
   },
   log: (line) => log(line),
 });
@@ -2397,6 +2397,7 @@ function makePair(): Pair {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {
         runtime.setChoices(parsed.data.settings as never);
+        refreshMenuLanguage();
         takeNewSessionKey(parsed.data.settings);
         applyThemeSource(parsed.data.settings.appearance);
       } else log("pair: ignored a ui_settings_changed event that isn't one");
@@ -2994,6 +2995,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  refreshMenuLanguage();
   if (gate.apply && engineAway.takeBack()) runtime.engineBack();
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
@@ -5077,6 +5079,14 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
   else runtime.command(win.id, "open-settings");
 }
 
+function refreshMenuLanguage(): void {
+  setMenu();
+  if (trayState !== undefined) {
+    trayState = { ...trayState, strings: runtime.coreStrings() };
+    refreshTray();
+  }
+}
+
 function setMenu(): void {
   if (process.platform !== "darwin") {
     Menu.setApplicationMenu(null);
@@ -5088,7 +5098,7 @@ function setMenu(): void {
       submenu: [
         { role: "about" },
         { type: "separator" },
-        { label: "Settings…", accelerator: "Command+,", click: () => void show({ kind: "settings" }) },
+        { label: translate(runtime.coreStrings(), "moss.core.menu.settings"), accelerator: "Command+,", click: () => void show({ kind: "settings" }) },
         // The setup guide again, whenever the person wants it (core, like the guide itself).
         { label: translate(runtime.coreStrings(), "moss.core.welcome.menu"), click: () => void openPage("welcome") },
         { type: "separator" },
@@ -5096,7 +5106,7 @@ function setMenu(): void {
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { label: `Quit ${identity.productName}`, accelerator: "Command+Q", click: () => void requestQuit("menu") },
+        { label: translate(runtime.coreStrings(), "moss.core.menu.quit", { app: identity.productName }), accelerator: "Command+Q", click: () => void requestQuit("menu") },
       ],
     },
     { role: "editMenu" },

@@ -396,7 +396,7 @@ describe("MCP Apps: the page of a plugin tool's call (routedMcpServer)", () => {
     const routed = withMetaIds(ids, routedMcpServer({
       server, session: "s1", as: BOT, 
       runner: { run: async () => { if (out.throws) throw new Error("boom"); return { result: { content: [{ type: "text", text: "ok" }], isError: out.isError === true }, computer: "Studio" }; } },
-      apps: { put: (id, c) => calls.push(`put ${id} ${c.tool} ${JSON.stringify(c.input)}`), drop: (id) => calls.push(`drop ${id}`) },
+      apps: { put: (id, c) => { calls.push(`put ${id} ${c.tool} ${JSON.stringify(c.input)}`); return undefined; }, drop: (id) => calls.push(`drop ${id}`) },
     }));
     return (routed as unknown as { instance: { callTool(n: string, a: unknown, e?: unknown): Promise<unknown> } }).instance;
   };

@@ -1,0 +1,15 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.panel-terminal.terminals": "Terminals",
+    "moss.panel-terminal.newTerminal": "New terminal",
+    "moss.panel-terminal.close": "Close {title}",
+    "moss.panel-terminal.output": "{title} output",
+    "moss.panel-terminal.exited": "Exited with code {code}",
+    "moss.panel-terminal.leaveHint": "The terminal keeps Tab. F6 leaves it.",
+    "moss.panel-terminal.away": "{environment} can't be reached now.",
+    "moss.panel-terminal.noConsole": "This terminal is running without a console: no colours or full-screen programs.",
+    "moss.panel-terminal.entry.terminal.title": "Terminal"
+  }
+}

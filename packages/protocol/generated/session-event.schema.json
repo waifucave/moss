@@ -911,6 +911,26 @@
             ],
             "additionalProperties": false
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "callId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "callId",
+            "from"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

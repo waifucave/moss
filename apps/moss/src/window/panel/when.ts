@@ -1,5 +1,7 @@
 // When a routine runs, as a person sets it. The engine keeps one line (`every 6h`, or the five fields of cron); the two plain forms are
 // read from it and written back, and any other line stays as it is, to be edited as text. The phones' `RoutineSchedule` does the same.
+import { scheduleWords as intervalWords, windowLanguage, windowList } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "../window-text";
 import { shortTime } from "../bridge";
 
 export type When =
@@ -44,12 +46,12 @@ export function specOf(w: When): string {
 const two = (n: number): string => String(n).padStart(2, "0");
 export const clockOf = (w: { hour: number; minute: number }): string => `${two(w.hour)}:${two(w.minute)}`;
 /** A day's name as this computer writes it (0 is Sunday). */
-export const dayName = (d: number, how: "narrow" | "short" | "long"): string => new Intl.DateTimeFormat(undefined, { weekday: how, timeZone: "UTC" }).format(Date.UTC(2023, 0, 1 + d));
+export const dayName = (d: number, how: "narrow" | "short" | "long"): string => new Intl.DateTimeFormat(windowLanguage(), { weekday: how, timeZone: "UTC" }).format(Date.UTC(2023, 0, 1 + d));
 /** The week, from Monday. */
 export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
 /** When a routine that runs once does: the day of the week for the days ahead, else the date. */
-export const onceAt = (at: number): string => (at - Date.now() < 6 * 86_400_000 ? shortTime(at) : new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
+export const onceAt = (at: number): string => (at - Date.now() < 6 * 86_400_000 ? shortTime(at) : new Date(at).toLocaleString(windowLanguage(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
 /** Its moment as a person writes it, by this computer's clock, and back to the moment itself; any other schedule stays as it is. */
 export const scheduleShown = (spec: string): string => {
   const at = /^at (\S+Z)$/.exec(spec), d = at === null ? undefined : new Date(at[1]!);
@@ -60,15 +62,18 @@ export const scheduleSent = (shown: string): string => {
   return d === undefined || Number.isNaN(d.getTime()) ? shown.trim() : `at ${d.toISOString()}`;
 };
 
-const UNITS: Record<string, string> = { m: "minute", h: "hour", d: "day" };
 /** A schedule in words ("Every 12 hours", "Weekdays at 7:00 AM"), as the phones say it; a line of any other form stays as it is written. */
 export const scheduleWords = (spec: string): string => {
   const every = /^every\s+([1-9]\d{0,4})([mhd])$/.exec(spec.trim());
-  if (every !== null) return `Every ${every[1] === "1" ? "" : `${every[1]} `}${UNITS[every[2]!]}${every[1] === "1" ? "" : "s"}`;
+  if (every !== null) return intervalWords("every " + every[1] + every[2]);
   const cron = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7](?:,[0-7])*)$/.exec(spec.trim());
   if (cron === null || Number(cron[1]) > 59 || Number(cron[2]) > 23) return spec;
-  const days = [...new Set(cron[3]!.split(",").map((d) => Number(d) % 7))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  const which = cron[3] === "*" ? "Every day" : cron[3] === "1-5" ? "Weekdays" : days.join() === "6,0" ? "Weekends"
-    : days.map((d) => new Date(2001, 0, 7 + d).toLocaleDateString([], { weekday: "short" })).join(", ");
-  return `${which} at ${new Date(2001, 0, 1, Number(cron[2]), Number(cron[1])).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const days = [...daysOf(cron[3]!)!].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const names = days.map((d) => dayName(d, "short"));
+  const which = cron[3] === "*" ? windowText("moss.bots.schedule.daily")
+    : cron[3] === "1-5" ? windowText("moss.bots.schedule.weekdays")
+    : days.join() === "6,0" ? windowText("moss.bots.schedule.weekends")
+    : windowList(names, names.join(", "));
+  const time = new Date(2001, 0, 1, Number(cron[2]), Number(cron[1])).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
+  return windowText("moss.bots.schedule.at", { days: which, time });
 };

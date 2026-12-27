@@ -38,7 +38,7 @@ export function askedOf(items: readonly ConversationItem[], running: boolean, ha
   const end = items.at(-1);
   return {
     edit: running ? [] : edit, versions: Object.fromEntries(has),
-    ...(running || last?.seq === undefined ? {} : { again: { seq: last.seq, failed: end?.kind === "note" && end.retry === true } }),
+    ...(running || last?.seq === undefined || (end?.kind === "note" && end.tone === "error" && !end.retry) ? {} : { again: { seq: last.seq, failed: end?.kind === "note" && end.retry === true } }),
   };
 }
 

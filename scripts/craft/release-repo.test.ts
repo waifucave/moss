@@ -55,6 +55,13 @@ describe("the release workflow builds as craft-build does", () => {
     for (const [name, j] of Object.entries(release.jobs)) if (name !== "publish") expect((j as { permissions?: unknown }).permissions).toBeUndefined();
   });
 
+  test("the picture check has its script and both Office themes in the exported tree", () => {
+    expect(SAME_PATHS).toContain("scripts/craft/editor-pictures.mjs");
+    for (const mode of ["light", "dark"]) {
+      expect(MOVED[`plugins/office/test/fixtures/moss-theme-${mode}.json`]).toBe(`scripts/craft/fixtures/moss-theme-${mode}.json`);
+    }
+  });
+
   test("everything the release repository carries is in this repository", () => {
     for (const p of [...SAME_PATHS, ...Object.keys(MOVED)]) expect(existsSync(join(ROOT, p))).toBe(true);
   });

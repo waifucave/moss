@@ -8,7 +8,7 @@ struct MossFolderSection: View {
 
     var body: some View {
         Section {
-            FadingDetailRow(label: "MOSS folder", value: holds?.words ?? " ")
+            FadingDetailRow(label: phoneText("MOSS folder"), value: holds?.words ?? " ")
                 .accessibilityIdentifier("settings-moss-folder")
             Button("Open in Files") { if let url = MossFolder.inFiles { openURL(url) } }
                 .foregroundStyle(.primary)

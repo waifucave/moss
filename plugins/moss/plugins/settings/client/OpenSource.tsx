@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The open-source software MOSS installs on this computer, credited as its licence asks: on Windows, WinFsp (Windows File
 // System Proxy), which `sandbox setup` installs for the live folders of the person's other computers. The words are
 // WinFsp's own notice (packages/core/src/mount/winfsp-pin.ts holds the same). Shown on Windows only; one line of the
@@ -10,10 +11,10 @@ const onWindows = (): boolean => typeof navigator !== "undefined" && /Windows/.t
 export function OpenSourceRow({ windows = onWindows(), onOpenLink }: { windows?: boolean; onOpenLink?: (url: string) => void }) {
   if (!windows) return null;
   return (
-    <div className="cl-settings__row" role="group" aria-label="Open-source software" data-item="open-source">
+    <div className="cl-settings__row" role="group" aria-label={windowText("moss.settings.ui.openSourceSoftware")} data-item="open-source">
       <div className="cl-settings__text">
-        <span className="cl-settings__label">Open-source software</span>
-        <span className="cl-settings__detail">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other environments.</span>
+        <span className="cl-settings__label">{windowText("moss.settings.ui.openSourceSoftware")}</span>
+        <span className="cl-settings__detail">{WINFSP_CREDIT}{windowText("moss.settings.ui.mOSSInstallsItForTheLiveFolders")}</span>
       </div>
       <div className="cl-settings__control">
         <a className="cl-settings__value" href={WINFSP_REPOSITORY} data-winfsp-link onClick={(e) => { e.preventDefault(); onOpenLink?.(WINFSP_REPOSITORY); }}>{WINFSP_REPOSITORY}</a>

@@ -1,0 +1,112 @@
+// Exercise the staged web build as a page host. Only the editor canvas is in the pictures.
+import { once } from "node:events";
+import { createReadStream, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { extname, join, resolve, sep } from "node:path";
+import { strict as assert } from "node:assert";
+
+const id = process.env.EDITOR_ID;
+const out = join(process.env.RUNNER_TEMP, "pictures");
+const dist = join(process.env.RUNNER_TEMP, "out", `craft-${id}-web`);
+const { chromium } = createRequire(join(out, "package.json"))("playwright");
+const files = JSON.parse(readFileSync(join(dist, "moss-editor.json"), "utf8"));
+const width = id === "photocraft" ? 470 : 1286;
+const height = 698;
+// Serve the large wasm files as streams, outside the browser automation channel.
+const server = createServer((request, response) => {
+  const headers = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
+  const route = new URL(request.url, "http://127.0.0.1").pathname;
+  if (route === "/") {
+    response.writeHead(200, { ...headers, "Content-Type": "text/html" });
+    return response.end(`<!doctype html><style>body{margin:0}canvas{display:block;width:${width}px;height:${height}px;outline:none}</style>
+      <canvas id="${id}_canvas" data-host="page" data-chrome="none" data-author="Reader" tabindex="0"></canvas>`);
+  }
+  const path = resolve(dist, route.slice(1));
+  const stat = path.startsWith(dist + sep) && statSync(path, { throwIfNoEntry: false });
+  if (!stat || !stat.isFile()) return response.writeHead(404, headers).end();
+  const mime = { ".wasm": "application/wasm", ".js": "text/javascript", ".json": "application/json", ".ttf": "font/ttf" };
+  response.writeHead(200, { ...headers, "Content-Type": mime[extname(path)] ?? "application/octet-stream", "Content-Length": stat.size });
+  createReadStream(path).on("error", () => response.destroy()).pipe(response);
+});
+let browser;
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  for (const appearance of ["light", "dark"]) {
+    const theme = readFileSync(new URL(`./fixtures/moss-theme-${appearance}.json`, import.meta.url), "utf8");
+    browser = await chromium.launch({ args: ["--force-device-scale-factor=2", "--window-size=1512,949"] });
+    const page = await browser.newPage({ viewport: null, colorScheme: appearance, locale: "en-US" });
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(origin);
+    await page.evaluate(async ({ id, files }) => {
+      const canvas = document.querySelector("canvas");
+      canvas.addEventListener(id + ":ready", () => { canvas.dataset.ready = "yes"; });
+      const mod = await import("/" + files.glue);
+      await mod.default({ module_or_path: new URL(files.wasm, location.href).href });
+    }, { id, files });
+    await page.locator("canvas[data-ready=yes]").waitFor({ timeout: 120000 });
+    await page.evaluate(({ id, theme, appearance }) => {
+      document.querySelector("canvas").dispatchEvent(new CustomEvent(id + ":theme", { detail: { theme, appearance } }));
+    }, { id, theme, appearance });
+    const run = (command, params = {}) => page.evaluate(async ({ id, command, params }) => {
+      const api = globalThis[id];
+      const raw = await (api.execute ? api.execute(command, params) : api.command(command, JSON.stringify(params)));
+      const reply = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (reply?.ok === false) throw new Error(command + " failed");
+      return reply?.result ?? reply;
+    }, { id, command, params });
+    const paint = () => page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    });
+    if (id === "photocraft") {
+      await run("file.new", { width: 1040, height: 586, background: "white" });
+      await paint();
+      for (const x of [150, 392]) {
+        await page.mouse.click(x, height - 85);
+        await paint();
+      }
+      await page.mouse.move(0, 0);
+    } else if (id === "wordcraft") {
+      await run("file.new");
+      await run("document.setText", { text: "Meet at the trailhead at nine." });
+      await run("select.text", { text: "nine" });
+      const { id: parent } = await run("review.newComment", { author: "Review Bot", text: "Morning or evening?" });
+      await run("review.reply", { id: parent, text: "Morning." });
+      const comments = await run("review.comments");
+      assert.deepEqual(comments.map(c => c.author), ["Review Bot", "Reader"]);
+      await run("view.commentsPane", { value: true });
+    } else {
+      await run("range.setValues", { range: "A1", values: [["Trips", 34], ["Returns", 17]] });
+      await run("home.fontName", { range: "A2:B2", name: "Inter" });
+      const { base64 } = await run("file.exportPdf");
+      const pdf = Buffer.from(base64, "base64");
+      for (const face of ["Carlito-Regular", "Inter-Regular"]) assert(pdf.includes("/BaseFont /" + face));
+    }
+    await paint();
+    // The canvas is fixed in the viewport. Check both frames, then capture its pixels without
+    // scrolling the editor, which can move the selection and send a new focus event.
+    const clip = { x: 0, y: 0, width, height };
+    const frames = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const bounds = [];
+      for (let frame = 0; frame < 2; frame++) {
+        await new Promise(requestAnimationFrame);
+        const { x, y, width, height } = document.querySelector("canvas").getBoundingClientRect();
+        bounds.push({ x, y, width, height });
+      }
+      return bounds;
+    });
+    assert.deepEqual(frames, [clip, clip]);
+    const image = await page.screenshot({ clip, path: join(out, `${id}-${appearance}.png`) });
+    assert.equal(image.readUInt32BE(16), 2 * width);
+    assert.equal(image.readUInt32BE(20), 2 * height);
+    console.log(id, appearance, image.length, "bytes");
+    await browser.close();
+    browser = undefined;
+  }
+} finally {
+  server.close();
+  await browser?.close();
+}

@@ -31,7 +31,7 @@ import type {
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { ResultFrame } from "../../projector/conversation";
-import { classifyResult } from "../../projector/errors";
+import { classifyResult, failureDiagnostic, historyDetail } from "../../projector/errors";
 import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
@@ -672,8 +672,9 @@ class InProcessSession implements AgentSession {
       if (this.#state !== "stopped") this.#state = "idle";
       if (stopReason !== "error") return t.resolve({ stopReason, text, usage: u });
       const failed = classifyResult(msg as unknown as ResultFrame);
-      this.deps.log?.(`in-process agent ${this.agentSessionId}: a turn failed (${failed.code}): ${failed.message}`);
-      t.resolve({ stopReason, text, said: failureWords(failed.code, msg.result, this.#provider), usage: u });
+      this.deps.log?.(failureDiagnostic(failed.code, msg as unknown as ResultFrame));
+      const detail = failed.code === "malformed_request" ? historyDetail(msg.result) : undefined;
+      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: failed.code, ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
     }
   }
 
