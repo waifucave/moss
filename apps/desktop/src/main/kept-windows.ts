@@ -24,16 +24,23 @@ const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1_000;
 /** The largest file read back into a box: what the box takes at most. */
 const FILE_BYTES_MAX = 25 * 1024 * 1024;
 
-interface Box { words: string; files: string[]; at: number }
+interface Box { words: string; files: string[]; at: number; folder?: string | null }
 interface Kept { version: number; windows: Record<string, { state: unknown; at: number }>; boxes: Record<string, Box> }
 
 /** What a window's document is told as it starts: its own state, and every box's words with how many files stood by them. */
-export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number }> }
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; start?: { computer: string; token: string } | null }> }
 export interface KeptFile { name: string; data: Uint8Array }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const isName = (v: string): boolean => v === MAIN || v === NEW_BOX || isSessionId(v);
 const newest = <T extends { at: number }>(all: Record<string, T>, most: number): Record<string, T> => Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, most));
+
+/** Only the new box has a place. A missing choice stays empty instead of defaulting to an unrelated recent folder. */
+function startRoot(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 4096 || /[\u0000-\u001f\\]/.test(value)) return null;
+  const parts = value.split("/");
+  return parts[0] === "home" && parts.length > 2 && parts.every(p => p !== "" && p !== "." && p !== "..") ? value : null;
+}
 
 /** The file's words, field by field; anything that isn't as it is written here is left out. */
 export function readKeptWindows(text: string, now: number): Kept {
@@ -49,7 +56,8 @@ export function readKeptWindows(text: string, now: number): Kept {
     const b = rec(v);
     if (!isName(name) || typeof b.at !== "number" || now - b.at > KEPT_FOR_MS || typeof b.words !== "string") continue;
     const files = Array.isArray(b.files) ? b.files.filter((f): f is string => typeof f === "string" && isAbsolute(f)).slice(0, FILES_MAX) : [];
-    if (b.words !== "" || files.length > 0) kept.boxes[name] = { words: b.words.slice(0, WORDS_MAX), files, at: b.at };
+    const folder = name === NEW_BOX && b.folder !== undefined ? startRoot(b.folder) : undefined;
+    if (b.words !== "" || files.length > 0 || folder) kept.boxes[name] = { words: b.words.slice(0, WORDS_MAX), files, at: b.at, ...(folder === undefined ? {} : { folder }) };
   }
   kept.windows = newest(kept.windows, WINDOWS_MAX);
   kept.boxes = newest(kept.boxes, BOXES_MAX);
@@ -68,11 +76,14 @@ export class KeptWindows {
     this.#kept = readKeptWindows(text, o.now());
   }
 
-  here(window: string): KeptHere {
+  here(window: string, offer?: (root: string) => string): KeptHere {
     const state = this.#kept.windows[window]?.state;
     return {
       ...(state === undefined ? {} : { window: state }),
-      boxes: Object.fromEntries(Object.entries(this.#kept.boxes).map(([name, b]) => [name, { words: b.words, files: b.files.length }])),
+      boxes: Object.fromEntries(Object.entries(this.#kept.boxes).map(([name, b]) => {
+        const start = b.folder === undefined || !offer ? undefined : b.folder === null ? null : { computer: b.folder.split("/")[1]!, token: offer(b.folder) };
+        return [name, { words: b.words, files: b.files.length, ...(start === undefined ? {} : { start }) }];
+      })),
     };
   }
 
@@ -87,17 +98,19 @@ export class KeptWindows {
   }
 
   /** What stands in a box now; nothing in it, and nothing is kept of it. */
-  keepBox(box: string, words: string, files: readonly string[]): void {
+  keepBox(box: string, words: string, files: readonly string[], root?: string | null): void {
     if (!isName(box)) return;
     const places = files.flatMap((f) => this.#places.get(f) ?? []).slice(0, FILES_MAX);
-    if (words === "" && places.length === 0) {
+    // Files and words can arrive before the restored folder is checked. An omitted choice leaves it alone.
+    const folder = box !== NEW_BOX ? undefined : root === undefined ? this.#kept.boxes[box]?.folder : startRoot(root);
+    if (words === "" && places.length === 0 && !folder) {
       if (this.#kept.boxes[box] === undefined) return;
       delete this.#kept.boxes[box];
       // Gone from the file at once: words that were made private, or sent, don't wait there.
       this.#writeLate();
       return this.flush();
     } else {
-      this.#kept.boxes[box] = { words: words.slice(0, WORDS_MAX), files: places, at: this.o.now() };
+      this.#kept.boxes[box] = { words: words.slice(0, WORDS_MAX), files: places, at: this.o.now(), ...(folder === undefined ? {} : { folder }) };
       this.#kept.boxes = newest(this.#kept.boxes, BOXES_MAX);
     }
     this.#writeLate();
@@ -125,7 +138,10 @@ export class KeptWindows {
 
   /** A session that was deleted: nothing of it stays. */
   forget(session: string): void {
-    if (this.#kept.windows[session] === undefined && this.#kept.boxes[session] === undefined) return;
+    // An unfinished side question has no session of its own yet. Its words and quote belong to its parent.
+    const side = Object.keys(this.#kept.boxes).filter((name) => /^side-chat(?::\d+)?:(?:words|quote):(.+)$/.exec(name)?.[1] === session);
+    if (this.#kept.windows[session] === undefined && this.#kept.boxes[session] === undefined && side.length === 0) return;
+    for (const name of side) delete this.#kept.boxes[name];
     delete this.#kept.windows[session];
     delete this.#kept.boxes[session];
     this.#writeLate();

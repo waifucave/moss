@@ -2,7 +2,7 @@
 // engine's pictures and sends the person's own input, and nothing else, as `browser.view.input`.
 import { expect, test } from "bun:test";
 import type { TabView } from "@waifucave/moss-protocol";
-import { RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
+import { PRESS_SPAN_MS, RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
 import { pictureFit, pictureOffset } from "../src/main/browser/picture-offset";
 import { RemoteViews, type RemoteViewport } from "../src/main/browser/remote-view";
 import type { ViewportInput } from "../src/main/browser/viewport";
@@ -100,6 +100,27 @@ test("the person's input goes out only after a real press in the panel's own fra
   h.advance(REAL_INPUT_WINDOW_MS + 1);
   vp.send({ type: "keyDown", keyCode: "A" }, true);
   expect(h.calls.filter((c) => c.method === "browser.view.input").length).toBe(2);
+});
+
+test("a press reported late goes by its own clock once, and an old press stays expired", async () => {
+  const h = harness();
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+  await settle();
+  const vp = h.vps[0]!;
+  const down: ViewportInput = { type: "mouseDown", x: 8, y: 9, button: "left", pressedAt: 1_000 };
+  vp.real.saw("down");
+  h.advance(REAL_INPUT_WINDOW_MS + 340);
+  vp.send(down);
+  vp.send(down);
+  vp.real.saw("down");
+  h.advance(PRESS_SPAN_MS + 1);
+  vp.send({ ...down, pressedAt: 2_340 });
+  await settle();
+  expect(h.calls.filter((c) => c.method === "browser.view.input").map((c) => c.params)).toEqual([
+    { stream: "s1", events: [{ kind: "mouse", type: "down", button: "left", x: 8, y: 9 }] },
+  ]);
 });
 
 test("the log says of a refused press whether there was none, or how late the page reported it", async () => {

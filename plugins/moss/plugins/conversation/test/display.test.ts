@@ -1,8 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { oneLine, project, readDisplay } from "../client/project";
-import { titleFor } from "../client/tool-phrases";
+import { bridgeLabel, titleFor, toolSentence } from "../client/tool-phrases";
 
 describe("a plugin tool's display", () => {
+  test("older calls without titles lose only a bridge-shaped ending, including the longer disambiguation", () => {
+    const name = "mcp__whiteboard-__WhiteboardEdit_be4447";
+    expect(bridgeLabel(name)).toBe("WhiteboardEdit");
+    expect(bridgeLabel("mcp__whiteboar__WhiteboardEdit_be4447af")).toBe("WhiteboardEdit");
+    expect(bridgeLabel("mcp__reports__part_abcdef")).toBeUndefined();
+    expect(bridgeLabel("mcp__whiteboard-__WhiteboardEdit_report")).toBeUndefined();
+    expect(bridgeLabel("whiteboard-__WhiteboardEdit_be4447")).toBeUndefined();
+    expect(toolSentence([{ name, callId: "a", status: "succeeded" }])).toBe("Whiteboard · WhiteboardEdit");
+    const c = { name, callId: "b", displayTitle: "Edit whiteboard" };
+    expect(toolSentence([{ ...c, status: "running" }])).toBe("Editing the whiteboard");
+    expect(toolSentence([{ ...c, status: "failed" }])).toBe("Whiteboard · Edit whiteboard");
+    expect(toolSentence([{ ...c, status: "interrupted" }])).toBe("Whiteboard · Edit whiteboard (1 stopped)");
+  });
   test("text only, the swatch only as a hex colour", () => {
     expect(readDisplay({ kind: "scene", label: "Scene", value: "Starry night", swatch: "#1A2B3C" })).toEqual({ kind: "scene", label: "Scene", value: "Starry night", swatch: "#1A2B3C" });
     expect(readDisplay({ kind: "mood", label: "Mood", value: "joy", swatch: "red; background:url(x)" })).toEqual({ kind: "mood", label: "Mood", value: "joy" });

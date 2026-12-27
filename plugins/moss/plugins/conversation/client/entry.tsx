@@ -550,7 +550,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], {
+    name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session,
+    waitingAbove: props.sessionKind === "coding", coding: shownKind === "coding" || archived,
+  }), [events, cardEvents, names, nameOf, props.sessionKind, shownKind, archived]);
   // An open plan or question can predate the first page. Only a press reads further back for it.
   const [seeking, setSeeking] = useState<string>();
   const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");
@@ -598,7 +601,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [archived, code, core, loadedFor, seen, came, onSeen, props.session],
   );
   // The steps whose commands still run lead to what they print.
-  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]));
+  const remote = kindOf?.session === props.session && kindOf.computer !== undefined && here !== undefined && kindOf.computer !== here.name;
+  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]), remote);
   // A step whose agent gave it no words gets a few of a light model's, while its row is in sight.
   const stepLabels = useStepLabels(archived ? undefined : core, props.session);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
@@ -706,7 +710,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
         agentStatus={shownStatus}
-        background={live === undefined ? background : { ...background, live }}
+        background={live === undefined ? background : { ...background, commands: Math.max(live.size, background.commands), live }}
         {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         {...(props.onOpenTask !== undefined ? { onOpenTask: props.onOpenTask } : {})}
         {...(props.tasksShown === true ? { tasksShown: true } : {})}

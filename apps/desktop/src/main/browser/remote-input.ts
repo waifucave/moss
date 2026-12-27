@@ -82,11 +82,15 @@ export class RealInput {
 
   /** Whether a page event counts: a down, a key or a wheel spends a real one of its kind; anything else needs a press
    *  going on, or the viewport's keyboard focus (`focused`). */
-  takes(ev: TabInputEvent, focused: boolean): boolean {
+  takes(ev: TabInputEvent, focused: boolean, pressedAt?: unknown): boolean {
     const t = this.now();
     const kind = kindOf(ev);
     if (kind === "down" || kind === "wheel" || kind === "key") {
-      const i = this.seen.findIndex((s) => s.kind === kind && t - s.at <= REAL_INPUT_WINDOW_MS);
+      // Match the time of the press, even if the viewport was busy drawing when the click came.
+      // A report without that clock still has to arrive promptly. Never carry a press beyond its own span.
+      const at = kind === "down" && typeof pressedAt === "number" && Number.isFinite(pressedAt) ? pressedAt : t;
+      if (at > t + 1 || t - at > PRESS_SPAN_MS) return false;
+      const i = this.seen.findIndex((s) => s.kind === kind && t - s.at <= PRESS_SPAN_MS && Math.abs(at - s.at) <= REAL_INPUT_WINDOW_MS);
       if (i < 0) return false;
       this.seen.splice(i, 1);
       return true;

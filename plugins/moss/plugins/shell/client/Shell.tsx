@@ -44,7 +44,7 @@ import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
 import { newRoute, placeOn, sideOf, withTab, type Sides } from "./side";
 import { S, titleOfSession } from "./strings";
-import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
+import { NARROW_WINDOW, PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
@@ -61,7 +61,7 @@ import { IconApp, IconArchive, IconExpand, IconFindSession, IconGear, IconNewSes
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
-import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
+import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, useSideDrafts, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
 
@@ -412,6 +412,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
+  const drafts = useSideDrafts();
+  const sideDraft = (tab: string) => drafts(tabSession!, tab, session !== undefined && !session.private);
   const [branching, setBranching] = useState<{ of: string; seq?: number; text?: string; going?: BranchPlace; note?: string } | undefined>(undefined);
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
@@ -796,7 +798,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const showAskNow = useRef<(person?: boolean) => void>(() => undefined);
-  const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  const [selectedFiles, setSelectedFiles] = useKept<Record<string, { path: string; n: number }>>("shell.selectedFiles", {});
+  const fileAsk = tabSession === undefined ? undefined : selectedFiles[tabSession];
+  const showFile = (id: string, path: string, asked = true) => setSelectedFiles((all) => ({
+    ...all, [id]: { path, n: (all[id]?.n ?? 0) + Number(asked) },
+  }));
   /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
   const openOfProject = (project: string) => async (id: string) => {
     if (!sessions?.some((x) => x.id === id)) {
@@ -810,9 +816,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
-      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { showFile(session.id, `${session.root!.replace(/\/+$/, "")}/${path}`); openPanelTab("files", { person: true }); } }) }
       : PROJECT_PANELS.includes(id) && session?.project !== undefined ? { project: session.project.id, onOpenSession: openOfProject(session.project.id), onEditProject: () => navigate({ route: "projects", params: { edit: session.project!.id } }) }
-      : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
+      : id === "files" && tabSession !== undefined ? { ...(fileAsk ? { openFile: fileAsk } : {}), onSelectedFile: (path: string) => showFile(tabSession, path, false) } : {};
   // The screen each session's panel shows (its part says it), and the one the small window gave back.
   const [screens, setScreens] = useState<Readonly<Record<string, ScreenShown>>>({});
   const [screenBack, setScreenBack] = useState<(ScreenShown & { session: string; n: number }) | undefined>(undefined);
@@ -825,7 +831,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
       ? { app: id, session: agentSession.id, sessionKind: agentSession.kind }
-      : { app: id, session: tabSession, sessionKind: kind };
+      : { app: id, session: tabSession, sessionKind: kind, ...(id === "tasks" && session && offlineComputers.has(session.computer) ? { away: session.computer } : {}) };
   // Which panels anything fills (the `panel` spot by key): a toggle is offered only for one that does, and an open panel
   // whose filler goes away closes. A constant list of hooks, whatever the tab.
   const answers: boolean[] = [];
@@ -916,11 +922,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tab.chat !== undefined ? sideTitle(sideChats.find((c) => c.id === tab.chat)) : S.views["side-chat"]!,
               content: tabSession === undefined ? undefined : (
-                <SideChat
+                <SideChat key={`${key} ${id}`} draft={sideDraft(id)}
                   main={tabSession} computer={session?.computer} chats={sideChats} ask={sideAsks[`${key} ${id}`]} navigate={navigate}
                   {...(tab.chat !== undefined ? { chat: tab.chat } : {})}
                   {...(besideAgent !== undefined && besideAgent.sideChats !== true ? { off: S.sideChatOff(besideAgent.name) } : {})}
                   onAsk={(question, about) => askBeside(id, question, about)}
+                  onEdit={() => tellSide(id, undefined)}
                   onOpen={(chat) => { tellSide(id, undefined); setModel((m) => (chat !== undefined && m.tabs.some((t) => t.chat === chat) ? T.openChat(m, chat) : T.setChat(m, id, chat))); }}
                 />
               ),
@@ -960,6 +967,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (tab === undefined) return;
     const vid = viewOf(tab);
     const done = () => {
+      if (tab.kind === "side-chat" && tabSession !== undefined) { sideDraft(id).write(""); tellSide(id, undefined); }
+      if (tab.kind === "files" && tabSession !== undefined) setSelectedFiles(({ [tabSession]: _old, ...rest }) => rest);
       if (tab.kind === "browser" && tab.page !== undefined) pages.closePage(tab.page);
       if (tab.kind === "terminal") { termControls.current.get(tab.id)?.current?.close(); termControls.current.delete(tab.id); }
       setNote((p) => ({ n: p.n + 1, why: "press" }));
@@ -977,7 +986,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const quoted = about === undefined ? {} : { about };
     tellSide(tab, { ...quoted, text: question, going: true });
     core.call("session.sideChat", { id: tabSession, question: asQuestion(question, about) }).then(
-      (r: { id: string; unsent?: string }) => { setModel((m) => T.setChat(m, tab, r.id)); tellSide(tab, r.unsent === undefined ? undefined : { text: question, note: r.unsent }); },
+      (r: { id: string; unsent?: string }) => {
+        if (r.unsent === undefined) sideDraft(tab).write("");
+        setModel((m) => T.setChat(m, tab, r.id));
+        tellSide(tab, r.unsent === undefined ? undefined : { text: question, note: r.unsent });
+      },
       (err: unknown) => tellSide(tab, { ...quoted, text: question, note: reasonOf(err) }),
     );
   };
@@ -1106,7 +1119,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const toShow = inFront?.news === true ? undefined : inFront?.wants;
   useEffect(() => {
     if (toShow === undefined || inFront === undefined || session === undefined) return;
-    if (inFront.kind === "files") setFileAsk((a) => ({ session: session.id, path: toShow, n: (a?.n ?? 0) + 1 }));
+    if (inFront.kind === "files") showFile(session.id, toShow);
     if (inFront.kind === "diff") setChangesAsk((a) => ({ session: session.id, files: [toShow], file: toShow, n: (a?.n ?? 0) + 1 }));
     setModel((m) => T.taken(m, inFront.id));
   }, [toShow, inFront?.id, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1133,13 +1146,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setTaskAsk((a) => ({ of: tabSession, id, n: (a?.n ?? 0) + 1 }));
     openPanelTab("tasks", { person: true });
   };
-  const hidePanel = () => {
+  const hidePanel = (after?: () => void) => {
     const heldTab = model.tabs.find((t) => !shared(t.kind) && guard.holds(elOfView(viewOf(t))));
-    if (heldTab === undefined) setModel((m) => T.setShown(m, false));
-    else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), () => setModel((m) => T.setShown(m, false)));
+    const done = () => { setModel((m) => T.setShown(m, false)); after?.(); };
+    if (heldTab === undefined) done();
+    else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), done);
   };
   /** Sets the session column (it is not a tab). */
   const setColumnAsking = (on: boolean) => {
+    // At the container's narrow width the panel and overview cannot stand together. Keep the tabs, but give the requested column room.
+    const width = model.shown ? document.querySelector(".cl-window__main")?.getBoundingClientRect().width : undefined;
+    if (width && width <= NARROW_WINDOW && (on || column)) return hidePanel(() => setColumn(true));
     if (!on && column && guard.holds(elOfView("session"))) guard.request(titleOfView("session"), elOfView("session"), () => setColumn(false));
     else setColumn(on);
   };

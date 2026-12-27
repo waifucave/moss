@@ -24,6 +24,8 @@ export interface PanelTab {
   ask?: true;
   /** The address a new browser tab opens at once, by the person's press on it elsewhere in the window: until it has its page. */
   address?: string;
+  /** An address restored without a press. It waits in the bar for the person to open it. */
+  restored?: true;
   /** The session's agent put it there behind the tab in front, and it hasn't been in front since: it wears a small sign. */
   news?: true;
   /** What its agent wants shown in it (a file's place) once the person has it in front: until then it shows what it showed. */
@@ -252,7 +254,7 @@ export function setPage(s: PanelTabs, id: string, page: string): PanelTabs {
   // A page is in one tab: another that already shows it gives way (the front, if it was, passes to this one).
   const twin = s.tabs.find((t) => t.id !== id && t.page === page);
   const base = twin === undefined ? s : { ...closeTab(s, twin.id), ...(s.front === twin.id ? { front: id } : {}) };
-  return { ...base, tabs: base.tabs.map((t) => { if (t.id !== id) return t; const { address: _a, ...rest } = t; return { ...rest, page }; }) };
+  return { ...base, tabs: base.tabs.map((t) => { if (t.id !== id) return t; const { address: _a, restored: _r, ...rest } = t; return { ...rest, page }; }) };
 }
 
 /** The pages the browser holds for this session that no tab shows yet join the row at its end, behind the tabs there, with
@@ -315,7 +317,7 @@ export function sanitize(raw: unknown, live = false): PanelTabs {
     // Every render and every tab change reads the kept model through this
     // path, including the first render before the editor connects.
     const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
-    tabs.push({ id, kind, ...request, ...(news === true ? { news: true as const } : {}), ...(typeof wants === "string" && wants !== "" && wants.length <= 4096 ? { wants } : {}), ...(kind === "terminal" && typeof terminal === "string" && /^[\w.:-]{1,128}$/.test(terminal) ? { terminal } : {}), ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
+    tabs.push({ id, kind, ...request, ...(news === true ? { news: true as const } : {}), ...(typeof wants === "string" && wants !== "" && wants.length <= 4096 ? { wants } : {}), ...(kind === "terminal" && typeof terminal === "string" && /^[\w.:-]{1,128}$/.test(terminal) ? { terminal } : {}), ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address, ...(!live || (t as PanelTab).restored ? { restored: true as const } : {}) } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

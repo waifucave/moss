@@ -556,6 +556,8 @@ const FIRST_SIGN = /^(?:agent_(?:text|thought|tool_call)|assistant_|thinking_|to
 interface Running {
   /** Its agent has given a first sign in this turn. */
   answers?: true;
+  /** One line per outage, even if it takes several retries before the agent answers again. */
+  connectionLost?: true;
   /** What its model has written so far, in tokens. */
   written?: number;
   /** A member whose driver answered while another completion was being committed. */
@@ -658,7 +660,7 @@ interface Hosted {
   /** A turn's start the disk refused, to be tried again. */
   retry?: ReturnType<Clock["setTimeout"]>;
   /** A compaction `compact` started while the session was idle. */
-  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome> };
+  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome>; preTokens?: number };
   /** Compactions asked for while a turn ran (`full`, `user`): they run when it ends, before what waits. */
   deferredCompact: { reason: CompactReason; resolve: (outcome: CompactOutcome) => void }[];
   /** The runtime is compacting inside the running turn because the context filled (its `compaction` events). */
@@ -1839,13 +1841,41 @@ export class DurableSessionHost implements SessionHost {
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
-  /** The provider is asked again for the turn that runs: told live to whoever follows, never recorded. */
-  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+  /** A boundary inside a turn is the runtime's own. For a host request the outcome below owns the single ending. */
+  compacted(id: string, preTokens?: number): void {
     const s = this.#sessions.get(id);
-    if (s?.running !== undefined) this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+    if (s?.meta.kind !== "coding") return;
+    const measured = preTokens !== undefined && Number.isSafeInteger(preTokens) && preTokens > 0;
+    if (s.compacting !== undefined) {
+      if (measured) s.compacting.preTokens = preTokens;
+    } else if (s.running !== undefined) {
+      this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason: "full", outcome: "compacted", ...(measured ? { preTokens } : {}) } }, true);
+    }
   }
 
-  taskEnded(id: string, task: string, failed = false): void {
+  /** Retry timing is live only. Keep the interruption in Code without saving any provider text. */
+  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+    const s = this.#sessions.get(id);
+    if (s?.running === undefined) return;
+    if (s.meta.kind === "coding" && retry.status === null && !s.running.connectionLost) {
+      s.running.connectionLost = true;
+      this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", warning: "connection_problem", text: "The provider did not respond. MOSS tried the request again." } }, true);
+    }
+    this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+  }
+
+  taskEnded(id: string, task: string, failed = false, killed = false): void {
+    // Both a final update and a notification can arrive. Only a task that was running in the background gets a line.
+    const s = this.#sessions.get(id);
+    if (s?.meta.kind === "coding" && this.graph.has(id)) {
+      const active = this.tasks.list(id).find((t) => t.id === task && t.endedAt === undefined);
+      const title = active?.title.split(/[\r\n]/, 1)[0]?.trim().slice(0, 300);
+      if (active && !active.of && task && title) {
+        this.#tryRecord(s, { type: "driver", event: {
+          type: "bg_task_exited", taskId: task.slice(0, 256), title, exitCode: null, failed, killed,
+        } }, true);
+      }
+    }
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
@@ -3597,8 +3627,9 @@ export class DurableSessionHost implements SessionHost {
       )
       .then((outcome) => {
         if (s.compacting?.abort !== abort) return settle(outcome);
+        const preTokens = s.compacting.preTokens;
         delete s.compacting;
-        this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome } });
+        this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome, ...(outcome === "compacted" && preTokens !== undefined ? { preTokens } : {}) } });
         if (!s.stopping && !isEnded(s.view.status)) {
           if (!s.releasing) this.#setStatus(s, "idle");
           this.#pump(s);
@@ -4753,6 +4784,7 @@ export class DurableSessionHost implements SessionHost {
         return;
       }
     }
+    if (running.connectionLost && own && /^(agent_text|agent_thought|agent_tool_call|assistant_message|thinking_block|tool_call)$/.test(event.type)) delete running.connectionLost;
     if (running.answers !== true && own && FIRST_SIGN.test(event.type)) {
       running.answers = true;
       this.#titleFromFirst(s);

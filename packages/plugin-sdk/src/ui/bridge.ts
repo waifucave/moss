@@ -281,7 +281,7 @@ export type PanelFloat =
   | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
 
 /** What the app kept of this window (its shell's own data), and of every box: the words, and how many files stood by them. */
-export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number }> }
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number; start?: { computer: string; token: string } | null }> }
 
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
@@ -466,7 +466,7 @@ export interface LayerBridge {
    *  again (`useKeptHere`). `kept` answers at once, so a window's first frame has it; `keepFile` gives a word for a file the person attached, whose
    *  place only main knows; `keptFiles` reads the files that stood in a box, without those that are gone. */
   kept?(mount: string): KeptHere | undefined;
-  keep?(mount: string, what: { window: unknown } | { box: string; words: string; files: readonly string[] }): void;
+  keep?(mount: string, what: { window: unknown } | { box: string; words: string; files: readonly string[]; folder?: string | null }): void;
   keepFile?(mount: string, file: File | string): Promise<string | undefined>;
   keptFiles?(mount: string, box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). One the engine can't take

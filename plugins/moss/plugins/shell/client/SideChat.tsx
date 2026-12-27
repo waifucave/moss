@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useApprovals, useCore, useMenu, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { quoteOf, reasonOf, sideTitle, type SideAsk } from "./beside";
+import { quoteOf, reasonOf, sideTitle, type SideAsk, type SideDraft } from "./beside";
 import { IconBack, IconMore, IconSideChat } from "./icons";
 import type { ShellRoute } from "./Shell";
 import { S } from "./strings";
@@ -21,6 +21,8 @@ export interface SideChatProps {
   /** The session's side chats, the one last used first. */
   chats: readonly SessionView[];
   ask?: SideAsk;
+  draft?: SideDraft;
+  onEdit?: () => void;
   /** Why this session's agent can't hold a side chat, when it can't. */
   off?: string;
   onAsk: (question: string, about?: string) => void;
@@ -36,7 +38,7 @@ export function SideChat(p: SideChatProps) {
   return p.chat === undefined ? <Begin {...p} /> : <Chat key={p.chat} {...p} chat={p.chat} />;
 }
 
-function Begin({ chats: known, computer, ask, off, onAsk, onOpen }: SideChatProps) {
+function Begin({ chats: known, computer, ask, draft: box, onEdit, off, onAsk, onOpen }: SideChatProps) {
   // The window hears of new and changed sessions, never of a deleted one: the list is read again as it shows.
   const api = usePluginApi();
   const ids = known.map((c) => c.id).join(" ");
@@ -47,14 +49,15 @@ function Begin({ chats: known, computer, ask, off, onAsk, onOpen }: SideChatProp
     return () => { live = false; };
   }, [api, ids]);
   const chats = there?.of === ids ? known.filter((c) => there.ids.has(c.id)) : known;
-  const [draft, setDraft] = useState(ask?.text ?? "");
-  const [about, setAbout] = useState(ask?.about);
+  const [draft, setDraft] = useState(() => ask?.text ?? box?.read().text ?? "");
+  const [about, setAbout] = useState(() => ask?.about ?? box?.read().about);
   const field = useRef<HTMLTextAreaElement>(null);
   const going = ask?.going === true;
   useEffect(() => { if (!going) field.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // "Ask about this" under another answer, while this tab is still empty.
-  useEffect(() => { if (ask?.about !== undefined) { setAbout(ask.about); field.current?.focus(); } }, [ask?.about]);
+  useEffect(() => { if (ask?.about !== undefined) { setAbout(ask.about); field.current?.focus(); } }, [ask]);
   useEffect(() => { if (ask?.text !== undefined) setDraft(ask.text); }, [ask?.text]);
+  useEffect(() => { if (!going) box?.write(draft, about); }, [draft, about, going]); // eslint-disable-line react-hooks/exhaustive-deps
   // As tall as its words, up to the rule's most.
   useEffect(() => { const el = field.current; if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }, [draft]);
   const send = () => { if (draft.trim() !== "" && !going) onAsk(draft.trim(), about); };
@@ -84,11 +87,11 @@ function Begin({ chats: known, computer, ask, off, onAsk, onOpen }: SideChatProp
             {about !== undefined && (
               <div className="cl-side__about">
                 <span title={S.sideAbout}>{quoteOf(about)}</span>
-                <button type="button" aria-label={S.sideAboutOff} title={S.sideAboutOff} disabled={going} onClick={() => { setAbout(undefined); field.current?.focus(); }}><MossIcon name="close" size={12} /></button>
+                <button type="button" aria-label={S.sideAboutOff} title={S.sideAboutOff} disabled={going} onClick={() => { onEdit?.(); setAbout(undefined); field.current?.focus(); }}><MossIcon name="close" size={12} /></button>
               </div>
             )}
             <div className="cl-side__line">
-              <textarea ref={field} rows={1} className="cl-side__field" aria-label={S.sidePlaceholder} placeholder={S.sidePlaceholder} value={draft} disabled={going} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+              <textarea ref={field} rows={1} className="cl-side__field" aria-label={S.sidePlaceholder} placeholder={S.sidePlaceholder} value={draft} disabled={going} onChange={(e) => { if (ask?.text !== undefined) onEdit?.(); setDraft(e.target.value); }} onKeyDown={onKey} />
               <button type="button" className="cl-side__send" aria-label={S.sideSend} title={S.sideSend} aria-busy={going || undefined} disabled={going || draft.trim() === ""} onClick={send}><MossIcon name="arrow-up" size={16} /></button>
             </div>
           </div>

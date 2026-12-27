@@ -98,6 +98,8 @@ export const S = {
   unpin: (text: string) => t("moss.panel.unpin", { text }),
   get unpinShort() { return t("moss.panel.unpinShort"); },
   get tasks() { return t("moss.panel.tasks"); },
+  tasksAway: (environment: string) => t("moss.panel.tasksAway", { environment }),
+  get lastRunning() { return t("moss.panel.lastRunning"); },
   get noTasks() { return t("moss.panel.noTasks"); },
   running: (count: number) => t("moss.panel.running", { count }),
   finished: (count: number) => t("moss.panel.finished", { count }),

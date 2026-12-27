@@ -515,7 +515,12 @@ export const DirectoryAddedEvent = ThreadBase.extend({
 
 export const BgTaskStartedEvent = ThreadBase.extend({ type: z.literal("bg_task_started"), taskId: z.string().min(1), command: z.string() });
 export const BgTaskOutputEvent = ThreadBase.extend({ type: z.literal("bg_task_output"), taskId: z.string().min(1), chunk: z.string() });
-export const BgTaskExitedEvent = ThreadBase.extend({ type: z.literal("bg_task_exited"), taskId: z.string().min(1), exitCode: z.number().int().nullable(), killed: z.boolean() });
+export const BgTaskExitedEvent = ThreadBase.extend({
+  type: z.literal("bg_task_exited"), taskId: z.string().min(1), exitCode: z.number().int().nullable(), killed: z.boolean(),
+  // A Code session remembers the task by its display name. Its runtime reports an outcome even when it has no exit code.
+  title: utf16(300, 1).optional(),
+  failed: z.boolean().optional(),
+});
 
 export const CheckpointEvent = ThreadBase.extend({
   type: z.literal("checkpoint"), summary: z.string(), uptoSeq: z.number().int().nonnegative(),
@@ -952,6 +957,8 @@ export const ContinuityWarningEvent = ThreadBase.extend({
   type: z.literal("continuity_warning"),
   warning: utf16(64, 1),
   text: utf16(4_000, 1),
+  /** Size of the conversation immediately before a successful compaction, when measured by the runtime. */
+  preTokens: z.number().int().positive().optional(),
 });
 
 /** The thinking pill (2026-10-05): what kind of reasoning a block carried — the agent SDK's

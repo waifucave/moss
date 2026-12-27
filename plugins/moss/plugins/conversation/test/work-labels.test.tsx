@@ -28,6 +28,43 @@ function draw(items: ConversationItem[], answers: (p: { of: string[]; make?: tru
 }
 
 describe("a step with no words of its agent's", () => {
+  test("a plugin's title heads the step and the opened result, without the bridge's ending", () => {
+    const w = draw([tool(at(0, 1, 0), { name: "mcp__whiteboard-__WhiteboardEdit_be4447", displayTitle: "Edit whiteboard", output: "Three boxes" })], () => ({ labels: [], making: [] }));
+    expect(w.lines()).toEqual(["Edited the whiteboard"]);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect(w.container.querySelector(".cl-conv-call__name")?.textContent).toBe("Edited the whiteboard");
+    expect(w.container.textContent).toContain("Three boxes");
+    expect(w.container.textContent).not.toContain("be4447");
+    expect([...w.container.querySelectorAll("[title]")].some(e => e.getAttribute("title")?.includes("be4447"))).toBe(false);
+  });
+
+  test("the folded count, its tooltip and opened steps use a connector's title and a long tool's original words", () => {
+    const search = { name: "mcp__mcp-loc__ReviewHarvestNotes_ab12cd", displayTitle: "Localhost · Check the harvest", output: "No matches" };
+    const long = { name: "mcp__find_the_answer_in_the_last_abcdef", displayTitle: "Papers · find the answer in the last twenty reports", output: "A match" };
+    const w = draw([search, search, long].map(c => tool(at(0, 1, 0), c)), () => ({ labels: [], making: [] }));
+    const words = "Localhost · Check the harvest × 2, Papers · find the answer in the last twenty reports";
+    expect(w.lines()).toEqual([words]);
+    expect(w.container.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(words);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect([...w.container.querySelectorAll(".cl-conv-call__name")].map(e => e.textContent)).toEqual([search.displayTitle, search.displayTitle, long.displayTitle]);
+    expect(w.container.textContent).not.toMatch(/ab12cd|abcdef/);
+  });
+
+  test("a folded run keeps the work in its tooltip and accessible description, with just the action and count in sight", async () => {
+    const w = draw([raw("a", { about: "Check the orders" }), raw("b", { about: "Check the orders" }), raw("c", { command: "git diff -- orders" })], () => ({ labels: [], making: [] }));
+    await wait(60);
+    expect(w.lines()).toEqual(["Ran 3 commands"]);
+    const line = w.container.querySelector(".cl-conv-tools__summary")!;
+    expect(line.getAttribute("aria-description")).toBe("Check the orders · git diff");
+    expect(line.getAttribute("title")).toBe("Check the orders · git diff · Ran 3 commands");
+    expect(line.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(line.getAttribute("title"));
+    expect(w.asked).toEqual([]);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect(w.lines()).toEqual(["Ran 3 commands"]);
+    expect(line.hasAttribute("aria-description")).toBe(false);
+    expect(w.container.querySelectorAll(".cl-conv-call")).toHaveLength(3);
+  });
+
   test("reads as before until its label is there, and the opened row still has the command", async () => {
     let made = false;
     const w = draw([raw("c1")], (p) => { if (p.make) { setTimeout(() => { made = true; }, 5); return { labels: [], making: p.of }; } return made ? { labels: [{ of: "call:c1", label: "Run the order tests" }], making: [] } : { labels: [], making: [] }; });

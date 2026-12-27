@@ -946,12 +946,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 // A served session (the backend's one-off `served-…` query) has no session to wake and no end event: its
                 // commands run in the foreground only (no wake: the tool says it can't be told when one ends).
                 ...(s.served ? {} : {
-                  wake: ({ text }: { text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", text, by: { kind: "core" } }),
+                  wake: ({ task, text }: { task: string; text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", task, text, by: { kind: "core" } }),
                   tasks: {
-                    started: (id: string, label?: string) => d.host.taskStarted(s.sessionId, id, {
-                      kind: "command", title: label ?? "Background command", stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
-                    }),
-                    ended: (id: string) => d.host.taskEnded(s.sessionId, id),
+                    started: (id, label, source) => {
+                      d.host.taskStarted(s.sessionId, id, {
+                        kind: "command", title: label, step: source.step, command: source.command,
+                        stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
+                      });
+                      d.host.tasks.outputAt(s.sessionId, id, source.log);
+                    },
+                    ended: (id, failed, killed) => d.host.taskEnded(s.sessionId, id, failed, killed),
                   },
                 }),
               }),
@@ -1033,7 +1037,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
-              tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), used: (s, t, n) => d.host.tasks.used(s, t, n), compacted: (s) => agents?.manager.compacted(s), retrying: (s, retry) => d.host.retrying(s, retry), gone: (s) => d.host.tasksGone(s) },
+              tasks: {
+                started: (s, t, info) => d.host.taskStarted(s, t, info),
+                ended: (s, t, failed, killed) => d.host.taskEnded(s, t, failed, killed),
+                output: (s, t, file) => d.host.tasks.outputAt(s, t, file),
+                used: (s, t, n) => d.host.tasks.used(s, t, n),
+                compacted: (s, preTokens) => {
+                  agents?.manager.compacted(s);
+                  d.host.compacted(s, preTokens);
+                },
+                retrying: (s, retry) => d.host.retrying(s, retry),
+                gone: (s) => d.host.tasksGone(s),
+              },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
             },

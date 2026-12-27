@@ -285,6 +285,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
                 <div className="cl-conv-approval__more" id={moreId}>
                   <Slot name="source" />
                   <Slot name="what" />
+                  <Slot name="host" />
                   <Slot name="paths" />
                   <Slot name="command" />
                   <Slot name="computer" />

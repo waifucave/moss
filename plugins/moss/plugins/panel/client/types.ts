@@ -42,6 +42,8 @@ export interface TaskStep { id: string; title: string; state: "running" | "done"
 export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean; /** What it runs. */ command?: string } }
 
 export interface TasksPanelProps {
+  /** The environment that last supplied these rows is no longer reachable. */
+  away?: string;
   tasks: SessionTaskRow[];
   /** The counts of all of them, where the list holds fewer. */
   running?: number;

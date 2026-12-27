@@ -724,9 +724,9 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     kept: {
-      here: (id) => keptWindows().here(keptNameOf(id)),
+      here: (id, offer) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id), offer); },
       window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
-      box: (box, words, files) => keptWindows().keepBox(box, words, files),
+      box: (box, words, files, folder) => keptWindows().keepBox(box, words, files, folder),
       file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
       files: (box) => keptWindows().files(box),
     },
@@ -3207,6 +3207,7 @@ async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
   const ends = source === "os" && systemEnds(systemEndsAt, Date.now());
   if (!(await unsavedAllowed(source, ends))) { systemEndsAt = 0; return; }
+  if (program === "code" && !ends && !shuttingDown) await keepBeforeQuit();
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
@@ -3246,7 +3247,7 @@ async function requestQuit(source: string): Promise<void> {
 /** Leaves on purpose for a restart (into safe mode or out of it), telling the daemon first (§3.1). */
 async function restart(safe: boolean): Promise<void> {
   if (!(await unsavedAllowed("restart"))) return;
-  if (program === "code") await privateChats.end(pair.client);
+  if (program === "code") { await keepBeforeQuit(); await privateChats.end(pair.client); }
   await pair.exiting("restart");
   const rest = process.argv.slice(1).filter((a) => a !== "--safe-mode" && !a.startsWith("--moss-started-by="));
   app.relaunch({ args: [...rest, ...(safe ? ["--safe-mode"] : [])] });
@@ -3885,6 +3886,19 @@ if (process.type === "browser") setInterval(() => void reportPresence(), PRESENC
 const prefsFile = (): string => join(app.getPath("userData"), "prefs.json");
 /** What the windows had open and the words not sent (kept-windows.ts): read as the first window asks, written once more as the app goes. */
 let keptNow: KeptWindows | undefined;
+// app.exit does not wait for a renderer's pagehide. Ask each shell for the end of its pending batch before the engine or window goes.
+// The shell's own synchronous read follows its writes on the same connection. A window that has already gone can't hold up Quit.
+const keptReads = new Map<number, () => void>();
+async function keepBeforeQuit(): Promise<void> {
+  if (!keptNow) return;
+  await Promise.all(appWindows().map(({ id }) => new Promise<void>((done) => {
+    keptReads.get(id)?.();
+    const finish = () => { clearTimeout(limit); keptReads.delete(id); done(); };
+    const limit = setTimeout(finish, 500);
+    keptReads.set(id, finish);
+    try { runtime.rootPartMessage(id, { type: "command", name: "keep-before-quit" }); } catch { finish(); }
+  })));
+}
 const keptWindows = (): KeptWindows => (keptNow ??= new KeptWindows({ file: join(app.getPath("userData"), "windows.json"), now: () => Date.now(), log }));
 const keptNameOf = (windowId: number): string => runtime.sessionOfWindow(windowId) ?? MAIN;
 app.on?.("will-quit", () => keptNow?.flush());

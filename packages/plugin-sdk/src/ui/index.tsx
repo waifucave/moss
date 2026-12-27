@@ -1875,8 +1875,7 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
-/** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page
- *  for its last words: what was typed until then is with it already. */
+/** Batch ordinary typing. The app asks the shell to send the end of the batch before quitting. */
 const KEEP_LATE_MS = 150;
 const keepLater = new Map<string, () => void>();
 let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1901,7 +1900,8 @@ export function useKeptHere(): {
   /** What is kept now, with what this document said last. */
   read(): KeptHere;
   window(state: unknown): void;
-  box(name: string, words: string, files: readonly string[]): void;
+  /** For the new box only, the selected folder token, or null when the choice is cleared. */
+  box(name: string, words: string, files: readonly string[], folder?: string | null): void;
   /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
   file(file: File | string): Promise<string | undefined>;
   files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
@@ -1914,7 +1914,7 @@ export function useKeptHere(): {
     return {
       read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
       window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
-      box: (name, words, files) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files] })); },
+      box: (name, words, files, folder) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files], ...(folder === undefined ? {} : { folder }) })); },
       file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
       files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
     };
@@ -1929,14 +1929,16 @@ export function useKeptHere(): {
  *  this frame give it one send within 30 s of the release, its activation no longer needed (hold-to-talk: the words come after
  *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. `files`, with what they hold, go to a coding session
  *  only and are placed where its agent runs. */
-export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) => Promise<void>) | undefined {
+export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage, recorded?: (seq: number) => void) => Promise<void>) | undefined {
   const part = usePart();
-  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage) => {
+  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage, recorded?: (seq: number) => void) => {
     // Whether this is the user's own words is the app's to say, not the page's: a send inside a press or click (the frame's own
     // activation, and the press seen by the app within a second), or after a hold the app saw released (once, within 30 s of the
     // release, with no activation needed). Any other send is refused there.
     const m = typeof message === "string" ? { text: message } : message;
-    await rt().bridge.userSend(part.mount, to, m);
+    // The composer can match a waiting message to its own files by the engine's receipt, even when two messages say the same thing.
+    const sent = await rt().bridge.userSend(part.mount, to, m);
+    if (sent?.seq !== undefined) recorded?.(sent.seq);
   }, [part.mount]);
   return send;
 }

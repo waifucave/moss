@@ -147,6 +147,18 @@ test("what is written and attached stays with its session, over another page too
   expect([field().value, files()]).toEqual(["", []]);
 });
 
+test("a second Return during a slow send delivers the words once and leaves the next draft intact", async () => {
+  const sending = Promise.withResolvers<void>();
+  const b = await box({ sending: sending.promise });
+  await type("one message");
+  await tick(() => { fireEvent.keyDown(field(), { key: "Enter" }); });
+  await tick(() => { fireEvent.keyDown(field(), { key: "Enter" }); });
+  await type("next draft");
+  await tick(sending.resolve);
+  expect(b.sends.map((s) => s.message)).toEqual([{ text: "one message" }]);
+  expect(field().value).toBe("next draft");
+});
+
 test("a message still on its way as the window goes on: taken, it is gone from its own box alone; refused, its words and why are there on the way back", async () => {
   for (const no of [undefined, "no"]) {
     let go!: () => void;

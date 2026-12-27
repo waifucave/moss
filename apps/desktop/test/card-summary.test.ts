@@ -189,6 +189,11 @@ describe("the question", () => {
   const ask = (c: Parameters<typeof summarize>[0], name?: string) => askHtml(summarize(c, name, HOME)!).replace(/<[^>]+>/g, "");
   const text = (t: string) => ({ type: "text" as const, text: t });
   const say = (sentence: string, said: string[] = ["title", "computer"]) => ({ ask: sentence, labels: {}, said });
+  test("a plugin's actual tool is named in the question, with the original input still underneath", () => {
+    const c = { ...card("SearchReports", { q: "milk" }, { what: { type: "code", code: "mcp__papers__SearchReports" } }), say: { ...say("Alpha wants to use a tool on Delta"), line: "Alpha wants to use Search reports from papers on Delta." } };
+    expect(ask(c, "Alpha")).toBe("Allow Alpha to use Search reports from papers on Delta?");
+    expect(summarize(c)!.preview).toMatchObject({ kind: "rows", rows: [{ label: "q", value: "milk" }] });
+  });
   test("a command stands in its box, so the question calls it this", () => {
     const c = { ...card("Bash", { command: "ls" }, { title: text("Run a command"), command: { type: "code", code: "ls" } }), say: say("Alpha wants to run a command on Delta") };
     expect(ask(c, "Alpha")).toBe("Allow Alpha to run this on Delta?");

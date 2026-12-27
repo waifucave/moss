@@ -64,6 +64,11 @@ on:
         description: "Only the walk: a whole day with MOSS Code, measured and pictured at every step (before a release)"
         type: boolean
         default: false
+      workday:
+        description: "With walk_only, check outcomes in the window and after restarts (off keeps the original walk)"
+        type: choice
+        options: ["off", all, turns, workspace, organize, recovery, restarts, app, engine, labels, folders]
+        default: "off"
       walk_on:
         description: "The walk's system"
         type: choice
@@ -80,6 +85,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
   # Prints every PNG under a folder whose path (relative to it) matches a pattern: `bash -c "$PRINT_PICTURES" _ <dir> <label> [regex]`.
   PRINT_PICTURES: |
     set -u
@@ -235,6 +242,9 @@ jobs:
             if [ "$FULL_WINDOW_SCENES" = instant-home ]; then export MEASURE_INSTANT=1; fi
           elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
             probe=scripts/large-home/new-session.ts
+          elif [ "$FULL_WINDOW_SCENES" = session-permission ] || [ "$FULL_WINDOW_SCENES" = transcript-events ]; then
+            export WALK_PART="$FULL_WINDOW_SCENES"
+            probe=apps/desktop/scripts/real-day-probe.ts
           fi
           code=0
           if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(home|head|shared|answers|conversation|preload)$ ]]; then
@@ -343,11 +353,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [morning, several, breaks]
+        part: ${{ fromJSON(inputs.workday == 'restarts' && '["app","engine"]' || inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       WALK_PART: ${{ matrix.part }}
+      WALK_SCRIPT: ${{ inputs.workday && inputs.workday != 'off' && 'real-day-probe' || 'walk-probe' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Name the runner "Studio"
@@ -374,6 +385,19 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        if: matrix.part == 'folders'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: matrix.part == 'folders'
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - name: The two engines’ link on loopback
+        if: matrix.part == 'folders'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: The day
         id: day
         timeout-minutes: 50
@@ -381,14 +405,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/seams" "$RUNNER_TEMP/walk-logs" "$RUNNER_TEMP/walk-out" "$RUNNER_TEMP/walk-bin"
           printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"
           s="$RUNNER_TEMP/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_KEY_FILE\":\"$s/keys\",\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$RUNNER_TEMP/walk-logs" PICTURES_OUT="$RUNNER_TEMP/walk-out" PROBE_PATH_FIRST="$RUNNER_TEMP/walk-bin" PROBE_HOME_IN_USER=1
           printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$PROBE_PATH_FIRST/gh"; chmod +x "$PROBE_PATH_FIRST/gh"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+          bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
       - name: The engine's and the app's last log lines
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 'folders' }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
           grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder|start took|first turn took|its thread" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true
@@ -417,11 +441,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ inputs.walk_on == 'windows' && inputs.full_window_scenes == 'new-session' && fromJSON('["new-session"]') || fromJSON('["morning","several","breaks"]') }}
+        part: ${{ inputs.walk_on == 'windows' && inputs.full_window_scenes == 'new-session' && fromJSON('["new-session"]') || fromJSON(inputs.workday == 'restarts' && '["app","engine"]' || inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       WALK_PART: ${{ matrix.part }}
+      WALK_SCRIPT: ${{ inputs.workday && inputs.workday != 'off' && 'real-day-probe' || 'walk-probe' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Windows Defender off the work folders, the image's own toolkits and toolchains out of the way (this runner only)
@@ -466,6 +491,19 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        if: matrix.part == 'folders'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: matrix.part == 'folders'
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - name: The two engines’ link on loopback
+        if: matrix.part == 'folders'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: The day
         timeout-minutes: 50
         env:
@@ -475,7 +513,7 @@ jobs:
           mkdir -p "$t/seams" "$t/walk-logs" "$t/walk-out" "$t/walk-bin" "$t/probe-tmp"
           printf 'light' > "$t/seams/appearance"; printf 'front' > "$t/seams/front"; : > "$t/seams/size"; : > "$t/seams/quit"
           s="$t/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_KEY_FILE\":\"$s/keys\",\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$t/walk-logs" PICTURES_OUT="$t/walk-out" PROBE_PATH_FIRST="$t/walk-bin" PROBE_HOME_IN_USER=1
           if [ "$SYSTEM" = windows ]; then
             export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
@@ -483,15 +521,15 @@ jobs:
             if [ "$WALK_PART" = new-session ]; then
               PROBE_REAL_WINDOW=1 bun scripts/acceptance/ui-probe.ts scripts/large-home/new-session.ts
             else
-              bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+              bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
             fi
           else
             export TMPDIR="$t/probe-tmp"
             printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$t/walk-bin/gh"; chmod +x "$t/walk-bin/gh"
-            xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+            xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           fi
       - name: The engine's and the app's last log lines
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 'folders' }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
           grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder|start took|first turn took|its thread" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true

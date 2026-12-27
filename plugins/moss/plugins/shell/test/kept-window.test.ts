@@ -18,7 +18,7 @@ test("the tabs, the one in front and each one's side panel come back as they wer
 test("a page comes back by its address; what only that run knew doesn't, and a panel left with nothing is shut", () => {
   const tab = (kind: string, more: object) => ({ id: `${kind}:1`, kind, ...more });
   const with_ = (t: object) => over(now({ pages: { p1: { url: "https://example.com/docs" } }, panelTabs: { "agent:a": { tabs: [t], front: (t as { id: string }).id, shown: true, seq: 1 } } }))!.panelTabs["agent:a"];
-  expect(with_(tab("browser", { page: "p1" }))).toMatchObject({ tabs: [{ kind: "browser", address: "https://example.com/docs" }], shown: true });
+  expect(with_(tab("browser", { page: "p1" }))).toMatchObject({ tabs: [{ kind: "browser", address: "https://example.com/docs", restored: true }], shown: true });
   expect(with_(tab("browser", { page: "unknown" }))).toBeUndefined();
   expect(with_(tab("terminal", { terminal: "t9" }))).toBeUndefined();
   expect(with_(tab("terminal", {}))).toMatchObject({ tabs: [{ kind: "terminal" }] });

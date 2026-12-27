@@ -242,12 +242,12 @@ export interface MossCodeDeps {
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
 export interface SessionTaskReporter {
   started(session: string, task: string, info?: TaskInfo): void;
-  ended(session: string, task: string, failed?: boolean): void;
+  ended(session: string, task: string, failed?: boolean, killed?: boolean): void;
   /** The file the runtime keeps a command's output in. */
   output?(session: string, task: string, file: string): void;
   used?(session: string, task: string, tokens: number): void;
   /** The session's conversation was compacted. */
-  compacted?(session: string): void;
+  compacted?(session: string, preTokens?: number): void;
   /** The provider didn't answer the session's own request, or refused it for now: it is asked again after a while. */
   retrying?(session: string, retry: ProviderRetry): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
@@ -629,14 +629,14 @@ export class MossCodeBackend implements AgentBackend {
         if (by !== undefined) { away.set(task, by); activeSession?.agentAway(by, true); }
         tasks?.started(spec.sessionId, task, info);
       },
-      ended: (task, failed) => {
+      ended: (task, failed, killed) => {
         const call = away.get(task);
         if (call !== undefined) { away.delete(task); activeSession?.agentAway(call, false); }
-        tasks?.ended(spec.sessionId, task, failed);
+        tasks?.ended(spec.sessionId, task, failed, killed);
       },
       output: (task, file) => tasks?.output?.(spec.sessionId, task, file),
       used: (task, tokens) => tasks?.used?.(spec.sessionId, task, tokens),
-      compacted: () => tasks?.compacted?.(spec.sessionId),
+      compacted: (preTokens) => tasks?.compacted?.(spec.sessionId, preTokens),
       retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
       gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
@@ -1221,12 +1221,12 @@ export function providerRetryOf(raw: unknown): ProviderRetry | undefined {
 /** One session's background tasks, as `reportingTasks` tells them. */
 export interface TaskFrames {
   started(task: string, info?: TaskInfo): void;
-  ended(task: string, failed?: boolean): void;
+  ended(task: string, failed?: boolean, killed?: boolean): void;
   output?(task: string, file: string): void;
   /** The tokens the agents of a task of many used so far. */
   used?(task: string, tokens: number): void;
   /** The runtime compacted the session's own conversation. */
-  compacted?(): void;
+  compacted?(preTokens?: number): void;
   retrying?(retry: ProviderRetry): void;
   gone(): void;
 }
@@ -1329,7 +1329,10 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
               const retry = providerRetryOf(m);
               if (retry !== undefined) say(() => tell.retrying?.(retry));
-              if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) say(() => tell.compacted?.());
+              if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
+                const n = (m as { compact_metadata?: { pre_tokens?: unknown } }).compact_metadata?.pre_tokens;
+                say(() => tell.compacted?.(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined));
+              }
               if (msg?.type === "system" && typeof msg.task_id === "string") {
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
@@ -1351,7 +1354,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                   // (An agent that was stopped isn't done, as a call that was cut off isn't.)
                   const failed = status === "failed" || (what.get(id)?.kind === "agent" && what.get(id)?.many === undefined && status !== undefined && status !== "completed");
                   what.delete(id);
-                  say(() => tell.ended(id, failed));
+                  say(() => tell.ended(id, failed, status === "killed"));
                 } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id, what.get(id)));
               }
               outputs();

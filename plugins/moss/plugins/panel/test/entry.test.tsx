@@ -388,6 +388,30 @@ describe("the session column", () => {
     expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "a1" }, { id: "code-1", task: "run" }]);
   });
 
+  test("when its environment goes away the last output stays labelled, then updates on return", async () => {
+    let setAway!: (v: string | undefined) => void;
+    const View = () => {
+      const [away, change] = useState<string>();
+      setAway = change;
+      return <SessionTasks props={{ session: "code-1", away, openTask: { id: "cmd", n: 1 } }} />;
+    };
+    let text = "one";
+    mount(() => <View />, [CODE], {
+      "session.tasks": () => ({ tasks: [{ id: "cmd", kind: "command", state: "running", title: "Watch it", output: true, canStop: true }], running: 1, finished: 0 }),
+      "session.taskOutput": () => ({ text, cut: false }),
+    });
+    await act(() => settle());
+    const output = () => document.querySelector(".cl-tasks__output")?.textContent;
+    expect(output()).toBe("one");
+    await act(async () => { setAway("Studio"); await settle(); });
+    expect([output(), !!screen.queryByRole("button", { name: "Stop Watch it" })]).toEqual(["one", false]);
+    expect(document.querySelector(".cl-tasks")?.textContent).toContain("Studio is off");
+    text = "two";
+    await act(async () => { setAway(undefined); await settle(); });
+    await act(() => settle());
+    expect([output(), !!screen.queryByRole("button", { name: "Stop Watch it" })]).toEqual(["two", true]);
+  });
+
   test("the panel: what runs and what is over with their counts; each is stopped, all are, the finished cleared; read again as the session's row moves", async () => {
     const list = LIST();
     const { of, say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
