@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
-import { storeHomeFor } from "./paths";
+import { storeHomeFor } from "./sdk-home";
 import { askGit, GitSlow } from "../platform/git-ask";
 import { transcriptProjectKey } from "@waifucave/clover-agent-sdk/project-keys";
 

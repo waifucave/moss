@@ -1,6 +1,6 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
 import { GATHER } from "../client/live-output";
-import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, card, deviceView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
@@ -20,14 +20,16 @@ describe("project", () => {
   test("the latest history failure offers shortening instead of sending again", () => {
     const round = (code: string) => [ev("turn_started"), ev("agent_error", { code, message: "why" }), ev("turn_completed", { stopReason: "error" })];
     for (const code of ["malformed_request", "context_overflow"]) {
-      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", shorten: true }]);
+      expect(project(round(code)).items).toMatchObject([{ kind: "note", text: "why", failureCode: code, shorten: true }]);
       expect(project(round(code)).items[0]).not.toHaveProperty("retry");
     }
     for (const note of project([...round("malformed_request"), ...round("history_still_invalid")]).items) {
       expect(note).not.toHaveProperty("retry");
       expect(note).not.toHaveProperty("shorten");
     }
-    expect(project(round("network")).items[0]).toMatchObject({ retry: true });
+    expect(project(round("network")).items[0]).toMatchObject({ retry: true, failureCode: "network" });
+    const late = project([ev("turn_started"), ev("turn_completed", { stopReason: "error" }), ev("agent_error", { code: "future", message: "provider text" })]);
+    expect(late.items[0]).toMatchObject({ failureCode: "future", text: "provider text" });
     expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
     const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
     expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
@@ -240,10 +242,11 @@ describe("the conversation entry", () => {
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
+      devices: { list: async () => [deviceView("d1", "Studio", { isThis: true })], watch: () => () => undefined },
       sessions: {
         list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
-        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
+        get: async (session: string) => ({ ...extra.sessions?.find((s) => s.id === session), id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
         follow: extra.follow ?? ((_s, l) => {
           listener = l;
@@ -320,6 +323,20 @@ describe("the conversation entry", () => {
     await act(async () => { push(ev("user_message", { text: "and then?" })); await Bun.sleep(40); });
     expect(await says({ call: "w1", running: 3, finished: 1, tokens: 5_200 })).toEqual(["Running 4 agents (1 finished) · 5.2k tokens", "3 agents working", false]);
     expect(await says()).toEqual(["Sent off many agents", undefined, false]);
+  });
+
+  test("a remote command leads to its live output even when the viewing environment counts no local tasks", async () => {
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c", name: "Bash", argsJson: JSON.stringify({ command: "sleep 30", run_in_background: true }) }), ev("tool_result", { callId: "c", output: "ok" })];
+    const opened: string[] = [];
+    const remote = { id: "s_alpha", kind: "coding", computer: "Laptop" };
+    mount({ kind: "coding", sessions: [remote], liveHistory: async () => ({ events, hasMore: false }),
+      calls: { "session.tasks": () => ({ tasks: [{ id: "t", step: "c", state: "running", output: true }] }) },
+      props: { sessionKind: "coding", onOpenTask: (id: string) => opened.push(id) },
+    });
+    await act(() => settle());
+    await act(async () => { await Bun.sleep(GATHER.ms + 40); await settle(); });
+    fireEvent.click(screen.getByRole("button", { name: "View live output" }));
+    expect(opened).toEqual(["t"]);
   });
 
   test("a step whose command still runs in the background says so and leads to that very task, by the keyboard too; once it is over, or where nobody names its step, it is a step like any other", async () => {

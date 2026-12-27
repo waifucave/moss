@@ -1,3 +1,4 @@
+import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
@@ -53,27 +54,27 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle 
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
-          <span>{app.title} made {view.held.name}.</span>
-          <button type="button" onClick={() => void ctl.saveHeld()}>Save as…</button>
-          <button type="button" className="media__quiet" onClick={() => ctl.dismissHeld()}>Dismiss</button>
+          <span>{editorText("moss.kit.editor.made", { app: app.title, name: view.held.name })}</span>
+          <button type="button" onClick={() => void ctl.saveHeld()}>{editorText("moss.kit.editor.saveAs")}</button>
+          <button type="button" className="media__quiet" onClick={() => ctl.dismissHeld()}>{editorText("moss.kit.editor.dismiss")}</button>
         </div>
       ) : null}
       {view.sheet !== undefined ? (
-        <div className="media__sheet" role="dialog" aria-label="Open" data-media-sheet="">
+        <div className="media__sheet" role="dialog" aria-label={editorText("moss.kit.editor.open")} data-media-sheet="">
           <p>{view.sheet.text}</p>
-          <button type="button" className="media__primary" onClick={() => ctl.answerSheet(true)}>Continue</button>
-          <button type="button" className="media__quiet" onClick={() => ctl.answerSheet(false)}>Cancel</button>
+          <button type="button" className="media__primary" onClick={() => ctl.answerSheet(true)}>{editorText("moss.kit.editor.continue")}</button>
+          <button type="button" className="media__quiet" onClick={() => ctl.answerSheet(false)}>{editorText("moss.kit.editor.cancel")}</button>
         </div>
       ) : null}
       {view.missing.length > 0 ? (
-        <ul className="media__missing" data-media-missing="" aria-label="Media that wasn't found">
+        <ul className="media__missing" data-media-missing="" aria-label={editorText("moss.kit.editor.notFound")}>
           {view.missing.map((m) => (
-            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? " Use Import… to add it." : ""}</li>
+            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? editorText("moss.kit.editor.useImport") : ""}</li>
           ))}
         </ul>
       ) : null}
-      {view.editor === "loading" ? <p className="media__line" data-media-starting="">Starting {app.title}…</p> : null}
-      {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      {view.editor === "loading" ? <p className="media__line" data-media-starting="">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
+      {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
       <div className="media__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
@@ -112,7 +113,7 @@ function Unbundled({ app }: { app: MediaApp }) {
   return (
     <section className="media__card" aria-label={app.title} data-media-unbundled="">
       <h2 className="media__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
+      <p>{editorText("moss.kit.editor.missingBundle", { app: app.title, kind: app.kind })}</p>
       <p className="media__credit">{creditOf(app)}</p>
     </section>
   );
@@ -120,26 +121,26 @@ function Unbundled({ app }: { app: MediaApp }) {
 
 function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: PanelController }) {
   return (
-    <section className="media__card" aria-label={`${app.title}: get the editor`}>
+    <section className="media__card" aria-label={editorText("moss.kit.editor.getNamed", { app: app.title })}>
       <h2 className="media__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel.{app.bundled === undefined ? ` It downloads once, ${aboutSize(view.size)}, from ${app.source}.` : ""}</p>
+      <p>{editorText("moss.kit.editor.runs", { app: app.title, kind: app.kind })}{app.bundled === undefined ? editorText("moss.kit.editor.download", { size: aboutSize(view.size), host: app.source }) : ""}</p>
       <p className="media__credit">{creditOf(app)}</p>
       {view.fetched === "fetching" ? (
         <div className="media__progress" data-media-progress="">
           <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+          <span>{editorText("moss.kit.editor.progress", { got: mb(view.got ?? 0), total: mb(view.size) })}</span>
         </div>
       ) : view.fetched === "failed" ? (
         <>
-          <p className="media__line media__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+          <p className="media__line media__line--error" role="alert">{editorText("moss.kit.editor.downloadFailed", { why: view.fetchError ?? editorText("moss.kit.editor.noReason") })}</p>
+          <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.retry")}</button>
         </>
       ) : view.fetched === "checking" ? (
-        <p className="media__line" data-media-checking="">Checking…</p>
+        <p className="media__line" data-media-checking="">{editorText("moss.kit.editor.check")}</p>
       ) : view.fetched === "absent" ? (
-        <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+        <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>{editorText("moss.kit.editor.get")}</button>
       ) : (
-        <p className="media__line">Starting {app.title}…</p>
+        <p className="media__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p>
       )}
     </section>
   );
@@ -162,9 +163,8 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
   const api = usePluginApi();
   const app = appForFile(props.path);
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
-  if (app === undefined) return <p className="media__line">No Media editor opens {baseName(props.path)}.</p>;
+  if (app === undefined) return <p className="media__line">{editorText("moss.kit.editor.noMedia", { file: baseName(props.path) })}</p>;
   const kind = kindOf(app, props.path);
-  const verb = kind === "media" ? "Import" : "Open";
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal is said,
     // never swallowed: the person then opens the panel from the bar, and the file waits for it there.
@@ -204,8 +204,8 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
   return (
     <section className="media__preview" data-media-open={app.id}>
       <p className="media__name">{baseName(props.path)}</p>
-      <button type="button" className="media__primary" onClick={press}>Open in {app.title}</button>
-      {kind === "media" ? <p className="media__line">{verb}s it into the open project; the file itself is only read.</p> : null}
+      <button type="button" className="media__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
+      {kind === "media" ? <p className="media__line">{editorText("moss.kit.editor.importInto")}</p> : null}
       {said !== undefined ? <p className={`media__line${said.error === true ? " media__line--error" : ""}`} role="status">{said.text}</p> : null}
     </section>
   );

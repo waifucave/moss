@@ -6,7 +6,7 @@ import { toolNamed } from "../../../scripts/acceptance/fake-anthropic";
 
 export interface Call { tool: string; input: Record<string, unknown> }
 /** One answer of the model within a turn: what it thinks, says and calls. `pace` is the wait between two pieces of its words. */
-export interface Round { think?: string; text?: string; calls?: Call[]; pace?: number; /** Before its first word. */ wait?: number; /** The request is refused (an overloaded or failing provider). */ refuse?: { status: number; type: string; message: string } }
+export interface Round { think?: string; text?: string; calls?: Call[]; pace?: number; /** Before its first word. */ wait?: number; /** Provider-reported usage, to exercise automatic compaction without a huge request. */ inputTokens?: number; /** The request is refused (an overloaded or failing provider). */ refuse?: { status: number; type: string; message: string } }
 export interface Turn { phrase: string; title?: string; rounds: Round[] | ((n: number) => Round | undefined) }
 
 type Block = { type?: string; text?: string; content?: unknown };
@@ -21,7 +21,7 @@ export const NOTE = "Closed on the first Monday of the month";
 
 export interface WalkModel { url: string; asked(): { at: number; kind: string; said: string; /** The request holds the note a session before it kept (`NOTE`). */ note: boolean }[]; /** The provider can't be reached (`true`): every connection is dropped. */ gone(v: boolean): void; stop(): void }
 
-export function startWalkModel(port: number, turns: () => Turn[], say: (line: string) => void): WalkModel {
+export function startWalkModel(port: number, turns: () => Turn[], say: (line: string) => void, summary?: string): WalkModel {
   const asked: ReturnType<WalkModel["asked"]> = [];
   const unknown = new Set<string>();
   const open = () => Bun.serve({
@@ -45,10 +45,15 @@ export function startWalkModel(port: number, turns: () => Turn[], say: (line: st
       }
       const first = messages.map(wordsOf).join("\n");
       const title = /^USER MESSAGE:/.test(first.trimStart());
+      // When the runtime summarizes over a cached prefix it still sends the tools and the newest user message.
+      // Its final instruction asks for a summary. Replaying the user's slow turn here would stall the compaction itself.
+      const last = messages.at(-1);
+      const compact = last?.role === "user" && /conversation above is being compacted|compacting a conversation/i.test(wordsOf(last));
       const tools = (body.tools ?? []).map((t) => String(t.name ?? ""));
       let round: Round;
       let kind = "turn";
       if (title) { kind = "title"; round = { text: turn?.title ?? "A new session", pace: 0 }; }
+      else if (summary !== undefined && compact) { kind = "summary"; round = { text: summary, pace: 0 }; }
       else if (tools.length === 0) { kind = "other"; round = { text: "The person and the agent worked on the shop: the sign-out loop is fixed, the release notes are written, and the menus on three screens are still open.", pace: 0 }; }
       else if (turn === undefined) round = { text: "All right." };
       else {
@@ -63,7 +68,7 @@ export function startWalkModel(port: number, turns: () => Turn[], say: (line: st
         if (name === undefined && !unknown.has(c.tool)) { unknown.add(c.tool); say(`model: no tool ${c.tool} is offered (${tools.join(",").slice(0, 900)})`); }
         return name === undefined ? [] : [{ id: `toolu_walk_${randomUUID().replaceAll("-", "").slice(0, 16)}`, name, input: c.input }];
       });
-      const usage = { input_tokens: Math.min(150_000, Math.ceil(raw.length / 5)), output_tokens: Math.max(4, Math.ceil((round.text ?? "").length / 4)) };
+      const usage = { input_tokens: round.inputTokens ?? Math.min(150_000, Math.ceil(raw.length / 5)), output_tokens: Math.max(4, Math.ceil((round.text ?? "").length / 4)) };
       const stop = calls.length > 0 ? "tool_use" : "end_turn";
       if (body.stream !== true) {
         return Response.json({ id, type: "message", role: "assistant", model: body.model, content: [...(round.text !== undefined ? [{ type: "text", text: round.text }] : []), ...calls.map((c) => ({ type: "tool_use", ...c }))], stop_reason: stop, stop_sequence: null, usage });

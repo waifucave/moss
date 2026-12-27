@@ -9,9 +9,27 @@ const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { showLanguage, windowText } = await import("../src/window/window-text");
 const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
 const { listedWords } = await import("../../../plugins/moss/plugins/settings/client/listed-words");
+const { turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
+
+test("a failure follows the chosen language, retaining the provider and unknown codes verbatim", () => {
+  const sold = "Your account with North has no credit left or has reached its spending limit. Add credit there, or choose another model. North said: Please contact {0}.";
+  const busy = "North is busy or not working right now. Try again in a moment.";
+  try {
+    showLanguage("ja");
+    expect(turnFailureText("billing", sold)).toContain("Northからのメッセージ：Please contact {0}.");
+    expect(turnFailureText("server", busy)).toStartWith("現在、North");
+    expect(turnFailureText("network", "North stopped answering. Try again.")).toBe("Northからの応答が途絶えました。もう一度お試しください。");
+    expect(turnFailureText("network", "Studio didn't answer. Check that it is running, then try again.")).toContain("起動しているか");
+    expect(turnFailureText("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.")).toStartWith("このチャットはまだ長すぎます。");
+    expect(turnFailureText("retry_still_failed", "The agent stopped again. Reopen this chat and check what finished before continuing.")).toStartWith("エージェントが再び停止しました。");
+    expect(turnFailureText("refusal", "This happened again. The model declined to answer this. Ask in another way, or choose another model.")).toStartWith("同じ問題が再び発生しました。モデルが");
+    for (const code of [undefined, "unknown_future_code", "constructor", "__proto__"]) expect(turnFailureText(code, busy)).toBe(busy);
+  } finally { showLanguage("en-US"); }
+  expect(turnFailureText("billing", sold)).toBe(sold);
+});
 
 test("Office and connector labels follow the selected language without translating names or saved values", () => {
   const author = {

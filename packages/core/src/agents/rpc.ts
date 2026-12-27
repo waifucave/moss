@@ -287,6 +287,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const r = await o.manager.start({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: firstWords(ctx) }, ...(id === undefined ? {} : { id }),
       backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
+      ...(ctx.named !== undefined ? { proposed: true as const } : {}),
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }), title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
@@ -471,7 +472,7 @@ const MOVE_METHODS = [SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMove
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy"> & { preparingStart?(): void },
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
@@ -481,6 +482,9 @@ export function lateAgentMethods(
   };
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: Parameters<AgentMethod>[1]) => {
+    // The New session page asks for its last choices as it opens. The tools already
+    // waiting to be listed can get going while the person chooses a folder and types.
+    if (name === AGENTS_METHODS.agentRecent.name && ctx.caller.kind === "user" && ctx.caller.client === "app" && ctx.from === undefined) o.preparingStart?.();
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });
     try {

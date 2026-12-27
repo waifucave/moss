@@ -248,7 +248,7 @@
 [data-app-settings] .cl-settings__nav > .cl-settings__search { order: 1; flex: none; box-sizing: border-box; height: 40px; margin: 8px 0 4px; padding: 0 12px; border: 1px solid var(--card-rim); border-radius: 20px; background: var(--surface); font-size: 15px; } [data-app-settings] .cl-settings__nav > .cl-settings__search .cl-settings__search-input { font-size: 15px; }
 /* A bot's own settings fill the window too: whose they are stands over the list. */
 .ma2-bot-panel__who { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; padding: 0 10px; font-size: 15px; font-weight: 600; } .ma2-bot-panel__who > :first-child { flex: none; } .ma2-bot-panel__who > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-[data-app-settings] .cl-settings__page { background: var(--bg); border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
+[data-app-settings] .cl-settings__page { background: var(--bg); border-radius: var(--page-radius) 0 0 var(--page-radius); box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
 [data-app-settings] {
   --set-corner: 25px;
   .cl-settings__page-title { margin-bottom: 16px; padding-inline: 16px; font-size: 20px; font-weight: 600; }

@@ -126,7 +126,7 @@ export function workLine(row: AtWorkRow, say: SayWork = english): string {
 }
 
 /** The same line for a narrow panel, in two parts: a long name gives way before what is done and where. */
-export function workParts(row: AtWorkRow): { who: string; does: string } {
-  const line = workLine(row), who = row.unreached === true ? "" : whoOf(row, english);
+export function workParts(row: AtWorkRow, say: SayWork = english): { who: string; does: string } {
+  const line = workLine(row, say), who = row.unreached === true ? "" : whoOf(row, say);
   return { who, does: line.slice(who.length).trimStart() };
 }

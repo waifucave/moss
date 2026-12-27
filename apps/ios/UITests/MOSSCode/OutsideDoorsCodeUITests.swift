@@ -36,6 +36,13 @@ final class OutsideDoorsCodeUITests: XCTestCase {
         choose("Move the settings page", for: app, opens: title(app, "Move the settings page to the new form"), within: 50)
     }
 
+    /// "New session" while the start page is still being opened: the keyboard comes up with its box, however long that took.
+    func testTheKeyboardComesWithAStartPageThatTookItsTime() {
+        let app = launch(["-screen", "home", "-scenario", "quiet", "-newSessionDoor", "-slowStart"])
+        XCTAssertTrue(app.staticTexts["What shall we work on?"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+    }
+
     func testAFileFromAnotherAppGoesToTheNewestSessionAndOnToAnother() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-handedFile"])
         top(app, says: "Fix the flaky pairing test")

@@ -30,7 +30,7 @@ async function newPage(w: Window, n: number) {
   await w.paint("document.querySelector('.cv-start__field')?.value === ''");
 }
 
-export async function run({ cdp, rpc, root, dummyKey, again }: Context) {
+export async function begin({ cdp, rpc, root, dummyKey }: Context) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("GitHub only");
   const w = await Window.ready(cdp, "code", true);
   await cdp.send("Performance.enable", {}, w.page);
@@ -40,6 +40,12 @@ export async function run({ cdp, rpc, root, dummyKey, again }: Context) {
   await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.find(a => a.method === "api-key")!.index, key: dummyKey });
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
   mkdirSync(join(root, "user", "notes"), { recursive: true });
+  return { w, computer };
+}
+
+export async function run(ctx: Context) {
+  const { cdp, rpc, again } = ctx;
+  const { w, computer } = await begin(ctx);
   for (let i = 1; i <= (process.platform === "win32" ? 2 : 5); i++) {
     const prompt = "ACCEPTANCE-TAG-Day" + i;
     const began = performance.now();

@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { taskPictures } from "./task-pictures";
 import { takeCommandStart } from "../approvals/command-start";
 import { harmlessHere } from "../approvals/harmless-command";
 import { opensAt, openSandbox, type OpensOn } from "../fence/open-level";
@@ -55,7 +56,7 @@ import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
 import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
-import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
+import { codeSessionSandbox, MOSS_CODE_ID, MossCodeBackend } from "./moss-code/backend";
 import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -100,7 +101,7 @@ import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { lateWords } from "./late-words";
-import { AgentToolDisplays } from "./tool-shows";
+import { AgentToolDisplays, noticeTools } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
@@ -386,6 +387,8 @@ export interface AgentRequest {
   backend: string;
   /** The task: the agent's first prompt. A coding session may start without one. */
   prompt: string;
+  /** The person accepted the whole task in a Sessions proposal. */
+  proposed?: true;
   /** A short title for the tab and `ListAgents`. */
   title?: string;
   model?: string;
@@ -432,6 +435,7 @@ type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said"
 export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
 interface Entry extends ReadState, Waits {
+  pictureTask?: "user" | "bot" | "session" | "routine";
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -478,8 +482,8 @@ interface Entry extends ReadState, Waits {
   shows: AgentToolDisplays;
   /** What the agent holds of the bridge's tools (`toolsSignature`): the list it started with, or was last told of. */
   toolsSig?: string;
-  /** The tool names the agent holds, for saying what changed. */
-  toolNames?: string[];
+  /** Tool labels by full name, for saying what changed. The agent's actual names stay in bridgeTools. */
+  toolNames?: Map<string, string>;
   /** The session's live bridge connection (stdio bridge only), where `bridge.toolsChanged` goes. */
   bridgeLink?: { connId: number; notify(method: string, params: unknown): void };
   /** The list changed and this agent takes it only by being opened again before its next turn. */
@@ -487,7 +491,7 @@ interface Entry extends ReadState, Waits {
   /** This turn already waited for the plugins while opening its agent. */
   settledFor?: AbortSignal;
   /** The list changed and this agent takes it at its next session only: the names it had when the person was last told. */
-  toolsUntold?: string[] | undefined;
+  toolsUntold?: Map<string, string> | undefined;
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
    *  process can resume it. Before that there is nothing to resume, and a `session/resume` of it dies before init. */
   heard?: boolean;
@@ -1310,6 +1314,8 @@ export class AgentManager {
     if (!openMember) transcript.writeRecord(record);
     const entry = this.#entry(id, backend, transcript, record, daemon, rootPath, outside ? { agentSessionId: outside.sessionId } : daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId });
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
+    if ((backend.id === MOSS_CODE_ID || backend.id === HOOKED_IN_RUNTIME_BACKEND) &&
+        (req.caller.kind !== "user" || req.by !== undefined || req.proposed)) entry.pictureTask = req.caller.kind === "project" || req.by !== undefined ? "session" : req.caller.kind;
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
@@ -2068,11 +2074,26 @@ export class AgentManager {
       promptOf: async (input) => {
         // The files as they are before the person's message is worked on: what they can go back to (`session.points`).
         const root = this.#rootOfPoints(entry, input);
-        if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
+        if (root !== undefined && this.points !== undefined) {
+          // Only the built-in backend waits in its first hook for every tool.
+          // Commands, steering an ongoing turn, and other backends still wait here.
+          if (entry.backend instanceof MossCodeBackend && input === entry.began && input.from === "user" && !input.text.trimStart().startsWith("/")) {
+            this.points.begin(id, root, input.text);
+          } else await this.points.keep(id, root, this.#personText(entry, input) ?? "");
+        }
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
         const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path.startsWith("agents/") ? thereIn(this.#o.computer, path) : path), line, (s) => aboutSession(this.#o.host.get(s), this.#o.environments));
         const asked = there ?? await this.#withUnread(id, entry, input, (i) => own(i, i !== input || command ? undefined : deviceLineOf(this.#o, id, i)));
+        // Only the opening task. A phone or a person writing to a session uses session.send's
+        // checked attachments. Never interpret a later message or a routine's quoted report as a file.
+        if (entry.pictureTask === input.from && "text" in input) {
+          delete entry.pictureTask;
+          if (!there && !asked.images?.length) {
+            const pictures = await taskPictures(input.text, entry.rootPath, (file) => this.#mayRead(entry, file));
+            if (pictures.length) asked.images = pictures;
+          }
+        }
         // Only for what the agent began on its own: what follows waits for the next message.
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
@@ -2645,7 +2666,7 @@ export class AgentManager {
     t.mark("bridge-view");
     e.bridgeTools = view.tools.map((t) => t.name);
     e.toolsSig = toolsSignature(view);
-    e.toolNames = e.bridgeTools;
+    e.toolNames = noticeTools(view.tools);
     e.toolsRestart = false;
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
@@ -2708,6 +2729,7 @@ export class AgentManager {
       ...(e.backend.id === MOSS_CODE_ID ? { sessionRouting: this.#routingOf(e) } : {}),
       // A backend that holds its own tool calls (the in-process ones, which ask nothing for a read) holds on this.
       ...(this.#gateFor(e) === undefined ? {} : { pause: this.#gateFor(e)! }),
+      ...(e.backend instanceof MossCodeBackend && e.bot === undefined && this.points ? { readingPoint: () => this.points?.reading(e.id) } : {}),
       admitted,
       // A backend inside the daemon (MOSS's coding agent) gets the bridge in-process: its calls check the session's
       // token is still live, as the socket's do.
@@ -3770,6 +3792,7 @@ export class AgentManager {
       await this.#o.group?.exec?.close(e.id);
       await e.driver.detach();
     }));
+    await this.points?.finishReadings();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -4152,12 +4175,12 @@ export class AgentManager {
     if (view === undefined || e.gone.signal.aborted || this.#entries.get(e.id) !== e || e.session === undefined) return;
     const sig = toolsSignature(view);
     if (sig === e.toolsSig) return;
-    const before = e.toolNames ?? [];
+    const before = e.toolNames ?? new Map<string, string>();
     e.toolsSig = sig;
-    e.toolNames = view.tools.map((t) => t.name);
-    e.bridgeTools = e.toolNames;
+    e.toolNames = noticeTools(view.tools);
+    e.bridgeTools = view.tools.map((t) => t.name);
     const mode = this.#listChangeMode(e);
-    this.#o.log?.(`[agents] ${e.id}: the plugins' tools changed (${before.length} before, ${e.toolNames.length} now); ${mode === "live" ? "its agent is told" : mode === "next-turn" ? "it is opened again before its next turn" : "it keeps its list until its next session"}`);
+    this.#o.log?.(`[agents] ${e.id}: the plugins' tools changed (${before.size} before, ${e.toolNames.size} now); ${mode === "live" ? "its agent is told" : mode === "next-turn" ? "it is opened again before its next turn" : "it keeps its list until its next session"}`);
     if (mode === "next-turn") e.toolsRestart = true;
     else if (mode === "next-session" && e.toolsUntold === undefined) e.toolsUntold = before;
     try { e.bridgeLink?.notify(BRIDGE_TOOLS_CHANGED_NOTIFICATION, {}); } catch { /* the bridge has gone; the agent's own exit ends the session */ }
@@ -4290,10 +4313,9 @@ export class AgentManager {
     const was = e.toolsUntold;
     if (was === undefined) return undefined;
     e.toolsUntold = undefined;
-    const now = new Set(e.toolNames ?? []);
-    const old = new Set(was);
-    const added = [...now].filter((n) => !old.has(n));
-    const removed = [...old].filter((n) => !now.has(n));
+    const now = e.toolNames ?? new Map<string, string>();
+    const added = [...now].flatMap(([name, label]) => was.has(name) ? [] : [label]);
+    const removed = [...was].flatMap(([name, label]) => now.has(name) ? [] : [label]);
     // A tool set to another loading, or its words changed, is no name added or removed: the person hears it as a change all the same.
     const named = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
     const what = [...(added.length > 0 ? [`new: ${named(added)}`] : []), ...(removed.length > 0 ? [`gone: ${named(removed)}`] : [])].join("; ");

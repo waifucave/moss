@@ -116,7 +116,10 @@ export async function questionKeptStep(ctx: ExampleCtx): Promise<string> {
     const got = await until("the agent's next request with the answer", 60_000, () => ctx.requests().slice(from).find((r) => r.toolResult?.text.includes(one)), async () => `its tool results: ${ctx.requests().slice(from).map((r) => r.toolResult?.text.slice(0, 200)).join(" | ")}`);
     if (!got.toolResult!.text.includes(given)) fail(`the agent was told ${JSON.stringify(got.toolResult!.text.slice(0, 300))}, not "${given}"`);
     const over = (q: string) => read<{ rows: string[]; ticks: number }>(`(() => { const a = [...document.querySelectorAll('.cl-conv-answered')].find((e) => e.textContent.includes(${JSON.stringify(q)})); return a === undefined ? null : { rows: [...a.querySelectorAll('dd')].map((e) => e.innerText.trim()), ticks: a.querySelectorAll('dd svg').length }; })()`);
-    const drawn = await until("the question answered in its place", 30_000, () => over(one), seen);
+    // A line of a long conversation is laid out once it comes into view; until then its words read as empty though they are there. An answer that stays empty is red.
+    const laidOut = async (q: string) => { const a = await over(q); return a && a.rows.length > 0 && a.rows.every((r) => r !== "") ? a : undefined; };
+    const shows = async (q: string) => `the question shows ${JSON.stringify(await over(q))}; ${await seen()}`;
+    const drawn = await until("the question answered in its place", 30_000, () => laidOut(one), () => shows(one));
     if (JSON.stringify(drawn.rows) !== JSON.stringify([`Search, Orders, ${words}`]) || drawn.ticks !== 1) fail(`the answered question shows ${JSON.stringify(drawn)}`);
     await rests(asks);
     done.push(`two choices and own words stood after another session was open, and Send gave the agent "${given}"`);
@@ -129,7 +132,7 @@ export async function questionKeptStep(ctx: ExampleCtx): Promise<string> {
     await rpc.request("session.answer", { id: asks, callId: second.callId, answers: { [second.question]: "Orders" } }, 30_000);
     await resolved(asks, second.callId);
     await go(asks);
-    const elsewhere = await until("the question answered from elsewhere, in its place", 30_000, () => over(two), seen);
+    const elsewhere = await until("the question answered from elsewhere, in its place", 30_000, () => laidOut(two), () => shows(two));
     if (JSON.stringify(elsewhere.rows) !== JSON.stringify(["Orders"])) fail(`answered with Orders from elsewhere, the question shows ${JSON.stringify(elsewhere)}`);
     if (await cardOf(two) !== undefined) fail(`answered from elsewhere, the question still waits in the window: ${await seen()}`);
     await rests(asks);

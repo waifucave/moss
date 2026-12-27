@@ -18,6 +18,8 @@ export interface FilesEntryProps {
   header?: HTMLElement | null;
   /** A file to show, by its tree path (opened from the session's changes); `n` counts the asks. */
   openFile?: { path: string; n: number };
+  /** The window keeps the selection when the panel is put away, never the file's contents. */
+  onSelectedFile?: (path: string) => void;
 }
 
 function Header({ slot, children }: { slot: HTMLElement | null | undefined; children: ReactNode }) {
@@ -30,12 +32,17 @@ const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 export const inside = (root: string, path: string) => path === root || path.startsWith(`${root.replace(/\/+$/, "")}/`);
 
 export function FilesEntry({ props }: { props: FilesEntryProps }) {
+  return <SessionFiles key={props.session} props={props} />;
+}
+
+function SessionFiles({ props }: { props: FilesEntryProps }) {
   const api = usePluginApi();
   const files = api.files as FilesWithWatch | undefined;
   const { entries: openers } = useSpotEntries("file.open");
   const [where, setWhere] = useState<FilesTitleProps | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
   const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string; binary?: true } | undefined>(undefined);
+  const selection = useRef(0);
   const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
 
   const list = (path: string) => {
@@ -75,7 +82,10 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
       const { listed, open: openPath } = shown.current;
       const touched = e.type === "resync" ? listed : [...new Set(e.paths.flatMap((p) => [p, parent(p)]))].filter((p) => listed.includes(p));
       for (const folder of touched) list(folder);
-      if (openPath && previewTypeOf(openPath) === undefined && (e.type === "resync" || e.paths.includes(openPath))) files.readText(openPath).then((text) => setOpen({ path: openPath, text }), () => undefined);
+      if (openPath && previewTypeOf(openPath) === undefined && (e.type === "resync" || e.paths.includes(openPath))) {
+        const n = selection.current;
+        files.readText(openPath).then((text) => { if (live && selection.current === n) setOpen((v) => v?.path === openPath ? { path: openPath, text } : v); }, () => undefined);
+      }
     });
     void Promise.resolve(result).then((u) => (live ? (stop = u) : u()));
     return () => {
@@ -87,16 +97,19 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
 
   const openPath = (path: string) => {
     if (!files || !where || !inside(where.root, path)) return;
+    const n = ++selection.current;
     // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
     const mediaType = previewTypeOf(path);
     if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
     // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
-    else files.readText(path).then((text) => setOpen({ path, text }), () => (openersFor(path, openers).length > 0 ? setOpen({ path, text: "", binary: true }) : undefined));
+    else files.readText(path).then((text) => { if (selection.current === n) setOpen({ path, text }); }, () => {
+      if (selection.current === n && openersFor(path, openers).length > 0) setOpen({ path, text: "", binary: true });
+    });
   };
   useEffect(() => {
     if (where && props.openFile) openPath(props.openFile.path);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [where?.root, props.openFile?.n]);
+  }, [where?.root, props.openFile?.n ?? 0]);
 
   // The tab is titled with the file open in it; with none, the panel's own name.
   useTabTitle(open !== undefined ? nameOf(open.path) : undefined);
@@ -112,7 +125,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
         openers={openers}
         listing={listing}
         onList={list}
-        onOpen={openPath}
+        onOpen={(path) => { openPath(path); props.onSelectedFile?.(path); }}
         {...(open ? { open } : {})}
         onSearch={(query) =>
           void files?.grep(query, { cwd: where.root, limit: 200 }).then(

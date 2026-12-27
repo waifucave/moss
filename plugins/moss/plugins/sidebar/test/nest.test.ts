@@ -8,6 +8,19 @@ const row = (id: string): SidebarSession => ({ id, title: id, status: "idle" });
 const drawn = (rows: readonly SidebarSession[]) => rows.map((r) => `${"  ".repeat(r.depth ?? 0)}${r.heading ? "# " : ""}${r.title}`);
 
 describe("which session stands under which", () => {
+  test("a long folder keeps its order with one parent lookup per session", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => row(String(i)));
+    let reads = 0;
+    class Parents extends Map<string, string> {
+      override get(id: string) { reads++; return super.get(id); }
+    }
+    const parents = new Parents([["299", "0"], ["1", "0"], ["2", "1"], ["3", "outside"]]);
+    const result = nested(rows, parents);
+    expect(drawn(result).slice(0, 5)).toEqual(["0", "  1", "    2", "  299", "3"]);
+    expect(result).toHaveLength(rows.length);
+    expect(reads).toBe(rows.length);
+  });
+
   test("where the person put it comes before where it came from; put at the top, or under one that is gone, it stands there", () => {
     const list = [s("lead"), s("other"), s("moved", { parent: "lead", under: "other" }), s("top", { parent: "lead", under: null }), s("lost", { parent: "lead", under: "gone" }), s("child", { parent: "lead" })];
     expect([...parentsIn(list)]).toEqual([["moved", "other"], ["child", "lead"]]);

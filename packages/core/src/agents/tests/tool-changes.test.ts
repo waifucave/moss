@@ -250,7 +250,7 @@ describe("an agent that can't take a change live", () => {
     expect(notices(t.w, t.r.sessionId)).toEqual([]);
     await again(t.w, t.r.sessionId, "m2");
     const said = await waitFor(() => notices(t.w, t.r.sessionId)[0], "the notice");
-    expect(said).toContain("new: plug__a");
+    expect(said).toContain("new: a from Plug");
     expect(said).toContain("next session");
     // A second turn with no further change says nothing more.
     await waitFor(() => t.w.host.history(t.r.sessionId).filter((r) => r.type === "turn_ended").length >= 2, "the second turn's end", 30_000);
@@ -265,7 +265,7 @@ describe("an agent that can't take a change live", () => {
     t.m.onSettled(() => t.m.set([def("plug__late")]));
     await again(t.w, t.r.sessionId, "m2");
     const said = await waitFor(() => notices(t.w, t.r.sessionId)[0], "the notice for a change only the settle saw");
-    expect(said).toContain("new: plug__late");
+    expect(said).toContain("new: late from Plug");
     expect(t.m.settledCalls.length).toBeGreaterThan(asked);
     expect(t.m.settledCalls.at(-1)).toBeGreaterThan(0);
     expect(await t.list()).toEqual(["SendMessage", "ListSessions", "Glossary", "plug__late"]);
@@ -335,8 +335,25 @@ describe("an agent that can't take a change live", () => {
     await ended(4);
     const all = notices(t.w, t.r.sessionId);
     expect(all.length).toBe(2);
-    expect(all[1]).toContain("new: plug__b");
-    expect(all[1]).not.toContain("plug__a");
+    expect(all[1]).toContain("new: b from Plug");
+    expect(all[1]).not.toContain("a from Plug");
+  });
+
+  test("a notice uses the tool's title on arrival and departure while the bridge keeps its short name", async () => {
+    const t = await running({ script: [[{ say: "Ready." }], [{ say: "Again." }], [{ say: "Done." }]] });
+    const name = "whiteboard-__WhiteboardEdit_be4447";
+    t.m.set([{ ...def(name), full: "whiteboard-tools__WhiteboardEdit", displayTitle: "Edit whiteboard" }]);
+    await t.settle();
+    expect(await t.list()).toContain(name);
+    await again(t.w, t.r.sessionId, "m2");
+    await waitFor(() => t.w.host.history(t.r.sessionId).filter((r) => r.type === "turn_ended").length === 2, "the second turn's end", 30_000);
+    t.m.set([]);
+    await t.settle();
+    await again(t.w, t.r.sessionId, "m3");
+    const all = await waitFor(() => { const n = notices(t.w, t.r.sessionId); return n.length === 2 ? n : undefined; }, "both notices");
+    expect(all[0]).toContain("new: Edit whiteboard from Whiteboard tools");
+    expect(all[1]).toContain("gone: Edit whiteboard from Whiteboard tools");
+    expect(all.join(" ")).not.toContain("be4447");
   });
 
   test("an agent that declares it takes the change live is told nothing in words", async () => {

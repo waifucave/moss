@@ -42,6 +42,30 @@ function make(spawn: Parameters<Parameters<typeof describeWithEmbeddedRuntime>[1
 
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
+test("a bot's in-process agent gets the picture in the first prompt and later text remains a string", async () => {
+  const root = mkdtempSync(join(tmpdir(), "moss-agent-first-"));
+  try {
+    const seen: unknown[] = [];
+    const query = ((args: { prompt: AsyncIterable<unknown> }) => Object.assign((async function* () {
+      for await (const input of args.prompt) {
+        seen.push(input);
+        yield { type: "result", subtype: "success", is_error: false, result: "done" };
+      }
+    })(), { interrupt: async () => {} })) as unknown as typeof import("@waifucave/clover-agent-sdk").query;
+    const home = join(root, "home");
+    const session = await inProcessBackend({ home, query, spawn: (() => { throw new Error("not spawned"); }) as never, defaultModel: () => MODEL }, { home }).start({
+      sessionId: "s_agent", root, bridge: { name: "b", command: "/bin/sh", args: [], env: {}, tools: [] },
+      fence: { allowWrite: [root], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" },
+    });
+    try {
+      const first = { text: "Look", images: [{ mimeType: "image/png", data: "AQID" }] };
+      await session.prompt(first);
+      await session.prompt({ text: "Again" });
+      expect(seen).toEqual([first, "Again"]);
+    } finally { await session.stop(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("the delegating bot's pause reaches every tool call, and with no switch the gate is open, never missing", async () => {
   const root = mkdtempSync(join(tmpdir(), "moss-k-inproc-"));
   try {

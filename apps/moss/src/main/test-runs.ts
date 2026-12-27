@@ -1,6 +1,7 @@
 // Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
 // The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
+import { edgeStudy, watchPaint } from "./edge-cost";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1151,6 +1152,21 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ];
   }
   // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  if (only === "language-3") {
+    const ready = (selector: string, word: string) => `(async () => {
+      for (let i = 0; i < 80; i++) {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (node && node.getBoundingClientRect().height > 0 && (node.getAttribute("aria-label") || node.innerText).includes(${JSON.stringify(word)})) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("Missing Japanese control on " + ${JSON.stringify(selector)});
+    })()`;
+    return [
+      { name: "language-3-connector", go: { bot: "fern", panel: false, strip: false }, run: ready(".mcp-page__frame", "からのページ") },
+      { name: "language-3-gone", go: { bot: "cobalt", panel: false, strip: false }, run: ready(".mcp-page--gone", "もう一度頼む") },
+      { name: "language-3-recovery", go: { bot: "wren", panel: false, strip: false }, run: ready(".error-card", "チャットを要約") },
+    ];
+  }
   if (only === "bot-page") return [
     { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
     { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
@@ -2016,10 +2032,12 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
   const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot [data-step]')`) as boolean, 10_000);
+  const thinkingPaint = watchPaint(win);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
   await sleep(20_000);
   const thinkingCpu = diffCpu(thinkingBefore, snapshotCpu());
+  const tall = thinkingPaint();
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
@@ -2033,10 +2051,14 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   await sleep(1_000);
   const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const edgePaint = watchPaint(win);
   const softBefore = snapshotCpu();
   await sleep(10_000);
   const softCpu = diffCpu(softBefore, snapshotCpu());
+  const low = edgePaint();
   const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
+  const study = process.env.MOSS_EDGE_STUDY === "1" && process.env.GITHUB_ACTIONS === "true" && process.platform === "linux"
+    ? await edgeStudy(win, () => snapshotCpu().byType.GPU ?? 0) : undefined;
   win.setSize(wide, high);
   win.setMinimumSize(leastWide, leastHigh);
   await sleep(500);
@@ -2088,6 +2110,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
     longer,
+    outputPaints: { tall, low, study },
     reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),

@@ -311,7 +311,7 @@ public actor FakeEngineClient: EngineClient {
         case .keptFiles:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = SampleData.keptConversation
+            conversations["s_alpha"] = ProcessInfo.processInfo.arguments.contains("-chatPhotos") ? SampleData.photoConversation : SampleData.keptConversation
         case .fileStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -372,6 +372,7 @@ public actor FakeEngineClient: EngineClient {
                     : "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
                 var failure = ChatMessage.turnError(id: "s_alpha#4", text: text, at: SampleData.ago(10))
                 if !long { failure.failureDetails = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." }
+                failure.failureCode = long ? "billing" : "malformed_request"
                 failure.shortenChat = !long
                 conversations["s_alpha"] = [
                     ChatMessage(id: "s_alpha#1", role: .user, text: "Check the receipts for April.", at: SampleData.ago(90)),
@@ -1494,7 +1495,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var keptAsked: [[String]] = []
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
         keptAsked.append(ids)
-        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
+        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: $0.hasPrefix("o.photo.") ? .ready : .none) }
     }
     /// The small pictures of sent ones, by their id, as the message carries it.
     public var smallPictures: [String: Data] = SampleData.smallPictures
@@ -1518,7 +1519,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         previewsAsked.append(id)
         if smallFails { throw Failure("off") }
-        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+        return libraryBytes[id] ?? SampleData.photo(id) ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
     }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
@@ -1531,11 +1532,11 @@ public actor FakeEngineClient: EngineClient {
         case .attached(let session, let seq, let file):
             if offset == 0 { attachedRequests.append((session, seq, file)) }
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-            data = Data("attached".utf8)
+            data = SampleData.photo(file) ?? Data("attached".utf8)
         case .library(let id):
             // (What a film's sample holds is its still.)
             if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
-            else if let had = libraryBytes[id] { data = had }
+            else if let had = libraryBytes[id] ?? SampleData.photo(id) { data = had }
             else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
@@ -1831,6 +1832,8 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
+        // For tests (`-slowStart`): an environment that takes its time.
+        if ProcessInfo.processInfo.arguments.contains("-slowStart") { try await Task.sleep(for: .seconds(3)) }
         return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches, sideChats: $0.sideChats) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {

@@ -1,3 +1,4 @@
+import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The strip over an editor's canvas in the Quiet style (vendor/craft/README.md): the document's name with its menu of
 // file actions, then undo, all options and the one black button. Nothing is behind them but the page. The canvas fills
 // the panel; what rests on it further down (the bar, the bubble, the cards) the editor draws itself, with the same
@@ -115,9 +116,9 @@ export function QuietTop(p: QuietTopProps) {
   const [naming, setNaming] = useState(false);
   const share = p.share;
   const rename = p.rename;
-  const menu = rename === undefined ? p.menu : [[...(p.menu[0] ?? []), { id: "rename", label: "Rename…", run: () => setNaming(true), data: { "data-quiet-rename": "" } }], ...p.menu.slice(1)];
+  const menu = rename === undefined ? p.menu : [[...(p.menu[0] ?? []), { id: "rename", label: editorText("moss.kit.editor.rename"), run: () => setNaming(true), data: { "data-quiet-rename": "" } }], ...p.menu.slice(1)];
   const kind = p.kind ?? "creative";
-  const online: QuietItem[] = p.state.online === undefined || share === undefined ? [] : [{ id: "online", label: "Share a link online", note: `This uploads the file to ${p.state.online}.`, run: share.online, data: { "data-quiet-online": "" } }];
+  const online: QuietItem[] = p.state.online === undefined || share === undefined ? [] : [{ id: "online", label: editorText("moss.kit.editor.online"), note: editorText("moss.kit.editor.upload", { site: p.state.online }), run: share.online, data: { "data-quiet-online": "" } }];
   const label = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -147,14 +148,14 @@ export function QuietTop(p: QuietTopProps) {
         <button ref={opener} type="button" hidden={naming && rename !== undefined} className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open === "file"} title={p.title ?? p.name} data-quiet-file="" onClick={() => toggle("file")}>
           {/* `<kind>__name`: where the acceptance rows read which file is open. */}
           <span ref={label} className={`moss-quiet__label ${kind}__name`} data-cut={cut || undefined}>{p.name}</span>
-          {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" {...{ [`data-${kind}-dirty`]: "" }} /> : null}
+          {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label={editorText("moss.kit.editor.dirty")} title={editorText("moss.kit.editor.dirty")} {...{ [`data-${kind}-dirty`]: "" }} /> : null}
           <MossIcon name="chevron-down" size={18} />
         </button>
       </div>
       <div className="moss-quiet__acts">
         {listSteps !== undefined ? (
           <button ref={undoing} type="button" className="moss-quiet__button" aria-label={p.undo.label} aria-haspopup="dialog" aria-expanded={open === "steps"} disabled={!p.ready} {...p.undo.data} {...hold}
-            title={`${p.undo.label}${p.undo.keys === undefined ? "" : ` (${p.undo.keys})`}. Hold for several steps`}
+            title={editorText("moss.kit.editor.stepsHint", { label: p.undo.label, keys: p.undo.keys === undefined ? "" : ` (${p.undo.keys})` })}
             onContextMenu={(e) => { e.preventDefault(); listSteps(); }}
             onClick={() => { if (hold.held()) return; setUndone((n) => n + 1); void p.undo.run(); }}>
             <MossIcon name="undo" size={18} />
@@ -163,11 +164,11 @@ export function QuietTop(p: QuietTopProps) {
         {redoes ? button("redo", p.redo.label, () => { setUndone((n) => Math.max(0, n - 1)); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
         {p.right !== undefined ? button("controls", p.right.label, p.right.press, { on: p.state.right }) : null}
         {p.main !== undefined ? <button type="button" className="moss-quiet__button moss-quiet__main" title={p.main.keys === undefined ? p.main.label : `${p.main.label} (${p.main.keys})`} disabled={!p.ready} data-quiet-main="" {...p.main.data} onClick={() => void p.main?.run()}>{p.main.label}</button> : null}
-        {share !== undefined ? <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button> : null}
+        {share !== undefined ? <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>{editorText("moss.kit.editor.share")}</button> : null}
       </div>
-      {open === "file" ? <Menu label="File" groups={menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
+      {open === "file" ? <Menu label={editorText("moss.kit.editor.file")} groups={menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
       {open === "steps" && steps !== undefined ? <Steps names={listed} opener={undoing} close={() => setOpen(undefined)} undo={(n) => { setUndone((u) => u + n); void steps.undo(n); }} /> : null}
-      {open === "share" && share !== undefined ? <Menu label="Share" end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
+      {open === "share" && share !== undefined ? <Menu label={editorText("moss.kit.editor.share")} end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
         <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy === undefined ? undefined : p.held === true ? "held" : true}>{p.busy ?? p.note?.text}</p>
       ) : null}
@@ -217,12 +218,12 @@ function Steps({ names, opener, close, undo }: { names: readonly string[]; opene
   };
   return (
     <div ref={list} className="moss-quiet__menu moss-quiet__steps" data-end="" data-quiet-steps="" onKeyDown={key}>
-      <div role="listbox" aria-label="Undo several steps" className="moss-quiet__list">
+      <div role="listbox" aria-label={editorText("moss.kit.editor.undoSeveral")} className="moss-quiet__list">
         {names.map((name, i) => (
           <button key={i} type="button" role="option" aria-selected={i < to} tabIndex={-1} className="moss-quiet__row" onPointerEnter={() => setTo(i + 1)} onClick={() => { shut.current(); undo(i + 1); }}><span>{name}</span></button>
         ))}
       </div>
-      <p className="moss-quiet__count">{to === 1 ? "Undo 1 step" : `Undo ${to} steps`}</p>
+      <p className="moss-quiet__count">{to === 1 ? editorText("moss.kit.editor.undoOne") : editorText("moss.kit.editor.undoSteps", { count: to })}</p>
     </div>
   );
 }
@@ -236,7 +237,7 @@ function NameField({ name, done }: { name: string; done: (name: string | undefin
     field.current?.focus();
     field.current?.setSelectionRange(0, stemOf(name).length);
   }, []);
-  return <input ref={field} className="moss-quiet__field" aria-label="Name" defaultValue={name} spellCheck={false} data-quiet-name-field="" onBlur={() => end(undefined)}
+  return <input ref={field} className="moss-quiet__field" aria-label={editorText("moss.kit.editor.name")} defaultValue={name} spellCheck={false} data-quiet-name-field="" onBlur={() => end(undefined)}
     onKeyDown={(e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.nativeEvent.isComposing) end(e.currentTarget.value);

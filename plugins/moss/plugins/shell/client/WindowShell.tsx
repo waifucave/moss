@@ -30,11 +30,14 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [escape, setEscape] = useState(0);
   const [held] = useState(() => new Held());
   const [asked, setAsked] = useState<ShellProps["asked"]>(undefined);
+  const here = useKeptHere();
   const go = (route: ShellRoute, panel?: AskedPanel) => setAsked((a) => ({ n: (a?.n ?? 0) + 1, route, ...(panel !== undefined ? { panel } : {}) }));
   useLayerMessage((m) => {
     if (m.type === "shell-act") setAct((a) => ({ n: (a?.n ?? 0) + 1, act: m.act }));
     if (m.type === "shell-provides") setProvides((p) => (p.sidebar === m.sidebar && p.drag === m.drag ? p : { sidebar: m.sidebar, drag: m.drag }));
     if (m.type !== "command") return;
+    // A read first sends everything still batched in this document, then asks main for its current state.
+    if (m.name === "keep-before-quit") { here.read(); return; }
     if (m.name === "setup-model") { setProject({ model: m.args?.model, effort: m.args?.effort }); return; }
     const args = m.args ?? {};
     // The app's tab chords (new, close, next, previous), asked of the shell, which acts on the row the focus is in.
@@ -63,7 +66,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
   // What the window had open when it was last closed, there from its first frame.
-  const here = useKeptHere();
   const [kept] = useState(() => keptShell(here.read().window));
   const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), ...(kept === undefined ? {} : { kept }), onKeep: here.window, elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.small ? { small: true } : {}), ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(ctx.opaque === true ? { opaque: true } : {}), ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell props={shell} tokens={tokens} entry={entry} />;

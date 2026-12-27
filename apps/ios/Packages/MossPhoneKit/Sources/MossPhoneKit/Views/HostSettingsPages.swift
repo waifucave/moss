@@ -450,7 +450,7 @@ private struct ToolsOfPlugin: View {
             }
         }
         ForEach(waiting) { g in
-            Section { Text("Its tools show here once it's connected.").foregroundStyle(Theme.subtle).accessibilityIdentifier("settings-tools-waiting") } header: { FormHeader(several ? g.name : "Tools") }
+            Section { Text("Its tools show here once it's connected.").foregroundStyle(Theme.subtle).accessibilityIdentifier("settings-tools-waiting") } header: { FormHeader(several ? g.name : phoneText("Tools")) }
         }
     }
 }

@@ -1,3 +1,4 @@
+import { kitText } from "@waifucave/moss-plugin-sdk/ui";
 // The editor in this frame's document: FilmCraft in its page host mode (`data-host="page"` on its canvas: `filmcraft:ready`,
 // `:failed`, `:dirty` and `:save` are heard on the canvas; `window.filmcraft` is its API and exists BEFORE the app runs, so only the
 // ready event says it is running). The glue's `start(canvasId)` is called after its `init`. A module starts once per document, so
@@ -220,7 +221,7 @@ export class FilmEditor implements EditorLike {
     const loading = doc.createElement("div");
     loading.id = `${app.id}_loading`;
     loading.style.cssText = "position:absolute;inset:0;pointer-events:none;font:12px system-ui;opacity:0.6";
-    loading.textContent = "Loading…";
+    loading.textContent = kitText("moss.kit.editor.loading");
     const stopped = doc.createElement("div");
     stopped.id = `${app.id}_stopped`;
     stopped.hidden = true;

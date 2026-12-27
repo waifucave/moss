@@ -17,7 +17,8 @@
 // icons scroll: the one in front is always in view, clear of + and the signs, and a wheel turned up or down moves the row, as in the bar's strip.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
 import { createPortal } from "react-dom";
-import { IconCollapse, IconExpand, IconFloat, IconOtherPanels, IconPlus } from "./icons";
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { IconChevronDown, IconCollapse, IconExpand, IconFloat, IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
 import { PanelButton } from "./PanelToggles";
 import { S } from "./strings";
@@ -143,7 +144,10 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const picker = model.shown && model.front === null && model.tabs.length > 0;
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
-  const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0));
+  const signs = (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0);
+  const plain = layoutFor(room, count, frontAt, signs);
+  const list = model.tabs.length > 1 && plain.icons.length > 0;
+  const { icons } = list ? layoutFor(room, count, frontAt, signs + FULL_SLOT) : plain;
   const iconAt = (i: number) => icons.includes(i);
   useLayoutEffect(() => { if (root.current !== null) revealFront(root.current, ends); }, [model.front, count, room, ends, icons.length]);
   // A wheel that only turns up and down scrolls the row sideways (a trackpad's own sideways swipe is left alone).
@@ -209,6 +213,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
       )}
       <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} {...(onList === undefined ? {} : { onList })} active={picker} />
       <span className="cl-panel-tabs__end" ref={end}>
+        {list && <OpenTabs model={model} looks={looks} onFront={onFront} />}
         {float?.problem !== undefined && <p className="cl-panel-tabs__problem" role="status">{float.problem}</p>}
         {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
         {float !== undefined && (
@@ -244,6 +249,28 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
       </span>
     </div>
   );
+}
+
+/** All the open tabs, by name and in row order, including ones scrolled out of sight. */
+function OpenTabs({ model, looks, onFront }: { model: PanelTabs; looks: PanelTabLook[]; onFront: (id: string) => void }) {
+  const opener = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ host: Element; right: number; top: number }>();
+  const show = () => {
+    const b = opener.current!;
+    const host = b.closest(".cl-window") ?? document.body, r = b.getBoundingClientRect(), h = host.getBoundingClientRect();
+    setAt({ host, right: h.right - r.right, top: r.bottom - h.top + 4 });
+  };
+  return <>
+    <button ref={opener} type="button" className="cl-panel-toggle" data-open-tabs="" aria-label={S.panelTabs} title={S.panelTabs} aria-haspopup="menu" aria-expanded={!!at}
+      onClick={() => at ? setAt(undefined) : show()} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); show(); } }}>
+      <IconChevronDown />
+    </button>
+    {at && createPortal(<div className="cl-panel-tabs__list" style={{ right: at.right, top: at.top }}>
+      <ChoiceMenu opener={opener} label={S.panelTabs} place="below" side="end" keys onClose={() => setAt(undefined)} sections={[{ items: model.tabs.map((t, i) => ({
+        id: t.id, label: looks[i]!.title, icon: looks[i]!.icon, checked: t.id === model.front, onPick: () => onFront(t.id),
+      })) }]} />
+    </div>, at.host)}
+  </>;
 }
 
 /** + and its menu of tab types. The menu is drawn into the window (it would be cut off inside the row, which scrolls sideways). */

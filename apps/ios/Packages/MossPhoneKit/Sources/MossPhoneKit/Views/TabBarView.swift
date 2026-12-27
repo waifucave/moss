@@ -117,7 +117,7 @@ struct ShardCreator: View {
                                     .frame(width: 46, height: 46).background(Theme.softButton, in: .circle)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Restore design \((recent.firstIndex(of: previous) ?? 0) + 1)")
+                            .accessibilityLabel(phoneText("Restore design {0}", (recent.firstIndex(of: previous) ?? 0) + 1))
                         }
                     }
                 }.scrollIndicators(.hidden)

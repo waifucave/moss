@@ -130,7 +130,9 @@ function setup(): void {
     if (!control) return;
     e.preventDefault();
     keys?.focus();
-    send({ type: "mouseDown", ...at(e), button: BUTTONS[e.button] ?? "left", clickCount: e.detail || 1, modifiers: mods(e) });
+    // The event's clock survives a busy renderer. Only the viewport's own trusted event supplies it.
+    send({ type: "mouseDown", ...at(e), button: BUTTONS[e.button] ?? "left", clickCount: e.detail || 1, modifiers: mods(e),
+      ...(e.isTrusted && e.timeStamp > 0 ? { pressedAt: performance.timeOrigin + e.timeStamp } : {}) });
   });
   canvas.addEventListener("mouseup", (e) => {
     if (!control) return;

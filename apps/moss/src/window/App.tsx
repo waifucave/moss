@@ -15,9 +15,9 @@ import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
-import { FilesOf, useFileDrops } from "./drags";
+import { FilePreview, FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
-import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
+import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
 import { Bell } from "./Bell";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -169,8 +169,9 @@ export function App() {
   const [, setTick] = useState(0);
   useEffect(() => {
     let updated = false;
-    const off = bridge().onView(v => { updated = true; setView(v); });
-    void bridge().view().then(v => { if (!updated) setView(v); });
+    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
+    const off = bridge().onView(v => { updated = true; show(v); });
+    void bridge().view().then(v => { if (!updated) show(v); });
     return () => { updated = true; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.

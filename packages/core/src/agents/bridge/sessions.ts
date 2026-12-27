@@ -9,6 +9,7 @@
 // * **Never here**: deleting one, its approval level, an answer to its card or question, and a message as the person (`SendMessage` says
 //   who it is from). At read only it lists, reads and searches, and changes nothing.
 // * What stands in another session is for it to read, and is handed over as that.
+import { PICTURE_LINE } from "../task-pictures";
 import { timeWords } from "../../clock/time-words";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../../tree/environment-names";
 import { SESSION_LABEL_MAX } from "@waifucave/moss-protocol";
@@ -60,7 +61,7 @@ export const SESSIONS: BridgeToolDef = {
       archived: { type: "boolean", description: "For list: the archived ones." },
       before: { type: "number", description: "For read: only what came before this message number." },
       message: { type: "number", description: "For read: this one message, whole." },
-      task: { type: "string", description: "For start and propose: the whole task, as its first message." },
+      task: { type: "string", description: `For start and propose: the whole task, as its first message. For MOSS’s own agent: ${PICTURE_LINE}` },
       folder: { type: "string", description: "For start and propose: the folder it works in, by its whole path, or home/<environment>/… on another environment. Yours when left out." },
       worktree: { type: "boolean", description: "For start and propose: in a git worktree of its own, so its changes stay apart from yours." },
       agent: { type: "string", description: "For start and propose: another coding agent's id. Yours when left out." },

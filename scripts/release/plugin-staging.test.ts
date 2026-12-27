@@ -195,18 +195,18 @@ describe("a pinned download is tried again", () => {
     expect(readdirSync(dest).sort()).toEqual([FETCH_STAMP, "LICENSE", "package.json", "src"]);
     expect(d.calls()).toBe(2);
     expect(p.waited).toEqual([2000]);
-    expect(lines).toEqual([`${URL_}: HTTP 403 (try 1 of 3), trying again`]);
+    expect(lines).toEqual([`${URL_}: HTTP 403 (try 1 of 5), trying again`]);
   });
 
-  test("three failures name the URL and the status", async () => {
+  test("five failures name the URL and the status", async () => {
     const bytes = archive(UPSTREAM);
     const unit = temp("moss-unit-");
-    const d = steps(bytes, [403, 403, 503]);
+    const d = steps(bytes, [403, 403, 503, 403, 503]);
     const p = pauses();
     const e = await fetchDeclared(unit, decl(bytes), d.get, { sleep: p.sleep }).then(() => new Error("no refusal"), (x: unknown) => x as Error);
-    expect(e.message).toBe(`${URL_}: HTTP 503, after 3 tries`);
-    expect(d.calls()).toBe(3);
-    expect(p.waited).toEqual([2000, 5000]);
+    expect(e.message).toBe(`${URL_}: HTTP 503, after 5 tries`);
+    expect(d.calls()).toBe(5);
+    expect(p.waited).toEqual([2000, 5000, 15_000, 30_000]);
     expect(existsSync(join(unit, "runtime"))).toBe(false);
   });
 
@@ -221,12 +221,12 @@ describe("a pinned download is tried again", () => {
     expect(p.waited).toEqual([2000]);
   });
 
-  test("three network errors name the URL and the last error", async () => {
+  test("five network errors name the URL and the last error", async () => {
     const bytes = archive(UPSTREAM);
     const d = steps(bytes, ["throw"]);
     const e = await fetchDeclared(temp("moss-unit-"), decl(bytes), d.get, { sleep: pauses().sleep }).then(() => new Error("no refusal"), (x: unknown) => x as Error);
-    expect(e.message).toBe(`${URL_}: socket hang up, after 3 tries`);
-    expect(d.calls()).toBe(3);
+    expect(e.message).toBe(`${URL_}: socket hang up, after 5 tries`);
+    expect(d.calls()).toBe(5);
   });
 
   test("a wrong SHA-256 is refused at once and not fetched again", async () => {

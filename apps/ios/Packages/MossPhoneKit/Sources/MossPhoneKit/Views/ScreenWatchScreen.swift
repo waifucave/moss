@@ -393,6 +393,8 @@ struct ScreenTouchSurface: UIViewRepresentable {
         twoTap.numberOfTouchesRequired = 2
         let secondary = UITapGestureRecognizer(target: c, action: #selector(Coordinator.secondaryClicked(_:)))
         secondary.buttonMaskRequired = .secondary
+        // The button is only asked of a pointer: without this a finger's tap is a right-click too.
+        secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.minimumNumberOfTouches = 1; pan.maximumNumberOfTouches = 1
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]

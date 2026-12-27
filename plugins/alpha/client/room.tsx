@@ -1,10 +1,11 @@
+import { roomText } from "./words";
 // Alpha's room: everything she keeps in front of her stage, in one frame of her plugin that fills the scene's left part. Her name in a big italic, how
 // she is and the scene and mood chips; a pinned paper note; the day's tally in serif; a speech bubble for what she is doing now; and the grass (in
 // front of the figure and behind everything else here). The way to the other tabs is the window's own sidebar, beside her tab as on every tab (Bots
 // doesn't offer a bot the sidebar). Her figure and its tools are the avatar plugin's. Nothing here is special-cased for Alpha by the app: any bot
 // plugin can draw its own.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { useStageState } from "./stage-store";
 import { DARK_SCENES } from "./backdrop";
@@ -15,8 +16,8 @@ import { controlsInset, roomSize, tabWidth, TOGGLE_GAP_PX, TOGGLE_PX } from "./r
 
 const SERIF = '"Iowan Old Style", "Palatino", "Hoefler Text", ui-serif, Georgia, serif';
 const UI = 'ui-rounded, "SF Pro Rounded", system-ui, "Hiragino Sans", sans-serif';
-const SCENE_NAMES: Record<string, string> = { meadow: "Meadow", study: "Lamplit study", starry: "Night meadow", rain: "Rainy window" };
-const MOOD_NAMES: Record<string, string> = { calm: "content", focused: "focused", alert: "alert", joy: "joyful", sad: "wistful" };
+const SCENE_NAMES: Record<string, string> = { get meadow() { return roomText("alpha.room.meadow"); }, get study() { return roomText("alpha.room.study"); }, get starry() { return roomText("alpha.room.starry"); }, get rain() { return roomText("alpha.room.rain"); } };
+const MOOD_NAMES: Record<string, string> = { get calm() { return roomText("alpha.room.calm"); }, get focused() { return roomText("alpha.room.focused"); }, get alert() { return roomText("alpha.room.alert"); }, get joy() { return roomText("alpha.room.joy"); }, get sad() { return roomText("alpha.room.sad"); } };
 
 /** The furthest left the bubble may start: its own width (260 px, at most 30% of the frame) and a 16 px margin short of the frame's right edge. */
 export const SAY_RIGHT = "calc(100% - min(260px, 30%) - 16px)";
@@ -118,8 +119,8 @@ function useWindowWidth(): number {
   }, []);
   return w;
 }
-const WORDS: Record<string, string> = { idle: "Here with you", thinking: "Thinking it over", asleep: "Asleep on another environment", paused: "Paused" };
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const WORDS: Record<string, string> = { get idle() { return roomText("alpha.room.idle"); }, get thinking() { return roomText("alpha.room.thinking"); }, get asleep() { return roomText("alpha.room.asleep"); }, get paused() { return roomText("alpha.room.paused"); } };
+const clock = (at: number): string => new Date(at).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
 
 export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
   const api = usePluginApi();
@@ -142,17 +143,18 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
 
   const tool = seen.tool;
   const running = bot?.state === "thinking" || tool?.status === "running";
+  const lang = windowLanguage();
   const now = useMemo(() => {
-    if (seen.waiting) return { title: "Waiting for you", sub: "I need a yes before I go on" };
+    if (seen.waiting) return { title: roomText("alpha.room.waiting"), sub: roomText("alpha.room.need") };
     const act = stage.activity;
-    if (act?.kind === "celebrate") return { title: "Celebrating", sub: "That went well" };
-    if (tool && running) return { title: tool.title ?? NOW[tool.name] ?? `Using ${tool.name.replace(/_+/g, " ")}`, sub: tool.detail || "" };
-    if (act?.kind === "thinking") return { title: "Thinking it over", sub: "" };
-    if (act?.kind === "tool") return { title: "Working", sub: act.label };
-    if (tool?.status === "failed") return { title: "That one did not work", sub: tool.detail };
-    if (tool) return { title: "All caught up", sub: `Last: ${(NOW[tool.name] ?? tool.name).toLowerCase()} ${tool.detail}`.trim() };
-    return { title: "Ready when you are", sub: "Ask me anything" };
-  }, [seen, tool, running, stage.activity]);
+    if (act?.kind === "celebrate") return { title: roomText("alpha.room.celebrating"), sub: roomText("alpha.room.well") };
+    if (tool && running) return { title: tool.title ?? NOW[tool.name] ?? roomText("alpha.room.using", { tool: tool.name.replace(/_+/g, " ") }), sub: tool.detail || "" };
+    if (act?.kind === "thinking") return { title: roomText("alpha.room.thinking"), sub: "" };
+    if (act?.kind === "tool") return { title: roomText("alpha.room.working"), sub: act.label };
+    if (tool?.status === "failed") return { title: roomText("alpha.room.failed"), sub: tool.detail };
+    if (tool) return { title: roomText("alpha.room.done"), sub: roomText("alpha.room.last", { tool: (NOW[tool.name] ?? tool.name).toLowerCase(), detail: tool.detail ?? "" }).trim() };
+    return { title: roomText("alpha.room.ready"), sub: roomText("alpha.room.ask") };
+  }, [seen, tool, running, stage.activity, lang]);
 
   const state = bot?.state ?? "idle";
   const width = useWindowWidth();
@@ -167,26 +169,26 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
     <li><b>{n}</b><span>{n === 1 ? one : many}</span></li>
   );
   return (
-    <div className="rm" data-size={size} data-state={state} data-dark={night || undefined} style={{ "--rm-title-left": `${controlsInset(win) + TOGGLE_PX + TOGGLE_GAP_PX}px` } as CSSProperties} aria-label="Alpha's room">
+    <div className="rm" data-size={size} data-state={state} data-dark={night || undefined} style={{ "--rm-title-left": `${controlsInset(win) + TOGGLE_PX + TOGGLE_GAP_PX}px` } as CSSProperties} aria-label={roomText("alpha.room.title")}>
       <div className="rm__fore" data-slot="foreground" aria-hidden="true"><Grass scene={stage.scene} dark={night} className="rm__grass" /></div>
       <header className="rm__title">
         <h1 className="rm__name">{props.bot.name}</h1>
-        <div className="rm__status" title={bot?.model ? `Model: ${bot.model}` : undefined}><i className="rm__dot" />{WORDS[state] ?? state}</div>
+        <div className="rm__status" title={bot?.model ? roomText("alpha.room.model", { name: bot.model }) : undefined}><i className="rm__dot" />{WORDS[state] ?? state}</div>
         {bot?.credit ? <div className="rm__credit" title={bot.credit}>{bot.credit}</div> : null}
         <div className="rm__chips">
-          <span className="rm__chip">{night ? MOON : SUN}{stage.scene === "meadow" ? (night ? "Night meadow" : "Day meadow") : (SCENE_NAMES[stage.scene] ?? stage.scene)}</span>
-          <span className="rm__chip">{HEART}Feeling <b>{MOOD_NAMES[stage.mood] ?? stage.mood}</b></span>
+          <span className="rm__chip">{night ? MOON : SUN}{stage.scene === "meadow" ? (night ? roomText("alpha.room.night") : roomText("alpha.room.day")) : (SCENE_NAMES[stage.scene] ?? stage.scene)}</span>
+          <span className="rm__chip">{HEART}{roomText("alpha.room.mood")} <b>{MOOD_NAMES[stage.mood] ?? stage.mood}</b></span>
         </div>
       </header>
       <div className="rm__left">
-        {pin ? <div className="rm__pin"><p>{pin.text}</p><small>{pin.at === undefined ? "Pinned" : `Pinned at ${clock(pin.at)}`}</small></div> : null}
-        <section className="rm__today" aria-label="So far today">
-          <h3>So far today</h3>
-          <ul>{tally(counts.replies, "reply", "replies")}{tally(counts.tools, "tool call", "tool calls")}{tally(counts.files, "file touched", "files touched")}</ul>
+        {pin ? <div className="rm__pin"><p>{pin.text}</p><small>{pin.at === undefined ? roomText("alpha.room.pinned") : roomText("alpha.room.pinnedAt", { time: clock(pin.at) })}</small></div> : null}
+        <section className="rm__today" aria-label={roomText("alpha.room.today")}>
+          <h3>{roomText("alpha.room.today")}</h3>
+          <ul>{tally(counts.replies, roomText("alpha.room.reply"), roomText("alpha.room.replies"))}{tally(counts.tools, roomText("alpha.room.tool"), roomText("alpha.room.tools"))}{tally(counts.files, roomText("alpha.room.file"), roomText("alpha.room.files"))}</ul>
         </section>
       </div>
-      <aside className="rm__say" data-attention={seen.waiting || undefined} aria-label="Right now">
-        <small>{running || seen.waiting ? <i /> : null}Right now</small>
+      <aside className="rm__say" data-attention={seen.waiting || undefined} aria-label={roomText("alpha.room.now")}>
+        <small>{running || seen.waiting ? <i /> : null}{roomText("alpha.room.now")}</small>
         <p>{now.title}</p>
         {now.sub ? <em>{now.sub}</em> : null}
       </aside>

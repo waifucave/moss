@@ -425,6 +425,10 @@ function compose(card: { session?: string; kind: string; say?: CardSay; fields: 
   // Any other tool: its name, and its input as a few rows. A built-in's name is the core's own text; another tool's is
   // a model's or a plugin's, which the core put in a code field.
   const out: CardSummary = { ...base, verb: `use ${what}`, ...(card.say === undefined ? {} : { ask: card.say.ask }), shortened: false };
+  // The engine's second line names the served tool and its server. The first is the generic "use a tool".
+  // Only for the ordinary plugin call: keep specific requests, commands and file warnings as they were.
+  if (f.what?.type === "code" && what.startsWith("mcp__") && card.say?.line && !card.say.words && !command && !resolved.length && !f.host) out.ask = card.say.line;
+  if (f.what?.type === "code" && what.startsWith("mcp__") && card.say?.acts?.includes("what")) out.note = what;
   // The engine's sentence stands for the tool's name; what the card adds to it in words of MOSS's own is said after it.
   if (card.say !== undefined && f.what?.type === "text" && /\s/.test(what)) out.note = what;
   const words = f.detail !== undefined && isProse(f.detail) ? textOf(f.detail) : undefined;

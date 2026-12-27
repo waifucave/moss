@@ -61,7 +61,7 @@ interface Library { id: string; name: string; at: number; /** What made it; with
 interface Routine { id: string; name: string; computer: string; state: string; offline?: true; needsYou?: true; running?: string }
 
 /** How long after a key the engine is asked, and how long until the same is asked again while it still reads. Seams for the tests. */
-export const PACE = { typedMs: 120, againMs: 400 };
+export const PACE = { typedMs: 35, againMs: 120 };
 const RUNS: ReadonlySet<string> = new Set(["starting", "prompting", "cancelling"]);
 const COLUMNS = 4;
 

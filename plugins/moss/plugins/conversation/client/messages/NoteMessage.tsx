@@ -1,10 +1,40 @@
 import { useState } from "react";
+import { turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
 import { S } from "../strings";
-import type { NoteItem, NoteSource } from "../types";
+import type { Delivery, FinishedTask, NoteItem, NoteSource } from "../types";
 import { DeliveryMark } from "./DeliveryMark";
+import { Folded } from "./Folded";
+
+/** Leave room for the outcome and count even when the name alone is wider than the column. */
+function FinishedTasks({ tasks, delivery }: { tasks: FinishedTask[]; delivery?: Delivery }) {
+  const failed = tasks.filter((task) => task.status === "failed");
+  const stopped = tasks.filter((task) => task.status === "stopped").length;
+  const done = tasks.length - failed.length - stopped;
+  const name = failed.length === 1 ? failed[0]!.title : failed.length ? S.tasksFailed(failed.length) : "";
+  const status = name ? S.taskAgentStatus.failed : "";
+  let rest = "";
+  if (done) rest = name ? S.andTasks(S.tasksCompleted(done)) : S.tasksCompleted(done);
+  if (stopped) rest += name || done ? S.andTasks(S.tasksStopped(stopped)) : S.tasksStopped(stopped);
+  const title = name ? `${name} ${status}${rest}` : rest;
+  return (
+    <div className="cl-conv-event-line" data-kind="finished-tasks">
+      <Folded title={title} shownTitle={name ? <>
+        <bdi className="cl-conv-event-line__name">{name}</bdi>
+        <span> <span className="cl-conv-event-line__failed">{status}</span>{rest}</span>
+      </> : undefined}>
+        <ul className="cl-conv-event-line__list">
+          {tasks.map(({ title, status, report }, i) => <li key={i}><bdi>{title}</bdi> · {S.taskAgentStatus[status]}
+            {report && <div className="cl-conv-event__plain">{report}</div>}
+          </li>)}
+        </ul>
+      </Folded>
+      <DeliveryMark delivery={delivery} />
+    </div>
+  );
+}
 
 /** Who wrote a note that isn't the core's. Names are the plugin's own choice, so each sits in `<bdi>`
  *  (bidi controls in a name can't reorder the label around it), and a plugin's id shows beside its
@@ -38,6 +68,10 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
   const [again, setAgain] = useState<{ state: "idle" | "sending" | "shortened" } | { state: "refused"; why: string }>({ state: "idle" });
   const tryAgain = (item.retry || item.shorten) && again.state !== "shortened" ? ctx.actions.onTryAgain : undefined;
   const from = item.from && item.from.kind !== "core" ? item.from : undefined;
+  if (!from && item.finished) return <FinishedTasks tasks={item.finished} delivery={item.delivery} />;
+  if (!from && item.variant === "compacted") {
+    return <div className="cl-conv-event-line cl-conv-event-line--plain" data-kind="compacted">{item.text}</div>;
+  }
   if (item.variant === "divider") {
     return (
       <div
@@ -61,9 +95,10 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
     );
   }
   const icon = tone === "error" ? <IconError /> : tone === "warning" ? <IconWarning /> : from ? <IconPlug /> : <IconInfo />;
-  return (
+  const connection = !from && item.variant === "connection";
+  const content = (
     <div className="cl-conv-note" data-kind="note" data-tone={tone} data-from={from?.kind ?? "core"} title={formatTime(item.at, ctx.format)}>
-      {icon}
+      {!connection && icon}
       <span className="cl-conv-note__text">
         {from && (
           <>
@@ -71,7 +106,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {again.state === "shortened" ? S.shortenedChat : item.text}
+        {again.state === "shortened" ? S.shortenedChat : turnFailureText(item.failureCode, item.text)}
       </span>
       <DeliveryMark delivery={item.delivery} />
       {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}
@@ -99,4 +134,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
       )}
     </div>
   );
+  return connection ? <div className="cl-conv-event-line" data-kind="connection">
+    <Folded title={S.connectionProblem}>{content}</Folded>
+  </div> : content;
 }

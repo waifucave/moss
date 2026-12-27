@@ -9,7 +9,7 @@ struct TurnFailure: View {
     @State private var details = false
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
     private var done: Bool { model.shortenedAfter == message.id }
-    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : message.text }
+    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : PhoneWords.current.failure(message.failureCode, message.text) }
 
     var body: some View {
         if card {

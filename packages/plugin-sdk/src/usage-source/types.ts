@@ -78,13 +78,15 @@ export interface UsagePlanReply {
   keep?: boolean;
   /** The tool is not on this computer: the source has no slot at all. */
   notInstalled?: true;
-  /** Why there is no reading, in a few words safe to log (never content from another app's file). */
+  /** Why the tool gave no reading this time, in a few words safe to log (never content from another app's file); also beside
+   *  an older `reading` that stands in for it. */
   failure?: string;
   /** Not called again for a plan reading before this many ms (a program that outlived its own timeout). */
   retryAfterMs?: number;
   /** Replaces the stored state; omitted, it stays. */
   state?: unknown;
-  /** Lines for the core's log, each a few words with no content of the tool's. */
+  /** Lines for the core's log, each a few words with no content of the tool's. The core writes the same lines once, not at
+   *  every call. */
   log?: readonly string[];
 }
 

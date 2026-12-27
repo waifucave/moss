@@ -18,7 +18,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onServer, point, runsOn, onMore }: BrowserChromeProps) {
+export function BrowserChrome({ tab, savedAddress, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onServer, point, runsOn, onMore }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -33,8 +33,8 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
   };
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
   const typed = draft !== null && draft.tab === (tab?.id ?? "") ? draft.text : undefined;
-  const address = typed ?? tab?.url ?? "";
-  useEffect(() => setDraft(null), [tab?.id]);
+  const address = typed ?? tab?.url ?? savedAddress ?? "";
+  useEffect(() => setDraft(null), [tab?.id, savedAddress]);
   const addressInput = useRef<HTMLInputElement>(null);
   // A tab with no page and none loading (or a page-less tab a host opened): the address line says where to type, and the words under the frame say no page is coming.
   const empty = tab === undefined ? canOpen === true : !tab.loading && tab.url === "";
@@ -69,7 +69,13 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
             <button type="button" className="cl-browser__retry" disabled={tab?.loading === true} onClick={failed.onRetry}>{tab?.loading === true ? S.tryingAgain : S.tryAgain}</button>
           </div>
         )}
-        {!paused && !failed && !live && (
+        {savedAddress && !tab && !live && (
+          <div className="cl-browser__placeholder">
+            <IconPage />
+            <button type="button" className="cl-browser__retry" onClick={() => void submit(address)}>{S.resume}</button>
+          </div>
+        )}
+        {!savedAddress && !paused && !failed && !live && (
           <div className="cl-browser__placeholder">
             <IconPage />
             <p className="cl-browser__placeholder-title">{empty ? S.emptyTabTitle(who) : tab ? S.placeholderTitle : S.noTab}</p>

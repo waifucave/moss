@@ -8,8 +8,9 @@ import XCTest
 final class MessageNoteMappingTests: XCTestCase {
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
-            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil)) else { return XCTFail() }
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil, code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
             XCTAssertTrue(m.error)
+            XCTAssertEqual(m.failureCode, shorten ? "context_overflow" : "network")
             XCTAssertEqual(m.retryTurn, !shorten)
             XCTAssertEqual(m.shortenChat, shorten)
             XCTAssertEqual(m.role, .note)
@@ -42,6 +43,16 @@ final class MessageNoteMappingTests: XCTestCase {
         // The connector's page it was sent with.
         guard case .message(let walks) = item(6, .assistant(text: "35 km.", files: [], page: MossPhoneCore.SentPage(call: "call-1", from: "walks"))) else { return XCTFail() }
         XCTAssertEqual(walks.page, MossPhoneKit.SentPage(call: "call-1", from: "walks"))
+    }
+
+    /// What a page's button says goes to the bot as its connector's words.
+    func testAPluginsWordsAreForTheBot() throws {
+        guard case .message(let m) = item(8, .fromPlugin(text: "the person pressed Walk")) else { return XCTFail() }
+        XCTAssertEqual(m.role, .note)
+        XCTAssertEqual(m.text, "the person pressed Walk")
+        XCTAssertTrue(m.forBot, "its chat doesn't show them")
+        guard case .message(let failed) = item(9, .turnError(text: "No model answered.", shorten: false, retry: false, details: nil, code: nil)) else { return XCTFail() }
+        XCTAssertFalse(failed.forBot, "why a turn failed is for the person")
     }
 
     func testBubblesReactionsAndAMessageTakenBack() throws {

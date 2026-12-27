@@ -15,7 +15,7 @@ export const STATUS_WORDS = {
   writing: "Writing",
   search: "Searching the web",
   searchFor: "Searching for {}",
-  /** A tool is done, and the bot has it before it. */
+  /** An older engine's: a tool is done, and the bot has it before it. */
   back: "Reading what came back",
   fetch: "Reading {}",
   fetchBare: "Reading a page",

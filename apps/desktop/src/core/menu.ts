@@ -1,3 +1,5 @@
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import { sessionButton, watchSessionList, workRow } from "./menu-row";
 import { botLiveSVG, botSVG } from "../../../../packages/plugin-sdk/src/ui/shards/shard-bots";
@@ -12,6 +14,13 @@ let shard = codeShard();
 const notice = get("#notice");
 let greeting = true;
 let rows: CodeRow[] = [];
+function language(lang: string) {
+  setWindowStrings({ lang, strings: {} });
+  document.documentElement.lang = lang;
+  get("#new").setAttribute("aria-label", kitText("moss.kit.codeMenu.new"));
+  get("#work").setAttribute("aria-label", kitText("moss.kit.codeMenu.work"));
+  list.setAttribute("aria-label", kitText("moss.kit.codeMenu.sessions"));
+}
 panel.style.setProperty("--tint", shard.seam);
 new ResizeObserver(() => api.resize(panel.offsetHeight, reduced.matches)).observe(panel);
 
@@ -23,7 +32,7 @@ function face() {
   const svg = reduced.matches ? botSVG(shard, draw) : botLiveSVG(shard, { ...draw, mood: live });
   const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   if (image.getAttribute("src") !== src) image.setAttribute("src", src);
-  image.alt = mood === "asking" ? "Waiting for you" : mood;
+  image.alt = kitText(mood === "asking" ? "moss.kit.codeMenu.asking" : mood === "working" ? "moss.kit.codeMenu.working" : "moss.kit.codeMenu.idle");
 }
 face();
 setTimeout(() => { greeting = false; face(); }, 480);
@@ -34,8 +43,8 @@ async function open(id?: string) {
   if (opening) return;
   opening = true;
   try {
-    if (!await api.open(id)) notice.textContent = "Couldn’t open MOSS Code. Try again.";
-  } catch { notice.textContent = "Couldn’t open MOSS Code. Try again."; }
+    if (!await api.open(id)) notice.textContent = kitText("moss.kit.codeMenu.failedOpen");
+  } catch { notice.textContent = kitText("moss.kit.codeMenu.failedOpen"); }
   finally { opening = false; }
 }
 get("#new").append(iconElement("plus", 17));
@@ -48,6 +57,7 @@ function drawWork(at: AtWorkRow[]) {
 }
 
 const list = get("#running");
+language(navigator.language);
 watchSessionList(list);
 let previous = "", reading = false;
 async function read() {
@@ -59,6 +69,7 @@ async function read() {
     if (previous !== key) {
       previous = key;
       const focused = rows.find((_, i) => list.children[i] === document.activeElement)?.id;
+      language(view.language ?? navigator.language);
       rows = view.sessions;
       shard = codeShard(view.design);
       panel.style.setProperty("--tint", shard.seam);
@@ -66,9 +77,9 @@ async function read() {
       drawWork(view.atWork ?? []);
       list.replaceChildren(...rows.map(row => sessionButton(row, open)));
       if (focused) (list.children[rows.findIndex(s => s.id === focused)] as HTMLElement | undefined)?.focus({ preventScroll: true });
-      notice.textContent = rows.length ? "" : "No sessions yet";
+      notice.textContent = rows.length ? "" : kitText("moss.kit.codeMenu.none");
     }
-  } catch { previous = ""; notice.textContent = "Waiting for MOSS Code"; }
+  } catch { previous = ""; notice.textContent = kitText("moss.kit.codeMenu.waiting"); }
   finally { reading = false; }
 }
 void read();

@@ -147,7 +147,8 @@ object Typed {
             is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
             is ItemKind.FromBot -> ChatMessage.report(i.id, k.bot?.let { "From bot $it" } ?: "From another bot", k.text, i.at)
             is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
-            is ItemKind.FromPlugin -> note(k.text)
+            // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
+            is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
             is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
@@ -155,7 +156,7 @@ object Typed {
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
             is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text.ifBlank { "Something went wrong." }, i.at,
-                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details)
+                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details, failureCode = k.code)
             is ItemKind.TurnEnded -> if (k.reason == "aborted" && !bot) note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)

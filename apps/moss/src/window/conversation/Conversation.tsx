@@ -1,3 +1,4 @@
+import { turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
@@ -26,7 +27,7 @@ import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { knownSite, knownSites } from "./knownSites";
-import { replyPieces } from "./replyPieces";
+import { plainParagraph, replyPieces } from "./replyPieces";
 import { followCorners } from "./corners";
 import { followTables, wholeTable } from "./replyTables";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
@@ -34,8 +35,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
 import { fileSign } from "../fileSign";
-import { dragOf, FILE, FilesOf } from "../drags";
-import { FilePreview } from "../SideStrip";
+import { dragOf, FILE, FilePreview, FilesOf } from "../drags";
 import { bubbleFill } from "./bubble";
 import { calm, JumpToEnd } from "./JumpToEnd";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
@@ -97,14 +97,24 @@ class Before extends Component<{ take: () => void; children: ReactNode }> {
 // Keep full blur only where there is transcript content behind the glass.
 // CSS changes only at an edge, without scheduling a React render per scroll.
 function updateGlass(el: HTMLDivElement) {
+  // The empty frame between bots isn't a short conversation. Keep the current
+  // edges until the new page has something to lay out, or answers empty.
+  if (el.hasAttribute("data-reading-page") && el.hasAttribute("data-at-end")) return;
   el.toggleAttribute("data-at-start", el.scrollTop <= 0);
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
 export function Conversation(props: { /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
-  const [messages, setMessages] = useState<Shown[]>([]);
-  const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
-  const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  const [pageBot, setPageBot] = useState(props.bot.id);
+  const [pageMessages, setMessages] = useState<Shown[]>([]);
+  const [pageState, setState] = useState<"loading" | "ready" | "waiting">("loading");
+  const [olderState, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  // The composer stays mounted when the person switches bots. The old page's
+  // rows must never be rendered again with the new bot's name and callbacks.
+  const switching = pageBot !== props.bot.id;
+  const messages = switching ? [] : pageMessages;
+  const state = switching ? "loading" : pageState;
+  const older = switching ? "idle" : olderState;
   /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
   const [rereads, setRereads] = useState(0);
   // A scroll event records the reader's position before a later render changes scrollHeight.
@@ -196,7 +206,8 @@ export function Conversation(props: { /** While the window is small: where the m
   }, [id]);
   useEffect(() => bridge().onConversationReset?.((bot) => { if (bot === id) setRereads((n) => n + 1); }), [id]);
   const readFor = useRef<{ id: string; rereads: number } | undefined>(undefined);
-  useEffect(() => {
+  // Start the read and follow the live replies in the same commit, before paint.
+  useLayoutEffect(() => {
     let live = true;
     // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
     // leaves the person's view meanwhile.
@@ -206,9 +217,10 @@ export function Conversation(props: { /** While the window is small: where the m
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
     if (!again) {
+      setPageBot(id);
       setState("loading");
       setOlder("idle");
-      setMessages([]);
+      setMessages(was => was.length ? [] : was);
       setPressWhy(undefined);
     }
     // The bot record can arrive before its conversation is served. Keep the
@@ -333,8 +345,8 @@ export function Conversation(props: { /** While the window is small: where the m
     const el = scroller.current;
     if (!stayInPlace()) followEnd();
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
-    if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
-  }, [messages, followEnd]);
+    if (more.current.hasMore && el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT) void loadOlder();
+  }, [messages, state, followEnd]);
   // The line above the messages comes, goes or changes with no message beside it.
   useLayoutEffect(() => { stayInPlace(); }, [older]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
@@ -342,7 +354,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const sought = useRef<unknown>(undefined);
   useLayoutEffect(() => {
     const seek = props.seek, el = scroller.current;
-    // Right after another bot was opened the messages are still the last one's: it isn't looked for among those.
+    // Find only in the page belonging to the selected bot.
     if (seek === undefined || seek === sought.current || el === null || messages.length === 0 || readFor.current?.id !== id) return;
     const row = el.querySelector(`[data-message="${CSS.escape(seek.message)}"]`);
     if (row === null) { if (more.current.hasMore) void loadOlder(); else sought.current = seek; return; }
@@ -533,6 +545,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={windowText("moss.bots.named.conversationWith", { name: props.bot.name })} {...(props.compact ? {} : right.on)}>
+      <TranscriptLanguage.Provider value={windowLanguage()}>
       <OwnReactions.Provider value={own}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
@@ -546,7 +559,7 @@ export function Conversation(props: { /** While the window is small: where the m
         </div>
       </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} data-reading-page={state === "loading" && !messages.length && !props.cards.length || undefined} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>{windowText("moss.bots.readingEarlierMessages")}</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>{windowText("moss.bots.firstMessage", { name: props.bot.name })}</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">{windowText("moss.bots.waitingConversation", { name: props.bot.name })}</p> : null}
@@ -573,6 +586,7 @@ export function Conversation(props: { /** While the window is small: where the m
         onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
       <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
+      </TranscriptLanguage.Provider>
     </main>
   );
 }
@@ -648,6 +662,9 @@ function withReplies(messages: Shown[]): Shown[] {
   const by = new Map(messages.map((m) => [m.id, m]));
   return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); const held = to?.takenBack === true || m.replyOn?.words === undefined ? undefined : bubbleLine(m.replyOn.words); const quotes = held ?? (to !== undefined ? inALine(to) : m.replied !== undefined ? beginsWith(m.replied) : undefined); return quotes === undefined ? m : sameAs(m, { ...m, quotes }); });
 }
+// A language change repaints the cached controls and date labels without
+// replacing a message, reloading its connector page or closing its details.
+const TranscriptLanguage = createContext("en");
 /** The person's own reactions, by piece (`<message>/<piece>`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
 /** Opens the thread a message is in; none where the environment keeps no threads. */
@@ -738,6 +755,7 @@ const ThreadRow = memo(function ThreadRow({ message, asker, askerName, accent, a
  *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
  *  is off, and when the person deleted the file from the library. */
 export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
+  useContext(TranscriptLanguage);
   const files = props.files ?? [];
   const drag = (f: Attachment) => dragOf({ ...f, bot: props.bot, ...(props.seq !== undefined ? { seq: props.seq } : {}) });
   const open = bridge().openReplyFile;
@@ -883,19 +901,22 @@ const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span 
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+  useContext(TranscriptLanguage);
   const m = props.m, own = useContext(OwnReactions);
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
-  if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={m.text} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
+  if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
       {m.quotes !== undefined ? <ReplyLine of={m.id}>{m.quotes}</ReplyLine> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} {...(m.text === "" && m.reaction !== undefined ? { reaction: <BotReaction name={props.askerName} emoji={m.reaction} /> } : {})} /> : null}
-      {m.text !== "" && m.from === "bot"
+      {m.from === "bot" && plainParagraph(m.text)
+        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><p>{m.text}</p></div>
+        : m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.from === "user" ? <OwnWords text={m.text} /> : m.text}{m.reaction !== undefined ? <BotReaction name={props.askerName} emoji={m.reaction} /> : null}</div> : null}
@@ -911,6 +932,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
 /** The rows of one block, rendered again only when something of it changed. A turn that starts or ends reaches only the messages that
  *  hold something to press or to draw: the words of the others are not read again. */
 const Rows = memo(function Rows({ block, asker, askerName, live, accent, onAction, last }: { block: RowBlock<Shown>; asker: string; askerName: string; live: boolean; accent: ReplyAccent | undefined; onAction: (text: string) => void; last: boolean }) {
+  useContext(TranscriptLanguage);
   const { rows, before, after } = block;
   const out: ReactNode[] = [];
   for (let i = rows.length - 1; i >= 0; i--) {

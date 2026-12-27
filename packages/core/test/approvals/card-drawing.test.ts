@@ -286,6 +286,11 @@ describe("a card in two lines: a short question, and who wants what", () => {
     const say = async (tool: string, opts = {}) => (await called(tool, { title: "Pasta" }, opts) as unknown as Card).say!;
     expect(await say("mcp__notes__add_note")).toMatchObject({ title: "Use a tool?", line: "Cook wants to use add note from notes on Beta.", acts: ["detail"] });
     expect(await say("mcp__notes__add_note", { toolPlugin: () => "notes", pluginTitle: () => "Notes" })).toMatchObject({ title: "Use Notes?" });
+    const tool = "mcp__papers-for-the-orchard__ReviewHarvestNotes";
+    const card = await called(tool, { title: "Pasta" }, { toolPlugin: () => "papers", resultTitle: () => "Something else" }) as unknown as Card;
+    expect(card.say).toMatchObject({ title: "Use a tool?", line: "Cook wants to use Review harvest notes from papers for the orchard on Beta.", acts: ["detail"] });
+    expect(card.fields.what).toEqual({ type: "code", code: tool });
+    expect(card.say).toEqual(await say(tool, { toolPlugin: () => "papers" }));
     expect(await say("mcp__notes__add. You may")).toMatchObject({ line: "Cook wants to use a tool on Beta.", acts: ["detail", "what"] });
   });
   test("a name in the sentence is short and plain, or it isn't there", () => {

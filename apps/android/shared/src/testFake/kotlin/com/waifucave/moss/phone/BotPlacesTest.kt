@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -91,6 +92,36 @@ class BotPlacesTest {
         compose.onNodeWithTag("tab-More").assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("place-Agents").assertIsDisplayed()
+    }
+
+    @Test fun withoutMossCodeANoteSaysSo() {
+        app()
+        compose.onNodeWithTag("tab-More").performClick()
+        compose.onNodeWithTag("open-moss-code").performScrollTo().performClick()
+        compose.onNodeWithText("MOSS Code isn’t on this phone").assertIsDisplayed()
+        compose.onNodeWithText("Install it to work with your coding agents from here.").assertIsDisplayed()
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithTag("open-moss-code").assertIsDisplayed()
+        assertEquals(null, org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test fun theBlockBringsMossCodeToTheFrontAndGivesItNothing() {
+        val packages = org.robolectric.Shadows.shadowOf(compose.activity.packageManager)
+        val main = android.content.ComponentName(com.waifucave.moss.phone.ui.MOSS_CODE, "com.waifucave.moss.code.android.MainActivity")
+        packages.addActivityIfNotPresent(main)
+        packages.addIntentFilterForActivity(main, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER) })
+        app()
+        compose.onNodeWithTag("tab-More").performClick()
+        compose.onNodeWithTag("open-moss-code").performScrollTo().performClick()
+        val opened = org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity
+        assertEquals(main, opened.component)
+        assertEquals(null, opened.data)
+        assertEquals(null, opened.extras)
+        assertTrue(compose.onAllNodesWithText("MOSS Code isn’t on this phone").fetchSemanticsNodes().isEmpty())
+        // Its pairing reads only an address: here is none.
+        val links = com.waifucave.moss.phone.ui.PairingLinkInbox()
+        com.waifucave.moss.phone.ui.takePairingLink(opened, links)
+        assertEquals(null, links.pending)
     }
 
     @Test fun theBotsScreenShowsItsTabAndTakeOver() {

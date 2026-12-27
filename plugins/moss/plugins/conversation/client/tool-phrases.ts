@@ -1,6 +1,7 @@
 import { windowText as t } from "./window-text";
 // What a run of tool calls says in one line: "Ran 3 commands (1 stopped), read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
+import { bridgeLabel, connectorName } from "@waifucave/moss-plugin-sdk/plain";
 import { editVerb, editedFiles } from "./edits";
 import { formatTokens } from "./format";
 import { S } from "./strings";
@@ -90,9 +91,7 @@ export function knownTool(name: string): string | undefined {
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
 
-/** A connector's name as a person reads it: `google-drive` is "Google drive". One added by its address goes by its plugin's name and its
- *  server's, which are the same word (`mcp-notion-notion`): it is said once. */
-export const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/^(.+)-\1$/, "$1").replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+export { bridgeLabel, connectorName };
 
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {
@@ -120,8 +119,30 @@ export function titleFor(call: { name: string; displayTitle?: string }, botId: s
   return isOwnTool(call.name, botId) ? call.displayTitle : `${plugin.namespace}: ${call.displayTitle}`;
 }
 
+/** The listing's words take the place of the internal spelling. Keep the source beside a third party's title.
+ *  A single "Edit <source>" already names it. A stopped or failed edit mustn't claim it finished. */
+export function pluginStep(call: ToolCall): string | undefined {
+  if (call.does !== undefined || call.tool !== undefined) return undefined;
+  const plugin = splitPluginTool(call.name);
+  const short = bridgeLabel(call.name);
+  const title = call.displayTitle || short;
+  if (!title) return undefined;
+  if (!plugin) return short ? title : undefined;
+  const source = connectorName(plugin.namespace);
+  // Where the short form lost part of the server too, the listing says its full name with the title.
+  if (short && title.startsWith(source) && title.includes(" · ")) return title;
+  const edit = /^Edit (?:the )?(.+)$/i.exec(title)?.[1];
+  if (edit && edit.toLowerCase() === source.toLowerCase()) {
+    if (call.status === "succeeded") return t("moss.conversation.action.editedSource", { name: edit });
+    if (formOf(call.status) === "doing") return t("moss.conversation.action.editingSource", { name: edit });
+  }
+  return t("moss.conversation.action.listedTitle", { source, title });
+}
+
 /** A plugin tool's name as words: `set_scene` reads "set scene". */
 export function toolWords(name: string): string {
+  const short = bridgeLabel(name);
+  if (short) return short;
   const plugin = splitPluginTool(name);
   return (plugin ? plugin.tool : name).replace(/[_-]+/g, " ");
 }
@@ -138,10 +159,11 @@ export function shortenPaths(text: string): string {
 
 function unknownTool(name: string, full: boolean): string {
   const plugin = splitPluginTool(name);
-  if (!plugin) return full ? name : shortenPaths(name);
+  if (!plugin) return bridgeLabel(name) ?? (full ? name : shortenPaths(name));
   if (plugin.namespace === "moss") return toolWords(name);
   const owner = connectorName(plugin.namespace);
-  return t(/s$/i.test(owner) ? "moss.conversation.action.connectorPlural" : "moss.conversation.action.connector", { name: owner, tool: plugin.tool.replace(/_+/g, " ") });
+  const tool = bridgeLabel(name) ?? plugin.tool.replace(/_+/g, " ");
+  return t(/s$/i.test(owner) ? "moss.conversation.action.connectorPlural" : "moss.conversation.action.connector", { name: owner, tool });
 }
 
 /** Done, still going (one held for the user's OK too: what it waits for, its card says), or cut off by an interrupt (it may have run in part). */
@@ -191,6 +213,28 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
 }
 
+/** A short account of a folded run. Prefer the descriptions the agent supplied, then the files or familiar operations.
+ *  No raw command arguments in the heading. The counts, failures and the full steps stay available. */
+export function foldedPurpose(calls: readonly ToolCall[]): string | undefined {
+  if (calls.length < 2) return undefined;
+  const purposes = new Set<string>();
+  const files = new Set<string>();
+  for (const c of calls) {
+    const words = callWords(c);
+    if (words?.file) files.add(words.file);
+    else if (words?.words) purposes.add(words.words.replace(/\s+/g, " ").trim());
+    else if (c.command) {
+      // Only a named operation, never a guess at the contents of a script.
+      const op = /^\s*(git (?:status|diff|log|show|fetch|pull|push|commit|add)|(?:npm|bun|pnpm|yarn|cargo|swift|go)(?: run)? (?:test|build|lint|check|typecheck)|pytest|rg|grep|ls|pwd)(?:\s|$)/.exec(c.command)?.[1];
+      if (op) purposes.add(op);
+    }
+    if (purposes.size >= 2) break;
+  }
+  const parts = [...(purposes.size ? purposes : files)].slice(0, 2);
+  if (!parts.length) return undefined;
+  return parts.map((p) => p.length <= 40 ? p : p.slice(0, 41).replace(/\s+\S*$/, "").slice(0, 40)).join(" · ");
+}
+
 /** One stretch of same-named calls in one form, as a lowercase fragment. */
 export function toolFragment(name: string, count: number, form: PhraseForm = "done", full = false): string {
   const direct = /^mcp__([A-Z][A-Za-z]*)$/.exec(name)?.[1] ?? name;
@@ -236,8 +280,8 @@ export const SUMMARY_FRAGMENTS = 3;
 const scriptNames = new Map(Object.keys(PHRASES).map((name) => [name.toLowerCase(), name]));
 
 /** A bot uses host spellings ("read"), a coding session runtime spellings ("Read"). */
-export function scriptAction({ name, status, callId, edits, does }: ToolCall): ToolCall {
-  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
+export function scriptAction({ name, status, callId, edits, does, displayTitle }: ToolCall): ToolCall {
+  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(displayTitle ? { displayTitle } : {}), ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
 }
 
 /** A call that sends off an agent: the steps under it are that agent's, not a script's. */
@@ -262,7 +306,12 @@ export function toolSentence(calls: readonly ToolCall[], full = false, /** The c
   if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
   const all = stretches(calls, atWork);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => (manyOf(s.calls) !== undefined ? manyFragment(many!).replace(/^R/, "r") : s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? t("moss.conversation.action.stopped", { count: s.stopped }) : "") + (s.over === undefined ? "" : t("moss.conversation.action.finished", { count: s.over })));
+  const parts = named.map((s) => {
+    const label = pluginStep(s.calls[0]!);
+    const words = manyOf(s.calls) !== undefined ? manyFragment(many!).replace(/^R/, "r") : s.name === EDITED ? editsFragment(s.calls)
+      : label === undefined ? toolFragment(s.name, s.calls.length, s.form, full) : s.calls.length === 1 ? label : t("moss.conversation.action.listedCount", { label, count: s.calls.length });
+    return words + (s.stopped > 0 ? t("moss.conversation.action.stopped", { count: s.stopped }) : "") + (s.over === undefined ? "" : t("moss.conversation.action.finished", { count: s.over }));
+  });
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
   if (rest > 0) parts.push(t("moss.conversation.action.rest", { count: rest }));
   const sentence = parts.join(t("moss.conversation.action.separator"));

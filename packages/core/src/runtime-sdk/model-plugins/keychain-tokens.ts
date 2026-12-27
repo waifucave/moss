@@ -117,6 +117,14 @@ export function keychainModelPluginCredentials(opts: KeychainModelPluginCredenti
       const slot = slotOf(pluginId);
       if (slot === undefined) return opts.fallback?.secret(pluginId, name);
       const raw = await opts.secrets.get(slot.account);
+      // The generic sign-in form stores its input as an api-key record. The signing plugin
+      // expects the AWS JSON it contains. Earlier raw signing records still pass unchanged.
+      if (slot.provider === "bedrock" && name === "aws" && raw) {
+        try {
+          const item = JSON.parse(raw);
+          if (item?.kind === "api-key" && typeof item.key === "string") return item.key;
+        } catch { /* The signing adapter reports an unusable record. */ }
+      }
       return raw === null || raw.length === 0 ? undefined : raw;
     },
     async connectionFor(pluginId, connection) {

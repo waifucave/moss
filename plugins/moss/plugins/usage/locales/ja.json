@@ -25,6 +25,9 @@
     "moss.usage.limitReached": "上限に達しました",
     "moss.usage.resets": "{when}にリセット",
     "moss.usage.read": "{ago}に取得",
+    "moss.usage.lastAt": "{time}に{percent}%",
+    "moss.usage.lastOn": "{time}に{percent}%",
+    "moss.usage.unread": "まだ取得していません",
     "moss.usage.inMinutes": {
       "other": "{count}分後"
     },

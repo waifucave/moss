@@ -29,6 +29,26 @@ final class ConnectorPageUITests: XCTestCase {
         }
     }
 
+    func testJapaneseActionsWhenAPageIsGoneOrTheConversationNeedsShortening() throws {
+        guard !code else { return }
+        for (page, button) in [("connector-page-gone", "もう一度頼む"), ("provider-words", "チャットを要約")] {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", page,
+                                   "-stillMotion", "-moss.phone.language", "ja"]
+            app.launch()
+            let action = app.buttons.matching(NSPredicate(format: "label == %@", button)).firstMatch
+            XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            if page == "provider-words" {
+                XCTAssertTrue(app.staticTexts["turn-error"].firstMatch.label.contains("内容はすべて残っています"))
+                XCTAssertTrue(app.buttons["詳細"].firstMatch.exists)
+            } else {
+                XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists)
+            }
+            try shot("ja-\(page)")
+            app.terminate()
+        }
+    }
+
     func testAPageIsDrawnAndUsed() throws {
         for look in ["light", "dark"] {
             let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")

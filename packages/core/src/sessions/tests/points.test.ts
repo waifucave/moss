@@ -35,6 +35,78 @@ function setup(repo = true, keepMs?: number, room?: PointsRoom) {
   return { dir, write, read, points, back, userHome, takes };
 }
 
+test("the list and shutdown wait for the newest requested point even if two answers finish together", async () => {
+  const { dir, points } = setup();
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const keep = points.keep.bind(points);
+  points.keep = async (id, folder, text) => { await held[Number(text)]!.promise; await keep(id, folder, text); };
+  points.begin("s_1", dir, "0");
+  const first = points.reading("s_1");
+  points.begin("s_1", dir, "1");
+  const second = points.reading("s_1");
+  let closed = false, listed = false;
+  const finish = points.finishReadings().then(() => { closed = true; });
+  const list = points.list("s_1", dir).then(items => { listed = true; return items; });
+  held[0]!.resolve();
+  await first;
+  expect(points.reading("s_1")).toBe(second);
+  expect([closed, listed]).toEqual([false, false]);
+  held[1]!.resolve();
+  await finish;
+  expect((await list)?.map(item => item.text)).toEqual(["1", "0"]);
+  expect(points.reading("s_1")).toBeUndefined();
+});
+
+test("a point in a linked worktree keeps literal names, additions and deletions without changing either index", async () => {
+  const s = setup();
+  const tree = join(s.userHome, "linked");
+  git(s.dir, "worktree", "add", "-q", "-b", "other", tree);
+  const file = join(tree, "a [1].txt");
+  writeFileSync(file, "first");
+  rmSync(join(tree, "a.txt"));
+  const before = git(tree, "write-tree");
+  await s.points.keep("s_1", tree, "One change");
+  const [point] = (await s.points.list("s_1", tree))!;
+  writeFileSync(file, "second");
+  writeFileSync(join(tree, "a.txt"), "back");
+  const look = await s.points.look("s_1", tree, point!.id);
+  expect(look.total).toBe(2);
+  await s.points.back("s_1", tree, point!.id, look.now);
+  expect(readFileSync(file, "utf8")).toBe("first");
+  expect(existsSync(join(tree, "a.txt"))).toBe(false);
+  expect([git(tree, "write-tree"), git(s.dir, "write-tree")]).toEqual([before, before]);
+  expect(s.read("a.txt")).toBe("one\ntwo\n");
+});
+
+test("the two file scans keep the very same tree as the single scan through edits, renames, deletes and new files", async () => {
+  const s = setup();
+  const split = new FolderPoints({ ...s.points.deps, parallelIndexBytes: 0 });
+  const tree = (id: string) => {
+    const points = JSON.parse(readFileSync(join(s.points.deps.home, "run", "points", id, "points.json"), "utf8")) as { tree: string }[];
+    return points.map(p => p.tree);
+  };
+  s.write("staged.txt", "for later");
+  git(s.dir, "add", "staged.txt");
+  const staged = git(s.dir, "write-tree");
+  const keep = async () => {
+    await s.points.keep("single", s.dir, "Keep");
+    await split.keep("split", s.dir, "Keep");
+    expect(tree("split")).toEqual(tree("single"));
+  };
+  await keep();
+  s.write("a.txt", "revised");
+  s.write("new/one [2].txt", "new");
+  s.write("kept/ignored.txt", "ignored");
+  rmSync(join(s.dir, "staged.txt"));
+  await keep();
+  rmSync(join(s.dir, "new/one [2].txt"));
+  s.write("other.txt", "new");
+  await keep();
+  await keep();
+  expect(new Set(tree("split")).size).toBe(3);
+  expect(git(s.dir, "write-tree")).toBe(staged);
+});
+
 test("the files go back to before a message: changed ones, new ones and removed ones; what git ignores and git's own state stay", async () => {
   const s = setup();
   s.write("draft.txt", "not committed");

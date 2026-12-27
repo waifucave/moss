@@ -17,7 +17,7 @@ import { S } from "./strings";
 import { computerUse, doesByWord, knownTool, splitPluginTool } from "./tool-phrases";
 import type { ProposalItem,
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
-  ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
+  FinishedTask, ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
 export type CoreEvent = Record<string, unknown>;
@@ -34,6 +34,8 @@ export interface Projection {
 }
 
 export interface ProjectOptions {
+  /** Code's own transcript has compact rows for interruptions, compactions and finished background work. */
+  coding?: boolean;
   /** A display name for a bot, an agent or a plugin by id; the id when absent. */
   name?: (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => string | undefined;
   /** An agent backend's display name by id; the id when absent. */
@@ -189,6 +191,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // Keep nested calls in the working list until results, stops and approvals have updated them.
   const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
+  const taskReports = new Map<string, { row: NoteItem; task: FinishedTask }>();
   const came = new Map<string, number>();
   let from: number | undefined;
   const add = <T extends ConversationItem>(item: T): T => {
@@ -207,8 +210,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  let whyCode: string | undefined;
   let failureCode: string | undefined;
   let failureDetail: string | undefined;
+  let outage: NoteItem | undefined;
+  const connection = (id: string, at: number) => outage ??= add<NoteItem>({ id, at, kind: "note", variant: "connection", text: S.connectionDetail });
+  const lost = () => options.coding && (failureCode === "network" || failureCode === "connection_closed");
+  // Background completions can land between a connection interruption and the error that explains it.
+  const latestFailure = (note: NoteItem) => items.at(-1) === note || (note.variant === "connection" && items.findLast(i => i.kind !== "note" || !i.finished) === note);
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
   /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
@@ -265,6 +274,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     const seq = num(e.seq);
     from = seq;
     const key = seq !== undefined ? String(seq) : `${at}-${items.length}`;
+    if (outage && (type === "turn_started" || type === "assistant_delta" || type === "assistant_message" || type === "tool_call" || type === "thinking_block")) outage = undefined;
     switch (type) {
       case "user_message": {
         const text = str(e.text) ?? "";
@@ -283,6 +293,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
+        whyCode = undefined;
         failureCode = undefined;
         failureDetail = undefined;
         turn = { running: true, phase: "thinking" };
@@ -300,11 +311,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
-      // The provider is asked again. (The first time is over in a moment: only from the second on is it worth a word.)
+      // Old engines report retries live without a saved interruption. Never show provider text from a retry frame.
       case "provider_retry": {
         const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
-        if (!turn.running || attempt === undefined || attempt < 2 || maxRetries === undefined) break;
-        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
+        if (!turn.running || attempt === undefined || attempt < (options.coding ? 1 : 2) || maxRetries === undefined) break;
+        if (options.coding && e.status === null) connection(`retry${key}`, at);
+        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, ...(options.coding ? { coding: true } : {}), status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
         break;
       }
       // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what
@@ -517,12 +529,44 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(failureDetail ? { failureDetail } : {}) });
+        if (e.stopReason === "error") {
+          if (lost() || (failureCode === undefined && outage)) {
+            failedNote = connection(`n${key}`, at);
+            if (failedWhy) {
+              failedNote.text = failedWhy;
+              if (whyCode) failedNote.failureCode = whyCode;
+            }
+          } else {
+            failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(whyCode ? { failureCode: whyCode } : {}), ...(failureDetail ? { failureDetail } : {}) });
+          }
+        }
         failedWhy = undefined;
+        whyCode = undefined;
         turn = { running: false };
         break;
       }
+      case "bg_task_exited": {
+        const title = oneLine(e.title, 300);
+        if (!options.coding || !title) break;
+        const task: FinishedTask = { title, status: e.killed === true ? "stopped" : e.failed === true || (num(e.exitCode) ?? 0) !== 0 ? "failed" : "completed" };
+        const last = items.at(-1);
+        const row = last?.kind === "note" && last.finished ? last : add<NoteItem>({ id: `n${key}`, kind: "note", at, text: title, finished: [] });
+        row.finished!.push(task);
+        if (typeof e.taskId === "string") taskReports.set(e.taskId, { row, task });
+        break;
+      }
       case "continuity_warning": {
+        if (options.coding && e.warning === "connection_problem") {
+          connection(`n${key}`, at);
+          break;
+        }
+        if (options.coding && e.warning === "compacted") {
+          const n = num(e.preTokens);
+          const count = n !== undefined && Number.isSafeInteger(n) && n > 0 ? (n < 1000 ? String(n) : `${Number((n / 1000).toFixed(1))}K`) : undefined;
+          add<NoteItem>({ id: `n${key}`, kind: "note", at, variant: "compacted", text: count ? S.compactedFrom(count) : S.compacted });
+          if (turn.running) turn = { running: true, phase: "working" };
+          break;
+        }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
@@ -533,12 +577,15 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (!words) break;
         failureCode = str(e.code);
         failureDetail = failureCode === "malformed_request" || failureCode === "history_still_invalid" ? str(e.detail) : undefined;
-        if (failedNote !== undefined && items.at(-1) === failedNote) {
+        if (failedNote !== undefined && latestFailure(failedNote)) {
           failedNote.text = words;
+          if (failureCode) failedNote.failureCode = failureCode;
+          else delete failedNote.failureCode;
+          if (lost()) { failedNote.variant = "connection"; delete failedNote.tone; }
           if (failureDetail) failedNote.failureDetail = failureDetail;
           else delete failedNote.failureDetail;
         }
-        else failedWhy = words;
+        else { failedWhy = words; whyCode = failureCode; }
         break;
       }
       case "hook_notice": {
@@ -548,8 +595,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const whole = str(e.text)?.trim();
         const text = whole !== undefined && whole.length > 300 ? `${whole.slice(0, 300).trimEnd()}…` : whole;
         if (text === undefined || text === "" || e.level !== "notice") break;
-        if (failedNote !== undefined && items[items.length - 1] === failedNote) failedNote.text = text;
-        else failedWhy = text;
+        if (failedNote !== undefined && latestFailure(failedNote)) {
+          failedNote.text = text;
+          delete failedNote.failureCode;
+        } else { failedWhy = text; whyCode = undefined; }
         break;
       }
       case "session_titled":
@@ -616,6 +665,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
         const text = str(e.text) ?? "";
+        const ended = from?.kind === "core" && typeof e.taskId === "string" ? taskReports.get(e.taskId) : undefined;
+        if (ended && !e.approval && ended.task.report === undefined) {
+          ended.task.report = text;
+          mark(ended.row, seq, e);
+          break;
+        }
         mark(add<NoteItem>({
           id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),
@@ -657,7 +712,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     }
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
-  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) {
+  if (failedNote !== undefined && latestFailure(failedNote) && !turn.running) {
     if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
     else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
   }

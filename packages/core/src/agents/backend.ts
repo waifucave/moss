@@ -147,6 +147,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The pause this session answers to, for a backend that holds its own tool calls (the in-process ones): the
    *  manager's switch, and for an agent run for another computer, that computer's forwarded switch too (remote.ts). */
   pause?: AgentPauseGate;
+  /** A pre-turn folder snapshot still being read. MOSS's own worker waits before any tool runs. */
+  readingPoint?: () => Promise<void> | undefined;
   /** What the manager's admission just detected, when nothing waited on the person since: `start` uses it in place of
    *  detecting again (a program probe and a signature check are run once a start, not twice). */
   detected?: AgentDetection;

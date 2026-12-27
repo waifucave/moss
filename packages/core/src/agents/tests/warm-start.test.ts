@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { WARM_IDLE_MS } from "../driver";
+import { lateAgentMethods } from "../rpc";
 import { FirstTurn, StepTimer } from "../start-timing";
 import { World, waitFor } from "./world";
 
@@ -20,6 +21,21 @@ const send = (w: World, id: string, text: string, n: number) => w.host.sendUser(
 const driverEvents = (w: World, id: string) => w.host.history(id).filter((x) => x.type === "driver").map((x) => (x as { event: { type: string } }).event.type);
 
 describe("an agent starts when its session is opened, where no card is needed", () => {
+  test("opening New session brings the pending tool listings forward without creating a session", async () => {
+    const w = (world = new World({}));
+    let prepared = 0;
+    const methods = lateAgentMethods(() => ({ manager: w.manager, backends: () => [w.backend], computer: w.computer }), {
+      localDevice: () => "d".repeat(16), preparingStart: () => { prepared++; },
+      startOptions: { recent: () => ({ roots: [] }), remember: () => {}, options: async backend => ({ backend, known: false, models: [], source: "unknown" }) },
+    });
+    const recent = methods["agent.recent"]!;
+    expect(await recent({}, { caller: { kind: "user", client: "cli" } })).toEqual({ roots: [] });
+    expect(prepared).toBe(0);
+    expect(await recent({}, { caller: { kind: "user", client: "app" } })).toEqual({ roots: [] });
+    expect(prepared).toBe(1);
+    expect(w.report("started")).toEqual([]);
+  });
+
   test("opened with no message: the agent is up before anyone types; the first message and the second run on that one process, and the start is recorded once", async () => {
     const lines: string[] = [];
     const w = (world = new World({ script: [[{ say: "one" }], [{ say: "two" }]], log: (l) => lines.push(l) }));

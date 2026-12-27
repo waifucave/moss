@@ -56,6 +56,7 @@ export async function redeemFolder(r: TreeRoute, part: string, token: unknown, c
     root = tree;
   }
   if (computer !== undefined && root.split("/")[1]?.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
+  if (use === "agent.start" && r.method === "agent.folders") r.tokens?.opening(token, part, root);
   return { root, name: root.split("/").at(-1) ?? "" };
 }
 

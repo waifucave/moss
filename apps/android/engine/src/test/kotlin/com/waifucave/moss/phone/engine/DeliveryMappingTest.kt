@@ -25,8 +25,9 @@ import org.junit.Test
 class DeliveryMappingTest {
     @Test fun onlyAHistoryFailureOffersShortening() {
         for (shorten in listOf(true, false)) {
-            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null)))!!
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null, if (shorten) "context_overflow" else "network")))!!
             assertTrue(m.turnError)
+            assertEquals(if (shorten) "context_overflow" else "network", m.failureCode)
             assertEquals(!shorten, m.retryTurn)
             assertEquals(MessageRole.note, m.role)
             assertEquals(shorten, m.shortenChat)
@@ -131,6 +132,15 @@ class DeliveryMappingTest {
         assertEquals(MessageRole.note, m.role)
         assertEquals("Codex wasn't started: The tool was refused: the person declined it.", m.text)
         assertTrue("the bot is told, and says itself what the person should know", m.forBot)
+    }
+
+    @Test fun aPluginsWordsAreForTheBot() {
+        // What a page's button says goes to the bot as its connector's words.
+        val m = message(item(6, ItemKind.FromPlugin("the person pressed Walk")))!!
+        assertEquals(MessageRole.note, m.role)
+        assertEquals("the person pressed Walk", m.text)
+        assertTrue("its chat doesn't show them", m.forBot)
+        assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, false, null, null)))!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

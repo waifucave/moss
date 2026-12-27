@@ -49,6 +49,7 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 |---|---|
 | Height | 44, the whole width; it drags the window |
 | Ground | the strip's, `--list-bg`: `#F6F6F6` light, `#131313` dark; no line under it |
+| The page's corners | 16 at both ends of the side the strip stands on, the lower one as the upper (the owner, 2026-12-27: "on the bottom left cornenr doesnt have that curve"); with the right sidebar open its two right ones instead. Settings' page the same |
 | The window's buttons | the system's own, at x 15, y 15 (`trafficLightPosition`), as far from the left edge as from the top |
 | Bell, sidebar button | at the right end: 28 x 28 each, 4 apart, 8 from the top and the right; signs 20; no glass, as nothing passes under them |
 | Under the pointer, or open | `--hover` behind the sign, a rounded square of 28 with corner 8, the same as on every sign of both strips; a row with its name is 32 high and wears it whole. The iPad's, for a finger: signs 22, the square 36 with corner 10 |
@@ -316,9 +317,10 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 
 | What | How |
 |---|---|
-| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
+| A block | two in a row (one, on the iPhone, at the accessibility letter sizes: a name is never broken inside a word), 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
 | A press | opens its page in the tab, with the arrow back |
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
+| MOSS Code | the owner, 2026-12-27: "here add an option for moss code that opens it". Under the bot's blocks, as wide as two, the `code` sign and a small grey arrow out of the app at its top right. It opens the MOSS Code app with a link that carries nothing (`mosscode://open`; the MOSS Code app takes it and does nothing but come to the front, so its pairing never hears it). Where MOSS Code isn't installed a note says so: "MOSS Code isn’t on this phone", "Install it to work with your coding agents from here." It is not moved and not pinned. Android has the same block; there it starts the app as a press on its icon does, with no link. Not decided: the same on the iPad and the Mac |
 | The top | the bots' button left, the gear right: Settings |
 | The foot | the search over all bots, a glass pill where the message box stands on the chat's page |
 
@@ -377,7 +379,8 @@ What the Library is (the owner's earlier words, by the controlling session's not
 - A film plays at once; at its foot a glass bar: play or pause, the system's slider, the time gone and the time left. The system's whole player was tried: it brings a second cross.
 - A film with a still stands in the conversation and the Library as that picture with a play sign (52, 36 in the grid); without one it is a file card and grows out of the card.
 - The iPad no longer opens pictures and films in the right sidebar. The Mac keeps its tabs in the top bar. MOSS Code on the phones shares the conversation, so it opens them this way as well.
-- The engine makes the still where the system can (a card else); Android does the same in its own manner (`ui/FileZoom.kt`). Not made: swiping from one photo to the next, moving GIFs, AirPlay.
+- The engine makes the still where the system can (a card else); Android does the same in its own manner (`ui/FileZoom.kt`). Not made: moving GIFs, AirPlay.
+- A swipe goes on to the next one (the owner, 2026-12-27: "Like in Apple Photos: swipe through all photos and videos of the chat or the Library"): from a conversation its pictures and films in their order, the earlier ones read as they are reached; from the Library those of the list as it is filtered and sorted now, on past what is loaded; from the message box the attached ones. 20 between two. The page behind goes to the place of the one that is shown, so that it goes back there. A bigger picture is moved about first and goes on at its edge. A film stops when it is swiped away, and one that is swiped to waits for a press (play sign 68). Only the one that is shown is got; what comes over mobile data and is large is asked about as ever, and after a no its small picture stands with "Get it". Next and previous for the screen reader, a keyboard's arrows on the iPad.
 
 ## Settings (all devices, the owner's word, 2026-12-26)
 
