@@ -291,6 +291,8 @@ describe("the dev stage from the repository's plugins/", () => {
       const failed: string[] = [];
       for (const p of hosted) {
         try {
+          // One that is off until the person turns it on (a connector with a trigger) starts once it is on.
+          if (p.state === "off") await opened.registry.setEnabled(p.id, true);
           await ph.host.ensureStarted(p.id);
         } catch (err) {
           failed.push(`${p.id}: ${(err as Error).message}`);

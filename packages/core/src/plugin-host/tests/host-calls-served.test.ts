@@ -32,6 +32,7 @@ import { activityApi } from "../../activity/api";
 import { picturesApi } from "../../pictures/api";
 import { streamsApi } from "../../streams/api";
 import { turnsApi } from "../../turns/api";
+import { ownToolsApi } from "../own-tools";
 import { downloadsApi } from "../../plugin-downloads/api";
 
 const SRC = join(import.meta.dir, "..", "..");
@@ -65,6 +66,7 @@ function served(): Set<string> {
     picturesApi(f),
     downloadsApi(f),
     toolsApi(),
+    ownToolsApi(() => undefined),
     modelApi({ router: () => null, settings: () => undefined }),
   ];
   return new Set([...lists.flatMap((l) => Object.keys(l)), ...INLINE]);
