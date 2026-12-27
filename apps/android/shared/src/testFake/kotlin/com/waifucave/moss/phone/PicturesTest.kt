@@ -117,7 +117,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
-    host("opensky", "tab-opensky"),
+    host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),
     host("devices-largest", "tab-devices").copy(fontScale = 2f),
@@ -463,6 +463,7 @@ val PICTURES = listOf(
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("files-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha")),
+    moss("file-zoom", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "Picture: Harbour.jpg"),
     moss("library", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "library"),
     moss("library-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f, press = "library"),
     moss("files-kept-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f),
@@ -848,7 +849,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("transcript-s2").performTouchInput { longClick(androidx.compose.ui.geometry.Offset(70.dp.toPx(), 34.dp.toPx())) }
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
+                "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code", "Picture: Harbour.jpg" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()
@@ -873,7 +874,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
-        if (picture.name == "moss-library") compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= 5 }
+        if (picture.name.startsWith("moss-library")) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {

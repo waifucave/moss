@@ -54,7 +54,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
-import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
+import { OwnBrowser, connectionSaid, extensionName, extensionPicture, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
@@ -247,7 +247,7 @@ import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
 import type { HelperLauncher } from "./registry/plugin-helper";
-import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
+import { desktopSessionFrom, readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -320,7 +320,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -367,6 +367,7 @@ import { managesSettings, settingsTools, type SettingsTools } from "./settings-l
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
+import { EXTENSION_ROW } from "./settings-list/entries";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -661,6 +662,7 @@ export interface RunningDaemon {
    *  background after the socket is bound. `ready` settles once they are up (local-only with no sidecar), or failed
    *  (logged); each getter is undefined before then and without one. */
   mossParts: { ready: Promise<void>; links(): DeviceLinks | undefined; node(): ComputerNode | undefined; keptFiles(): KeptFiles | undefined; bots(): BotSide | undefined; agents(): DaemonAgents | undefined; broker(): MossApprovalBroker | undefined;
+    /** The pages of connectors' tools (MCP Apps): for a harness that plays a bot's model, whose calls draw them (the phones' real-engine tests). */ pages(): McpAppsService;
     /** MOSS's own tools as the approval check of a bot's calls knows them (`hostTools`). */ ownTools(ctx: BotSessionContext): string[] };
   /** M-M2: the update's idle gate. Lanes register their own busy work here (`updateGate.register`), and a step to
    *  run just before an update's restart (`beforeRestart`: lane H's lease renew). */
@@ -4308,7 +4310,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const waitsForUnlock = (session: string, computer: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, computer, true); };
   /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
    *  list is, at most once a minute, as the desktop can start after the engine. */
-  const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
+  const desktop = { wayland: process.platform === "linux" && desktopSessionFrom("", process.env)?.type === "wayland", readAt: Number.NEGATIVE_INFINITY };
   const waylandHere = (): boolean => {
     if (process.platform === "linux" && performance.now() - desktop.readAt > 60_000) {
       desktop.readAt = performance.now();
@@ -4503,7 +4505,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
-    appIcon: (row) => (row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
+    appIcon: (row) => (row === EXTENSION_ROW ? extensionPicture(partsRegistry?.registry.get(openskyPlugin)) : row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
     ownBrowser: async () => {
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
@@ -4563,6 +4565,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // (On Wayland no agent has the screen, so there is nothing to switch.)
     smallWindow: () => (waylandHere() ? undefined : settings?.smallWindow !== false),
     setSmallWindow: async (on) => { writeSettings((s) => ({ ...s, smallWindow: on })); screenUse.told(); settingsListWire.settingsChanged(); },
+    attachedPointer: () => (waylandHere() ? undefined : attachedPointerFrom(settings)),
+    setAttachedPointer: async (on) => { writeSettings((s) => ({ ...s, attachedPointer: on })); settingsListWire.settingsChanged(); },
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -6157,7 +6161,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const asker = as.kind === "peer" ? accessLink?.asker(as.device, session) : undefined;
           const id = as.kind === "session" ? as.bot : (await Promise.race([asker, Bun.sleep(1_000)]))?.bot, bots = daemonParts?.bots?.bots;
           const bot = id === undefined ? undefined : bots?.records?.get(id);
-          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }) };
+          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }, attachedPointerFrom(settings)) };
         },
         notice: (said, ask) => {
           const stop = StoppedNotice.safeParse(said);
@@ -7963,7 +7967,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     sessions: store,
     buildSessionCapabilities,
     moss: mossDrivers,
-    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, keptFiles: () => daemonParts?.keptFiles, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker, ownTools: (ctx) => ownToolsOf?.(ctx) ?? [] },
+    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, keptFiles: () => daemonParts?.keptFiles, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker, pages: () => mcpApps, ownTools: (ctx) => ownToolsOf?.(ctx) ?? [] },
     updateGate,
     releaseRestart,
     afterStop: async () => {

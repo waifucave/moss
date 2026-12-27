@@ -10,6 +10,7 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.H264SurfaceDecoder
 import com.waifucave.moss.phone.ui.decodeTabJpeg
+import com.waifucave.moss.phone.ui.phoneText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -348,14 +349,14 @@ class TabWatchModel(
     companion object {
         /** Said above the picture while the phone gets pictures because it can't decode the video. */
         const val picturesWords = "Pictures only: this phone can't play the video"
-        fun updateWords(environment: String) = "Update MOSS on $environment to watch this here."
+        fun updateWords(environment: String) = phoneText("Update MOSS on {0} to watch this here.", environment)
         /** How long the computer's sentence about refused input stays. */
         const val INPUT_NOTE_SECONDS = 5
         /** The most characters of one text event (the engine takes 1024). */
         private const val IME_PIECE = 1000
 
         /** Said while the person holds the tab. */
-        const val holdingWords = "You're controlling this tab. The bot waits until you give it back."
+        const val holdingWords = "You're using this tab. The agent waits until you give it back."
         /** Said above the picture while the link is a slow relay. */
         const val relayWords = "Connected through a slow relay: video is not available"
 

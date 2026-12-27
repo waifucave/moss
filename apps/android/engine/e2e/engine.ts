@@ -28,6 +28,7 @@
 //   /phones                      the phones the engine has paired: [{id, app}]
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
 //   /folder/write?path&text  /folder/read?path  /folder/names   the phone's MOSS folder, as this engine reaches it
+//   /page/told                   how often a connector's page told a bot something (`connector-page.ts`; "show me the page" has the bot send one)
 //   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -60,6 +61,8 @@ const { startLaptop } = await import(join(repo, "apps/ios/EngineTests/harness/la
 const { chatAgent } = await import(join(repo, "apps/ios/EngineTests/harness/chat-agent"));
 const { PhoneFolderHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-folder"));
 const phoneFolder = new PhoneFolderHarness();
+const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/harness/connector-page"));
+const connectorPage = new ConnectorPageHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 
 const args = process.argv.slice(2);
@@ -117,10 +120,12 @@ type Ctl = { record(e: { type: string; [k: string]: unknown }): void; signal: Ab
 /** The scripted "provider": each message is answered with "Echo: <its text>", after a short think. */
 class EchoDriver {
   readonly canFold = false;
-  constructor(private readonly reports = false) {}
-  async turn(input: { text?: string }, ctl: Ctl) {
+  /** `bot`: the bot's conversation it answers in; the coding session's has none. */
+  constructor(private readonly bot?: string, private readonly reports = false) {}
+  async turn(input: { from?: string; text?: string }, ctl: Ctl) {
     await Bun.sleep(300);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (this.bot !== undefined && await connectorPage.turn(input, { session: this.bot, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (this.reports && testCoding) {
       const host = daemon.mossParts.bots()!.host;
       ctl.record({ type: "compaction", phase: "ended", reason: "user", outcome: "compacted" });
@@ -196,7 +201,7 @@ async function boot(): Promise<void> {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       browser: { attachSocketPaths: [browser.socket] },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), () => new EchoDriver()), defaultModel: () => ({ model: "winter-test/calls" }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), (ctx: { sessionId: string }) => new EchoDriver(ctx.sessionId)), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
@@ -283,7 +288,7 @@ async function bot(): Promise<{ id: string; mainSession: string }> {
 async function coding(): Promise<string> {
   if (testCoding) return testCoding;
   const side = daemon.mossParts.bots()!;
-  const v = side.host.open({ kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver(args.includes("--transcript-events")));
+  const v = side.host.open({ kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver(undefined, args.includes("--transcript-events")));
   testCoding = v.id as string;
   log(`coding session ${testCoding} opened`);
   return testCoding;
@@ -390,6 +395,7 @@ Bun.serve({
         }
         case "/folder/write": return json(await phoneFolder.write(u.searchParams.get("path")!, u.searchParams.get("text")!));
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
+        case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":
           laptop ??= await startLaptop({ plugins: true, port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", { ttlMs: 10 * 60_000 }), confirm: async (pairingId: string) => {
@@ -446,6 +452,7 @@ log(`control ready on ${CONTROL_PORT}; link on ${LINK_PORT}`);
 
 async function stop(): Promise<void> {
   await laptop?.stop();
+  connectorPage.stop();
   app.close();
   await daemon.stop();
   rmSync(root, { recursive: true, force: true });

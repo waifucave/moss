@@ -77,6 +77,23 @@ final class WidePictures: XCTestCase {
             identified("side-settings").tap()
             Thread.sleep(forTimeInterval: 1)
             try shot("bot-settings")
+            // At the largest letters the search, the tabs and the names stand whole.
+            let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+            try open(["-screen", "conversation", "-open", "alpha"] + largest, until: "chrome-composer")
+            app.buttons["side-open"].firstMatch.tap()
+            for entry in ["Library", "Routines"] {
+                let row = identified("side-\(entry)")
+                XCTAssertTrue(row.waitForExistence(timeout: 5), entry)
+                row.tap()
+                try shot("strip-\(entry.lowercased())-largest")
+            }
+            // A film that is open, in both sizes.
+            for (name, letters) in [("film", []), ("film-largest", largest)] {
+                try open(["-screen", "conversation", "-scenario", "everything", "-open", "tansy"] + letters, until: "chrome-composer")
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Film: Harbour.mp4'")).firstMatch.tap()
+                XCTAssertTrue(app.buttons["film-play"].waitForExistence(timeout: 30), name)
+                try shot(name)
+            }
         }
     }
 

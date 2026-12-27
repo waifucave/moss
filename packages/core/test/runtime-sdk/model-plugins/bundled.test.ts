@@ -64,10 +64,10 @@ describe("the bundled model plugins", () => {
       expect(entry.endpoint).toBeDefined();
       if (provider.defaultEndpoints["api"] !== undefined) expect(entry.endpoint!.baseUrl).toBe(provider.defaultEndpoints["api"]);
       else expect(entry.endpoint!.baseUrl).toContain("${setting:");
-      // The key goes where its protocol's generic adapter sends it: Bearer for the OpenAI shapes, x-api-key for Messages.
+      // The key goes where its protocol's generic adapter sends it: Bearer for the OpenAI shapes, x-api-key for Messages, except on the three hosts that document Bearer.
       for (const a of entry.auth) {
         if (a.method !== "api-key") continue;
-        expect(a.placement).toEqual(entry.endpoint!.protocol === "anthropic-messages" ? { header: "x-api-key" } : undefined);
+        expect(a.placement).toEqual(entry.endpoint!.protocol === "anthropic-messages" && !["meta-anthropic", "zai-anthropic", "zai-coding-anthropic"].includes(entry.provider) ? { header: "x-api-key" } : undefined);
       }
       expect(entry.auth.length > 0).toBe(provider.authKinds.includes("api-key"));
     }

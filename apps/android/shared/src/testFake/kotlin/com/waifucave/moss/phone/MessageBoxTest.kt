@@ -37,7 +37,7 @@ class MessageBoxTest {
         m.load()
         assertEquals(listOf("Second"), m.messages.map { it.text })
         m.retryTurn(next.id)
-        assertEquals(listOf<BoxAct>(BoxAct.Resend), client.acts.toList())
+        assertTrue(client.acts.isEmpty())
         client.setConversation("s_alpha", listOf(first, next, ChatMessage("u", MessageRole.user, "Hi", 3)))
         m.load()
         assertEquals(listOf("Hi"), m.messages.map { it.text })

@@ -32,6 +32,7 @@ import { credentialInventory } from "./runtime-sdk/keychain";
 import { internalDrivableAdapterIds } from "./providers/internal-adapters";
 import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
+import { scriptWorkerAvailable } from "./runtime-sdk/script-worker";
 import { sdkSettingsPath } from "./agent/paths";
 import { McpOAuthSetting, McpVersionNegotiationSetting, mcpOAuthIssue } from "./agent/mcp/project-file";
 import { CONNECTOR_ALL_TOOLS, normalizeConnectorTable, type ConnectorPermission, type ConnectorPermissionTable } from "./agent/mcp/connector-permissions";
@@ -686,6 +687,8 @@ export const Settings = z.object({
   /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);
    *  unset is on. */
   smallWindow: z.boolean().optional(),
+  /** Show the agent's pointer in attached apps on this environment. */
+  attachedPointer: z.boolean().optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -1004,6 +1007,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "talks",
   // How a window stands on this environment's own screen.
   "smallWindow",
+  "attachedPointer",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1084,6 +1088,10 @@ export function pinsFor(settings: Settings | null | undefined): {
     research: settings?.pins?.research ?? luna,
     researchFallback: settings?.pins?.researchFallback ?? terra,
   };
+}
+
+export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
+  return settings?.attachedPointer !== false;
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
@@ -1594,10 +1602,9 @@ export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "nor
   const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
   return value === "script" ? "script" : "normal";
 }
-/** Whether a turn here gets the script tool: the choice, where the runtime has a sandbox for the script. It has none on Windows, and the choice comes
- *  there from the person's other environments: taken as it is, the model got every plugin's tools at once and no script tool. The ONE reader for a turn. */
+/** Keep the person's choice across environments. A turn gets normal tools where the script worker is unavailable. */
 export function scriptToolFrom(s: Settings | null | undefined, bot?: string, platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== "win32" && toolTypeFrom(s, bot) === "script";
+  return toolTypeFrom(s, bot) === "script" && scriptWorkerAvailable(platform);
 }
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place

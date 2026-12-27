@@ -73,6 +73,13 @@ describe("who works with the screen", () => {
 });
 
 describe("the sign that names who works with the screen", () => {
+  test("hiding the attached pointer keeps the name and colours of the sign", () => {
+    expect(whoOnScreen(undefined, true)).toEqual(whoOnScreen());
+    expect(whoOnScreen(undefined, false)).toEqual({ name: "MOSS", color: "#1767D2", pointer: false });
+    expect(whoOnScreen({ name: "Maple", face: { color: "ember" } }, false)).toEqual({ name: "Maple", color: "#D15F0C", pointer: false });
+    expect(whoOnScreen({ name: "Juniper", face: { color: "ink" } }, false)).toEqual({ name: "Juniper", color: "#141414", darkColor: "#FAFAFA", pointer: false });
+  });
+
   test("a coding session is MOSS, in blue", () => { expect(whoOnScreen()).toEqual({ name: "MOSS", color: "#1767D2" }); });
 
   test("a bot is named in its own colour: the one it was given, one the person picked, and the one its name gives", () => {

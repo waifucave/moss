@@ -31,6 +31,8 @@ public struct ConversationScreen: View {
     /// A fetched reply file, shown in the share sheet (Save / Share).
     @State private var openFile: URL?
     @State private var linked: LinkedConversation?
+    /// The picture or film that is open over the conversation.
+    @State private var zoom = FileZoom()
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
@@ -114,7 +116,7 @@ public struct ConversationScreen: View {
     private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
     private var freshLook: FreshLook {
         FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
-                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && openFile == nil,
+                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && openFile == nil && zoom.shown == nil,
                   atEnd: followsEnd)
     }
 
@@ -204,6 +206,11 @@ public struct ConversationScreen: View {
                                          seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day,
                                          open: chatQuestion.flatMap { q in block.rows.contains { $0.question?.callId == q.callId } ? q : nil }, answering: { AnyView(answering($0)) }) { f, m in
+                            // A picture or a film grows out of its place in the message.
+                            if let kind = ZoomedFile.kind(f) {
+                                zoom.shown = ZoomedFile(id: ZoomedFile.place(f.n, in: m.rowID), name: f.name, film: kind == .film, preview: f.file.flatMap { model.keptFiles.small[$0] } ?? f.still, kept: model.keptFiles, key: KeptFiles.key(f, m)) { await model.fetchReplyFile(f, in: m) }
+                                return
+                            }
                             // Beside the conversation where there is a strip for it.
                             if docked, let show = botControls?.showFile { show(f, m); return }
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
@@ -517,7 +524,8 @@ public struct ConversationScreen: View {
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .quickLookPreview($openFile)
-        .modifier(AsksBeforeLarge(kept: model.keptFiles))
+        .modifier(AsksBeforeLarge(kept: model.keptFiles, here: zoom.shown == nil))
+        .zoomsFiles(zoom)
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
         .overlay(alignment: .top) { if FrameTimes.shared.enabled { FrameTimesReport() } }
@@ -884,7 +892,7 @@ struct MessageRow: View, Equatable {
                     Group {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id).holds()
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id, row: message.rowID).holds()
                     }
                     }
                     .environment(\.heldPiece, HeldPiece(message, String(i), words: pieces[i].said, inReply: pieces.count > 1 || pieces[i].inReply != pieces[i].said ? pieces[i].inReply : nil))
@@ -1202,8 +1210,7 @@ struct ReplyFilesRow: View {
     private var kept: KeptFiles { library ?? KeptFiles(client: NoEngineClient()) }
     private func image(_ f: ChatReplyFile) -> UIImage? {
         if let id = f.file, let small = library?.small[id] { return small }
-        guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
-        return UIImage(data: d)
+        return ZoomedFile.kind(f) == nil ? nil : f.still
     }
     var body: some View {
         let kept = self.kept
@@ -1218,15 +1225,18 @@ struct ReplyFilesRow: View {
                     Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             MessagePicture(image: img, shown: f.shown).clipShape(BubbleRim.shape).bubbleRim()
+                                .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
+                                .overlay { if coming == nil, img != nil, ZoomedFile.kind(f) == .film { PlaySign() } }
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
                     }
                     .disabled(shut)
-                    .accessibilityLabel((coming == nil ? phoneText("Picture: ") : phoneText("Stop getting ")) + said)
+                    .accessibilityLabel((coming != nil ? phoneText("Stop getting ") : ZoomedFile.kind(f) == .film ? phoneText("Film: ") : phoneText("Picture: ")) + said)
                 } else {
                     Button { if coming != nil { kept.stop(key) } else if !shut { onOpen?(f) } } label: {
                         FileBlock(name: f.name, line: line, shut: shut, coming: coming, away: !shut && f.file.map(kept.here.contains) != true)
+                            .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                     }
                     // Its greys are its own: the system would pale it once more.
                     .buttonStyle(UndimmedButtonStyle())

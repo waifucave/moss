@@ -81,6 +81,12 @@ describe("the build", () => {
       for (const [dir, host, sky] of [[devDir!, HOST_NAME.dev, OPENSKY_HOST_NAME.dev], [storeDir!, HOST_NAME.store, OPENSKY_HOST_NAME.store], [edgeDir!, HOST_NAME.edge, OPENSKY_HOST_NAME.edge]] as const) {
         expect(readdirSync(dir).sort()).toEqual(["background.js", "icons", "look.css", "manifest.json", "page.html", "page.js", "popup.html", "popup.js"]);
         expect(readdirSync(join(dir, "icons")).sort()).toEqual(["128.png", "16.png", "32.png", "48.png"]);
+        // Each is OpenSky's logo painted for its size (scripts/opensky-logo.ts), taken over as it is.
+        for (const size of [16, 32, 48, 128]) {
+          const png = readFileSync(join(dir, "icons", `${size}.png`));
+          expect(png.equals(readFileSync(join(import.meta.dir, "..", "assets", "icons", `${size}.png`)))).toBe(true);
+          expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+        }
         const bundle = readFileSync(join(dir, "background.js"), "utf8");
         expect(bundle).toContain(JSON.stringify(host));
         expect(bundle).toContain(JSON.stringify(sky));

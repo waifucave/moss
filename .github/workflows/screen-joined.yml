@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "output: a command running on another environment; page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; away: only the display asleep and the screen locked, with nobody at the Mac; stop: none of these, but Stop pressed while a script clicks in a window (the browser unit with MOSS Screen); looks: from the press to a screen that moves, four times, both ways; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
+        description: "output: a command running on another environment; page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; away: only the display asleep and the screen locked, with nobody at the Mac; stop: none of these, but Stop pressed while a script clicks in a window (the browser unit with MOSS Screen); pointer: that unit with the attached pointers and their switch, and the packaged plugin on Linux and Windows; looks: from the press to a screen that moves, four times, both ways; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -116,14 +116,58 @@ jobs:
         timeout-minutes: 8
         run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts --engine "$RUNNER_TEMP/packaged/Resources/daemon"
 
+  # One focused run for a change of the pinned computer-use runtime. The
+  # ordinary unsigned desktop builds share the same staged plugin tree.
+  pointer-packages:
+    name: OpenSky in both apps · ${{ matrix.os }}
+    if: ${{ inputs.only == 'pointer' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Desktop plugin types and tests
+        working-directory: plugins/moss/plugins/opensky-browser
+        shell: bash
+        run: |
+          bun run typecheck
+          bun run test
+      - name: Build the pinned plugin for shipping
+        run: bun scripts/ci/opensky-packaged.ts stage
+      - name: Package MOSS Code and MOSS
+        shell: bash
+        run: |
+          bun run build:app
+          bun run build:moss
+      - name: Verify the two packages and load their OpenSky launchers
+        run: bun scripts/ci/opensky-packaged.ts verify
+      - name: Colours, settings and script types
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          (cd packages/core && bun test test/approvals/screen-use.test.ts test/settings-list/app-rows.test.ts)
+          bun run typecheck:scripts
+
   # The browser unit with a built MOSS Screen beside the engine's Bun, OpenSky's part in it: its rows about apps and about Stop
   # (scripts/acceptance/stop-click-step.ts) then work in real windows of this Mac. The helper is started directly, so it has the runner's own permissions.
   stop:
     name: stop while it clicks · macos-26
-    if: ${{ inputs.only == 'stop' }}
+    if: ${{ inputs.only == 'stop' || inputs.only == 'pointer' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
+      MOSS_ACCEPT_POINTER: ${{ inputs.only == 'pointer' && '1' || '0' }}
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -141,6 +185,12 @@ jobs:
       - name: OpenSky's runtime
         timeout-minutes: 5
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+      - name: Mac plugin types and tests
+        if: ${{ inputs.only == 'pointer' }}
+        working-directory: plugins/moss/plugins/opensky
+        run: |
+          bun run typecheck
+          bun run test
       - name: MOSS Screen with OpenSky's part, beside the engine's Bun
         timeout-minutes: 15
         run: |
@@ -149,13 +199,27 @@ jobs:
             const { screenParts } = await import("./scripts/screen-parts.ts");
             const { buildScreenApp } = await import("./scripts/bundled-binaries.ts");
             const root = process.cwd();
-            const r = buildScreenApp({ root, out: process.env.APP, version: "0.0.1", kind: "dev", parts: await screenParts(root, { log: console.log }) });
+            const pointer = process.env.MOSS_ACCEPT_POINTER === "1";
+            const r = buildScreenApp({ root, out: process.env.APP, version: pointer ? (await Bun.file("VERSION").text()).trim() : "0.0.1", kind: pointer ? "dist" : "dev", parts: await screenParts(root, { log: console.log }) });
             if (!r.ok) throw new Error(r.reason);'
+          if [ "$MOSS_ACCEPT_POINTER" = 1 ]; then
+            codesign --verify --strict --deep "$app"
+            codesign -dv --verbose=2 "$app"
+            test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.waifucave.moss.screen
+            test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = 'MOSS Screen'
+          fi
           echo "MOSS_ACCEPTANCE_SCREEN_APP=$app" >> "$GITHUB_ENV"
       - name: The browser unit
         timeout-minutes: 25
         # A short folder: the helper's socket path has a limit.
         run: mkdir -p /private/tmp/sc && TMPDIR=/private/tmp/sc bun scripts/ci/acceptance-unit.ts browser "$RUNNER_TEMP/acceptance-stop"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && inputs.only == 'pointer' }}
+        with:
+          name: attached-pointers
+          path: ${{ runner.temp }}/acceptance-stop/renders/pointer-*.png
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -167,7 +231,7 @@ jobs:
 
   joined:
     name: joined · macos-26
-    if: ${{ inputs.only != 'start' && inputs.only != 'start-profile' && inputs.only != 'start-packaged' && inputs.only != 'away' && inputs.only != 'stop' }}
+    if: ${{ inputs.only != 'start' && inputs.only != 'start-profile' && inputs.only != 'start-packaged' && inputs.only != 'away' && inputs.only != 'stop' && inputs.only != 'pointer' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:

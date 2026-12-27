@@ -52,10 +52,10 @@ for (const flavor of ["store", "edge"]) {
     const [c, p] = await open(1280, 800, `<!doctype html><style>${css}</style><h1>${h}</h1><p class="sub">${sub}</p>${win(w)}`);
     await p.goto("http://ext.local/shot"); await p.waitForTimeout(200); await p.screenshot({ path: join(to, `${file}.png`) }); await c.close();
   }
-  const svg = `data:image/svg+xml;base64,${readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "assets", "icon.svg")).toString("base64")}`;
+  const logo = `data:image/png;base64,${readFileSync(join(dirname(fileURLToPath(import.meta.url)), "logo-300.png")).toString("base64")}`;
   for (const [file, width, height, icon, words] of [["tile-440x280", 440, 280, 92, true], ["logo-300", 300, 300, 300, false]]) {
     if (file === "logo-300" && flavor === "store") continue;
-    const [c, p] = await open(width, height, `<!doctype html><style>*{margin:0}body{width:${width}px;height:${height}px;display:grid;place-content:center;justify-items:center;gap:16px;${words ? "background:linear-gradient(180deg,#cfe4ff,#f6faff);" : ""}font:650 25px -apple-system,sans-serif;color:#1b1d21}</style><img src="${svg}" width="${icon}">${words ? `<p>${name}</p>` : ""}`);
+    const [c, p] = await open(width, height, `<!doctype html><style>*{margin:0}body{width:${width}px;height:${height}px;display:grid;place-content:center;justify-items:center;gap:16px;${words ? "background:linear-gradient(180deg,#cfe4ff,#f6faff);" : ""}font:650 25px -apple-system,sans-serif;color:#1b1d21}</style><img src="${logo}" width="${icon}">${words ? `<p>${name}</p>` : ""}`);
     await p.goto("http://ext.local/shot"); await p.waitForTimeout(150); await p.screenshot({ path: join(to, `${file}.png`), omitBackground: !words }); await c.close();
   }
 }

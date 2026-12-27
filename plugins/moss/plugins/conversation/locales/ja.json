@@ -899,6 +899,11 @@
     "moss.conversation.dynamic.dotted": "点線",
     "moss.conversation.dynamic.allowed": "許可済み",
     "moss.conversation.dynamic.denied": "拒否済み",
-    "moss.conversation.dynamic.endedError": "エラーでターンが終了しました。"
+    "moss.conversation.dynamic.endedError": "エラーでターンが終了しました。",
+    "moss.conversation.shortenChat": "チャットを要約",
+    "moss.conversation.failureDetails": "詳細",
+    "moss.conversation.shorteningChat": "チャットを要約中",
+    "moss.conversation.shortenedChat": "チャットを要約しました。続けるにはメッセージを送信してください。",
+    "moss.conversation.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。"
   }
 }

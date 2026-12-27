@@ -49,7 +49,7 @@ export interface KeptFilesDeps {
   out: OutOf | undefined;
   ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown>;
   /** A picture's small preview. */
-  preview?(path: string): Promise<string | undefined>;
+  preview?(path: string, name: string): Promise<string | undefined>;
   free?(): Promise<number>;
   log?(line: string): void;
   /** Tests shorten the waits. */
@@ -139,7 +139,7 @@ export class KeptFiles {
   room(size: number): Promise<boolean> { return this.#store.room(size); }
 
   async preview(w: Extract<Where, { file: Kept }>): Promise<string | undefined> {
-    if ("here" in w) return this.o.preview?.(w.here);
+    if ("here" in w) return this.o.preview?.(w.here, w.file.name);
     return z.object({ preview: z.string().max(400_000).optional() }).parse(await this.o.ask(w.on, "preview", { id: w.file.id })).preview;
   }
 
@@ -214,7 +214,7 @@ export class KeptFiles {
       }
       case "waiting": return this.#waitingHere();
       case "preview": {
-        const k = this.#store.get(Read.shape.id.parse((params as { id?: unknown }).id)), preview = k === undefined ? undefined : await this.o.preview?.(this.#store.pathOf(k));
+        const k = this.#store.get(Read.shape.id.parse((params as { id?: unknown }).id)), preview = k === undefined ? undefined : await this.o.preview?.(this.#store.pathOf(k), k.name);
         return preview === undefined ? {} : { preview };
       }
       case "again": this.handOn(); return { ok: true };
