@@ -2,6 +2,15 @@
 import CoreGraphics
 import Foundation
 
+if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.dropFirst() == ["escape"] {
+    for down in [true, false] {
+        guard let key = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down) else { exit(1) }
+        key.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    exit(0)
+}
+
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.count == 3,
       let x = Double(CommandLine.arguments[1]), let y = Double(CommandLine.arguments[2]) else { print("a runner, and x y"); exit(2) }
 let at = CGPoint(x: x, y: y)

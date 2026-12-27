@@ -4758,6 +4758,13 @@ const webViews = new WebViews((windowId) => {
   },
   dark: () => nativeTheme.shouldUseDarkColors,
   tokens: (mount) => runtime?.tokensOf(mount),
+  save: quiet ? undefined : async (windowId, name, bytes) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return;
+    const label = `${name} (${bytes.toLocaleString()} ${bytes === 1 ? "byte" : "bytes"})`;
+    const choice = await dialog.showSaveDialog(win, { title: `Save ${label}`, message: label, defaultPath: name });
+    return choice.canceled ? undefined : choice.filePath;
+  },
   locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.

@@ -62,6 +62,8 @@ export function contextChange(told: Record<string, unknown>, now: Record<string,
 }
 
 /** The engine's answer to the page's start, with what this window knows of its place. */
-export function withContext(messages: readonly Record<string, unknown>[], id: unknown, context: Record<string, unknown>): Record<string, unknown>[] {
-  return messages.map((m) => (m["id"] === id && isRecord(m["result"]) ? { ...m, result: { ...m["result"], hostContext: { ...(isRecord(m["result"]["hostContext"]) ? m["result"]["hostContext"] : {}), ...context } } } : m));
+export function withContext(messages: readonly Record<string, unknown>[], id: unknown, context: Record<string, unknown>, capabilities?: Record<string, unknown>): Record<string, unknown>[] {
+  return messages.map((m) => (m["id"] === id && isRecord(m["result"]) ? { ...m, result: { ...m["result"],
+    ...(capabilities ? { hostCapabilities: { ...(isRecord(m["result"]["hostCapabilities"]) ? m["result"]["hostCapabilities"] : {}), ...capabilities } } : {}),
+    hostContext: { ...(isRecord(m["result"]["hostContext"]) ? m["result"]["hostContext"] : {}), ...context } } } : m));
 }

@@ -13,6 +13,7 @@ import { mediaType, pluginFile } from "./files";
 import type { UiPlugin } from "./model";
 import { APP_SCHEME, WEB_SCHEME, webHeaders } from "./documents";
 import { hardenSession } from "./electron";
+import { downloadFile } from "./app-download";
 import { contextChange, pageContext, saysLarger, withContext } from "./app-context";
 import { APP_RELAY_MAX, madePageOf, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, HOST_SCRIPT, hostDocument, hostHeaders, pageHeaders } from "./app-page";
 import { randomBytes } from "node:crypto";
@@ -125,7 +126,7 @@ export class WebViews {
   constructor(
     private readonly windowOf: (windowId: number) => BaseWindow | undefined,
     private readonly log: (line: string) => void,
-    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; dark?: () => boolean; locale?: () => string; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
+    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; save?: (windowId: number, name: string, size: number) => Promise<string | undefined>; dark?: () => boolean; locale?: () => string; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
   ) {}
 
   /** The plugin's session, hardened, with its folder served when the page is a folder page. */
@@ -335,9 +336,15 @@ export class WebViews {
           // when this process saw the person's own press (a mouse down or a key down, a real input event of THIS view's
           // contents, never a page's synthetic one) within APP_LINK_WINDOW_MS, and one press pays for one such message. The
           // page can't set `pressed`: it is made here, from what the page didn't send.
-          const wantsPress = isRecord(message) && (message["method"] === "ui/message" || message["method"] === "ui/open-link");
+          const wantsPress = method === "ui/message" || method === "ui/open-link" || method === "ui/download-file";
           const pressed = wantsPress && Date.now() - rec.lastInput <= APP_LINK_WINDOW_MS;
           if (wantsPress) rec.lastInput = 0;
+          const save = this.appHooks?.save;
+          if (method === "ui/download-file" && save && isRecord(message)) {
+            if (message.jsonrpc !== "2.0" || (typeof id !== "string" && typeof id !== "number")) return answer([]);
+            const result = await downloadFile(message.params, pressed && rec.ready === true && !rec.closed, (name, bytes) => save(rec.windowId, name, bytes));
+            return answer([{ jsonrpc: "2.0", id, result }]);
+          }
           const reply = await engine.request(rec.session, rec.callId, message, pressed);
           if (reply.size !== undefined && reply.size.height !== rec.height) {
             rec.height = reply.size.height;
@@ -347,7 +354,7 @@ export class WebViews {
             if (pressed) this.appHooks?.openLink(reply.openLink);
             else this.log("mcp-apps: a page asked to open a link with no press just before; it didn't");
           }
-          if (method === "ui/initialize") { rec.told = this.contextOf(rec); return answer(withContext(reply.messages, id, rec.told)); }
+          if (method === "ui/initialize") { rec.told = this.contextOf(rec); return answer(withContext(reply.messages, id, rec.told, save ? { downloadFile: {} } : undefined)); }
           if (method === "ui/notifications/initialized") { rec.ready = true; this.tellApp(rec); }
           return answer(reply.messages);
         } catch (err) {

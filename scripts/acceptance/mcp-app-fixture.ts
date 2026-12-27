@@ -78,7 +78,7 @@ label{display:block;margin:0 0 4px;color:var(--soft)}input,textarea{display:bloc
 textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;gap:8px;justify-content:flex-end}
 button{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}#go{background:var(--ink);color:light-dark(#fff,#1e1e1e);border-color:transparent}</style>
 <body><label for="title">Title</label><input id="title" value="The list is empty after a search"><label for="words">Description</label><textarea id="words">Search for a word with no match, clear the field: the list stays empty until the page is loaded again.</textarea>
-<div class="row"><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
+<div class="row"><button hidden id="save">Save</button><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
 const send = (m) => parent.postMessage(m, "*"), el = (id) => document.getElementById(id);
 let n = 0; const pend = {};
 const call = (method, params) => new Promise((r) => { const id = ++n; pend[id] = r; send({ jsonrpc: "2.0", id, method, params }); });
@@ -100,6 +100,13 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
     const told = await call("ui/update-model-context", { content: [{ type: "text", text: "The draft's title is now: " + el("title").value }] });
     say("draft kept=" + !!kept.result + " told=" + !!told.result);
   });
+  if (r.hostCapabilities.downloadFile) {
+    el("save").hidden = false;
+    el("save").addEventListener("click", async () => {
+      const result = await call("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///Issue.txt", text: el("words").value } }] });
+      say("save cancelled=" + (result.result?.isError === true && Object.keys(result.result).length === 1));
+    });
+  }
   el("go").addEventListener("click", async () => { const r = await call("tools/call", { name: "Refresh", arguments: {} }); say("created " + (r.error ? "error:" + r.error.message : r.result.content[0].text)); });
   el("more").addEventListener("click", async () => { const m = await call("ui/request-display-mode", { mode: "fullscreen" }); say("asked mode=" + (m.result || {}).mode); });
 })();

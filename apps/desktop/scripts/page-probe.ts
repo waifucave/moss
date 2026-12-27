@@ -150,6 +150,19 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await sleep(3_000);
     await inPlace("in the conversation", "[data-moss-app-view]");
     await both("inline");
+    const dialogPictures = async (action: string, button: string, report: string): Promise<void> => {
+      for (const scheme of ["dark", "light"] as const) {
+        await rpc.request("ui.set", { patch: { appearance: scheme } });
+        await sleep(2_500);
+        const count = reports().filter((r) => r.includes(report)).length;
+        await pressInPage(button);
+        await photograph(`${action}-${scheme}`);
+        const escape = Bun.spawn([process.env.MOUSE_PRESS!, "escape"], { stdout: "ignore", stderr: "pipe" });
+        if (await escape.exited !== 0) throw new Error("couldn't close the dialog");
+        await until(`the ${action} dialog cancelled`, 15_000, async () => reports().filter((r) => r.includes(report)).length > count ? true : undefined);
+      }
+    };
+    await dialogPictures("save", "#save", "save cancelled=true");
     await cdp.evaluate((await form()).session, "(() => { const e = document.getElementById('title'); e.value = 'The list stays empty after a search'; e.dispatchEvent(new Event('change')); return true; })()");
     await until("the draft kept", 20_000, async () => (reports().some((r) => r.includes("draft kept=true told=true")) ? true : undefined)).then(() => check(true, "the page kept its draft, and the agent will be told of it"), () => check(false, `the page kept its draft (${reports().at(-1) ?? "nothing said"})`));
     await size(700, 700);
