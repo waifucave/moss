@@ -1,10 +1,19 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CancellationException
@@ -109,19 +118,29 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     val code = sessions.client.code
     var host by remember { mutableStateOf<String?>(null) }
     var days by remember { mutableIntStateOf(7) }
+    var measure by remember { mutableStateOf(UsageMeasure.Cost) }
     var group by remember { mutableStateOf(UsageSplit.Source) }
     val hosts = sessions.rows.map { it.computer }.distinct()
     AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
     AdvancedChoice(phoneText("Period"), UsagePeriod.all.map(UsagePeriod::title), UsagePeriod.all.indexOf(days)) { days = UsagePeriod.all[it] }
+    AdvancedChoice(phoneText("Show"), UsageMeasure.entries.map { it.title }, measure.ordinal) { measure = UsageMeasure.entries[it] }
     AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { it.title }, group.ordinal) { group = UsageSplit.entries[it] }
+    val now = LocalNow.current
     key(host, days) {
-        val to = remember { System.currentTimeMillis() }
+        val to = remember { now ?: System.currentTimeMillis() }
         val from = UsagePeriod.from(days, to)
         CodeRead(host, { code.plans(host) }) { plans ->
-            val lines = plans.rows(LocalNow.current ?: to)
+            val lines = plans.rows(to)
             if (lines.isNotEmpty() || plans.unread.isNotEmpty()) WorkHeading(phoneText("Plans"))
             if (lines.isEmpty() && plans.unread.isNotEmpty()) CodeNote(phoneText("No plans read yet"))
             lines.forEach { PlanLine(it) }
+        }
+        CodeRead(host, { code.usage(host, from, to, UsageSplit.Day.key) }) { perDay ->
+            if (perDay.isNotEmpty()) {
+                val drawn = perDay.drawn(measure)
+                WorkHeading(drawn.perDay)
+                UsageChart(perDay.days(from, to, drawn))
+            }
         }
         CodeRead(group, {
             val totals = code.usage(host, from, to, group.key)
@@ -136,22 +155,24 @@ internal fun UsagePanel(sessions: SessionsListModel) {
                     async { id to workReply { code.usage(host, from, to, "kind", id) }?.firstOrNull { it.title == "own" } }
                 }.awaitAll().mapNotNull { (id, part) -> part?.let { id to it } }.toMap()
             }
-            totals to totals.lines(group, names, own)
-        }) { (totals, lines) ->
+            Triple(totals, names, own)
+        }) { (totals, names, own) ->
             WorkHeading(phoneText("Totals"))
             if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
             else {
-                val (all, partly) = totals.sum()
-                AmountLine(all.costWords, all.tokenWords, note = phoneText("Some of it is not priced: the cost is at least this").takeIf { partly })
+                val (large, beside, note) = totals.headline(measure)
+                AmountLine(large, beside, note = note)
             }
-            lines.forEach { AmountLine(it.title, it.words, it.own) }
+            totals.lines(group, totals.drawn(measure), names, own).forEachIndexed { i, line ->
+                AmountLine(line.title, line.words, line.own, share = line.share, tag = if (i == 0) "usage-line-first" else null)
+            }
         }
         var show by remember { mutableStateOf(false) }
         TextButton({ show = !show }) { Text(if (show) phoneText("Hide entries") else phoneText("Show entries")) }
         if (show) {
             var cursor by remember { mutableStateOf<String?>(null) }
             CodeRead(cursor, { code.usageRows(host, from, to, cursor) }) { page ->
-                page.rows.forEach { row -> AmountLine(planSource(row.title) + (row.at?.let { " · " + TimeText.divider(it, LocalNow.current ?: to) } ?: ""), row.words) }
+                page.rows.forEach { row -> AmountLine(planSource(row.title) + (row.at?.let { " · " + TimeText.divider(it, to) } ?: ""), row.words) }
                 page.next?.let { TextButton({ cursor = it }) { Text(phoneText("Next entries")) } }
                 if (cursor != null) TextButton({ cursor = null }) { Text(phoneText("First entries")) }
             }
@@ -175,14 +196,52 @@ private fun PlanLine(row: PlanRow) {
     }
 }
 
-/** What something used; [own]: the part a bot did by itself, set in under the bot's line. */
+/** What each day used, as bars in the page's width; the day tapped, or the latest, in words above them. A screen reader reads each day. */
 @Composable
-private fun AmountLine(title: String, words: String, own: Boolean = false, note: String? = null) {
+private fun UsageChart(days: List<UsageDay>) {
     val c = MossTheme.colors
-    Column(Modifier.testTag(if (own) "usage-own" else "usage-line").padding(start = if (own) 32.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
-        Text(title, color = if (own) c.secondary else c.text)
-        Text(words, style = MossType.footnote, color = c.secondary)
-        note?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    val shown = days.firstOrNull { it.key == chosen } ?: days.lastOrNull() ?: return
+    val most = days.maxOf { it.value }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(shown.words, Modifier.testTag("usage-day-chosen"), color = c.text)
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(120.dp).testTag("usage-chart").pointerInput(days) {
+            detectTapGestures { at -> chosen = days[(at.x / size.width * days.size).toInt().coerceIn(days.indices)].key }
+        }) {
+            days.forEach { day ->
+                Box(Modifier.weight(1f).fillMaxHeight().testTag("usage-day").semantics {
+                    contentDescription = day.words
+                    selected = day.key == shown.key
+                    onClick { chosen = day.key; true }
+                }, contentAlignment = Alignment.BottomCenter) {
+                    // A day with little use still has a bar one can see.
+                    if (day.value > 0) Box(Modifier.fillMaxWidth(0.7f).fillMaxHeight((day.value / most).toFloat().coerceIn(0.02f, 1f))
+                        .background(if (day.key == shown.key) c.text else c.secondary.copy(alpha = 0.55f), RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(days.first().date, style = MossType.footnote, color = c.secondary)
+            if (days.size > 1) Text(days.last().date, style = MossType.footnote, color = c.secondary)
+        }
+    }
+}
+
+/** What something used; [own]: the part a bot did by itself, set in under the bot's line; [share]: its part of all, in percent. */
+@Composable
+private fun AmountLine(title: String, words: String, own: Boolean = false, note: String? = null, share: Int? = null, tag: String? = null) {
+    val c = MossTheme.colors
+    Row(Modifier.fillMaxWidth().testTag(tag ?: if (own) "usage-own" else "usage-line").semantics(mergeDescendants = true) {}
+        .padding(start = if (own) 32.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (own) c.secondary else c.text)
+            Text(words, style = MossType.footnote, color = c.secondary)
+            note?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+        }
+        share?.let {
+            val part = phoneText("{0}% of all", it)
+            Text("$it%", Modifier.padding(start = 12.dp).semantics { contentDescription = part }, style = MossType.footnote, color = c.secondary)
+        }
     }
 }
 

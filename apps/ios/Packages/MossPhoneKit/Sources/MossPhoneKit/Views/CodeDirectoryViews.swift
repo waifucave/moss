@@ -150,6 +150,11 @@ private struct EarlierMessages: View {
             else if let cursor { Button("Show more") { next = cursor } }
             else if messages.isEmpty { Text("No messages") }
         }
+        .task(id: [computer ?? "", String(days)]) {
+            perDay = nil
+            let found = try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.day.rawValue, bot: nil)
+            if !Task.isCancelled { perDay = found }
+        }
         .task(id: next) {
             loading = true
             do {
@@ -217,7 +222,9 @@ private struct UsageList: View {
     let sessions: SessionsListModel
     @State private var computer: String?
     @State private var days = 7
+    @State private var measure = UsageMeasure.cost
     @State private var group = UsageSplit.source
+    @State private var perDay: UsageTotals?
     @State private var amounts: UsageTotals?
     /// The bots' and the sessions' names by their ids, and what each bot did by itself.
     @State private var names: [String: String] = [:]
@@ -227,7 +234,8 @@ private struct UsageList: View {
     @State private var rows: [CodeUsageRows.Row] = []
     @State private var cursor: String?
     @State private var next: String?
-    @State private var until = Int64(Date().timeIntervalSince1970 * 1000)
+    @State private var opened = Int64(Date().timeIntervalSince1970 * 1000)
+    private var until: Int64 { now ?? opened }
     @State private var loading = true
     @State private var failed = false
     private var since: Int64 { UsagePeriod.from(days, until: until) }
@@ -242,12 +250,15 @@ private struct UsageList: View {
                 Picker("Period", selection: $days) {
                     ForEach(UsagePeriod.all, id: \.self) { Text(UsagePeriod.title($0)).tag($0) }
                 }
+                Picker("Show", selection: $measure) {
+                    ForEach(UsageMeasure.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 Picker("Group by", selection: $group) {
                     ForEach(UsageSplit.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             }
             if let plans {
-                let lines = plans.rows(now: now ?? until)
+                let lines = plans.rows(now: until)
                 if !lines.isEmpty || plans.unread?.isEmpty == false {
                     Section("Plans") {
                         if lines.isEmpty { Text("No plans read yet").foregroundStyle(Theme.subtle) }
@@ -265,16 +276,20 @@ private struct UsageList: View {
                     }
                 }
             }
+            if let perDay, !perDay.groups.isEmpty {
+                let drawn = perDay.drawn(measure)
+                Section(drawn.perDay) { UsageChart(days: perDay.days(from: since, to: until, by: drawn)) }
+            }
             if let amounts {
                 Section("Totals") {
                     if amounts.groups.isEmpty { Text("No usage in this period") }
                     else {
-                        let sum = amounts.sum
-                        line(sum.total.costWords, sum.total.tokenWords, note: sum.partly ? phoneText("Some of it is not priced: the cost is at least this") : nil)
+                        let all = amounts.headline(measure)
+                        line(all.large, all.beside, note: all.note)
                             .accessibilityIdentifier("usage-sum")
                     }
-                    ForEach(amounts.lines(by: group, names: names, own: own)) { value in
-                        line(value.title, value.words, quiet: value.own).padding(.leading, value.own ? 16 : 0)
+                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure), names: names, own: own)) { value in
+                        line(value.title, value.words, quiet: value.own, share: value.share).padding(.leading, value.own ? 16 : 0)
                             .accessibilityIdentifier(value.own ? "usage-own" : "usage-line")
                     }
                 }
@@ -332,11 +347,18 @@ private struct UsageList: View {
         if !Task.isCancelled { own = mine }
     }
 
-    private func line(_ title: String, _ words: String, note: String? = nil, quiet: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: Sealed.visible(title)).foregroundStyle(quiet ? Theme.subtle : Color.primary).fadesWhenLong()
-            Text(verbatim: words).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
-            if let note { Text(verbatim: note).font(.footnote).foregroundStyle(Theme.subtle) }
+    private func line(_ title: String, _ words: String, note: String? = nil, quiet: Bool = false, share: Int? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: Sealed.visible(title)).foregroundStyle(quiet ? Theme.subtle : Color.primary).fadesWhenLong()
+                Text(verbatim: words).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
+                if let note { Text(verbatim: note).font(.footnote).foregroundStyle(Theme.subtle) }
+            }
+            if let share {
+                Spacer(minLength: 0)
+                Text(verbatim: "\(share)%").font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle).fixedSize()
+                    .accessibilityLabel(phoneText("{0}% of all", share))
+            }
         }
         .accessibilityElement(children: .combine)
     }

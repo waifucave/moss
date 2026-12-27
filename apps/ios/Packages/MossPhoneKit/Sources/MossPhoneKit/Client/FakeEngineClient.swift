@@ -1433,7 +1433,13 @@ public actor FakeEngineClient: EngineClient {
         case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
-        case "day": return UsageTotals(groups: [of("2026-11-24", 900_000, 80_000, 1.9), of("2026-11-25", 1_675_000, 169_000, 3.55)])
+        case "day":
+            // Each week alike: a day without use, one with nothing priced, one free.
+            let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
+            let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
+            return UsageTotals(groups: days.enumerated().compactMap { i, day in
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+            })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
         case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
         default: return UsageTotals(groups: [])

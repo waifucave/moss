@@ -18,6 +18,7 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(lines.map(\.title), ["Alpha", "On its own", "No bot", "luna"])
         XCTAssertEqual(lines.map(\.words), ["1.2M in · 34k out · $3.10", "1.5k in · 20 out · <$0.01", "1k in · 0 out · Not priced", "950 in · 0 out · Free of charge"])
         XCTAssertEqual(lines.map(\.own), [false, true, false, false])
+        XCTAssertEqual(lines.map(\.share), [100, 0, 0, 0])
         XCTAssertEqual(UsageTotals(groups: [of("moss-cloud", 1, 0, 0), of("private-chats", 2, 0, 0)]).lines(by: .source).map(\.title), ["Private chats", "MOSS Cloud"])
         XCTAssertEqual(UsageTotals(groups: [of("unknown", 1, 0, 0)]).lines(by: .model).map(\.title), ["Unknown"])
         XCTAssertEqual(UsageTotals(groups: [of("-", 1, 0, 0), of("c1", 2, 0, 0)]).lines(by: .session, names: ["c1": "Garden"]).map(\.title), ["Garden", "No session"])
@@ -30,6 +31,7 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(lines.count, 8)
         XCTAssertEqual(lines.last?.title, "3 others")
         XCTAssertEqual(lines.last?.words, "6 in · 0 out · $6.00")
+        XCTAssertEqual(lines.last?.share, 11)
     }
 
     func testAllTogetherSaysWhatIsNotPriced() {
@@ -40,6 +42,33 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(free.total.costWords, "Not priced")
         XCTAssertFalse(free.partly)
         XCTAssertEqual(UsageTotals(groups: [of("a", 10, 1, 0)]).sum.total.costWords, "Free of charge")
+    }
+
+    func testSharesAndBarsCountCostOrTokensAndTokensWhereAllWasFree() {
+        let paid = UsageTotals(groups: [of("a", 100, 0, 3), of("b", 300, 0, 1)])
+        XCTAssertEqual(paid.lines(by: .model, drawn: paid.drawn(.cost)).map { "\($0.title) \($0.share)" }, ["a 75", "b 25"])
+        XCTAssertEqual(paid.lines(by: .model, drawn: paid.drawn(.tokens)).map { "\($0.title) \($0.share)" }, ["b 75", "a 25"])
+        let free = UsageTotals(groups: [of("a", 100, 0, 0), of("b", 300, 0, 0)])
+        XCTAssertEqual(free.drawn(.cost), .tokens)
+        XCTAssertEqual(free.lines(by: .model, drawn: free.drawn(.cost)).map(\.share), [75, 25])
+        XCTAssertEqual([paid.headline(.cost).large, paid.headline(.cost).beside], ["$4.00", "400 in · 0 out"])
+        XCTAssertEqual([paid.headline(.tokens).large, paid.headline(.tokens).beside], ["400 tokens", "400 in · 0 out · $4.00"])
+    }
+
+    func testEveryDayHasItsPlaceAlsoOneWithoutUse() throws {
+        func at(_ time: String) throws -> Int64 { Int64(try XCTUnwrap(ISO8601DateFormatter().date(from: time)).timeIntervalSince1970 * 1000) }
+        let day: Int64 = 86_400_000, to = try at("2026-11-05T12:00:00Z"), utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let used = UsageTotals(groups: [of("2026-11-05", 1000, 500, 1.2), of("2026-11-03", 10, 0, nil), of("2026-11-02", 10, 0, 0)])
+        XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .cost, zone: utc).map(\.words), ["Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"])
+        XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .tokens, zone: utc).map(\.value), [10, 10, 0, 1500])
+        XCTAssertEqual(used.days(from: to, to: to, by: .tokens, zone: utc).map(\.words), ["Nov 5: 1.5k tokens"])
+        // All time: the latest sixty.
+        let all = used.days(from: 0, to: to, by: .cost, zone: utc)
+        XCTAssertEqual(all.count, 60)
+        XCTAssertEqual(all.first?.key, "2026-09-07")
+        // The person's own days, over the change of the clocks too.
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        XCTAssertEqual(used.days(from: try at("2026-10-23T22:30:00Z"), to: try at("2026-10-25T23:30:00Z"), by: .cost, zone: berlin).map(\.key), ["2026-10-24", "2026-10-25", "2026-10-26"])
     }
 
     func testCompactInBothLanguages() {

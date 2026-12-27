@@ -341,6 +341,9 @@ final class CodeLayoutPictures: XCTestCase {
         let never = identified("usage-plan-unread-antigravity")
         for _ in 0..<6 where !(never.exists && never.isHittable) { app.swipeUp() }
         try capture("usage-largest", when: never)
+        let chart = identified("usage-chart")
+        for _ in 0..<6 where !(chart.exists && chart.isHittable) { app.swipeUp(velocity: .slow) }
+        try capture("usage-chart-largest", when: chart)
     }
 
     func testProjects() throws {
@@ -445,11 +448,22 @@ extension XCTestCase {
             let after = japanese ? "-ja" : ""
             try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
             func choose(_ row: String, _ name: String) {
-                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch.tap()
+                let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+                // Up the list only as far as it takes: a pull at its top would close the sheet.
+                for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
+                field.tap()
                 let choice = app.buttons[name].firstMatch
                 XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
                 choice.tap()
             }
+            // An earlier day tapped.
+            let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
+            for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
+            let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
+            XCTAssertNotEqual(day.label, latest)
+            try shot("usage-chart" + after, sum)
+            choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
             choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
             choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
             let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch
