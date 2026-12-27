@@ -60,8 +60,9 @@ struct CodeHome: View {
             if model.backends.isEmpty { await model.load() }
             if !compact { environments = (try? await client.environmentStates()) ?? [] }
         }
-        // Asked for from outside ("New session"): the words are in the box, and the keyboard comes up in it.
-        .task(id: PhoneDoors.shared.writeIn) {
+        // Asked for from outside ("New session"): the words are in the box, and the keyboard comes up in it. (Once the box is there: a page that was still
+        // being opened after the 600 ms had none, and the keyboard never came.)
+        .task(id: model.loading || model.loadFailed ? nil : PhoneDoors.shared.writeIn) {
             guard !browsing, PhoneDoors.shared.writeIn == PhoneDoors.start else { return }
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
