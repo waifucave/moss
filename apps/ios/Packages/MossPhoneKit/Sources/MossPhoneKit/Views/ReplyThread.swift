@@ -30,7 +30,7 @@ struct ReplyLine: View {
         Button(action: open) {
             HStack(spacing: 8) {
                 ReplyArrow().stroke(style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 18)
-                Text(verbatim: words).fadesWhenLong(wrapLines: 1)
+                Text(verbatim: words).fadesWhenLong(alwaysFade: true)
             }
             .font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal + 2).padding(.top, 10).padding(.bottom, 2)
