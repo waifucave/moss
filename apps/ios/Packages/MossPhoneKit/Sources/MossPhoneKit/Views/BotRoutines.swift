@@ -319,6 +319,7 @@ struct RoutineEditor: View {
         return Button { if on { model.days.remove(d) } else { model.days.insert(d) } } label: {
             Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
                 .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
+                .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 3)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(on ? Theme.inverse : Theme.quietButtonFill, in: Capsule())
         }
