@@ -1,6 +1,22 @@
 // One press of the main button at a point of the screen, for page-probe.ts on a GitHub-hosted runner: what the app sees is then the system's own input.
 import CoreGraphics
 import Foundation
+import Vision
+
+// A native sheet may still be opening when the press returns. Read only the runner's fixture picture,
+// keeping it when the dialog's own words are visible. Never print the contents of the picture.
+if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.count == 4,
+   CommandLine.arguments[1] == "sheet" {
+    let read = VNRecognizeTextRequest()
+    read.recognitionLevel = .accurate
+    let image = URL(fileURLWithPath: CommandLine.arguments[2])
+    try VNImageRequestHandler(url: image, options: [:]).perform([read])
+    let words = (read.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").lowercased()
+    let shown = CommandLine.arguments[3] == "save"
+        ? words.contains("issue.txt") && words.contains("102 bytes")
+        : words.contains("ask your model") && words.contains("ask once")
+    exit(shown && words.contains("cancel") ? 0 : 1)
+}
 
 if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.dropFirst() == ["escape"] {
     for down in [true, false] {

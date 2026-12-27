@@ -124,6 +124,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     const laptop = async () => {
       if (process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
       if (!screen) {
+        spawnSync("osascript", ["-e", 'tell application "System Events" to set autohide of dock preferences to true'], { timeout: 10_000 });
         const tool = join(ctx.root, "page-screen");
         const built = spawnSync("clang", ["-fobjc-arc", "-framework", "Cocoa", join(import.meta.dir, "pictures-screen.m"), "-o", tool]);
         if (built.status !== 0) throw new Error("couldn't build the runner's display helper");
@@ -184,7 +185,13 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         await sleep(2_500);
         const count = reports().filter((r) => r.includes(report)).length;
         await pressInPage(button);
-        await photograph(`${action}-${scheme}`);
+        const name = `${action}-${scheme}`;
+        // The native sheet is outside the document. Capture and check the same frame before pressing Escape.
+        await until(`the ${action} sheet visible in ${scheme}`, 15_000, async () => {
+          await photograph(name);
+          const sheet = Bun.spawn([process.env.MOUSE_PRESS!, "sheet", join(OUT, name + ".png"), action], { stdout: "ignore", stderr: "inherit" });
+          return await sheet.exited === 0 ? true : undefined;
+        });
         const escape = Bun.spawn([process.env.MOUSE_PRESS!, "escape"], { stdout: "ignore", stderr: "pipe" });
         if (await escape.exited !== 0) throw new Error("couldn't close the dialog");
         await until(`the ${action} dialog cancelled`, 15_000, async () => reports().filter((r) => r.includes(report)).length > count ? true : undefined);

@@ -100,6 +100,7 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
     const told = await call("ui/update-model-context", { content: [{ type: "text", text: "The draft's title is now: " + el("title").value }] });
     say("draft kept=" + !!kept.result + " told=" + !!told.result);
   });
+  el("more").hidden = !c.availableDisplayModes?.includes("fullscreen");
   if (r.hostCapabilities.sampling) {
     el("ask").hidden = false;
     el("ask").addEventListener("click", async () => {
