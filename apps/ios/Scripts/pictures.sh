@@ -856,7 +856,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
   xcrun simctl ui "$SIM" appearance light
   for part in Missing There; do
     if [ $part = Missing ]; then xcrun simctl uninstall "$SIM" "$CODE"; else xcrun simctl install "$SIM" "$PROD/MOSS Code.app"; fi
-    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    TEST_RUNNER_MOSS_CODE=$part xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
       -parallel-testing-enabled NO "-only-testing:MOSSUITests/WidePictures/testMossCode$part" > "$DD/code-block.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code block $part"; tail -40 "$DD/code-block.log" | cut -c1-400; }
     grep -E "Test Case|error:|IW " "$DD/code-block.log" | cut -c1-300 | tail -20

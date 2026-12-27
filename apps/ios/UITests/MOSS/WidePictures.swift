@@ -107,10 +107,12 @@ final class WidePictures: XCTestCase {
         block.tap()
         return block
     }
-    /// The MOSS Code block on a phone without that app. (The script takes the app off first.)
+    /// Whether the picture script put MOSS Code on this phone or took it off; anywhere else these two have nothing to draw (`MossCodeBlockUITests` has the row).
+    private func mossCode(_ stands: String) -> Bool { ProcessInfo.processInfo.environment["MOSS_CODE"] == stands }
+    /// The MOSS Code block on a phone without that app.
     func testMossCodeMissing() throws {
+        guard mossCode("Missing") else { return }
         continueAfterFailure = true
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         for look in ["light", "dark"] {
             self.look = look
             for (name, letters) in [("code-block-missing", []), ("code-block-missing-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
@@ -122,7 +124,7 @@ final class WidePictures: XCTestCase {
     }
     /// And on one that has it: it comes to the front. (The system may ask first, as for any app that opens another.)
     func testMossCodeThere() throws {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        guard mossCode("There") else { return }
         _ = codeBlock([])
         let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
