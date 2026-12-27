@@ -207,7 +207,7 @@ struct CodeHome: View {
             } else {
                 Button { focused = false; folderPicker = true } label: {
                     chip(model.folder.split(separator: "/").last.map(String.init) ?? phoneText("Folder"), model.worktree ? .branch : .folder)
-                }.accessibilityLabel(phoneText("Folder, ") + model.folder).accessibilityIdentifier("start-in")
+                }.accessibilityLabel(phoneText("Folder, ") + model.folder).accessibilityIdentifier("start-folder")
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
                     if !model.modelChoices.isEmpty {

@@ -9,7 +9,7 @@ final class SessionWorkUITests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "home", "-scenario", "work", "-stillMotion"]
         app.launch()
-        let place = app.buttons["start-in"]
+        let place = app.buttons["start-folder"]
         XCTAssertTrue(place.waitForExistence(timeout: 40))
         place.tap()
         let browse = app.buttons["browse-start-folders"]
