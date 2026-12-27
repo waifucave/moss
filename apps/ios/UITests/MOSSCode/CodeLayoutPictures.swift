@@ -341,6 +341,15 @@ final class CodeLayoutPictures: XCTestCase {
         let never = identified("usage-plan-unread-antigravity")
         for _ in 0..<6 where !(never.exists && never.isHittable) { app.swipeUp() }
         try capture("usage-largest", when: never)
+        // Up to where the bars, and then a line with its share, stand whole on the screen: at these letters their tops come long before.
+        func whole(_ part: XCUIElement) -> Bool { part.exists && part.isHittable && part.frame.maxY < app.frame.maxY - 40 }
+        let chart = identified("usage-chart"), line = identified("usage-line")
+        for _ in 0..<8 where !whole(chart) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(whole(chart))
+        try capture("usage-chart-largest", when: chart)
+        for _ in 0..<8 where !whole(line) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(whole(line))
+        try capture("usage-shares-largest", when: line)
     }
 
     func testProjects() throws {
@@ -357,18 +366,19 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("list-menu", when: item("New session"))
     }
 
-    /// What stands behind its rows.
-    func testListMenuPlaces() throws {
-        for (name, path, last) in [("view", ["View"], "Archived"), ("more", ["More"], "Account"), ("account", ["More", "Account"], "Phone apps")] {
-            try launch("sessions", scenario: "threeHosts")
-            app.buttons["sessions-more"].tap()
-            for step in path {
-                try ready(app.buttons[step].firstMatch)
-                Thread.sleep(forTimeInterval: 0.8)
-                app.buttons[step].firstMatch.tap()
-            }
-            try capture("list-menu-" + name, when: item(last))
+    /// What stands behind its rows, a test each: on iOS 27 each opening of a system menu costs the test tool a minute.
+    func testListMenuView() throws { try listMenu("view", ["View"], last: "Archived") }
+    func testListMenuMore() throws { try listMenu("more", ["More"], last: "Account") }
+    func testListMenuAccount() throws { try listMenu("account", ["More", "Account"], last: "Phone apps") }
+    private func listMenu(_ name: String, _ path: [String], last: String) throws {
+        try launch("sessions", scenario: "threeHosts")
+        app.buttons["sessions-more"].tap()
+        for step in path {
+            try ready(app.buttons[step].firstMatch)
+            Thread.sleep(forTimeInterval: 0.8)
+            app.buttons[step].firstMatch.tap()
         }
+        try capture("list-menu-" + name, when: item(last))
     }
 
     func testListMenuLargest() throws {
@@ -445,11 +455,22 @@ extension XCTestCase {
             let after = japanese ? "-ja" : ""
             try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
             func choose(_ row: String, _ name: String) {
-                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch.tap()
+                let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+                // Up the list only as far as it takes: a pull at its top would close the sheet.
+                for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
+                field.tap()
                 let choice = app.buttons[name].firstMatch
                 XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
                 choice.tap()
             }
+            // An earlier day tapped.
+            let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
+            for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
+            let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
+            XCTAssertNotEqual(day.label, latest)
+            try shot("usage-chart" + after, sum)
+            choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
             choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
             choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
             let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch

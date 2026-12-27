@@ -17,28 +17,81 @@ enum UsagePeriod {
     static func from(_ days: Int, until: Int64) -> Int64 { days == 0 ? 0 : max(0, until - Int64(days) * 86_400_000) }
 }
 
+/// What the bars and the shares count.
+enum UsageMeasure: String, CaseIterable, Sendable {
+    case cost, tokens
+    var title: String { phoneText(rawValue.capitalized) }
+    /// Over the bars.
+    var perDay: String { self == .cost ? phoneText("Cost per day") : phoneText("Tokens per day") }
+}
+
+/// A day of the person's own, for its bar.
+struct UsageDay: Identifiable, Equatable, Sendable {
+    /// `2026-11-25`.
+    var key: String
+    /// "Nov 25".
+    var date: String
+    var value: Double
+    /// "$1.20", "34k tokens".
+    var amount: String
+    var id: String { key }
+    var words: String { phoneText("{0}: {1}", date, amount) }
+}
+
 /// One line of it.
 struct UsageLine: Identifiable, Equatable, Sendable {
     var id: String
     var title: String
     var words: String
+    /// Its part of all of it, in percent.
+    var share: Int
     /// What a bot did by itself, under the bot's own line.
     var own = false
 }
 
 extension UsageTotals.Total {
-    private var tokens: Int64 { inputTokens + outputTokens }
+    fileprivate var tokens: Int64 { inputTokens + outputTokens }
     /// "1.2M in · 34k out".
     var tokenWords: String { phoneText("{0} in · {1} out", UsageWords.compact(inputTokens), UsageWords.compact(outputTokens)) }
     /// A sum, that it was free, or that nobody knows its price.
     var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
     var words: String { tokenWords + " · " + costWords }
-    fileprivate static func larger(_ a: Self, _ b: Self) -> Bool { (b.costUsd ?? 0, b.tokens, a.key) < (a.costUsd ?? 0, a.tokens, b.key) }
+    fileprivate func value(_ by: UsageMeasure) -> Double { by == .cost ? costUsd ?? 0 : Double(tokens) }
+    fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : tokens == 0 ? UsageWords.money(costUsd ?? 0) : costWords }
 }
 
 extension UsageTotals {
     /// All together. `partly`: some of it has no known price, so the cost is at least this.
     var sum: (total: Total, partly: Bool) { Self.together(groups, key: "") }
+
+    /// Where all of it was free the cost draws no bars and shares of 0: how much was used says something.
+    func drawn(_ by: UsageMeasure) -> UsageMeasure { by == .cost && sum.total.costUsd == 0 ? .tokens : by }
+
+    /// All together in the words of what is asked for: large, beside it, and what the cost leaves out.
+    func headline(_ by: UsageMeasure) -> (large: String, beside: String, note: String?) {
+        let (total, partly) = sum
+        guard by == .tokens else { return (total.costWords, total.tokenWords, partly ? phoneText("Some of it is not priced: the cost is at least this") : nil) }
+        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, nil)
+    }
+
+    /// Of totals by day: every day of the person's own (`zone`, the one they were asked for) from `from` to `to`, one without use at 0, oldest first; the
+    /// latest sixty at most, so that all time still draws bars one can tell apart.
+    func days(from: Int64, to: Int64, by measure: UsageMeasure, zone: TimeZone = .current, most: Int = 60) -> [UsageDay] {
+        let used = Dictionary(groups.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
+        let words = Date.FormatStyle(locale: PhoneWords.current.locale, timeZone: zone).month(.abbreviated).day()
+        let first = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(from) / 1000))
+        var day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(to) / 1000)), found: [UsageDay] = []
+        while day >= first, found.count < most {
+            let part = calendar.dateComponents([.year, .month, .day], from: day)
+            let key = String(format: "%04d-%02d-%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0)
+            let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: nil)
+            found.append(UsageDay(key: key, date: day.formatted(words), value: total.value(measure), amount: total.amount(measure)))
+            guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = calendar.startOfDay(for: before)
+        }
+        return found.reversed()
+    }
 
     private static func together(_ groups: [Total], key: String) -> (total: Total, partly: Bool) {
         let priced = groups.compactMap(\.costUsd), unpriced = groups.count > priced.count
@@ -48,20 +101,24 @@ extension UsageTotals {
         return (Total(key: key, inputTokens: groups.reduce(0) { $0 + $1.inputTokens }, outputTokens: groups.reduce(0) { $0 + $1.outputTokens }, costUsd: cost), cost != nil && unpriced)
     }
 
-    /// The largest first (by cost, by tokens where it was free), a day's latest first; the rest past the limit as one line. `names`: the bots' or the
+    /// The largest first by `drawn`, a day's latest first; the rest past the limit as one line. `names`: the bots' or the
     /// sessions' names by their ids. `own`: what each bot did by itself.
-    func lines(by split: UsageSplit, names: [String: String] = [:], own: [String: Total] = [:]) -> [UsageLine] {
+    func lines(by split: UsageSplit, drawn: UsageMeasure = .cost, names: [String: String] = [:], own: [String: Total] = [:]) -> [UsageLine] {
         let limit = split == .day ? 60 : 8
-        let sorted = groups.sorted { split == .day ? $0.key > $1.key : Total.larger($0, $1) }
+        let sorted = groups.sorted { a, b in
+            split == .day ? a.key > b.key : (b.value(drawn), b.tokens, a.key) < (a.value(drawn), a.tokens, b.key)
+        }
+        let all = groups.reduce(0) { $0 + $1.value(drawn) }
+        func share(_ value: Double) -> Int { all > 0 ? Int((value / all * 100).rounded()) : 0 }
         let shown = sorted.count > limit ? Array(sorted[..<(limit - 1)]) : sorted
         var lines = shown.flatMap { total -> [UsageLine] in
-            let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words)
+            let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words, share: share(total.value(drawn)))
             guard split == .bot, let mine = own[total.key] else { return [line] }
-            return [line, UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, own: true)]
+            return [line, UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, share: share(mine.value(drawn)), own: true)]
         }
         if sorted.count > limit {
             let rest = Array(sorted[(limit - 1)...])
-            lines.append(UsageLine(id: "\u{0}rest", title: phoneText("{0} others", rest.count), words: Self.together(rest, key: "").total.words))
+            lines.append(UsageLine(id: "\u{0}rest", title: phoneText("{0} others", rest.count), words: Self.together(rest, key: "").total.words, share: share(rest.reduce(0) { $0 + $1.value(drawn) })))
         }
         return lines
     }
