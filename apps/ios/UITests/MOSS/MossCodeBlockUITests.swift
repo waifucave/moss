@@ -19,7 +19,7 @@ final class MossCodeBlockUITests: XCTestCase {
     }
 
     /// At the largest letters the page is longer than the screen: at its very end the last block and the line under it stand clear of the search field and the
-    /// tabs. The picture of it is kept with the run.
+    /// tabs. The picture of it stands in the log.
     func testAtItsEndTheLastBlockAndTheLineStandClear() {
         for dark in [false, true] {
             let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
@@ -36,9 +36,7 @@ final class MossCodeBlockUITests: XCTestCase {
                 if line.exists, abs(now - last) < 1 { break }
                 last = now
             }
-            let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            picture.name = "places end largest \(dark ? "dark" : "light")"; picture.lifetime = .keepAlways
-            add(picture)
+            AuditRunner.printScreen("places-end-largest-\(dark ? "dark" : "light")", header: nil)
             print("IW PLACES END \(dark ? "dark" : "light"): block \(block.frame), line \(line.frame), search \(search.frame)")
             XCTAssertTrue(search.exists && line.exists && block.exists)
             XCTAssertLessThanOrEqual(line.frame.maxY, search.frame.minY, "the line under the blocks")
