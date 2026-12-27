@@ -145,8 +145,10 @@ final class WidePictures: XCTestCase {
         if side { Thread.sleep(forTimeInterval: 2); XCUIDevice.shared.orientation = .landscapeLeft }
         Thread.sleep(forTimeInterval: 3)
         let row = app.buttons["open-moss-code"]
-        if !row.exists { app.buttons["side-open"].firstMatch.tap() }
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        // Closed after every start, the sidebar still counts as there, outside the window.
+        app.buttons["side-open"].firstMatch.tap()
+        let stands = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row.exists && row.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stands], timeout: 10), .completed, "the sidebar opens")
         Thread.sleep(forTimeInterval: 1)
         return row
     }
