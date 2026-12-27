@@ -451,6 +451,15 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    /// The display layer draws only what lies in an IOSurface: every picture the decoder gives does.
+    func testADecodedPictureIsOneTheLayerCanDraw() async throws {
+        let first = try XCTUnwrap(try encodeSamples(frames: 1).first)
+        let unasked = await H264TabDecoder(attributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]).decode(annexB: first.data, key: true, timestampUs: 0)
+        print("IW video: a decoder that isn't asked gives a picture \(try XCTUnwrap(unasked).surface ? "in an IOSurface" : "in plain memory")")
+        let picture = await H264TabDecoder().decode(annexB: first.data, key: true, timestampUs: 0)
+        XCTAssertTrue(try XCTUnwrap(picture).surface)
+    }
+
     func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {
         let frames = try encodeSamples(frames: 3)
         let c = fake()
@@ -470,4 +479,8 @@ final class TabWatchTests: XCTestCase {
         XCTAssertEqual(w[0].keyframeRequests, 0, "a delta frame waiting for the first keyframe is not a loss")
         m.stop()
     }
+}
+
+private extension CVPixelBuffer {
+    var surface: Bool { CVPixelBufferGetIOSurface(self) != nil }
 }

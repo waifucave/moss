@@ -56,6 +56,12 @@ final class H264TabDecoder: @unchecked Sendable {
     /// The next frame must be a keyframe: at the start, and after any frame that was dropped.
     private(set) var needsKey = true
 
+    /// What the decoder is asked for. The display layer draws only pictures that lie in an IOSurface (AVSampleBufferDisplayLayer.h), so they are asked for by
+    /// name: a decoder that isn't told may give plain memory, which is taken, counted and never seen.
+    static var drawable: [CFString: Any] { [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()] }
+    private let attributes: [CFString: Any]
+    init(attributes: [CFString: Any] = H264TabDecoder.drawable) { self.attributes = attributes }
+
     deinit { if let s = session { VTDecompressionSessionInvalidate(s) } }
 
     /// The picture of `annexB`, or nil when the frame was dropped.
@@ -121,7 +127,6 @@ final class H264TabDecoder: @unchecked Sendable {
             }
         }
         guard made == noErr, let desc else { return }
-        let attributes: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
         var created: VTDecompressionSession?
         let status = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: desc, decoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary, outputCallback: nil, decompressionSessionOut: &created)
         guard status == noErr, let created else { return }
