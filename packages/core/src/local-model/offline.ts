@@ -85,6 +85,9 @@ export class Offline {
   /** The host's start gate. */
   mayStart(session: string): boolean { return !this.#held.has(session); }
 
+  /** What a further message of a session whose message waits is told: that it waits too. */
+  waits(session: string): { warning: string; text: string } | undefined { return this.#held.has(session) ? { warning: WAITING_NOTE, text: WAITING_TEXT } : undefined; }
+
   /** Calls `fn` once, when the connection is back. */
   whenBack(endpoint: string | undefined, fn: () => void): void {
     this.#begin(endpoint);

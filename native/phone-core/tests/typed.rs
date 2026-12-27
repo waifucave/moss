@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf, WarningKind};
 use serde_json::{json, Value};
 
 #[test]
@@ -86,12 +86,18 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
-    let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
-    let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
-    let ended = json!({ "type": "continuity_warning", "warning": "model_ended", "seq": 7, "sessionId": "s1", "ts": 1, "text": "Model A has ended. Model B answers from now on." });
-    assert_eq!(engine::session_item(&ended).unwrap().kind, ItemKind::Note { label: None, text: "Model A has ended. Model B answers from now on.".into(), approval: None });
-    assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
-    assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
+    // What a bot can't say itself is a kind of its own, the engine's note about the person's plan too; a warning of another kind is no message.
+    let warns = |warning: &str| engine::session_item(&json!({ "type": "continuity_warning", "warning": warning, "seq": 5, "sessionId": "s1", "ts": 1, "text": "Said." })).unwrap().kind;
+    for (name, warning) in [
+        ("waiting_for_internet", WarningKind::WaitingForInternet), ("local_model", WarningKind::LocalModel),
+        ("waiting_for_allowance", WarningKind::WaitingForAllowance), ("model_ended", WarningKind::ModelEnded),
+    ] {
+        assert_eq!(warns(name), ItemKind::Warning { warning, text: "Said.".into() });
+    }
+    assert!(!matches!(warns("cross_domain_replay_dropped"), ItemKind::Warning { .. }));
+    let note = |from: Value| engine::session_item(&json!({ "type": "note", "from": from, "label": "Paused by itself", "seq": 5, "sessionId": "s1", "ts": 1, "text": "95 % is used." })).unwrap().kind;
+    assert_eq!(note(json!({ "kind": "core" })), ItemKind::Warning { warning: WarningKind::Plan, text: "95 % is used.".into() });
+    assert!(matches!(note(json!({ "kind": "plugin", "pluginId": "pack" })), ItemKind::Note { .. }));
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(
         item("agent_finished").kind,

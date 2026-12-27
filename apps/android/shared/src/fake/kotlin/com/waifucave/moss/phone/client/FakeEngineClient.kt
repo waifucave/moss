@@ -117,6 +117,8 @@ class FakeEngineClient(
         screenShare,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
+        /** Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation. */
+        warnings,
         /** Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one. */
         delivery,
         /** Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more"). */
@@ -394,6 +396,7 @@ class FakeEngineClient(
                     reply("l2", SampleData.colourPicked, "Here it is:", MessageRole.agent),
                 ).toMutableList()
             }
+            Scenario.warnings -> conversations["s_alpha"] = SampleData.warningConversation().toMutableList()
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.delivery -> {
                 conversations["s_alpha"] = SampleData.deliveryConversation(MessageRole.bot).toMutableList()

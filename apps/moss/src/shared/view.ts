@@ -303,6 +303,8 @@ export interface Message {
   recovery?: "shorten" | "none";
   failureCode?: string;
   failureDetail?: string;
+  /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
+  warning?: Warning;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
@@ -341,6 +343,8 @@ export interface Message {
 /** One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece, and what it says, its own name first where it isn't words. */
 export interface HeldBubble { piece: string; words?: string }
 
+/** No internet (it waits, or the local model answered), an allowance or a plan used up, a model that has ended. */
+export type Warning = "waiting_for_internet" | "local_model" | "waiting_for_allowance" | "plan" | "model_ended";
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
 
 export interface ConversationPage {

@@ -24,7 +24,7 @@ function computer(o: { skip?: boolean; /** The turn's end names no reason: the r
   const s = { now: NOW, spent: true, models: { luna: "free/ember", wren: "free/ember" } as Record<string, string>, works: false };
   const asked: { bot: string; text: string }[] = [];
   const wait: AllowanceWait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => true, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, history: (id) => host.history(id), now: () => s.now, lookMs: 10 });
-  const host = new DurableSessionHost({ home: temp(), clock: new FakeClock(), mayStart: (v) => wait.mayStart(v.id) });
+  const host = new DurableSessionHost({ home: temp(), clock: new FakeClock(), mayStart: (v) => wait.mayStart(v.id), waits: (v) => wait.waits(v.id) });
   const scripted = (ctx: BotSessionContext): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => {
@@ -47,7 +47,7 @@ function computer(o: { skip?: boolean; /** The turn's end names no reason: the r
 }
 
 describe("the allowance is used up", () => {
-  test("the message waits, the conversation says once when it goes on and what else there is, and no other bot asks in vain", async () => {
+  test("the message waits, the conversation says of each when it goes on and what else there is, and no other bot asks in vain", async () => {
     const c = computer();
     await c.say("luna", "one");
     await until(() => c.ends("luna").length === 1, "the held turn");
@@ -59,11 +59,14 @@ describe("the allowance is used up", () => {
     await c.say("luna", "three");
     await Bun.sleep(40);
     expect([c.asked.length, c.host.waiting("b_luna"), c.host.waiting("b_wren")]).toEqual([1, 2, 1]);
+    // "three" waits too, and its message took the card of the first away: said again, after it.
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    expect(said).toEqual(["one", ALLOWANCE_NOTE, "three", ALLOWANCE_NOTE]);
     c.s.now += 2 * HOUR;
     c.s.spent = false;
     await until(() => c.asked.length === 4, "all sent");
     expect(c.asked.slice(1).map((a) => a.text).sort()).toEqual(["one", "three", "two"]);
-    expect(c.records("luna", "continuity_warning")).toHaveLength(1);
+    expect(c.records("luna", "continuity_warning")).toHaveLength(2);
   });
 
   test("where only the record of the failure names the limit, it waits just the same", async () => {

@@ -33,7 +33,7 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
     link: { interfaces: () => (s.online ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => s.online, env: {} },
   });
-  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id) });
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id) });
   const scripted = (list: string[], from: string): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => { ctl.inputsTaken?.(1); list.push((input as { text: string }).text); return { reason: "end_turn", text: from }; },
@@ -99,6 +99,9 @@ describe("no internet: ask", () => {
     await Bun.sleep(40);
     expect(c.open()).toEqual([]);
     expect(c.asked).toEqual({ own: [], small: [] });
+    // Each message that waits is told so after it: the next one takes the card before it away.
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    expect(said).toEqual(["one", WAITING_NOTE, "two", WAITING_NOTE]);
     c.s.online = true;
     await until(() => c.asked.own.length === 3, "sent");
     expect(c.asked.own.filter((t) => t !== "three")).toEqual(["one", "two"]);
