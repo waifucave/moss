@@ -12,7 +12,7 @@ struct PageSearch: View {
         ZStack(alignment: .leading) {
             if large { Text(prompt).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).opacity(words.isEmpty ? 1 : 0).accessibilityHidden(true) }
             TextField("", text: $words, prompt: large ? nil : Text(prompt).foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
-                .accessibilityLabel(prompt).accessibilityIdentifier(id)
+                .accessibilityLabel(prompt).accessibilityIdentifier(id).accessibilityAddTraits(.isSearchField)
         }
     }
     var body: some View {
