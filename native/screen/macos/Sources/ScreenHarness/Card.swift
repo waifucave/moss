@@ -15,6 +15,19 @@ final class CardView: NSView {
     var wheels = 0
     var lastMouseDownNs: UInt64 = 0
     var lastMouseDownMs: Int64 = 0
+    /// What came, one line each (`cardAlone` prints them): which button, where a drag goes, which way it scrolls, what is typed.
+    var came: [String] = []
+    private var at = ""
+    private func note(_ what: String, _ event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil), place = "\(Int(p.x)),\(Int(p.y))"
+        // A drag is one that moved.
+        if what != "drag left" || place != at { came.append(what + " " + place) }
+        at = place
+    }
+    override func mouseUp(with event: NSEvent) { note("up left", event) }
+    override func mouseDragged(with event: NSEvent) { note("drag left", event) }
+    override func rightMouseDown(with event: NSEvent) { note("down right", event) }
+    override func rightMouseUp(with event: NSEvent) { note("up right", event) }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -24,12 +37,19 @@ final class CardView: NSView {
         let inBlock = p.x >= CGFloat(TestCard.blockX) && p.x < CGFloat(TestCard.blockX + TestCard.blockW)
             && p.y >= CGFloat(TestCard.blockY) && p.y < CGFloat(TestCard.blockY + TestCard.blockH)
         if inBlock { flag.toggle() }
+        note("down left", event)
         clicks += 1
         lastMouseDownMs = Int64(Date().timeIntervalSince1970 * 1000)
         lastMouseDownNs = t
     }
-    override func keyDown(with event: NSEvent) { keys += 1 }
-    override func scrollWheel(with event: NSEvent) { wheels += 1 }
+    override func keyDown(with event: NSEvent) {
+        keys += 1
+        came.append(event.keyCode == 53 ? "key escape" : "key \(event.characters ?? "")")
+    }
+    override func scrollWheel(with event: NSEvent) {
+        wheels += 1
+        if event.scrollingDeltaY != 0 { came.append(event.scrollingDeltaY > 0 ? "wheel up" : "wheel down") }
+    }
 }
 
 /// The window that shows the card, redrawn 60 times a second. All of it runs on the main thread.
