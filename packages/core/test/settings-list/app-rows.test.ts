@@ -104,7 +104,7 @@ describe("the apps in the settings list", () => {
       ownBrowser: async () => ({ name: "Chrome", extension: "OpenSky for Chrome", on: true, connected: true }), setOwnBrowser: async () => {}, whileLocked: () => true, setWhileLocked: async () => {}, unlockKept: () => true, forgetUnlock: async () => {},
     } });
     expect((await w.shown()).filter((e) => isOpenskyRow(e.id)).map((e) => e.title)).toEqual(["Connect Chrome", "OpenSky for Chrome", "See apps while this Mac is locked", "Password to unlock this Mac"]);
-    expect(["opensky:com.apple.TextEdit", "opensky:foreground", "opensky:browser-extension", "computer.smallWindow"].filter(isOpenskyRow)).toEqual([]);
+    expect(["opensky:com.apple.TextEdit", "opensky:foreground", "opensky:browser-extension", "opensky:unlock-screen", "computer.smallWindow"].filter(isOpenskyRow)).toEqual([]);
   });
 
   test("seeing apps while this Mac is locked is one switch there, on until turned off; where it doesn't work there is none", async () => {
