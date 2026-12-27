@@ -607,6 +607,13 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .routine__form { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
 .routine__form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
 .routine__form input, .routine__form select, .routine__form textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; resize: vertical; }
+/* Where it runs: each choice with what it means in a line. */
+.routine__form fieldset.routine__thread { border: 0; margin: 2px 0 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
+.routine__thread legend { padding: 0; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
+.routine__form .routine__thread label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+.routine__form .routine__thread input { width: auto; margin: 2px 0 0; padding: 0; accent-color: var(--text); }
+.routine__thread b { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
+.routine__thread small { display: block; font-size: 12px; }
 /* A list's own text sits 4px in from its padding: level with the fields' words. */
 .routine__form select { padding-left: 4px; }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; margin-left: 8px; }

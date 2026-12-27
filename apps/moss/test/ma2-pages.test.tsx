@@ -1453,7 +1453,7 @@ describe("the side panel's routines", () => {
     for (const day of ["Saturday", "Sunday"]) await click(form().querySelector(`.routine__days [aria-label=${day}]`));
     await click(save());
     await until(() => r.container.querySelector("[data-routine-form]") === null);
-    expect(callsOf(e, "routine.create")).toEqual([{ bot: "juniper", name: "Water the plants", schedule: "0 9 * * 1-5", instructions: "Remind me." }]);
+    expect(callsOf(e, "routine.create")).toEqual([{ bot: "juniper", name: "Water the plants", schedule: "0 9 * * 1-5", instructions: "Remind me.", thread: "fork" }]);
     await until(() => r.container.querySelectorAll("[data-routine]").length === 6);
     r.unmount();
   });
@@ -1481,8 +1481,8 @@ describe("the side panel's routines", () => {
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`);
-    expect(row("juniper-ferry")!.querySelector("[data-routine-own]")?.textContent).toBe("Juniper's idea: You want to go across on the 14th, and the timetable for March isn't out yet. · 2 of 9 runs brought something");
-    expect(row("juniper-prices")!.querySelector("[data-routine-own]")).toBeNull();
+    expect(row("juniper-ferry")!.querySelector("[data-routine-lately]")?.textContent).toBe("2 of 9 runs brought something");
+    expect(row("juniper-prices")!.querySelector("[data-routine-lately]")).toBeNull();
     expect(row("juniper-passport")!.querySelector(".routine__when")?.textContent).toMatch(/^Once, .*\d/);
     // Its moment is edited as a person writes it, and goes back as the moment itself.
     await click(row("juniper-passport")!.querySelector("[data-routine-edit]"));
@@ -1551,7 +1551,15 @@ describe("the side panel's routines", () => {
     // No model to choose: a run goes on its bot's own.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);
-    expect([...row("juniper-inbox").querySelectorAll("[data-routine-form] select")].map((x) => x.getAttributeNames().find((n) => n.startsWith("data-")))).toEqual(["data-routine-often", "data-routine-unit", "data-routine-offline"]);
+    expect([...row("juniper-inbox").querySelectorAll("[data-routine-form] select")].map((x) => x.getAttributeNames().find((n) => n.startsWith("data-")))).toEqual(["data-routine-often", "data-routine-unit"]);
+    // Where it runs: three choices, each with what it means; only the one that was changed is sent.
+    const picks = [...row("juniper-inbox").querySelectorAll<HTMLInputElement>("[data-routine-thread] input")];
+    expect(picks.map((x) => [x.value, x.checked])).toEqual([["main", false], ["fork", false], ["new", true]]);
+    expect(row("juniper-inbox").querySelector("[data-routine-thread]")!.textContent).toContain("In the chatWakes Juniper in your conversation, as a message would.");
+    await click(picks[0]!);
+    await click(row("juniper-inbox").querySelector("[data-routine-save]"));
+    await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { thread: "main" } });
     r.unmount();
   });
 });

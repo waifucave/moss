@@ -469,7 +469,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
-  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
+  if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -477,7 +477,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
   if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.offline != null ? { offline: e.offline } : {}) };
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.thread !== undefined ? { thread: e.thread } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -489,9 +489,9 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
-    ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(x.offline !== undefined ? { offline: x.offline } : {}),
-    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
+    // (An environment whose MOSS is older says only whether it knows the conversation.)
+    thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
+    ...(x.lately !== undefined ? { lately: x.lately } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };

@@ -351,6 +351,9 @@ export interface ConversationPage {
   before?: number;
 }
 
+/** Where a routine runs (`ROUTINE_THREADS`): in the conversation, or beside it, as a copy of it or with its instructions alone. */
+export type RoutineThread = "main" | "fork" | "new";
+
 export interface RoutineRow {
   id: string;
   name: string;
@@ -364,16 +367,12 @@ export interface RoutineRow {
   pausedWhy?: string;
   /** It runs once, then goes from the list. */
   once?: true;
-  /** Its bot made it by itself: why, in the bot's words. */
-  own?: string;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
-  /** What a run does with no internet; absent: as Settings says. */
-  offline?: "wait" | "local" | "skip";
-  /** A run of it waits for the internet now. */
-  waitsForInternet?: true;
+  /** Where it runs. */
+  thread: RoutineThread;
   nextRunAt?: number;
   /** The environment it runs on, when that is another one. */
   on?: string;
@@ -384,18 +383,16 @@ export interface RoutineNew {
   name: string;
   schedule: string;
   instructions: string;
-  offline?: "wait" | "local" | "skip";
+  thread?: RoutineThread;
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `offline: null`: as Settings says. */
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
   instructions?: string;
   paused?: boolean;
-  offline?: "wait" | "local" | "skip" | null;
-  /** Where it runs (`ROUTINE_THREADS`). */
-  thread?: "main" | "fork" | "new";
+  thread?: RoutineThread;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */

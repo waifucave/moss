@@ -336,9 +336,9 @@ Routines are cards (corner 24, the rim): a clock, the name, when it runs, the ed
 
 A search stands at the foot, as the Library's and on every device (the owner, 2026-12-25): "Search routines", by a routine's name, when it runs or its bot (a bot's name shows all of its own); with the tabs, among what the picked one shows. "Nothing found." where nothing is.
 
-A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, on the Mac also what happens without internet. Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
+A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, and where it runs: "In the chat", "Beside the chat, knows it", "Beside the chat, knows only this", each with a line of what that means (the owner, 2026-12-27; no choice for no internet any more). Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
 
-To build in the engine: `routine.create { bot, name, schedule, instructions, offline? }`, answering `{ routine }`, for the person's window and their paired phone only, as `routine.edit`. The apps call it already; until it is there they say so in the form.
+`routine.create { bot, name, schedule, instructions, thread? }` answers `{ routine }`, for the person's window and their paired phone only, as `routine.edit`.
 
 ## Agents (all devices, the owner's word, 2026-12-24)
 
@@ -447,7 +447,6 @@ The words of every card (the owner: "the title line is something short, the next
 | a plugin | Turn on a plugin? | Alpha wants to turn on Notes, which adds notes and keeps them. |
 | a bot | Make a new bot? / Delete a bot? | Alpha wants to make Scout, a bot that finds things. / Alpha wants to delete Fern for good. It can't be undone. |
 | a setting | Change a setting? | Alpha wants to change Appearance to Dark. |
-| a routine's level | Let a routine do more? | Alpha wants Morning to run fully automatic. |
 | a device | Remove a device? | Studio wants to remove Old phone from your devices. |
 | no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
 
