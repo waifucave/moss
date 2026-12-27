@@ -14,6 +14,7 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { MethodError } from "../../bots/rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { routineFilePath } from "../engine";
+import { ROUTINE_LOOKS } from "../tool-words";
 
 afterEach(() => removeTemps());
 
@@ -185,6 +186,8 @@ describe("the routine tools and the engine on the bot side", () => {
 
   test("a model and an effort the bot names out of habit make no difference: the routine is made or changed all the same, with a line that it runs on the bot's own", async () => {
     const { b, call } = await side(), OWN = "A routine always runs on your own model and effort.";
+    // A run that only looks at an app doesn't take the person's screen: said where the instructions are written.
+    for (const name of ["CreateRoutine", "EditRoutine"]) expect([name, JSON.stringify(b.side.tools("b_alpha").find((t) => t.name === name)!.inputSchema).includes(ROUTINE_LOOKS)]).toEqual([name, true]);
     for (const t of b.side.tools("b_alpha").filter((t) => t.name.endsWith("Routine"))) expect([t.name, /"(model|effort|level|missed|timezone|computer|offline|own|why)":/.test(JSON.stringify(t.inputSchema))]).toEqual([t.name, false]);
     const made = await call("CreateRoutine", { name: "Deep check", instructions: "Check deeply.", schedule: "every 1d", thread: "new", model: "anthropic/claude-opus-5-5", effort: "high" });
     expect([made.isError, made.text.includes(OWN)]).toEqual([false, true]);

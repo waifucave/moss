@@ -2,7 +2,7 @@
 // another, made there before or left when the person picked another main one, goes to it once (`link.routines`):
 //
 // * **Set aside first.** The environment that holds it stops running it, writes that down with a copy of its file, and only then sends it. A stop anywhere after
-//   that means a run may be missed, and the bot is told; it never runs in two places.
+//   that means a run may be missed, and the bot is told where it ends up; it never runs in two places.
 // * **Taken by its id, once.** The main one writes it with its runs, its last times and what is owed, and answers. Asked again it answers the same and changes nothing.
 //   Then the first lets go; the copy stays as a backup (`<state>/moved/<id>.md`).
 // * **Where it can't go it stays.** A main one whose MOSS doesn't know this is asked nothing, one that can't take it says so, and the routine runs on where it is.
@@ -28,7 +28,7 @@ const SOON_MS = 2_000;
 
 export interface HandOverDeps {
   engine: Pick<RoutineEngine, "toHand" | "setAside" | "aside" | "sentAside" | "letGo" | "bringBack" | "watch">;
-  clock: Pick<Clock, "setTimeout" | "clearTimeout">;
+  clock: Pick<Clock, "now" | "setTimeout" | "clearTimeout">;
   self(): string;
   /** The main environment the person chose; undefined while none is known. */
   main(): string | undefined;
@@ -49,6 +49,8 @@ export class RoutineHandOver {
   #busy = false;
   #again = false;
   #closed = false;
+  /** Which the main one couldn't take, and until when it isn't offered them again: whatever else changes meanwhile, those run on undisturbed. */
+  readonly #refused = new Map<string, { main: string; until: number }>();
 
   constructor(o: HandOverDeps) {
     this.#o = o;
@@ -97,7 +99,9 @@ export class RoutineHandOver {
       else left = !(await this.#send(main, a.id)) || left;
     }
     if (same(main, this.#o.self())) return left;
-    const ids = engine.toHand();
+    const held = (id: string): boolean => { const r = this.#refused.get(id); return r !== undefined && r.main === main && this.#o.clock.now() < r.until; };
+    const all = engine.toHand(), ids = all.filter((id) => !held(id));
+    if (ids.length < all.length) left = true;
     if (ids.length === 0) return left;
     if (!this.#o.knows(main)) return true;
     for (const id of ids) {
@@ -113,6 +117,7 @@ export class RoutineHandOver {
     const { yes } = await this.#o.ask(main, { take: routine });
     if (yes) { await engine.letGo(id); this.#o.log?.(`routines: ${id} went to ${main}, the main environment`); return true; }
     // It can't take it: it runs on here.
+    this.#refused.set(id, { main, until: this.#o.clock.now() + HAND_AGAIN_MS });
     await engine.bringBack(id);
     return false;
   }

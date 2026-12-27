@@ -13,7 +13,7 @@ import { timeWords } from "../clock/time-words";
 import { WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { parseWhen, type WhenSpec } from "./once";
 import { outcomeWord } from "./outcome-word";
-import { ROUTINE_AGAIN, ROUTINE_ID, ROUTINE_LEARNS, ROUTINE_LIST, ROUTINE_NAME, ROUTINE_NOT_FOR_WAITING, ROUTINE_TOLD } from "./tool-words";
+import { ROUTINE_AGAIN, ROUTINE_ID, ROUTINE_LEARNS, ROUTINE_LIST, ROUTINE_LOOKS, ROUTINE_NAME, ROUTINE_NOT_FOR_WAITING, ROUTINE_TOLD } from "./tool-words";
 import { firesBetween } from "./zone";
 
 export interface RoutineToolDeps {
@@ -87,7 +87,7 @@ function offeredWords(offered: ReturnType<RoutineEngine["triggersOffered"]>): st
 export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): CoreToolDef[] {
   const { routines } = deps, offered = routines.triggersOffered(), hooks = routines.webhooksAvailable(), types = [...offered.map((t) => t.type), ...(hooks ? ["webhook"] : [])];
   const SCHEDULE = `Once: \`in <N><m|h|d>\` or \`at <YYYY-MM-DD HH:MM>\`. Again and again: ${ROUTINE_AGAIN}. In the person's time zone.`;
-  const INSTRUCTIONS = `${ROUTINE_TOLD} On \`new\` a run knows nothing else. On \`fork\` and \`new\` it can't message the person, only report to you: write what it should report and when ("report what broke and what you did"), never "tell the user".`;
+  const INSTRUCTIONS = `${ROUTINE_TOLD} On \`new\` a run knows nothing else. On \`fork\` and \`new\` it can't message the person, only report to you: write what it should report and when ("report what broke and what you did"), never "tell the user". ${ROUTINE_LOOKS}`;
   const given = {
     name: { type: "string", description: ROUTINE_NAME },
     instructions: { type: "string", description: INSTRUCTIONS },

@@ -19,21 +19,21 @@ const withPlugin = async (home: string): Promise<void> => { await buildDevBundle
 const page = (tickets: string) => new Response(`<html><body><nav>Tickets</nav><h1>Porto, 14 March</h1><h2>Tickets</h2><p>${tickets}</p><h2>How to get there</h2><p>Tram 1</p></body></html>`, { headers: { "content-type": "text/html" } });
 const kept = (home: string) => join(home, "plugin-data", "moss", "trigger-page", "pages.json");
 
-test("the bot makes one with Routine, hears what the part says now, and one that would see nothing isn't made", async () => {
+test("the bot makes one with CreateRoutine, hears what the part says now, and one that would see nothing isn't made", async () => {
   let looks = 0;
   const w = await engine({ web: (url) => { looks++; return url.pathname === "/porto" ? page("Sold out") : new Response("no", { status: 401 }); }, before: withPlugin });
-  const make = (more: Record<string, unknown>) => ({ call: "mcp__moss_core__Routine", input: { do: "create", name: "Porto concert", instructions: "Tell them when there are tickets.", own: "You want to go.", ...more } });
+  const make = (more: Record<string, unknown>) => ({ call: "mcp__moss_core__CreateRoutine", input: { name: "Porto concert", instructions: "Report when there are tickets.", thread: "new", ...more } });
   await w.turn(w.bot, "Watch row-one", make({ trigger: { type: "page", url: "https://members.tickets-site.com/x", part: "Tickets" } }), make({ trigger: { type: "page", url: "https://www.tickets-site.com/porto", part: "Waiting list" } }),
     make({ trigger: { type: "page", url: "https://www.tickets-site.com/porto", part: "Tickets" } }), { say: "" });
   const [closed, absent, made] = w.results("Watch row-one");
-  expect(closed).toContain("The routine wasn't created. The page can't be watched: members.tickets-site.com asks for a sign-in.");
+  expect(closed).toContain("The page can't be watched: members.tickets-site.com asks for a sign-in.");
   expect(absent).toContain("The words “Waiting list” aren't on the page");
   expect(made).toContain("When tickets-site.com changes (“Tickets”), looked at every 15 minutes.");
   expect(made).toContain("The part reads now: Tickets · Sold out");
   const routines = daemon!.mossParts.bots()!.routines!, [mine] = routines.list();
   await w.until("the page to be watched", () => routines.list()[0]!.triggers[0]!.summary.startsWith("When "));
   expect(routines.list()).toHaveLength(1);
-  expect(routines.get(mine!.id)).toMatchObject({ name: "Porto concert", state: "active", own: "You want to go.", triggers: [{ type: "page", summary: "When tickets-site.com changes (“Tickets”), looked at every 15 minutes" }] });
+  expect(routines.get(mine!.id)).toMatchObject({ name: "Porto concert", state: "active", thread: "new", triggers: [{ type: "page", summary: "When tickets-site.com changes (“Tickets”), looked at every 15 minutes" }] });
   // (The offer stands in the tool's own words; the look while it was made serves as the first.)
   expect(JSON.stringify(w.api.asked.find((a) => a.text.includes("Watch row-one"))!.body.tools)).toContain("When a web page changes");
   await w.until("the first look to be kept", () => existsSync(kept(w.home)));

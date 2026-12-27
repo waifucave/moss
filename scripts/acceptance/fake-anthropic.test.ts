@@ -203,7 +203,7 @@ describe("the outside-the-sandbox step's scripted calls", () => {
   });
   test("a routine and a child agent whose own turn makes the flagged call, even inside the wrapper their input comes in", () => {
     const routine = netCommandCall(`ACCEPTANCE-ROUTINE-NETCMD ${url}`)!;
-    expect(routine.tool).toBe("Routine");
+    expect(routine.tool).toBe("CreateRoutine");
     expect(netCommandCall(`<routine name="Outside probe" id="r_1">\n${String(routine.input.instructions)}\n</routine>`)?.input.dangerouslyDisableSandbox).toBe(true);
     const agent = netCommandCall(`ACCEPTANCE-AGENT-NETCMD home/mac/agent-notes ${url}`)!;
     expect(agent).toMatchObject({ tool: "Agent", input: { worker: "moss-code", root: "home/mac/agent-notes" } });

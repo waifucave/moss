@@ -36,7 +36,7 @@ import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, wi
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
 import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Owed, type OwedRuns, type WhyNot } from "./not-run";
-import { ENDING_WORDS } from "./ending";
+import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
@@ -1318,7 +1318,7 @@ export class RoutineEngine {
       }
       const quiet = l.routine.byItself !== true && once ? 0 : this.lately(id).quiet, words = [
         ...(extra === undefined ? [] : [extra]),
-        ...(once && l.routine.byItself !== true ? [] : [ENDING_WORDS]),
+        ...(once && l.routine.byItself !== true ? [] : [LOOK_WORDS, ENDING_WORDS]),
         ...(once || quiet < QUIET_ASKS ? [] : [`[Its last ${quiet} runs brought nothing. Decide now: keep it, change when it runs or what it looks at (EditRoutine), or delete it when nobody needs it any more (DeleteRoutine).]`]),
       ];
       const run = await this.#o.bots.runSideThread(l.bot, {
@@ -1459,7 +1459,7 @@ export class RoutineEngine {
         : t.type !== "schedule" && t.type !== "webhook" && this.#triggerSaid.get(l.routine.id)?.summary !== undefined ? { type: t.type, summary: this.#triggerSaid.get(l.routine.id)!.summary! } : triggerSummary(t))),
       level: l.level, state: off === undefined && didnt === undefined ? l.state : "paused",
       ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
-      ...(didnt === undefined ? {} : { pausedWhy: `It didn't run at ${timeWords(didnt.at)}: ${didnt.why}. Its bot is told as soon as it can work.` }),
+      ...(didnt === undefined ? {} : { pausedWhy: `It didn't run: ${didnt.why}. Its bot is told as soon as it can work.` }),
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
       ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),

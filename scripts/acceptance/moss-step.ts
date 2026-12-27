@@ -842,7 +842,7 @@ async function panelRow(s: UnitState): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   const routine = `MOSS panel probe ${randomBytes(2).toString("hex")}`;
   const a = await alpha(s.c);
-  const made = await turnInMoss(s, "MOSS", a.mainSession, callText("Routine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h" }), "ACCEPTANCE-DONE");
+  const made = await turnInMoss(s, "MOSS", a.mainSession, callText("CreateRoutine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h", thread: "fork" }), "ACCEPTANCE-DONE");
   const listed = await s.x.until("her routine in routine.list", 30_000, async () => (await s.c.request<{ routines: { id: string; name: string }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === routine), 500);
   s.routine = { id: listed.id, name: routine };
   // A reply can be painted before its turn settles. Show must be a

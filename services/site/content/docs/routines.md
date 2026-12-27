@@ -45,7 +45,7 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 
 ## Where they run
 
-Your bots' routines run on your [main environment](/docs/computers/#the-main-environment). One that's on another goes there by itself, and when you choose another main environment they follow. A copy of the file stays behind as a backup. While the main environment is off, its routines wait there, and the bot hears [what didn't run](#when-a-run-cant-happen). A routine with a webhook stays where it is, since the service that calls it has its address and key.
+Your bots' routines run on your [main environment](/docs/computers/#the-main-environment). One that's on another goes there by itself, and when you choose another main environment they follow. A copy of the file stays behind as a backup. While the main environment is off, its routines wait there, and the bot hears [what didn't run](#skipped-runs). A routine with a webhook stays where it is, since the service that calls it has its address and key.
 
 ## A routine is a file
 
@@ -114,7 +114,7 @@ Calls that come while a run is still going aren't lost: one more run starts when
 
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
 
-## When a run can't happen
+## Skipped runs
 
 A routine is due, but the environment was off or asleep, MOSS wasn't running, there was no internet, or the plan was used up. That run is skipped. Once the bot can work again it hears in one go which routines didn't run, how often and why. It then decides what still matters: it does it now, leaves it, or tells you. A few minutes' delay skips nothing.
 

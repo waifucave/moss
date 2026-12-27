@@ -124,6 +124,23 @@ describe("a bot's routine lives on the main environment", () => {
     }
   });
 
+  test("one on its way while the main one goes off waits for it, and what was missed is told there", async () => {
+    const g = group(["Studio", "Laptop"]);
+    await g.start("Studio"); await g.start("Laptop");
+    g.drops = "asked";
+    await g.write("Laptop");
+    await g.passes(3_000);
+    g.off.add("Studio");
+    await g.passes(HOUR); await g.passes(HOUR); await g.passes(HOUR);
+    expect([g.at(), g.ran()]).toEqual([[], [0, 0]]);
+    g.off.clear();
+    await g.passes(ASIDE_AGAIN_MS + 3_000);
+    await g.passes(MIN);
+    expect([g.at(), g.ran(), g.env("Studio").told.length]).toEqual([["Studio"], [0, 0], 1]);
+    expect(g.env("Studio").told[0]).toContain("3 runs");
+    g.stop();
+  });
+
   test("a restart on the way changes nothing, also where the person deleted it on the main one meanwhile", async () => {
     const g = group(["Studio", "Laptop"]);
     await g.start("Studio"); await g.start("Laptop");
@@ -149,6 +166,12 @@ describe("a bot's routine lives on the main environment", () => {
       await g.passes(3_000);
       expect([how, g.at(), g.sent.length]).toEqual([how, ["Laptop"], how === "older" ? 0 : 1]);
       await g.passes(MIN);
+      expect([how, g.sent.length]).toEqual([how, how === "older" ? 0 : 1]);
+      // Another routine here that comes and goes doesn't have it offered again at once.
+      const other = routineFilePath(g.env("Laptop").home, "alpha", "other");
+      writeFileSync(other, "---\nid: r_otherone1\nname: Other\ntriggers:\n  - webhook: true\n---\nLook.\n");
+      await g.env("Laptop").engine.rescan();
+      await g.passes(3_000);
       expect([how, g.sent.length]).toEqual([how, how === "older" ? 0 : 1]);
       await g.passes(HOUR);
       expect([how, g.ran()[1]! >= 1, g.ran()[0]]).toEqual([how, true, 0]);

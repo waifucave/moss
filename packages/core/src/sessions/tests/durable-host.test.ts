@@ -722,16 +722,12 @@ describe("DurableSessionHost on disk", () => {
     expect(d.turns).toHaveLength(1);
   });
 
-  test("a posted routine result is recorded in a bot conversation that has stopped, to be shown as it is", async () => {
+  test("a routine's report to a bot conversation that has stopped is refused: no turn can take it, and nothing is recorded of it", async () => {
     const { host } = durable();
-    const d = new FakeSessionDriver();
-    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
     await host.stop("b_alpha", "stopped by the user");
-    expect(await host.deliver("b_alpha", { from: "routine", routine: "r_x", name: "Check", sideThread: "t_9", text: "All deployed.", failed: false })).toMatchObject({ disposition: "note" });
-    const inputs = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine");
-    expect(inputs.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.text : ""))).toEqual(["All deployed."]);
-    // A notification to the stopped conversation is still refused: no turn can take it.
     expect(isContractError(await host.deliver("b_alpha", { from: "routine", routine: "r_x", name: "Check", sideThread: "t_10", text: "x", notify: true }).catch((e: unknown) => e), "closed")).toBe(true);
+    expect(host.history("b_alpha").filter((r) => r.type === "input")).toEqual([]);
   });
 
   test("a dormant session takes deliveries, and runs them when its driver is attached", async () => {
