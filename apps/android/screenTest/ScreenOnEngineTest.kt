@@ -103,7 +103,7 @@ class ScreenOnEngineTest {
 
     private fun came(): List<String> = runner("/screen/came").getJSONArray("came").let { all -> List(all.length()) { all.getString(it) } }
 
-    /** `wanted` came to the card, in this order and nothing else, the first of it near a point of the card. */
+    /** `wanted` came to the card, in this order and nothing else, the first of it near a point of the card. A drag and a scroll are many steps; all else is counted. */
     private suspend fun says(what: String, wanted: List<String>, near: Pair<Int, Int>? = null, act: () -> Unit) {
         came()
         act()
@@ -113,7 +113,7 @@ class ScreenOnEngineTest {
         delay(500)
         all += came()
         Log.i("MossE2E", "screen on $app: $what: ${all.joinToString("; ")}")
-        val kinds = all.map { one -> wanted.firstOrNull { one.startsWith(it) } ?: one }.fold(listOf<String>()) { l, one -> if (l.lastOrNull() == one) l else l + one }
+        val kinds = all.map { one -> wanted.firstOrNull { one.startsWith(it) } ?: one }.fold(listOf<String>()) { l, one -> if (l.lastOrNull() == one && (one.startsWith("drag") || one.startsWith("wheel"))) l else l + one }
         assertEquals(what, wanted, kinds)
         if (near != null) {
             val (x, y) = all.first().substringAfterLast(' ').split(",").map { it.toInt() }
@@ -189,7 +189,7 @@ class ScreenOnEngineTest {
             says("a drag", listOf("down left", "drag left", "up left"), 200 to 100) { touch(listOf(on(200, 100)), listOf(on(600, 100)), 20) }
             press(hasContentDescription("Keyboard") and hasClickAction())
             there(hasSetTextAction())
-            says("a typed letter", listOf("key a")) { compose.onNode(hasSetTextAction()).performTextInput("a") }
+            says("typed letters, each once", listOf("key m", "key o", "key s", "key s")) { for (l in listOf("m", "o", "s", "s")) compose.onNode(hasSetTextAction()).performTextInput(l) }
             says("a key only a computer has", listOf("key escape")) { compose.onNode(hasContentDescription("Escape") and hasClickAction()).performClick() }
             press(hasContentDescription("Hide keyboard") and hasClickAction())
 

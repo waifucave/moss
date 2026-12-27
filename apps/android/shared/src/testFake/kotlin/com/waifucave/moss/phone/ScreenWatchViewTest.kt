@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -120,6 +122,14 @@ class ScreenWatchViewTest {
         rule.onNodeWithTag("screen-key-command").assertIsOff()
         assertEquals(listOf(55, ScreenKeys.LEFT, -ScreenKeys.LEFT, -55), watch.inputs.takeLast(4).map { if (it is ScreenInput.KeyDown) it.code else -(it as ScreenInput.KeyUp).code })
         for (k in ScreenKeys.Soft.entries) assertTrue(k.name, rule.onNodeWithContentDescription(k.accessibilityName).isShown())
+    }
+
+    @Test fun whatIsTypedIsSentOnceEach() {
+        open()
+        rule.onNodeWithContentDescription("Keyboard").performClick()
+        rule.waitForIdle()
+        for (t in listOf("a", "a", "b", "cd")) { rule.onNode(hasSetTextAction()).performTextInput(t); rule.waitForIdle() }
+        assertEquals(listOf("a", "a", "b", "cd"), watch.inputs.filterIsInstance<ScreenInput.Text>().map { it.text })
     }
 
     @Test fun anotherDisplayIsShownInTheSamePlaceAndTheFirstIsLetGo() {
