@@ -441,6 +441,7 @@
 "Changes" = "Changes";
 "Changes apply from the next message." = "Changes apply from the next message.";
 "Changes in this turn" = "Changes in this turn";
+"Channel or person" = "Channel or person";
 "Chart" = "Chart";
 "Chat" = "Chat";
 "Chat or folder" = "Chat or folder";
@@ -470,6 +471,8 @@
 "Checkbox" = "Checkbox";
 "Checking branch" = "Checking branch";
 "Checking requests" = "Checking requests";
+"Checking that this works. It can take two minutes. You can close this." = "Checking that this works. It can take two minutes. You can close this.";
+"Checking the change." = "Checking the change.";
 "Checking the code" = "Checking the code";
 "Checking…" = "Checking…";
 "Checks" = "Checks";
@@ -1371,6 +1374,7 @@
 "Looking…" = "Looking…";
 "Looks around and writes a plan; nothing changes until you start it" = "Looks around and writes a plan; nothing changes until you start it";
 "Looks around, never changes anything" = "Looks around, never changes anything";
+"Looks every" = "Looks every";
 "Low" = "Low";
 "Lozenge" = "Lozenge";
 "MCP server" = "MCP server";
@@ -2739,6 +2743,7 @@
 "The page can’t be shown now." = "The page can’t be shown now.";
 "The page isn't taking input right now." = "The page isn't taking input right now.";
 "The page isn't taking your input right now." = "The page isn't taking your input right now.";
+"The part that matters" = "The part that matters";
 "The password couldn’t be sent. Try again." = "The password couldn’t be sent. Try again.";
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "The pictures exceed the model's limit. Send fewer or smaller pictures.";
 "The plugin couldn’t be updated." = "The plugin couldn’t be updated.";
@@ -3130,6 +3135,9 @@
 "When a bot hands work to a coding agent, you can follow it here." = "When a bot hands work to a coding agent, you can follow it here.";
 "When a bot needs your answer, it shows up here." = "When a bot needs your answer, it shows up here.";
 "When a bot or an agent needs your answer, it shows here." = "When a bot or an agent needs your answer, it shows here.";
+"When a mail comes in Gmail" = "When a mail comes in Gmail";
+"When a Slack message comes" = "When a Slack message comes";
+"When a web page changes" = "When a web page changes";
 "When no one is there" = "When no one is there";
 "When there is no internet" = "When there is no internet";
 "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted." = "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted.";
@@ -3146,6 +3154,8 @@
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";
 "Wink" = "Wink";
+"With the words" = "With the words";
+"Words in the subject" = "Words in the subject";
 "Work on " = "Work on ";
 "Work on {0}" = "Work on {0}";
 "Work on %@" = "Work on %1$@";

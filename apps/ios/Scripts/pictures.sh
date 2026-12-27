@@ -556,6 +556,16 @@ for AP in light dark; do
   # One whose time is in another zone, and one that didn't run.
   shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
   shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
+  # One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
+  T="-screen conversation -scenario everything -open tansy -settingsTab"; LARGEST="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"
+  shoot $AP moss $MOSS bot-routine-trigger $T routine-edit:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-ja $T routine-edit:tansy-anna -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-largest $T routine-edit:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-asks $T routine-edit-asks:tansy-anna -slowCheck
+  shoot $AP moss $MOSS bot-routine-trigger-asks-ja $T routine-edit-asks:tansy-anna -slowCheck -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-refused $T routine-edit-refused:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-refused-largest $T routine-edit-refused:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-read $T routine-edit:tansy-tickets
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy

@@ -441,6 +441,7 @@
 "Changes" = "変更内容";
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes in this turn" = "このターンの変更";
+"Channel or person" = "チャンネルまたは相手";
 "Chart" = "グラフ";
 "Chat" = "チャット";
 "Chat or folder" = "チャットまたはフォルダ";
@@ -470,6 +471,8 @@
 "Checkbox" = "チェックボックス";
 "Checking branch" = "ブランチを確認中";
 "Checking requests" = "リクエストを確認中";
+"Checking that this works. It can take two minutes. You can close this." = "この設定で動くか確認しています。最長2分かかることがあります。閉じてもかまいません。";
+"Checking the change." = "変更を確認しています。";
 "Checking the code" = "コードを確認中";
 "Checking…" = "確認中…";
 "Checks" = "チェック";
@@ -1371,6 +1374,7 @@
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
 "Looks around, never changes anything" = "確認のみで、変更はしません";
+"Looks every" = "確認する間隔";
 "Low" = "低";
 "Lozenge" = "ひし形";
 "MCP server" = "MCPサーバー";
@@ -2739,6 +2743,7 @@
 "The page can’t be shown now." = "このページは現在表示できません。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
+"The part that matters" = "注目する部分";
 "The password couldn’t be sent. Try again." = "パスワードを送信できませんでした。もう一度お試しください。";
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "画像がモデルの上限を超えています。枚数を減らすか、サイズを小さくしてください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
@@ -3130,6 +3135,9 @@
 "When a bot hands work to a coding agent, you can follow it here." = "ボットがコーディングエージェントに作業を任せると、ここで進捗を確認できます。";
 "When a bot needs your answer, it shows up here." = "ボットへの回答が必要なときはここに表示されます。";
 "When a bot or an agent needs your answer, it shows here." = "ボットやエージェントへの回答が必要なときはここに表示されます。";
+"When a mail comes in Gmail" = "Gmailにメールが届いたとき";
+"When a Slack message comes" = "Slackにメッセージが届いたとき";
+"When a web page changes" = "Webページが変わったとき";
 "When no one is there" = "無人のとき";
 "When there is no internet" = "オフラインのとき";
 "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted." = "デバイス同士が直接つながらないとき、エンドツーエンドで暗号化した通信を中継します。";
@@ -3146,6 +3154,8 @@
 "Will summarise after this turn" = "このターンの後で要約します";
 "Windows key" = "Windowsキー";
 "Wink" = "ウインク";
+"With the words" = "含まれる言葉";
+"Words in the subject" = "件名に含まれる言葉";
 "Work on " = "作業場所：";
 "Work on {0}" = "作業場所：{0}";
 "Work on %@" = "作業場所：%1$@";

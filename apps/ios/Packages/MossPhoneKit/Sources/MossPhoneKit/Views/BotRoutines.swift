@@ -76,6 +76,14 @@ struct BotRoutines: View {
             await load()
             if let opensAt, opensAt.hasPrefix("routine-edit"), editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }),
                let one = m.routines?.first(where: { opensAt.hasSuffix(":" + $0.id) }) ?? m.routines?.first { editing = RoutineEditModel(one, in: m) }
+            #if DEBUG
+            // For a picture: a change that is still checked, and one that was refused.
+            if let opensAt, let e = editing, let typed = opensAt.hasPrefix("routine-edit-asks") ? ("words", "parcel") : opensAt.hasPrefix("routine-edit-refused") ? ("in", "Anna") : nil {
+                while e.loaded == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+                e.values[typed.0] = typed.1
+                _ = await e.save()
+            }
+            #endif
             if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
         }
         .refreshable { await load() }
@@ -143,7 +151,7 @@ struct BotRoutines: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .onTapGesture { if r.editable, !model.asks { editing = RoutineEditModel(r, in: model) } }
+            .onTapGesture { if r.editable, !model.asks, model.busy != r.id { editing = RoutineEditModel(r, in: model) } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             // Its room is the label's own: the button and what the system draws in it are then one element with one name.
@@ -198,30 +206,33 @@ struct RoutineEditor: View {
 
     var body: some View {
         NavigationStack {
-            CardList {
+            ScrollViewReader { page in CardList {
                 if model.loaded == nil {
                     if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
-                    if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
+                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
+                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
-                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
+                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions").disabled(model.checking)
                     } header: { FormHeader(phoneText("What it does")) }
-                    if model.thread != nil { whereItRuns }
+                    if model.thread != nil { whereItRuns.disabled(model.checking) }
                     if !model.isNew, let onNow {
                         // (One whose only time passed without a run has nothing to resume: another time starts it.)
                         if !model.routine.didntRun { now(onNow) }
                         remove(onNow)
                     }
-                    if let why = model.why { note(why) }
+                    if let why = model.why, model.trigger == nil { note(why) }
                 }
+            }
+            // Save stands over the page: what it comes to is brought into sight, wherever the page is.
+            .onChange(of: model.checking || model.why != nil) { _, says in if says, model.trigger != nil { withAnimation { page.scrollTo("routine-says", anchor: .center) } } }
             }
             .tint(Theme.accent)
             .navigationTitle(model.isNew ? phoneText("New routine") : phoneText("Edit routine"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).buttonStyle(BarButtonStyle()) }
+                ToolbarItem(placement: .cancellationAction) { Button(model.checking ? phoneText("Close") : phoneText("Cancel"), action: onDone).buttonStyle(BarButtonStyle()) }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isNew ? phoneText("Create") : phoneText("Save")) { Task { if await model.save() { onDone() } } }
@@ -231,7 +242,8 @@ struct RoutineEditor: View {
             }
             .task { await model.load() }
         }
-        .interactiveDismissDisabled(model.loaded != nil && !model.patch.isEmpty)
+        .interactiveDismissDisabled(model.loaded != nil && !model.patch.isEmpty && !model.checking)
+        .onDisappear { model.close() }
         .presentationDetents([.large])
     }
 
@@ -252,6 +264,33 @@ struct RoutineEditor: View {
     }
     private func step(_ words: String, _ icon: MossIcon) -> some View {
         HStack(spacing: 12) { MossGlyph(icon, size: 20); Text(words) }.foregroundStyle(model.patch.isEmpty ? Color.primary : Theme.subtle)
+    }
+
+    /// What a plugin's trigger waits for: its fields under its title, as the plugin names them, and under them what came of a change.
+    private func starts(_ t: RoutineTrigger) -> some View {
+        Section {
+            ForEach(t.form, id: \.key) { f in
+                let title = phoneText(Sealed.visible(f.title))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                    TextField(title, text: value(f), prompt: Text(verbatim: f.example.map(Sealed.visible) ?? "").foregroundStyle(Theme.subtle), axis: .vertical)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityLabel(title).accessibilityIdentifier("routine-field-\(f.key)")
+                }
+                .padding(.vertical, 5)
+            }
+            .disabled(model.saving)
+        } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: {
+            if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") }
+        }
+    }
+    /// One line, no longer than the plugin takes.
+    private func value(_ f: RoutineTrigger.Field) -> Binding<String> {
+        Binding(get: { model.values[f.key] ?? "" }, set: { typed in
+            var line = typed.replacingOccurrences(of: "\n", with: " ")
+            while line.utf16.count > f.max ?? 4096 { line.removeLast() }
+            model.values[f.key] = line
+        })
     }
 
     /// The three places a routine can run, one of them chosen.
