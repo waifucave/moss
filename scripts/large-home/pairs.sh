@@ -26,6 +26,7 @@ if [ "$1" = prepare ]; then
     after=b0ea6a107d664d2064d4c77cf16b1e3dbab492ce
   fi
   # Compare one change with its first parent, also in a shallow runner checkout.
+  if [ "$FULL_WINDOW_SCENES" = compare-tools ]; then before=cacb3ccbe2e368972ebc91ceb182a1a752f44c8a; fi
   if [ "$FULL_WINDOW_SCENES" = compare-conversation ]; then
     before="$(git cat-file -p "$GITHUB_SHA" | awk '/^parent / && !found { print $2; found=1 }')"
     [[ "$before" =~ ^[0-9a-f]{40}$ ]]
