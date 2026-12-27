@@ -23,8 +23,31 @@ struct ZoomedFile: Identifiable {
         }
     }
     static func kind(_ file: ChatReplyFile) -> Kind? { kind(file.name, picture: file.picture) }
-    /// The place of a reply's file.
+    /// The place of a reply's file, and the message's row it stands in.
     static func place(_ file: Int, in message: String) -> String { "\(message)/file\(file)" }
+    static func row(of place: String) -> String? { place.range(of: "/file", options: .backwards).map { String(place[..<$0.lowerBound]) } }
+}
+
+extension ConversationModel {
+    /// What a press on a message's file shows whole; nil for one that is neither picture nor film, or can't be had now.
+    func zooms(_ f: ChatReplyFile, in m: ChatMessage) -> ZoomedFile? {
+        guard let kind = ZoomedFile.kind(f), !keptFiles.shut(f) else { return nil }
+        let kept = keptFiles
+        return ZoomedFile(id: ZoomedFile.place(f.n, in: m.rowID), name: f.name, film: kind == .film, preview: { f.file.flatMap { kept.small[$0] } ?? f.still },
+                          look: { await kept.look(f); return f.file.flatMap { kept.small[$0] } }, kept: kept, key: KeptFiles.key(f, m)) { await self.fetchReplyFile(f, in: m) }
+    }
+    /// Every picture and film of the conversation, or of the thread that is open, in the order they stand on the page.
+    var zoomed: [ZoomedFile] {
+        (openThread == nil ? messages : thread.messages).flatMap { m in m.takenBack ? [] : Self.standing(m).compactMap { zooms($0, in: m) } }
+    }
+    /// A message's files as they stand: those of its photo rows first, in their order, then the others.
+    private static func standing(_ m: ChatMessage) -> [ChatReplyFile] {
+        guard m.files.count > 1, m.role == .bot, !m.markdownOnly else { return m.files }
+        let rows = Markdown.pieces(Markdown.cachedBlocks(m.withWholeTable.text)).flatMap { piece -> [Int] in if case .part(.photos(let items)) = piece { return items.compactMap(\.file) }; return [] }
+        guard !rows.isEmpty else { return m.files }
+        var seen = Set<Int>()
+        return (rows.compactMap { n in m.files.first { $0.n == n && $0.picture } } + m.files).filter { seen.insert($0.n).inserted }
+    }
 }
 
 extension ChatReplyFile {
@@ -54,21 +77,21 @@ extension ChatReplyFile {
                 for _ in 0..<3 where places[file.id]?.view == nil { await FrameClock.presented() }
             }
             guard place == file.id, let view = places[file.id]?.view else { return }
-            if Self.bring(view) { row.moved?() }
+            if let end = Self.bring(view) { row.moved?(end) }
         }
     }
-    /// Into sight in every list it stands in; whether one of them had to move.
-    private static func bring(_ view: UIView) -> Bool {
-        var moved = false, up = view.superview
+    /// Into sight in every list it stands in. Nil: none of them had to move; else whether the page stands at its end now.
+    private static func bring(_ view: UIView) -> Bool? {
+        var end: Bool?, up = view.superview
         while let at = up {
             if let list = at as? UIScrollView, list.isScrollEnabled {
                 let before = list.contentOffset
                 list.scrollRectToVisible(view.convert(view.bounds, to: list).insetBy(dx: -12, dy: -24), animated: false)
-                if abs(list.contentOffset.y - before.y) > 1 || abs(list.contentOffset.x - before.x) > 1 { moved = true }
+                if abs(list.contentOffset.y - before.y) > 1 { end = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom >= list.contentSize.height - 24 }
             }
             up = at.superview
         }
-        return moved
+        return end
     }
 }
 

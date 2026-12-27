@@ -156,6 +156,31 @@ public struct ConversationScreen: View {
         }
     }
 
+    /// The conversation's pictures and films, for who swipes on from one of them: past the first the earlier messages are read, and the page goes along.
+    private func photos(_ proxy: ScrollViewProxy) -> ZoomRow {
+        ZoomRow(files: { model.zoomed }, more: { before in
+            guard before, model.openThread == nil else { return }
+            let had = model.zoomed.count
+            while model.hasEarlier, model.zoomed.count == had {
+                let first = model.messages.first?.id
+                await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
+                await FrameClock.presented()
+                keptPlace.settle()
+                if model.messages.first?.id == first { return }
+            }
+        }, bring: { file in
+            guard model.openThread == nil, let row = ZoomedFile.row(of: file.id) else { return }
+            sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
+            await FrameClock.presented()
+            proxy.scrollTo(row, anchor: .center)
+            await FrameClock.presented()
+        }, moved: { end in
+            // The person went there: nothing pulls them back to the newest message.
+            leftInitialPosition = true
+            atEnd = end
+        })
+    }
+
     public var body: some View {
         let messages = model.messages
         let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
@@ -207,10 +232,7 @@ public struct ConversationScreen: View {
                                          lastAnswer: lastAnswer, now: nowOverride, day: day,
                                          open: chatQuestion.flatMap { q in block.rows.contains { $0.question?.callId == q.callId } ? q : nil }, answering: { AnyView(answering($0)) }) { f, m in
                             // A picture or a film grows out of its place in the message.
-                            if let kind = ZoomedFile.kind(f) {
-                                zoom.shown = ZoomedFile(id: ZoomedFile.place(f.n, in: m.rowID), name: f.name, film: kind == .film, preview: f.file.flatMap { model.keptFiles.small[$0] } ?? f.still, kept: model.keptFiles, key: KeptFiles.key(f, m)) { await model.fetchReplyFile(f, in: m) }
-                                return
-                            }
+                            if let file = model.zooms(f, in: m) { return zoom.show(file, in: photos(proxy)) }
                             // Beside the conversation where there is a strip for it.
                             if docked, let show = botControls?.showFile { show(f, m); return }
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }

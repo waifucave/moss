@@ -9,8 +9,8 @@ import UIKit
     var more: ((_ before: Bool) async -> Void)?
     /// Its place isn't on the page now: the page goes there.
     var bring: ((ZoomedFile) async -> Void)?
-    /// The page was moved to its place.
-    var moved: (() -> Void)?
+    /// The page was moved to its place, and stands at its end now or not.
+    var moved: ((_ end: Bool) -> Void)?
 }
 
 /// One of the pages: the picture or film, and how far it is. It is read when the person stands on it, not when it lies beside.
