@@ -462,12 +462,12 @@ final class ClientTests: XCTestCase {
 
     /// What the computer asks of the phone's browser is taken from the link and answered, with none of Swift's shared threads free.
     @MainActor
-    func testTheComputersBrowserRequestsAreAnsweredWhileTheSystemHoldsEveryOneOfSwiftsThreads() async throws {
+    func testTheComputersBrowserRequestsAreAnsweredWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
         let conn = FakeConnection()
         conn.phoneStream = true
         let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
         let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code, phoneBrowser: WebKitBrowserBackend())
-        _ = await client.pairedComputer
+        Task(priority: .userInitiated) { _ = await client.pairedComputer }
         func answered(_ id: Int) -> Bool { conn.phoneAnswers.contains { $0.contains("\"id\":\(id)") && $0.contains("\"ok\":true") } }
         conn.askPhone(#"{"id":1,"method":"tab.open","params":{"id":"t"}}"#)
         XCTAssertTrue(ThreadsWaiting.main(20) { answered(1) })

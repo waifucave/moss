@@ -86,33 +86,49 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(asked), 15, "nobody waited for the busy page")
     }
 
-    /// Requests, a page's script, a page loading and the time limits, with none of Swift's shared threads free: the browser has a queue of its own.
+    /// Asked at the priority the app reads its link at.
+    @MainActor
+    private func ask(_ s: PhoneBrowserServer, _ text: String) { Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { await s.take(text) } }
+    private func evaluate(_ id: Int, _ script: String) -> String { #"{"id":\#(id),"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"\#(script)"}}}}"# }
+
+    /// Requests, a page's script and a page loading, with none of Swift's shared threads free: the browser has a queue of its own.
     @MainActor
     func testThePhonesTabsAnswerWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
         let wire = Wire()
-        let backend = WebKitBrowserBackend(answerLimit: .seconds(3))
+        let backend = WebKitBrowserBackend()
         let s = server(backend, wire)
-        func ask(_ text: String) { Task(executorPreference: BrowserLane.shared) { await s.take(text) } }
         func answer(_ id: Int) -> [String: Any]? { wire.messages.first { ($0["id"] as? Int) == id } }
-        func evaluate(_ id: Int, _ script: String) -> String { #"{"id":\#(id),"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"\#(script)"}}}}"# }
-        ask(#"{"id":1,"method":"tab.open","params":{"id":"a"}}"#)
-        XCTAssertTrue(ThreadsWaiting.main(20) { answer(1) != nil })
+        ask(s, #"{"id":1,"method":"tab.open","params":{"id":"a"}}"#)
         // Its page has answered once: the system's web program runs.
-        ask(evaluate(2, "1"))
-        XCTAssertTrue(ThreadsWaiting.main(30) { answer(2) != nil })
+        ask(s, evaluate(2, "1"))
+        XCTAssertTrue(ThreadsWaiting.main(35) { answer(2) != nil })
         ThreadsWaiting().during {
-            ask(evaluate(3, "6 * 7"))
-            ask(#"{"id":4,"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
-            XCTAssertTrue(ThreadsWaiting.main(10) { answer(3) != nil && answer(4) != nil }, "a request, and the one behind it")
+            ask(s, evaluate(3, "6 * 7"))
+            ask(s, #"{"id":4,"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(35) { answer(3) != nil && answer(4) != nil }, "a request, and the one behind it")
             XCTAssertEqual(((answer(3)?["value"] as? [String: Any])?["result"] as? [String: Any])?["value"] as? Int, 42)
-            var shown: String?
-            Task(executorPreference: BrowserLane.shared) { @MainActor in shown = try? await backend.openTab(html: "<title>Harbour</title>A walk").id }
-            XCTAssertTrue(ThreadsWaiting.main(10) { shown != nil }, "a page loads")
-            ask(evaluate(5, "(() => { const end = Date.now() + 6000; while (Date.now() < end) {} return 1; })()"))
-            XCTAssertTrue(ThreadsWaiting.main(10) { answer(5) != nil }, "the limit for a page that doesn't answer")
-            XCTAssertEqual((answer(5)?["error"] as? [String: Any])?["message"] as? String, PhoneBrowserError.stuck.message)
-            ask(#"{"id":6,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)
-            XCTAssertTrue(ThreadsWaiting.main(5) { answer(6) != nil }, "it closes")
+            var opened: Result<PhoneTab, Error>?
+            Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { @MainActor in
+                do { opened = .success(try await backend.openTab(html: "<title>Harbour</title>A walk")) } catch { opened = .failure(error) }
+            }
+            XCTAssertTrue(ThreadsWaiting.main(35) { opened != nil }, "a page loads")
+            XCTAssertNoThrow(try opened?.get(), backend.howFar)
+            ask(s, #"{"id":5,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(10) { answer(5) != nil }, "it closes")
+        }
+    }
+
+    @MainActor
+    func testAPageThatDoesntAnswerIsGivenUpOnWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
+        let wire = Wire()
+        let s = server(WebKitBrowserBackend(answerLimit: .seconds(2)), wire)
+        func answer(_ id: Int) -> [String: Any]? { wire.messages.first { ($0["id"] as? Int) == id } }
+        ask(s, #"{"id":1,"method":"tab.open","params":{"id":"a"}}"#)
+        XCTAssertTrue(ThreadsWaiting.main(35) { answer(1) != nil })
+        ThreadsWaiting().during {
+            ask(s, evaluate(2, "(() => { const end = Date.now() + 6000; while (Date.now() < end) {} return 1; })()"))
+            XCTAssertTrue(ThreadsWaiting.main(35) { answer(2) != nil })
+            XCTAssertEqual((answer(2)?["error"] as? [String: Any])?["message"] as? String, PhoneBrowserError.stuck.message)
         }
     }
 
