@@ -761,7 +761,10 @@ public actor FakeEngineClient: EngineClient {
     // MARK: Bots
 
     public func memory(bot: String) async throws -> [BotMemoryFile] { scenario == .everything ? SampleData.memory(for: bot) : [] }
-    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
+    public func screenNow(bot: String) async throws -> BotScreenNow? {
+        guard scenario == .everything, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        return await MainActor.run { FakeMac.of(bot: b).now }
+    }
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
         if scenario == .everything, bot != "alpha" {
@@ -1112,6 +1115,7 @@ public actor FakeEngineClient: EngineClient {
     public func computerDisplays() async throws -> ComputerDisplays {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
+        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
@@ -1119,6 +1123,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal { throw ScreenRefused(words: words) }
+        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
         screenWatches.append(w)

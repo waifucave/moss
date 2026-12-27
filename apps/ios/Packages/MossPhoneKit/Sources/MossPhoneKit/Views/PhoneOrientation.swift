@@ -5,6 +5,9 @@ import UIKit
 @MainActor public enum PhoneOrientation {
     public private(set) static var allowed: UIInterfaceOrientationMask = .portrait
 
+    /// A phone lies on its side only for a computer's screen, which covers the app: the pages under it stay as they were.
+    static var turnedForScreen: Bool { UIDevice.current.userInterfaceIdiom == .phone && allowed != .portrait }
+
     /// Lets the phone be turned, or upright again: a phone lying on its side then comes back by itself.
     static func mayTurn(_ on: Bool) {
         let next: UIInterfaceOrientationMask = on ? .allButUpsideDown : .portrait

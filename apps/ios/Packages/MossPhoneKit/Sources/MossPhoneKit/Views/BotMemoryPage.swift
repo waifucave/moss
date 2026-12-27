@@ -46,6 +46,7 @@ struct BotScreenPage: View {
     var onNow: ((BotScreenNow?) -> Void)?
     @State private var now: BotScreenNow?
     @State private var read = false
+    @State private var taken: ScreenWatchModel?
     var body: some View {
         Group {
             if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
@@ -56,13 +57,19 @@ struct BotScreenPage: View {
                 } else { ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
-                            .clipShape(.rect(cornerRadius: strip ? 18 : 24, style: .continuous)).cardRim(strip ? 18 : 24)
+                            .clipShape(.rect(cornerRadius: 12, style: .continuous)).cardRim(12)
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(verbatim: now.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading)
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize()
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
-                        Text(verbatim: "Browser · \(now.address)").font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
+                        Text(verbatim: now.place).font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
+                        if let display = now.display {
+                            Button { taken = ScreenWatchModel(display: display, client: client) } label: {
+                                Text("Take over").frame(maxWidth: .infinity, minHeight: 46).background(Theme.softButton, in: .capsule).contentShape(.capsule)
+                            }
+                            .buttonStyle(.plain).hoverEffect(.highlight).padding(.top, 18).accessibilityIdentifier("screen-take-over")
+                        }
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
@@ -73,6 +80,15 @@ struct BotScreenPage: View {
             } else { Color.clear }
         }
         .background(strip ? Color.clear : Color.cardsPage)
-        .task(id: bot.id) { now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true; onNow?(now) }
+        // Pictures one after the other while it is looked at; the stream begins once the person takes over.
+        .task(id: bot.id) {
+            repeat {
+                now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true; onNow?(now)
+                try? await Task.sleep(for: .seconds(0.8))
+            } while now != nil && !Task.isCancelled
+        }
+        .fullScreenCover(item: $taken) { m in
+            NavigationStack { ScreenWatchScreen(model: m, computerName: bot.name, displays: [m.display], watch: { ScreenWatchModel(display: $0, client: client) }, done: "Give back") }
+        }
     }
 }

@@ -11,6 +11,8 @@ public struct ScreenDisplaysScreen: View {
     @State private var watching: ScreenWatchModel?
     /// With one display, its live view opens by itself, once.
     @State private var opensOnly: Bool
+    @State private var closesAfter = false
+    @Environment(\.dismiss) private var dismiss
     let computerName: String
 
     public init(model: ScreenDisplaysModel, computerName: String, opensOnlyDisplay: Bool = false) {
@@ -45,9 +47,10 @@ public struct ScreenDisplaysScreen: View {
         .onChange(of: model.state) { _, state in
             guard opensOnly, case .loaded(let displays) = state else { return }
             opensOnly = false
-            if displays.count == 1 { watching = model.watchModel(for: displays[0]) }
+            if displays.count == 1 { closesAfter = true; watching = model.watchModel(for: displays[0]) }
         }
-        .fullScreenCover(item: $watching) { m in
+        // Its only display was all there is to see here.
+        .fullScreenCover(item: $watching, onDismiss: { if closesAfter { dismiss() } }) { m in
             NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, watch: { model.watchModel(for: $0) }) }
         }
     }
@@ -61,6 +64,8 @@ public struct ScreenWatchScreen: View {
     let displays: [ComputerDisplay]
     let watch: (ComputerDisplay) -> ScreenWatchModel
     let computerName: String
+    /// What the button that ends it says.
+    let done: String
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
     /// The buttons that lie over the picture's edge are there.
@@ -68,8 +73,8 @@ public struct ScreenWatchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.watch = watch; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false, done: String = "Done") {
+        _model = State(initialValue: model); self.computerName = computerName; self.done = done; self.displays = displays; self.watch = watch; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
@@ -83,7 +88,7 @@ public struct ScreenWatchScreen: View {
         }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(done) { dismiss() } } }
         .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onAppear { PhoneOrientation.mayTurn(true) }
@@ -97,7 +102,7 @@ public struct ScreenWatchScreen: View {
         return VStack(spacing: 12) {
             if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
             if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            room(on: .clear).frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
+            room(on: .clear).frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
                 HStack(spacing: 12) { keyboardButton; buttons }
@@ -139,7 +144,7 @@ public struct ScreenWatchScreen: View {
     /// The buttons on its side, one under the other; while he types only what the little height needs.
     private var column: some View {
         VStack(spacing: 8) {
-            control(.close, "Done", "screen-done") { dismiss() }
+            control(.close, done, "screen-done") { dismiss() }
             if model.canControl {
                 keyboardButton
                 if !typing { buttons }
@@ -359,6 +364,8 @@ struct ScreenTouchSurface: UIViewRepresentable {
         twoTap.numberOfTouchesRequired = 2
         let secondary = UITapGestureRecognizer(target: c, action: #selector(Coordinator.secondaryClicked(_:)))
         secondary.buttonMaskRequired = .secondary
+        // The button is only asked of a pointer: without this a finger's tap is a right-click too.
+        secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.minimumNumberOfTouches = 1; pan.maximumNumberOfTouches = 1
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]

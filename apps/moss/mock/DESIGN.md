@@ -426,6 +426,17 @@ To build: the card must come from the start itself, whether or not the bot write
 
 "Interrupted" (the owner, 2026-12-26: "Don't show the interrupted"): a bot's chat doesn't show that a turn was stopped. A coding session still does.
 
+## A computer's screen on the phone, and the bot's (iPhone, 2026-12-27)
+
+"also make a proper mocup with a fake screen on the phone"; "make to the bots screen also".
+
+- To look at it: `-scenario everything`, then the grid, Computer, Studio (or `-environmentScreen Studio`); and the grid, Screen. The computer is made up and drawn by the app (`Client/FakeMac.swift`, debug builds only): a desktop with a browser, files, notes, pictures and a terminal that take clicks, drags, scrolling, typing and a right-click.
+- The remote screen's page is as it was, with two changes. A computer with one display opens it at once, and Done now leaves altogether instead of ending on a list with that one display. The picture's corners are 12.
+- The bot's Screen page shows the whole screen it works on with the bot's own pointer, in its colour and with its name; under it what it does, where, and "Take over" (a capsule as wide as the picture). Until then it is one picture after the other, about one a second, not a stream (the owner, 2026-12-15). Take over opens the same page as a computer's, titled with the bot, and stops the bot; "Give back" lets it go on. The picture's corners are 12 here too: 24 cut into the menu bar.
+- A phone lying on its side for a screen no longer changes the pages under it to their wide form (`PhoneOrientation.turnedForScreen`); it closed the bot's screen and went back to the chat.
+- A fault of the real app, mended here: on the phone one finger's tap went to the computer as a right-click where the finger was, because the recogniser for a mouse's right button took fingers too (`ScreenTouchSurface`, `allowedTouchTypes`).
+- To build: the engine's own `screenNow` (picture, what it does, where, and the display that can be taken over), a watch of the bot's screen that stops the bot while the person holds it, and the bot's pointer in the picture. Android: nothing yet. The Mac mockup shows neither.
+
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
 Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. As wide as the box on every device (the owner tried 420 in the middle and took it back), its sides and corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
