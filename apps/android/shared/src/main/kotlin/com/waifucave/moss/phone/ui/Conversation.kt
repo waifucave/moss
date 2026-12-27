@@ -152,13 +152,6 @@ private class KeptPlace {
     }
 }
 
-/** A message's files as they stand: those of its photo rows first, in their order, then the others. */
-private fun filesAsTheyStand(m: ChatMessage): List<ChatReplyFile> {
-    if (m.files.size < 2 || m.role != MessageRole.bot || m.markdownOnly) return m.files
-    val rows = replyPieces(MarkdownParser.segments(m.text), always = true).orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }
-    return (rows.mapNotNull { n -> m.files.firstOrNull { it.n == n && it.picture } } + m.files).distinctBy { it.n }
-}
-
 /** Whether a card with live buttons is on screen. */
 private fun liveCard(list: LazyListState, cards: CardsModel): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
     (info.key as? String)?.takeIf { it.startsWith("c-") }?.removePrefix("c-")
@@ -520,13 +513,13 @@ fun ConversationScreen(
     fun whole(message: ChatMessage, f: ChatReplyFile): ZoomedFile? {
         val kind = zoomKind(f.name, f.picture) ?: return null
         val small = { pictureOf(f, f.file?.let { model.keptFiles.small[it] }) }
-        return ZoomedFile(ZoomedFile.place(f.n, message.rowId), f.name, kind, small, model.keptFiles, com.waifucave.moss.phone.vm.KeptFiles.key(f, message), look = { model.keptFiles.look(f); small() }) {
+        return ZoomedFile(ZoomedFile.place(f, message), f.name, kind, small, model.keptFiles, com.waifucave.moss.phone.vm.KeptFiles.key(f, message), look = { model.keptFiles.look(f); small() }) {
             model.fetchReplyFile(f, message, java.io.File(appCtx.cacheDir, "reply-files"))
         }
     }
     /** Every picture and film of the conversation, or of the thread that is open, in the order they stand on the page. One that can't be had now is left out, but for the [pressed] one. */
-    fun photos(pressed: String) = (if (model.openThread == null) model.messages else model.thread.messages).filterNot { it.takenBack }
-        .flatMap { m -> filesAsTheyStand(m).filter { !model.keptFiles.shut(it) || ZoomedFile.place(it.n, m.rowId) == pressed }.mapNotNull { whole(m, it) } }
+    fun photos(pressed: String) = (if (model.openThread == null) PhotoRows.joined(model.messages) else model.thread.messages).filterNot { it.takenBack }
+        .flatMap { m -> PhotoRows.standing(m).filter { !model.keptFiles.shut(it) || ZoomedFile.place(it, m) == pressed }.mapNotNull { whole(m, it) } }
     val latestRows by rememberUpdatedState(rows)
     fun openFile(message: ChatMessage, f: ChatReplyFile) {
         val file = whole(message, f)
@@ -538,7 +531,7 @@ fun ConversationScreen(
                 while (model.hasEarlier && photos(file.id).size == had) { val first = model.messages.firstOrNull()?.id; model.loadEarlier { keep.at(list) }; if (model.messages.firstOrNull()?.id == first) break }
             }
         }, bring = { to ->
-            val at = if (model.openThread != null) -1 else ZoomedFile.row(to.id)?.let { row -> latestRows.indexOfFirst { it is Item.Msg && it.m.rowId == row } } ?: -1
+            val at = if (model.openThread != null) -1 else ZoomedFile.row(to.id)?.let { row -> latestRows.indexOfFirst { it is Item.Msg && (it.m.rowId == row || it.m.files.any { f -> f.of == row }) } } ?: -1
             if (at >= 0) list.scrollToItem(at + if (model.hasEarlier) 1 else 0, -list.layoutInfo.viewportSize.height / 3)
         }, moved = {
             // The person went there: nothing pulls them back to the newest message.
@@ -1052,6 +1045,8 @@ internal fun MessageRow(
                 else {
                     val first = pieces.indexOfFirst { it !is ReplyPiece.Part }
                     pieces.forEachIndexed { n, piece ->
+                        // (A block that only names the pictures sent with it draws nothing: they stand under it.)
+                        if (message.photosBelow && piece is ReplyPiece.Part && piece.part.type == "photos") return@forEachIndexed
                         val moves = remember { Moves() }
                         // The first new one is the thinking bubble, where there was one.
                         val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
@@ -1069,9 +1064,10 @@ internal fun MessageRow(
                 message.page?.let { ConnectorPageRow(it, LocalAskForPage.current) }
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) {
-                    val claimed = pieces.orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }.toSet()
-                    val shown = claimed + galleryFiles.values.flatten()
-                    val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in shown }
+                    // A `photos` block of its words holds all its pictures.
+                    val inBlock = pieces.orEmpty().any { it is ReplyPiece.Part && it.part.type == "photos" }
+                    val shown = galleryFiles.values.flatten()
+                    val remaining = message.files.filterNot { it.picture && (inBlock || it.preview != null && it.n in shown) }
                     if (remaining.isNotEmpty()) ReplyFilesRow(message.copy(files = remaining), onOpenReplyFile)
                 }
                 if (answerActions) {
@@ -1284,9 +1280,22 @@ internal fun pictureFits(shown: ChatReplyFile.Shown): Pair<Float, Float> {
 }
 
 /** The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
- *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. */
+ *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. Two pictures or more of a bot's are one row to swipe through, the
+ *  other files under it. */
 @Composable
 internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+    val row = PhotoRows.row(message)
+    if (row.isEmpty()) { FilesInAColumn(message, onOpen); return }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        message.replyCaption?.let { Text(it, style = MossType.footnote, color = MossTheme.colors.quiet) }
+        PhotoRow(row, message, onOpen)
+        val others = message.files.filter { !it.picture }
+        if (others.isNotEmpty()) FilesInAColumn(message.copy(files = others, replyCaption = null), onOpen)
+    }
+}
+
+@Composable
+private fun FilesInAColumn(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
     val shown = LocalKeptFiles.current
     val library = shown ?: remember { com.waifucave.moss.phone.vm.KeptFiles(null) }
@@ -1327,6 +1336,8 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                     Image(bitmap.asImageBitmap(), contentDescription = said, modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press))
                     if (film && coming == null) PlaySign()
                 }
+                f.title?.let { Text(it, style = MossType.chat, color = c.text) }
+                f.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }
                 (library.word(f) ?: library.line(f, message).takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.quiet) }
             }
         }
@@ -1341,7 +1352,7 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
             val coming = library.coming[key]
             val shut = library.shut(f)
             val line = library.line(f, message)
-            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), inReply = f.name, outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE)
+            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), inReply = f.name, outgoing = message.role == MessageRole.user) { FileBlock(f.title ?: f.name, listOfNotNull(f.caption, line).joinToString(" · ").ifEmpty { null }, Modifier.fillMaxWidth().zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE)
                 .clickable(enabled = onOpen != null && (!shut || coming != null)) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 .semantics(mergeDescendants = true) { contentDescription = (if (coming == null) phoneText("File: ") else phoneText("Stop getting ")) + listOfNotNull(f.name, line).joinToString(" · ") },
                 shut = shut, coming = coming, away = !shut && f.file !in library.here) }
