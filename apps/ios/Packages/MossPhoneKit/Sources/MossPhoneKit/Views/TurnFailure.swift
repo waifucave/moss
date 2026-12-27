@@ -6,7 +6,9 @@ import UIKit
 struct AlertCard<Words: View>: View {
     let red: Bool
     @ViewBuilder let words: () -> Words
-    private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
+    @Environment(\.dynamicTypeSize) private var size
+    /// (Letters of the accessibility sizes would break a word in the narrow one.)
+    private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone || size.isAccessibilitySize ? .infinity : 340 }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
