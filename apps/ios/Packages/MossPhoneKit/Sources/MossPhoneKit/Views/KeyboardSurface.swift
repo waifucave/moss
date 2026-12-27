@@ -22,6 +22,8 @@ struct TranscriptPan: UIViewRepresentable {
         private var dismissing = false
         private var boundsObservation: NSKeyValueObservation?
         private let touch = TouchDown()
+        /// What the drag was short of when it was recognised, until the system has gone it.
+        private var owed: CGFloat = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -86,12 +88,18 @@ struct TranscriptPan: UIViewRepresentable {
                 let moved = gesture.translation(in: nil)
                 let missing = gesture.location(in: nil).y - touch.down.y - moved.y
                 // (A short way is always missing, by which the system tells a drag from a press.)
-                if gesture.numberOfTouches <= 1, abs(missing) > TouchDown.slack, let scroll = transcript {
+                if gesture.numberOfTouches <= 1, abs(missing) > TouchDown.slack {
                     gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil)
-                    // At once too: the finger may be up already, and then no further step of it comes.
-                    let top = -scroll.adjustedContentInset.top, end = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
-                    scroll.contentOffset.y = min(max(scroll.contentOffset.y - missing, top), end)
-                }
+                    owed = missing
+                } else { owed = 0 }
+            } else if gesture.state == .changed {
+                // (The system went that way itself, with the finger's next step.)
+                owed = 0
+            } else if gesture.state == .ended, owed != 0, let scroll = transcript {
+                // The finger was up before the app had caught up, and no step of it came.
+                let top = -scroll.adjustedContentInset.top, end = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                scroll.contentOffset.y = min(max(scroll.contentOffset.y - owed, top), end)
+                owed = 0
             }
             updateViewport()
             if gesture.state != .began && gesture.state != .changed { dismissing = false }

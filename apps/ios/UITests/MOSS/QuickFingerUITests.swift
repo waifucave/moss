@@ -38,6 +38,7 @@ final class QuickFingerUITests: XCTestCase {
 
     /// The app is busy for the first half of a drag, or for all of it: the conversation still goes as far as the finger went.
     func testTheConversationGoesAsFarAsTheFinger() {
+        continueAfterFailure = true
         for busy in ["250", "1000"] { goes(launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", busy]), busy) }
     }
     private func goes(_ app: XCUIApplication, _ busy: String) {
