@@ -1263,12 +1263,12 @@ final class ClientTests: XCTestCase {
         var it = stream.makeAsyncIterator()
         while heard.last != "c9 c9#13", let e = await it.next() {
             switch e {
-            case .retrying(let s, let r): heard.append("\(s) \(r?.line ?? "answers")")
+            case .retrying(let s, let r): heard.append("\(s) \(r.map { "retrying \($0.attempt) of \($0.most)" } ?? "answers")")
             case .message(let s, let m) where Int(m.id.split(separator: "#").last ?? "") ?? 0 >= 10: heard.append("\(s) \(m.id)")
             default: break
             }
         }
-        XCTAssertEqual(heard, ["s1 s1#13", "c9 c9#10", "c9 c9#11", "c9 Request failed · Retrying (3/10)", "c9 c9#12", "c9 answers", "c9 c9#13"])
+        XCTAssertEqual(heard, ["s1 s1#13", "c9 c9#10", "c9 c9#11", "c9 retrying 3 of 10", "c9 c9#12", "c9 answers", "c9 c9#13"])
     }
 
     /// MOSS Code's reasoning rows: a coding session's are told (a live one only when its title changes, its close always);
