@@ -68,7 +68,6 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/composer.nextMessages": code("models", CODING),
   "plugin:moss/notifications.needsYou": both("notifications"),
   "plugin:moss/notifications.agentDone": both("notifications"),
-  "plugin:moss/notifications.routineFailed": both("notifications"),
   "plugin:moss/notifications.sounds": both("notifications"),
   // MOSS Code's own Voice and Avatar pages are those plugins' (`settings.section`).
   "plugin:moss/voice.speakReplies": both("voice"),

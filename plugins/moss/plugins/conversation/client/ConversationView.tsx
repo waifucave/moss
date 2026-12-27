@@ -28,7 +28,6 @@ import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
 import { CodeAsk } from "./messages/PlanCard";
-import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { askedOf } from "./messages/asked";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
@@ -62,7 +61,6 @@ import type {
   NoteItem,
   QuestionItem,
   RanLine,
-  RoutineResultItem,
   SharedTime,
   TaskNotificationItem,
   DeviceRef,
@@ -81,7 +79,6 @@ export interface MessageRenderers {
   tool: ComponentType<ToolRunProps>;
   approval: Renderer<ApprovalItem>;
   question: Renderer<QuestionItem>;
-  "routine-result": Renderer<RoutineResultItem>;
   "task-notification": Renderer<TaskNotificationItem>;
   "agent-report": Renderer<AgentReportItem>;
   note: Renderer<NoteItem>;
@@ -93,7 +90,6 @@ export const DEFAULT_RENDERERS: MessageRenderers = {
   tool: ToolRun,
   approval: ApprovalMessage,
   question: CodeAsk,
-  "routine-result": RoutineResult,
   "task-notification": TaskNotification,
   "agent-report": AgentReport,
   note: NoteMessage,
@@ -290,10 +286,6 @@ function MessageUnit({
     }
     case "question": {
       const R = renderers.question;
-      return <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} />;
-    }
-    case "routine-result": {
-      const R = renderers["routine-result"];
       return <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} />;
     }
     case "task-notification": {

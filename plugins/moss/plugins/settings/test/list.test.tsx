@@ -100,7 +100,6 @@ describe("every place is a row", () => {
     "plugin:moss/shell.appearance.shard": () => document.querySelector("[data-item='appearance.shard']"),
     "plugin:moss/notifications.needsYou": () => screen.queryByRole("switch", { name: "When a bot needs you" }),
     "plugin:moss/notifications.agentDone": () => screen.queryByRole("switch", { name: "When a background agent finishes" }),
-    "plugin:moss/notifications.routineFailed": () => screen.queryByRole("switch", { name: "When a routine fails" }),
     "plugin:moss/notifications.sounds": () => screen.queryByRole("switch", { name: "Sounds" }),
     // A step on the phone itself has no control here: it is behind the question mark of "Phone notifications".
     "push.setup": () => { const mark = document.querySelector("[data-item='push.enabled'] [data-help-mark]")!; fireEvent.mouseEnter(mark); return document.body.textContent!.includes("Open the paired app.") ? mark : null; },

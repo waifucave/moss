@@ -176,7 +176,7 @@ describe("project", () => {
     expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", undefined]);
   });
 
-  test("questions, reports from bots, agents and plugins, finished agents, routines and notes", () => {
+  test("questions, reports from bots, agents and plugins, finished agents and notes; a routine's own result draws nothing", () => {
     const p = project([
       ev("question_asked", { callId: "q1", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B", description: "the second" }], multiSelect: false }] }),
       ev("question_resolved", { callId: "q1", answers: { "Which?": "A" } }),
@@ -190,12 +190,11 @@ describe("project", () => {
       ev("approval_resolved", { approved: false }),
       ev("something_new"),
     ], { name: (kind, id) => (({ "bot:luna": "Luna", "agent:agent-1": "Codex", "plugin:tarot-panel": "Tarot panel" }) as Record<string, string>)[`${kind}:${id}`] });
-    expect(p.items.map((i) => i.kind)).toEqual(["question", "agent-report", "agent-report", "agent-report", "task-notification", "routine-result", "note", "note", "note"]);
+    expect(p.items.map((i) => i.kind)).toEqual(["question", "agent-report", "agent-report", "agent-report", "task-notification", "note", "note", "note"]);
     expect(p.items[0]).toMatchObject({ state: "answered", answers: { "Which?": "A" }, questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B", description: "the second" }], multiSelect: false }] });
     expect(p.items.slice(1, 4).map((i) => (i.kind === "agent-report" ? i.from.name : ""))).toEqual(["Luna", "Codex", "Tarot panel"]);
     expect(p.items[4]).toMatchObject({ status: "completed", report: "All fixed.", task: { kind: "agent", agentId: "agent-1", name: "Codex", backend: "Codex" } });
-    expect(p.items[5]).toMatchObject({ status: "succeeded", summary: "Rain at 3", routine: { id: "weather", name: "Weather", computer: "Studio" } });
-    expect(p.items.slice(6).map((i) => (i.kind === "note" ? i.text : ""))).toEqual(["Blocked: a write to package-lock.json", "Asked to use Bash: rm -rf build", "Denied"]);
+    expect(p.items.slice(5).map((i) => (i.kind === "note" ? i.text : ""))).toEqual(["Blocked: a write to package-lock.json", "Asked to use Bash: rm -rf build", "Denied"]);
   });
 
   test("a routine report given as a notification is not drawn; the bot's written reply carries its run", () => {

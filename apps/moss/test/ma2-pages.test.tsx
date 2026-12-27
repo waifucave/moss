@@ -618,13 +618,13 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("Notifications: the notifier's own four switches (moss/notifications), read from the engine; a flip keeps it in that field", async () => {
+  test("Notifications: the notifier's own three switches (moss/notifications), read from the engine; a flip keeps it in that field", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
     // The tab is listed from the first paint; its switches come once the engine has answered for the notifier.
     expect(r.container.querySelector("[data-section=notifications]")).not.toBeNull();
-    const four = () => ["When a bot needs you", "When a background agent finishes", "When a routine fails", "Sounds"].filter((name) => r.container.querySelector(`[role=switch][aria-label="${name}"]`) !== null);
-    await until(() => four().length === 4);
+    const three = () => ["When a bot needs you", "When a background agent finishes", "Sounds"].filter((name) => r.container.querySelector(`[role=switch][aria-label="${name}"]`) !== null);
+    await until(() => three().length === 3);
     expect(callsOf(e, "plugin.settings.get").some((p) => p.id === "moss/notifications")).toBe(true);
     const needsYou = r.container.querySelector('[role=switch][aria-label="When a bot needs you"]')!;
     expect(needsYou.getAttribute("aria-checked")).toBe("true");

@@ -126,7 +126,7 @@ export function shortened(units: readonly Unit[]): Unit[] {
   };
   for (const unit of units) {
     // What begins a turn: the person, a day, or a report that didn't join one already running.
-    const begins = unit.type === "day" || (unit.type === "message" && (unit.item.kind === "user" || unit.item.kind === "routine-result" || (FOLDS_AWAY.has(unit.item.kind) && (unit.item as { folded?: boolean }).folded !== true)));
+    const begins = unit.type === "day" || (unit.type === "message" && (unit.item.kind === "user" || (FOLDS_AWAY.has(unit.item.kind) && (unit.item as { folded?: boolean }).folded !== true)));
     if (!begins && unit.type !== "work") turn.push(unit);
     else {
       close();

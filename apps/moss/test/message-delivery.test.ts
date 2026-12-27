@@ -21,7 +21,6 @@ const KINDS: { type: string; extra: Record<string, unknown> }[] = [
   { type: "session_message", extra: { fromSession: "s_other", text: "A word." } },
   { type: "agent_message", extra: { agent: "a_1", text: "Half way." } },
   { type: "agent_finished", extra: { agent: "a_1", backend: "codex", stopReason: "end_turn", text: "Done." } },
-  { type: "routine_result", extra: { routine: "r_1", name: "Brief", text: "Done: 3 mails.", failed: false } },
   { type: "note", extra: { label: "Servers", text: "Two servers were added." } },
   { type: "plugin_message", extra: { from: { kind: "plugin", pluginId: "blender" }, text: "Render the next frame." } },
 ];

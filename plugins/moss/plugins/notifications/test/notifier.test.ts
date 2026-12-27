@@ -211,9 +211,9 @@ describe("the host half and the manifest", () => {
 });
 
 describe("the plugin's own settings (Settings → Notifications shows what a notifier declares, F-M3)", () => {
-  test("the manifest declares needsYou, agentDone, routineFailed and sounds: switches, on by default, in the English table's words", () => {
+  test("the manifest declares needsYou, agentDone and sounds: switches, on by default, in the English table's words", () => {
     const settings = (manifest as { settings?: Record<string, { type: string; title: { en: string }; description: { en: string }; default: unknown }> }).settings!;
-    expect(Object.keys(settings)).toEqual(["needsYou", "agentDone", "routineFailed", "sounds"]);
+    expect(Object.keys(settings)).toEqual(["needsYou", "agentDone", "sounds"]);
     for (const [key, s] of Object.entries(settings)) {
       expect(s.type).toBe("boolean");
       expect(s.default).toBe(true);
@@ -225,16 +225,13 @@ describe("the plugin's own settings (Settings → Notifications shows what a not
   });
 
   test("each kind follows its switch; a message and a plugin's notice always show", () => {
-    const off = { needsYou: false, agentDone: false, routineFailed: false, sounds: false };
-    for (const kind of ["card", "question", "agent-finished", "routine-result"] as const) {
+    const off = { needsYou: false, agentDone: false, sounds: false };
+    for (const kind of ["card", "question", "agent-finished"] as const) {
       expect([kind, wanted(update(kind), DEFAULT_PREFS)]).toEqual([kind, true]);
       expect([kind, wanted(update(kind), off)]).toEqual([kind, false]);
     }
     expect(wanted(update("message"), off)).toBe(true);
     expect(wanted(update("notification"), off)).toBe(true);
-    // A routine that ran fine is not a failure, when the core says so.
-    expect(wanted(update("routine-result", { failed: false }), DEFAULT_PREFS)).toBe(false);
-    expect(wanted(update("routine-result", { failed: true }), DEFAULT_PREFS)).toBe(true);
   });
 
   test("the host half reads the settings at start and follows changes; sounds off makes every banner silent", async () => {

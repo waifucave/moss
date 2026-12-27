@@ -226,8 +226,6 @@
     "moss.conversation.planKept": "計画を続行しました",
     "moss.conversation.planOver": "未開始",
     "moss.conversation.questionOwnAnswer": "自分の言葉で回答",
-    "moss.conversation.routineRan": "{computer}で実行",
-    "moss.conversation.routineFailed": "失敗",
     "moss.conversation.routineOpenRun": "実行履歴を開く",
     "moss.conversation.taskAgentStatus.completed": "完了",
     "moss.conversation.taskAgentStatus.failed": "失敗",

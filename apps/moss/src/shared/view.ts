@@ -303,8 +303,6 @@ export interface Message {
   recovery?: "shorten" | "none";
   failureCode?: string;
   failureDetail?: string;
-  /** A routine's run that failed: its note says why, marked as a failure. */
-  routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
   /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */
@@ -544,7 +542,7 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
 
 /** The notifier's switches, by its own field names. */
-export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
+export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
 export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
 export type NotificationSwitches = Record<NotificationKey, boolean>;
 

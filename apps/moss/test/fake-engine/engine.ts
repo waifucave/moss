@@ -251,7 +251,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
-  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   /** The MOSS Cloud pictures' state. */

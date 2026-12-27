@@ -942,7 +942,7 @@ export class BotService {
     readOver?.(end.reason === "end_turn");
     const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
-    // didn't (lane G's routineFailed).
+    // didn't.
     const failed = end.reason !== "end_turn";
     const endedAt = this.#o.clock.now();
     // One id per side thread's result, so the restart sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.

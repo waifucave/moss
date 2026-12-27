@@ -104,7 +104,7 @@ const EMPTY_VALUES: Omit<SettingsValues, "levels" | "devices"> = {
   account: { name: "", main: "" },
   appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English" },
-  notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
+  notifications: { needsYou: true, agentDone: true, sounds: false },
   plugins: [],
   themes: [],
   theme: "",

@@ -241,8 +241,6 @@
     "moss.conversation.planKept": "Kept planning",
     "moss.conversation.planOver": "Not started",
     "moss.conversation.questionOwnAnswer": "Answer with your own words",
-    "moss.conversation.routineRan": "ran on {computer}",
-    "moss.conversation.routineFailed": "Failed",
     "moss.conversation.routineOpenRun": "Open run",
     "moss.conversation.taskAgentStatus.completed": "finished",
     "moss.conversation.taskAgentStatus.failed": "failed",
