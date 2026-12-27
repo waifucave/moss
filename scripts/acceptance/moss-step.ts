@@ -1446,7 +1446,8 @@ async function routineEditRow(s: UnitState): Promise<string> {
   // Where it runs: three choices, the one it was made with chosen; another is picked.
   const threads = await s.w.eval<string[]>(`[...document.querySelectorAll(${JSON.stringify(`${sel} [data-routine-thread] input`)})].map((e) => e.value + (e.checked ? '*' : ''))`);
   if (threads.join() !== "main,fork*,new") s.x.fail(`the form's choices of where it runs are ${threads.join(", ") || "none"}, not main, fork (chosen) and new`);
-  await s.w.click(`${sel} [data-routine-thread] input[value=new]`, "On the side, starts fresh");
+  await s.w.click(`${sel} [data-routine-thread] label:has(input[value=new])`, "On the side, starts fresh");
+  if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-thread] input[value=new]`)}).checked`))) s.x.fail("a press on the third choice of where it runs didn't choose it");
   // It runs on its bot's own model: the form offers none (the owner, 2026-12-27).
   if (await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}) !== null`)) s.x.fail("the edit form offers a model of its own");
   await s.w.click(`${sel} [data-routine-save]`, "Save");

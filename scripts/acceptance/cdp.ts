@@ -333,7 +333,8 @@ export class Cdp {
         const ar = a.getBoundingClientRect();
         if (cx > ar.left + a.clientLeft + a.clientWidth || cy > ar.top + a.clientTop + a.clientHeight) underBar = true;
       }
-      if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight || covered || underBar) {
+      // (A middle right on the edge is outside: nothing stands at that point.)
+      if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight || covered || underBar) {
         el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         r = el.getBoundingClientRect();
       }

@@ -13,6 +13,11 @@ const last = (messages: { role: string; content: unknown }[]): string => {
   const c = messages.filter((m) => m.role === "user").at(-1)?.content;
   return typeof c === "string" ? c : ((c ?? []) as { type: string; text?: string }[]).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 };
+/** The last thing it was told is that its call failed. */
+const refusedLast = (messages: { role: string; content: unknown }[]): boolean => {
+  const c = messages.at(-1)?.content;
+  return Array.isArray(c) && (c as { type: string; is_error?: boolean }[]).some((b) => b.type === "tool_result" && b.is_error === true);
+};
 Bun.serve({
   hostname, port,
   tls: { cert: Bun.file(process.argv[4] ?? ""), key: Bun.file(process.argv[5] ?? "") },
@@ -26,8 +31,9 @@ Bun.serve({
     asked.push(last(body.messages));
     const message = { id: `msg_${asked.length}`, type: "message", role: "assistant", model: body.model, content: [] as unknown[], stop_reason: null as string | null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
     const text = "This is your own model.";
-    // A bot messages its person with a tool (spec §6.4), and its turn ends with that.
-    const input = body.tools?.some((t) => t.name === "MessagePerson") === true ? { text, ends_turn: true } : undefined;
+    // A bot messages its person with a tool (spec §6.4), and its turn ends with that. Where it is told that nobody is there to read it (a routine's
+    // run has the tool and can't send), it writes its words, as a real one does.
+    const input = body.tools?.some((t) => t.name === "MessagePerson") === true && !refusedLast(body.messages) ? { text, ends_turn: true } : undefined;
     const block = input === undefined ? { type: "text", text: "" } : { type: "tool_use", id: `toolu_${asked.length}`, name: "MessagePerson", input: {} };
     const stop = input === undefined ? "end_turn" : "tool_use";
     if (body.stream !== true) return Response.json({ ...message, content: [input === undefined ? { type: "text", text } : { ...block, input }], stop_reason: stop });
