@@ -135,6 +135,8 @@ export interface BotSessionContext {
   readonly task?: { title: string; point?: CopyPoint };
   /** That copy is of what MOSS keeps of the conversation, in words, not of what the model has read. */
   readonly copyInWords?: true;
+  /** With `copyOf`: it begins with the conversation's instructions and tools, to the letter, and knows nothing that was said there (a routine's `thread: new`). */
+  readonly copyAlone?: true;
   /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
   readonly attachedComputer?: string;
   /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
@@ -909,7 +911,9 @@ export class BotService {
     const light = await this.#lookModel(live, eff, session, run), { model, effort } = light ?? eff;
     if (light !== undefined) this.#sideModels.set(session, light);
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
-    if (run.chat === true) this.#copies.add(session);
+    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (A look does not, nor one elsewhere than the conversation.)
+    const alone = run.chat !== true && run.quiet !== true && computer === this.#runner();
+    if (run.chat === true || alone) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
     // A copy of a conversation that is nearly full would shorten itself, at every run anew: the conversation is shortened first, once, for itself too. Where that
@@ -923,7 +927,7 @@ export class BotService {
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
       model, ...(effort === undefined ? {} : { effort }), shellMode,
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? undefined : inWords ? "words" : "copy")));
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? alone ? "alone" : undefined : inWords ? "words" : "copy")));
     run.onSession?.(session);
     const turnOver = (): Promise<TurnEnd> => new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
@@ -1954,7 +1958,7 @@ export class BotService {
     return newSessionShellMode(this.#o.shellMode?.());
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words", task?: BotSessionContext["task"]): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words" | "alone", task?: BotSessionContext["task"]): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
@@ -1971,7 +1975,7 @@ export class BotService {
       visitedChanged: (visited: readonly string[]) => {
         try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
-      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : {}), ...(task === undefined ? {} : { task }) }),
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : copy === "alone" ? { copyAlone: true as const } : {}), ...(task === undefined ? {} : { task }) }),
       botId: live.id,
       sessionId,
       kind,

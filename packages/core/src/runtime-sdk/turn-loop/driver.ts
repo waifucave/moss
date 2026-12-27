@@ -89,7 +89,7 @@ import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, 
 import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { copyWords, FORK_NAME, FROM_THE_CHAT, inACopy, NO_CHAT_HERE, notInACopy, TASK_WITHOUT_CHAT, taskWords, type CopiedChat, type CopyPoint } from "./copied-chat";
+import { aloneWords, copyWords, FORK_NAME, FROM_THE_CHAT, inACopy, NO_CHAT_HERE, notInACopy, TASK_WITHOUT_CHAT, taskWords, type CopiedChat, type CopyPoint } from "./copied-chat";
 import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
@@ -1127,6 +1127,8 @@ export class BotSessionDriver implements SessionDriver {
   #stepWaits: ((on: boolean) => void)[] = [];
   /** A copy's task as it was given, and whether it is to be said again: the runtime made the conversation it stood in shorter. */
   #task: string | undefined;
+  /** With `copyAlone`: what its run is told, as it was given. */
+  #alone: string | undefined;
   #taskAgain = false;
   /** An open for a copy and a turn's own open never go at once. */
   #opening: Promise<unknown> = Promise.resolve();
@@ -1143,7 +1145,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
     // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
-    // computer changes nothing); else its parent's current one (a side thread from its bot's conversation); else its own. A
+    // computer changes nothing); else its parent's current one (a side thread from its bot's conversation, but for a run that knows nothing of it); else its own. A
     // recorded device no computer here has (it was unpaired) is not followed: the session starts on its own computer, and
     // the prompt says so. A paired computer that is off is followed all the same: its calls fail, they never move.
     // The live side is by device id too (`TreeRouter`): a rename between turns keeps the session where it is. A record of an
@@ -1153,7 +1155,7 @@ export class BotSessionDriver implements SessionDriver {
     // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
-      const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
+      const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined || ctx.copyAlone === true ? undefined : deps.tree.attachments?.get(ctx.parentSession));
       const onPhone = recorded === undefined ? undefined : deps.tree.phones?.().find((p) => p.device === recorded);
       if (onPhone !== undefined) phone = { device: onPhone.device, name: onPhone.name };
       else if (recorded !== undefined) {
@@ -2508,8 +2510,8 @@ export class BotSessionDriver implements SessionDriver {
     if (small === undefined && !resume) {
       // Its own record is gone, or it never had one here (the conversation came from another computer, or was the local model's so far).
       let text: string | undefined;
-      try { text = this.#d.kept?.(ctx.copyOf === undefined ? ctx : Object.create(ctx, { sessionId: { value: ctx.copyOf, enumerable: true } }) as BotSessionContext); } catch { /* the host says nothing of it */ }
-      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore && ctx.copyOf === undefined };
+      try { text = this.#d.kept?.(ctx.copyOf === undefined || ctx.copyAlone === true ? ctx : Object.create(ctx, { sessionId: { value: ctx.copyOf, enumerable: true } }) as BotSessionContext); } catch { /* the host says nothing of it */ }
+      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore && (ctx.copyOf === undefined || ctx.copyAlone === true) };
       if (text !== undefined) this.#log(`bot driver ${ctx.sessionId}: its runtime has no record of this conversation; it goes on from the one MOSS keeps`);
     }
     const all = this.#mcpServers();
@@ -2969,10 +2971,20 @@ export class BotSessionDriver implements SessionDriver {
   }
   #stepOver(on: boolean): void { for (const told of this.#stepWaits.splice(0)) told(on); }
 
-  /** The copy this run begins with, saved under this session; null where there is none (its words then stand on what MOSS keeps). */
+  /** The copy this run begins with, saved under this session (`copyAlone`: only how its conversation was opened, and nothing said in it); null where there is none (its words then stand on what MOSS keeps). */
   async #copyChat(chat: string): Promise<CopiedChat | null> {
     if (this.#ctx.copyInWords === true) return null;
     const point = this.#ctx.task?.point;
+    if (this.#ctx.copyAlone === true) {
+      try {
+        const base = await this.#d.chats?.get(chat)?.copyBase();
+        if (base !== undefined) this.#copiedFrom = chat;
+        return base ?? null;
+      } catch (err) {
+        this.#log(`bot driver ${this.#ctx.sessionId}: ${chat}'s instructions couldn't be read for it: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    }
     try {
       // A copy made in the middle of a turn waits for the step that made it: until then the conversation holds a call without its answer.
       let on = point === undefined ? false : await point.next();
@@ -3822,7 +3834,12 @@ export class BotSessionDriver implements SessionDriver {
     const line = this.#deviceLine(input);
     const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
-    if (this.#ctx.copyOf !== undefined && input.from === "routine" && input.notify !== true) return `${this.#copied != null ? copyWords(input.name) : this.#keptOwed === undefined ? NO_CHAT_HERE : copyWords(input.name)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
+    if (this.#ctx.copyAlone === true && this.#copied != null && input.from === "routine" && input.notify !== true) {
+      // (Its first input, which comes again as it was when it goes back in line; what it is asked later needs no words of its own.)
+      this.#alone ??= input.text;
+      if (input.text === this.#alone) return `${aloneWords(input.name, this.#ctx.computer)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
+    }
+    if (this.#ctx.copyOf !== undefined && this.#ctx.copyAlone !== true && input.from === "routine" && input.notify !== true) return `${this.#copied != null ? copyWords(input.name) : this.#keptOwed === undefined ? NO_CHAT_HERE : copyWords(input.name)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
     // A copy's task, and what its conversation adds to it. (One that goes back in line comes again as it was.)
     if (this.#ctx.task !== undefined && input.from === "bot" && input.session === this.#ctx.copyOf) {
       this.#task ??= input.text;
