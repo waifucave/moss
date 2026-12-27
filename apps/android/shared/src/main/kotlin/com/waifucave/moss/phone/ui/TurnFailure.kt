@@ -32,7 +32,7 @@ internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: B
     Row(modifier.fillMaxWidth().then(surface), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (card) Icon(MossIcon.Alert.vector, null, tint = ink, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (done) phoneText("Chat shortened. Send a message to continue.") else message.text, style = words, color = ink,
+            Text(if (done) phoneText("Chat shortened. Send a message to continue.") else PhoneWords.failure(message.failureCode, message.text), style = words, color = ink,
                 modifier = Modifier.testTag("turn-error").semantics { liveRegion = LiveRegionMode.Polite })
             if (!done && model.messages.lastOrNull()?.id == message.id && !model.isRunning && !model.gone) {
                 if (message.shortenChat) Text(phoneText("Shorten chat"), style = words, color = ink, fontWeight = FontWeight.SemiBold,

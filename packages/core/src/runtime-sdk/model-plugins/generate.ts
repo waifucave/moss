@@ -10,6 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
+import { bedrockSettings } from "./bedrock";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
 
@@ -111,6 +112,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
+      ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
       capabilities: [...new Set([...code.capabilities, ...(own.capabilities ?? [])])],
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...own.contributes },

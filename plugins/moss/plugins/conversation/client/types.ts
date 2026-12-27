@@ -369,6 +369,7 @@ export interface NoteItem extends ItemBase {
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
   shorten?: true;
+  failureCode?: string;
   failureDetail?: string;
   delivery?: Delivery;
 }

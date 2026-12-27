@@ -205,7 +205,7 @@ struct RoutineEditor: View {
                     if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? "New for \(bot.name)" : "Name") }
+                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")

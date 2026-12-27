@@ -436,6 +436,16 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
       host.spawn(spawnOptions("not-set"));
     } finally { if (own === undefined) delete process.env.MOSS_TMPDIR; else process.env.MOSS_TMPDIR = own; }
     expect(seen.map((s) => s.spawn.env.MOSS_TMPDIR)).toEqual(["/tmp/elsewhere", undefined]);
+    for (const { spawn: { env } } of seen) {
+      if (process.platform === "win32") {
+        expect([env.TEMP, env.TMP]).toEqual([tmpdir(), tmpdir()]);
+        expect(env.SystemRoot).toBe(process.env.SystemRoot ?? process.env.SYSTEMROOT);
+        expect(env.LOCALAPPDATA).toBe(process.env.LOCALAPPDATA);
+      } else {
+        expect([env.TEMP, env.TMP, env.SystemRoot, env.LOCALAPPDATA]).toEqual([undefined, undefined, undefined, undefined]);
+      }
+      expect(env.PATH).toBeUndefined();
+    }
     worker.close();
     await worker.proc.exited;
   });

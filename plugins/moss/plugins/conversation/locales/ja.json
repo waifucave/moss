@@ -885,6 +885,7 @@
     "moss.conversation.failureDetails": "詳細",
     "moss.conversation.shorteningChat": "チャットを要約中",
     "moss.conversation.shortenedChat": "チャットを要約しました。続けるにはメッセージを送信してください。",
-    "moss.conversation.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。"
+    "moss.conversation.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。",
+    "moss.conversation.ui.correctAnswer": "正解・{answer}"
   }
 }

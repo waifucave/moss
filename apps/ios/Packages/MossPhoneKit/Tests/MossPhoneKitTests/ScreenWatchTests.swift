@@ -24,6 +24,22 @@ final class ScreenWatchTests: XCTestCase {
     /// The main display (1440 x 900 points) drawn 360 x 225 points: a point of the picture is four of the display.
     let surface = CGSize(width: 360, height: 225)
 
+    /// One finger's tap is a click, two fingers' a right-click; a mouse's right button is asked of a pointer alone.
+    func testAFingersTapIsNeverTheMousesRightButton() throws {
+        let window = UIWindow(frame: CGRect(origin: .zero, size: surface))
+        window.rootViewController = UIHostingController(rootView: ScreenTouchSurface(active: true, zooms: true, onGesture: { _, _ in }, onPinch: { _, _, _ in }))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer { window.isHidden = true }
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        let taps = all(window).flatMap { $0.gestureRecognizers ?? [] }.compactMap { $0 as? UITapGestureRecognizer }
+        let finger = NSNumber(value: UITouch.TouchType.direct.rawValue), pointer = NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)
+        let right = taps.filter { $0.buttonMaskRequired == .secondary }
+        XCTAssertEqual(right.count, 1)
+        XCTAssertEqual(right.first?.allowedTouchTypes, [pointer])
+        XCTAssertEqual(taps.filter { $0.buttonMaskRequired != .secondary && $0.allowedTouchTypes.contains(finger) }.map(\.numberOfTouchesRequired).sorted(), [1, 2])
+    }
+
     /// A live model on the fake, with its watch.
     private func live(_ c: FakeEngineClient) async -> (ScreenWatchModel, FakeScreenWatch) {
         let m = ScreenWatchModel(display: main, client: c)

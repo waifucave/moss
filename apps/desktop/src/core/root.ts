@@ -68,7 +68,7 @@ function connecting() {
       settings(devices) {
         afterConnection = devices ? "day-devices" : "day-settings";
         const detail = host.querySelector("p");
-        if (detail) detail.textContent = devices ? "Devices opens as soon as MOSS Code has started." : "Settings opens as soon as MOSS Code has started.";
+        if (detail) detail.textContent = t(devices ? "root.devices-next" : "root.settings-next");
       },
     });
   }

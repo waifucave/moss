@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { taskPictures } from "./task-pictures";
 import { takeCommandStart } from "../approvals/command-start";
 import { harmlessHere } from "../approvals/harmless-command";
 import { opensAt, openSandbox, type OpensOn } from "../fence/open-level";
@@ -386,6 +387,8 @@ export interface AgentRequest {
   backend: string;
   /** The task: the agent's first prompt. A coding session may start without one. */
   prompt: string;
+  /** The person accepted the whole task in a Sessions proposal. */
+  proposed?: true;
   /** A short title for the tab and `ListAgents`. */
   title?: string;
   model?: string;
@@ -432,6 +435,7 @@ type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said"
 export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
 interface Entry extends ReadState, Waits {
+  pictureTask?: "user" | "bot" | "session" | "routine";
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -1310,6 +1314,8 @@ export class AgentManager {
     if (!openMember) transcript.writeRecord(record);
     const entry = this.#entry(id, backend, transcript, record, daemon, rootPath, outside ? { agentSessionId: outside.sessionId } : daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId });
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
+    if ((backend.id === MOSS_CODE_ID || backend.id === HOOKED_IN_RUNTIME_BACKEND) &&
+        (req.caller.kind !== "user" || req.by !== undefined || req.proposed)) entry.pictureTask = req.caller.kind === "project" || req.by !== undefined ? "session" : req.caller.kind;
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
@@ -2073,6 +2079,15 @@ export class AgentManager {
         const command = this.#isCommand(entry, input);
         const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path.startsWith("agents/") ? thereIn(this.#o.computer, path) : path), line, (s) => aboutSession(this.#o.host.get(s), this.#o.environments));
         const asked = there ?? await this.#withUnread(id, entry, input, (i) => own(i, i !== input || command ? undefined : deviceLineOf(this.#o, id, i)));
+        // Only the opening task. A phone or a person writing to a session uses session.send's
+        // checked attachments. Never interpret a later message or a routine's quoted report as a file.
+        if (entry.pictureTask === input.from && "text" in input) {
+          delete entry.pictureTask;
+          if (!there && !asked.images?.length) {
+            const pictures = await taskPictures(input.text, entry.rootPath, (file) => this.#mayRead(entry, file));
+            if (pictures.length) asked.images = pictures;
+          }
+        }
         // Only for what the agent began on its own: what follows waits for the next message.
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };

@@ -301,6 +301,7 @@ export interface Message {
   why?: true;
   /** Latest failed turn only. No button for a permanent error. */
   recovery?: "shorten" | "none";
+  failureCode?: string;
   failureDetail?: string;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;

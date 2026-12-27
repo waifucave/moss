@@ -98,8 +98,13 @@ const FACTORIES: Readonly<Record<string, AdapterFactory>> = {
 
 /** The adapter ids the daemon can drive — the eligibility predicate's fourth condition
  *  (`settings.ts`'s `internalEligibleProviderIds`). */
+/** Signing material stays with the installed plugin. There is no daemon-side fallback for it. */
+export function hostedSigningAdapter(providerId: string): ProviderAdapter | undefined {
+  return providerId === "bedrock" ? codeAdapterSource?.(providerId) : undefined;
+}
+
 export function internalDrivableAdapterIds(): ReadonlySet<string> {
-  return new Set(Object.keys(FACTORIES));
+  return new Set([...Object.keys(FACTORIES), ...(hostedSigningAdapter("bedrock") ? ["winter.bedrock-converse"] : [])]);
 }
 
 /**
@@ -123,7 +128,7 @@ export function internalAdapterFor(providerId: string, opts: { tokenUrl?: string
   const adapterId = activeCatalog().providers.find((p) => p.id === providerId)?.adapterId;
   if (adapterId === undefined) return undefined;
   // Reached with the person's account: its plugin alone, which the core adds the account's token for.
-  if (accountProviders().has(providerId)) return codeAdapterSource?.(providerId);
+  if (accountProviders().has(providerId) || adapterId === "winter.bedrock-converse") return codeAdapterSource?.(providerId);
   const factory = FACTORIES[adapterId];
   if (factory === undefined) return undefined;
   return codeAdapterSource?.(providerId) ?? factory(providerId, opts);

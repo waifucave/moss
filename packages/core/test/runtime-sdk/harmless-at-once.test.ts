@@ -30,7 +30,7 @@ test("a bot's and a coding session's harmless command runs at once; the reviewer
   expect((await app!.request("card.list", {})).cards).toEqual([]);
 });
 
-test.skipIf(!windows)("the runtime's Read rule refuses a Windows share at ask if risky", async () => {
+test.skipIf(!windows)("the runtime refuses a Windows share back onto this environment at ask if risky", async () => {
   const w = await engine();
   await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
   w.api.verdict = "safe";

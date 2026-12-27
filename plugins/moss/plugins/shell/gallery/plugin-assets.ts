@@ -1,9 +1,11 @@
 // A plugin's own picture is the app's `/_t/<plugin>/<path>` route, which the gallery's static page has no server for. The built page
 // carries the pictures its stories use as files beside index.html (`plugin-assets/<plugin>/<path>`, copied by build.ts), and an
-// `<img>`'s `src` in that route is pointed there as it is set, before the browser asks for it.
+// `<img>`'s `src` in that route is pointed there as it is set, before the browser asks for it. OpenSky's comes by the app's `/_icon/<id>` route, as it
+// has no UI of its own.
 
 /** Where the built page keeps a plugin's picture: `/_t/<plugin>/<path>` becomes `plugin-assets/<plugin>/<path>`, the `/` in a plugin's id a `-`; any other value as it is. */
 export function pluginAssetSrc(value: string): string {
+  if (value === "/_icon/moss%2Fopensky") return "plugin-assets/moss-opensky/assets/icon.png";
   return value.startsWith("/_t/") ? `plugin-assets/${value.slice(4).replace(/^([^/%]+)%2F/i, "$1-")}` : value;
 }
 

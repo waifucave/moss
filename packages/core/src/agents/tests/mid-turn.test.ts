@@ -11,7 +11,7 @@ function scripted(mid: MidTurn) {
   const frames: unknown[] = [];
   let wake: (() => void) | undefined;
   const did: string[] = [];
-  const pushed: string[] = [];
+  const pushed: unknown[] = [];
   let cleared = 0;
   const q = Object.assign((async function* () {
     for (;;) {
@@ -26,7 +26,7 @@ function scripted(mid: MidTurn) {
   let push!: (t: string) => void;
   const first = new Promise<string>((r) => { push = r; });
   const prompts = mid.prompts((async function* () { yield await first; await new Promise(() => {}); })());
-  void (async () => { for await (const p of prompts) pushed.push(String(p)); })();
+  void (async () => { for await (const p of prompts) pushed.push(p); })();
   const watched = mid.watch(q as never);
   const seen: unknown[] = [];
   void (async () => { for await (const m of watched as AsyncIterable<unknown>) seen.push(m); })();
@@ -59,6 +59,19 @@ test("said too late for the running turn, the runtime's next one is part of it: 
   await s.send(result(5, 2));
   expect(await said).toBe("delivered");
   expect(s.seen).toEqual([]);
+  await s.send(result(7, 3));
+  expect(s.seen).toEqual([result(12, 5)]);
+});
+
+test("a picture sent while the coding agent works reaches its next prompt with the words", async () => {
+  const mid = new MidTurn(), s = scripted(mid);
+  s.push("Compare these.");
+  await s.settle();
+  const images = [{ mimeType: "image/png", data: "AQID" }];
+  const said = mid.steer("And this one?", images);
+  await s.send(result(5, 2));
+  expect(await said).toBe("delivered");
+  expect(s.pushed).toEqual(["Compare these.", { text: "And this one?", images }]);
   await s.send(result(7, 3));
   expect(s.seen).toEqual([result(12, 5)]);
 });

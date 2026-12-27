@@ -63,33 +63,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
         with:
           gradle-version: "9.8.2"
-      # setup-gradle caches Gradle's own dependencies. Robolectric fetches its Android jar itself, outside Gradle, into ~/.m2:
-      # fetched here in a second or two, with a bounded retry, and in no cache (which took as long).
-      - name: Fetch Robolectric's Android jar (bounded retry)
+      # setup-gradle caches Gradle's own dependencies. Robolectric fetches its Android jars itself, outside Gradle, into ~/.m2:
+      # fetched here in a second or two each, with a bounded retry, and in no cache (which took as long).
+      - name: Fetch Robolectric's Android jars, the pinned ones (bounded retry)
         env:
-          # What Robolectric 4.14.1 fetches for SDK 35 (the tests' @Config); another version fetches its own on demand.
-          ANDROID_ALL: 15-robolectric-12650502-i7
+          # What Robolectric 4.14.1 fetches for each SDK a test's @Config names: 35 (nearly all) and 26 (MossFolderTest). One
+          # that is missing here is fetched on demand from Central, which throttles the shared runners' addresses with 429.
+          # The checksums are pinned in the repo, read once from Maven Central and Google's mirror (they agreed), never
+          # fetched at run time.
+          ANDROID_ALLS: |
+            15-robolectric-12650502-i7 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+            8.0.0_r4-robolectric-r1-i7 712196356bf61fbcb186f41135c33e6d3416be31543d7be120a33bc898cc1208
         run: |
           set -euo pipefail
-          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ANDROID_ALL"
-          mkdir -p "$dir"
-          path="org/robolectric/android-all-instrumented/$ANDROID_ALL/android-all-instrumented-$ANDROID_ALL.jar"
-          # Google's mirror of Maven Central first (Central throttles the shared runners' addresses with 429), then Central.
-          for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
-            if curl -fsSL --retry 3 --retry-delay 20 --retry-all-errors --max-time 600 -o "$dir/android-all-instrumented-$ANDROID_ALL.jar" "$repo/$path"; then
-              echo "fetched from $repo"; break
-            fi
-            rm -f "$dir/android-all-instrumented-$ANDROID_ALL.jar"
-          done
-      - name: Robolectric's Android jar is the pinned one
-        env:
-          ANDROID_ALL: 15-robolectric-12650502-i7
-          # Pinned in the repo, read once from Maven Central and Google's mirror (they agreed), never fetched at run time.
-          ANDROID_ALL_SHA256: 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
-        run: |
-          set -euo pipefail
-          jar="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ANDROID_ALL/android-all-instrumented-$ANDROID_ALL.jar"
-          echo "$ANDROID_ALL_SHA256  $jar" | sha256sum -c -
+          while read -r version sha256; do
+            [ -n "$version" ] || continue
+            path="org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar"
+            jar="$HOME/.m2/repository/$path"
+            mkdir -p "$(dirname "$jar")"
+            # Google's mirror of Maven Central first (Central throttles), then Central.
+            for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+              if curl -fsSL --retry 3 --retry-delay 20 --retry-all-errors --max-time 600 -o "$jar" "$repo/$path"; then
+                echo "fetched $version from $repo"; break
+              fi
+              rm -f "$jar"
+            done
+            echo "$sha256  $jar" | sha256sum -c -
+          done <<< "$ANDROID_ALLS"
       # Only on a by-hand run that asks for it: the build's plugins resolved three times (`gradle help`), each in a fresh
       # Gradle home so nothing is cached, with --info and --stacktrace. Printed: the lines that name a repository URL, an
       # HTTP status or a failed lookup, and each attempt's result. It never fails the job; the build below runs as always.

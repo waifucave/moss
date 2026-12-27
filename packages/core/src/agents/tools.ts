@@ -3,6 +3,7 @@
 // (lane A, with lane D for the bot's session). `SendMessage` and `ListAgents` are the bot's own tools (lane D's
 // bots/tools.ts, the controller's ruling: one `ListAgents`): `SendMessage` reaches an agent through the
 // session host, as it reaches any session, and `ListAgents` lists the agents from `AgentManager.sessionHooks().agents`.
+import { PICTURE_LINE } from "./task-pictures";
 import type { HeldTools } from "./held-tools";
 import { callRefusal, checkAgentStart, listedAs, modelName, modelsMeant, splitWorker, storedKeyOf, type CheckedStart } from "./start-check";
 import { ContractError, isContractError } from "../contracts/common";
@@ -151,7 +152,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         type: "object",
         properties: {
           description: { type: "string", description: "A short title for the task, three to six words, beginning with what is to be done (Write the packing list)." },
-          prompt: { type: "string", description: "The task, as a complete brief." },
+          prompt: { type: "string", description: `The task, as a complete brief. For MOSS’s own agent: ${PICTURE_LINE}` },
           // Not named `model`: the runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool
           // named Agent, this one included, so the model would be told those are the only choices.
           worker: { type: "string", description: `Who runs it: "<agent>" for its default model, or "<agent>/<model>" as AgentModels lists it, or with a part of the model's name.${backends.length > 0 ? ` Agents here: ${backends.join(", ")}.` : ""}` },

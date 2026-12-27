@@ -26,7 +26,7 @@ export const SESSION: SessionViewProps = {
     onMemory: noop,
     awake: { on: true, onSwitch: noop },
   },
-  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Issues" ? { canSignIn: true as const } : {}), ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop, onSignIn: noop },
+  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["OpenSky computer use", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: name.startsWith("OpenSky") ? "moss/opensky" : `acme/${name}`, name, ...(name.startsWith("OpenSky") ? { icon: true as const } : {}), needSignIn: name === "Issues", ...(name === "Issues" ? { canSignIn: true as const } : {}), ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop, onSignIn: noop },
   outputs: {
     items: [
       { id: "o1", name: "Panel layout review", kind: "page" },

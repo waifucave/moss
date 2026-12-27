@@ -10,6 +10,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -464,10 +465,11 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
-  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+  test("the script choice stays the person's and Settings explains when this environment lacks its Windows worker", async () => {
+    const windows = process.platform === "win32";
     const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
     expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
-      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+      .toEqual([[true, true, false], [true, true, false], [windows, windows, false]]);
     for (const os of ["macos", "windows"] as const) {
       const w = world();
       const self = w.sources.self;
@@ -475,8 +477,26 @@ describe("settings.set on this environment", () => {
       w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
       w.sources.setToolType = async () => {};
       const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
-      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+      expect([os, row.value, row.help?.includes("MOSS uses normal tools")]).toEqual([os, "script", os === "windows" && !windows]);
     }
+  });
+
+  test("a Windows environment without the worker says what runs instead for a bot and for coding", async () => {
+    const w = world();
+    const self = w.sources.self;
+    w.sources.self = () => ({ ...self(), os: "windows" });
+    w.sources.botsHere = async () => [{ id: "alpha", name: "Alpha" } as never];
+    w.sources.toolType = () => "script";
+    w.sources.setToolType = async () => {};
+    try {
+      setRuntimeVersionForTestsOnly("0.0.160");
+      const entries = (await w.list.list(phone, "Studio"))[0]!.entries;
+      for (const id of ["coding.toolType", "bot:alpha.toolType"]) {
+        const row = entries.find((e) => e.id === id)!;
+        expect(row.value).toBe("script");
+        expect(row.help).toEndWith("This Windows environment can't start the isolated script worker, so MOSS uses normal tools.");
+      }
+    } finally { setRuntimeVersionForTestsOnly(undefined); }
   });
 
   test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
