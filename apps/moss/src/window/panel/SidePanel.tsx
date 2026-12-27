@@ -314,7 +314,9 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
           {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={windowText("moss.bots.pages.editName", { name: r.name })} title={windowText("moss.bots.edit")} aria-expanded={open} onClick={edit}><MossIcon name="edit" size={20} /></button>}
         </div>
         {open ? <RoutineForm bot={id} name={name} routine={r} busy={busy === r.id}
-          {...(r.state === "active" ? { onRun: () => { shut(); void run(r); } } : {})} onPause={(paused) => { shut(); void pause(r, paused); }}
+          {...(r.state === "active" ? { onRun: () => { shut(); void run(r); } } : {})}
+          /* (One whose only time passed without a run has nothing to resume: another time starts it.) */
+          {...(r.once === true && r.pausedWhy !== undefined ? {} : { onPause: (paused: boolean) => { shut(); void pause(r, paused); } })}
           onGone={() => { setRoutines((all) => Array.isArray(all) ? all.filter((x) => x.id !== r.id) : all); shut(); setReload((n) => n + 1); }}
           onDone={(saved) => {
             // It can be opened again before the list is there: what the engine answered stands in it meanwhile.
