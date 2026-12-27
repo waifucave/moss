@@ -3443,12 +3443,12 @@
 "{0} is offline" = "{0}はオフラインです";
 "%@ is offline" = "%1$@はオフラインです";
 "%lld is offline" = "%1$lldはオフラインです";
-"%@ is offline, so this session can’t be deleted now." = "%1$@はオフラインのため、今はこのセッションを削除できません。";
-"%@ is used up for now. Try again later, or choose another model." = "%1$@の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
-"%lld is offline, so this session can’t be deleted now." = "%1$lldはオフラインのため、今はこのセッションを削除できません。";
-"%lld is used up for now. Try again later, or choose another model." = "%1$lldの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "{0} is offline, so this session can’t be deleted now." = "{0}はオフラインのため、今はこのセッションを削除できません。";
+"%@ is offline, so this session can’t be deleted now." = "%1$@はオフラインのため、今はこのセッションを削除できません。";
+"%lld is offline, so this session can’t be deleted now." = "%1$lldはオフラインのため、今はこのセッションを削除できません。";
 "{0} is used up for now. Try again later, or choose another model." = "{0}の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"%@ is used up for now. Try again later, or choose another model." = "%1$@の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"%lld is used up for now. Try again later, or choose another model." = "%1$lldの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "{0} is waiting" = "{0}は待機中です";
 "%@ is waiting" = "%1$@は待機中です";
 "%lld is waiting" = "%1$lldは待機中です";
