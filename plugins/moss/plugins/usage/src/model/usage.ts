@@ -246,17 +246,20 @@ export interface QuietRow {
   status: string;
 }
 
-/** When something was read, as the user's language writes it: the time, and the day when it was not today. */
+/** When something was read, as the user's language writes it: the time, and the day before it when it was not today. The
+ *  two are put together here: systems join a date and a time each in its own way ("Nov 4, 23:20", "Nov 4 at 23:20"). */
 function clockWords(at: number, now: number, timeZone?: string): { today: boolean; time: string } {
-  const lang = isEnglish() ? "en-US" : language();
   const zone = timeZone === undefined ? {} : { timeZone };
   const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", zone);
   const today = day(at) === day(now);
-  const form: Intl.DateTimeFormatOptions = { ...(today ? {} : { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone };
+  const words = (lang: string) => {
+    const time = new Date(at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone });
+    return today ? time : `${new Date(at).toLocaleDateString(lang, { month: "short", day: "numeric", ...zone })}${lang === "en-US" ? "," : ""} ${time}`;
+  };
   try {
-    return { today, time: new Date(at).toLocaleString(lang, form) };
+    return { today, time: words(isEnglish() ? "en-US" : language()) };
   } catch {
-    return { today, time: new Date(at).toLocaleString("en-US", form) };
+    return { today, time: words("en-US") };
   }
 }
 
