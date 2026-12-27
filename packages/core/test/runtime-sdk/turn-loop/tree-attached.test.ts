@@ -55,12 +55,12 @@ async function threeComputers() {
 const sig = new AbortController().signal;
 let calls = 0;
 
-function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; sessionId?: string; hooks?: TurnHooks; attachedComputer?: string; recorded?: string[]; hints?: { session: string; localName: string; attachedComputer: string; at: number }[] }) {
+function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: AttachmentBook; parentSession?: string; copyAlone?: true; sessionId?: string; hooks?: TurnHooks; attachedComputer?: string; recorded?: string[]; hints?: { session: string; localName: string; attachedComputer: string; at: number }[] }) {
   const sessionId = o.sessionId ?? "b_luna";
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
     bot, botId: "luna", sessionId, kind: o.parentSession === undefined ? "bot" : "side-thread", computer: c.name, paths: botPaths(c.mossHome, "luna"),
-    ...(o.parentSession === undefined ? {} : { parentSession: o.parentSession }),
+    ...(o.parentSession === undefined ? {} : { parentSession: o.parentSession }), ...(o.copyAlone === undefined ? {} : { copyOf: o.parentSession!, copyAlone: o.copyAlone }),
     ...(o.attachedComputer === undefined ? {} : { attachedComputer: o.attachedComputer }),
     attachedChanged: (device) => { o.recorded?.push(device); },
     caller: { kind: "session", sessionId, sessionKind: o.parentSession === undefined ? "bot" : "side-thread", bot: "luna" },
@@ -362,6 +362,14 @@ test("a session started from another begins on its parent's current environment,
     } finally {
       await child.stop();
     }
+    // A routine's run that knows nothing of the conversation begins where the bots run, and attaches others like any session.
+    const alone = driverOn(alpha, { shell: "attached", attachments, parentSession: "b_luna", copyAlone: true, sessionId: "s_alone" }), a = session(alone);
+    try {
+      expect(await stateOf(a, "Alpha")).toBe("attached+selected+start");
+      await a.tool("attach_environment", { environment_id: "Gamma" });
+      expect(textOf(await a.bash("cat proj/who"))).toContain("Gamma");
+      expect(await stateOf(p, "Beta")).toBe("attached+selected");
+    } finally { await alone.stop(); }
   } finally {
     await parent.stop();
   }

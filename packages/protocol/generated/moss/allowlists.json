@@ -1210,6 +1210,7 @@
       "events.unsubscribe",
       "link.agent.place",
       "link.library",
+      "link.routines",
       "link.session.deliver",
       "link.session.stop",
       "link.session.work",

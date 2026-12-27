@@ -44,7 +44,7 @@ export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the lis
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
 export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row's unread state unchanged";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
-export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule and instructions to its file (routine.edit), with no model of its own; a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
+export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule and instructions to its file (routine.edit), where it runs among them, with no model of its own; a routine whose file names a level above the computer's works at the computer's, with no card, and an edit to it takes the level out";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
@@ -322,22 +322,24 @@ export class MossWindow {
     let on: { x: number; y: number } | undefined;
     let moved = 0;
     let loading = false;
+    /** What stood in the way at the last look, for a press that never could be made. */
+    let seen = "";
     const at = await this.x.until(`the window's ${selector}${text !== undefined ? ` "${text}"` : ""}, holding still with nothing loading`, 20_000, async () => {
       loading = await this.eval<boolean>("!!document.querySelector('[data-loading]')").catch(() => false);
-      if (loading) { last = undefined; return undefined; }
+      if (loading) { last = undefined; seen = "something is loading"; return undefined; }
       const p = await this.cdp.centerOf(s, selector, text);
-      if (p === undefined) { last = undefined; return undefined; }
+      if (p === undefined) { last = undefined; seen = "it isn't drawn in a place a press can land"; return undefined; }
       const steady = last !== undefined && Math.abs(last.x - p.x) < 1 && Math.abs(last.y - p.y) < 1;
       if (last !== undefined && !steady) moved++;
       last = p;
-      if (!steady) return undefined;
+      if (!steady) { seen = `it moved to ${Math.round(p.x)}, ${Math.round(p.y)}`; return undefined; }
       const hit = await this.eval<boolean>(`((x, y, sel, text) => { const t = document.elementFromPoint(x, y); const el = t && t.closest(sel); return !!el && (text === null || (el.innerText || el.getAttribute('aria-label') || '').includes(text)); })(${p.x}, ${p.y}, ${JSON.stringify(selector)}, ${JSON.stringify(text ?? null)})`).catch(() => false);
-      if (!hit) return undefined;
+      if (!hit) { seen = `at ${Math.round(p.x)}, ${Math.round(p.y)} of ${await this.eval<string>(`((x, y) => { const t = document.elementFromPoint(x, y); return innerWidth + " x " + innerHeight + " stands " + (t ? t.tagName.toLowerCase() + "." + String(t.className.baseVal ?? t.className).slice(0, 80) : "nothing"); })(${p.x}, ${p.y})`).catch(() => "?")}`; return undefined; }
       if (on !== undefined && Math.abs(on.x - p.x) < 1 && Math.abs(on.y - p.y) < 1) return p;
       on = p;
       await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
       return undefined;
-    }, 150);
+    }, 150).catch((err: unknown) => { throw seen === "" || !(err instanceof Error) ? err : Object.assign(err, { message: `${err.message}; ${seen}` }); });
     if (moved > 0) console.error(`acceptance: MOSS click: ${selector}${text !== undefined ? ` "${text}"` : ""} moved ${moved} time(s) before it held still; pressed where it settled`);
     const what = `${selector}${text !== undefined ? ` "${text}"` : ""}`;
     await this.eval(LISTEN(selector, text)).catch(() => undefined);
@@ -842,7 +844,7 @@ async function panelRow(s: UnitState): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   const routine = `MOSS panel probe ${randomBytes(2).toString("hex")}`;
   const a = await alpha(s.c);
-  const made = await turnInMoss(s, "MOSS", a.mainSession, callText("Routine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h" }), "ACCEPTANCE-DONE");
+  const made = await turnInMoss(s, "MOSS", a.mainSession, callText("CreateRoutine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h", thread: "fork" }), "ACCEPTANCE-DONE");
   const listed = await s.x.until("her routine in routine.list", 30_000, async () => (await s.c.request<{ routines: { id: string; name: string }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === routine), 500);
   s.routine = { id: listed.id, name: routine };
   // A reply can be painted before its turn settles. Show must be a
@@ -1331,8 +1333,8 @@ async function routineForm(s: UnitState, sel: string): Promise<void> {
   await s.w.waitFor("its form, with what it does", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-form] [data-routine-instructions]`)}) || null`, 20_000);
 }
 
-async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; model?: string; triggers: { type: string; summary: string }[] } | undefined> {
-  return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
+async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; level: string; triggers: { type: string; summary: string }[] } | undefined> {
+  return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; level: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
 }
 
 /** A routine's file on this computer, from its tree path (`home/<Computer>/.moss/routines/<bot>/<name>.md`). */
@@ -1441,6 +1443,11 @@ async function routineEditRow(s: UnitState): Promise<string> {
   await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-often]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'written'); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
+  // Where it runs: three choices, the one it was made with chosen; another is picked.
+  const threads = await s.w.eval<string[]>(`[...document.querySelectorAll(${JSON.stringify(`${sel} [data-routine-thread] input`)})].map((e) => e.value + (e.checked ? '*' : ''))`);
+  if (threads.join() !== "main,fork*,new") s.x.fail(`the form's choices of where it runs are ${threads.join(", ") || "none"}, not main, fork (chosen) and new`);
+  await s.w.click(`${sel} [data-routine-thread] label:has(input[value=new])`, "On the side, starts fresh");
+  if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-thread] input[value=new]`)}).checked`))) s.x.fail("a press on the third choice of where it runs didn't choose it");
   // It runs on its bot's own model: the form offers none (the owner, 2026-12-27).
   if (await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}) !== null`)) s.x.fail("the edit form offers a model of its own");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
@@ -1450,12 +1457,13 @@ async function routineEditRow(s: UnitState): Promise<string> {
   }, 300).catch(async () => s.x.fail(`the edit didn't reach the routine: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
   const text = readFileSync(routineFile(s, saved.file), "utf8");
   if (!text.includes(t) || !text.includes(`id: ${r.id}`)) s.x.fail(`its file (${saved.file}) doesn't hold the new instructions under its own id`);
+  if (!/^thread: "?new"?$/m.test(text)) s.x.fail(`its file (${saved.file}) doesn't say thread: new: ${text.slice(0, 300)}`);
   if (/^model\s*:/m.test(text)) s.x.fail(`its file (${saved.file}) names a model of its own`);
   const got = await s.c.request<{ instructions: string }>("routine.get", { bot: "alpha", id: r.id });
   if (!got.instructions.includes(t)) s.x.fail("routine.get doesn't give the new instructions");
   s.routine = { id: r.id, name };
   await s.w.waitFor("the panel showing the new name", `[...document.querySelectorAll('.side .routine__name')].some((n) => n.textContent === ${JSON.stringify(name)}) ? true : null`, 20_000);
-  // A routine above this computer's level, written by hand as the bot or the person may: its OK card, pressed in MOSS.
+  // A file from before, or by hand, that names a level above this computer's: it works at the computer's, and no card asks for more.
   const computers = (await s.c.request<{ computers: { name: string; level: string }[] }>("computer.list", {})).computers;
   const here = computers[0] ?? s.x.fail("no computer listed");
   const above = LEVELS[LEVELS.indexOf(here.level as (typeof LEVELS)[number]) + 1] ?? s.x.fail(`${here.name}'s level ${here.level} is the highest: nothing is above it`);
@@ -1463,22 +1471,23 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const rid = `r_accept${randomBytes(4).toString("hex")}`;
   const hand = join(s.x.home, "routines", "alpha", "acceptance-raised.md");
   writeFileSync(hand, `---\nid: ${rid}\nname: "Acceptance raised"\nlevel: ${above}\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-TAG-MOSSRAISED\n`);
-  const card1 = await newCard(s, before, "the raised level's OK card", (k) => k.kind === "change" || k.bot === "alpha", 60_000);
-  await s.w.pressApprove(card1.id);
-  await s.x.until("the raised routine active at its level", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300)
-    .catch(async () => s.x.fail(`after its OK the routine is ${(await routineOf(s, rid))?.state ?? "not listed"}`));
-  // An edit to it in MOSS raises the card again (the OK is bound to the file as it was), pressed in MOSS.
+  const atOurs = async (what: string): Promise<void> => {
+    const v = await s.x.until(what, 30_000, async () => { const x = await routineOf(s, rid); return x?.state === "active" ? x : undefined; }, 300)
+      .catch(async () => s.x.fail(`${what}: it is ${(await routineOf(s, rid))?.state ?? "not listed"}`));
+    if (v.level !== here.level) s.x.fail(`${what}: it works at ${v.level}, not at ${here.name}'s ${here.level}`);
+  };
+  await atOurs("the hand-written routine active at the computer's level");
   sel = await routineRowInPanel(s, rid);
-  const before2 = await cardIds(s.c);
   await routineForm(s, sel);
-  await s.w.waitFor("its edit form", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-instructions]`)}) || null`, 20_000);
   await s.w.type(`${sel} [data-routine-instructions]`, "ACCEPTANCE-TAG-MOSSRAISEDAGAIN");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
-  const card2 = await newCard(s, before2, "the raised level's OK card again", (k) => k.kind === "change" || k.bot === "alpha", 60_000);
-  const waiting = (await routineOf(s, rid))?.state;
-  await s.w.pressApprove(card2.id);
-  await s.x.until("the edited raised routine active again", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
-  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions, no model of its own: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
+  const after = await s.x.until("its file with the edit", 30_000, async () => { const x = readFileSync(hand, "utf8"); return x.includes("ACCEPTANCE-TAG-MOSSRAISEDAGAIN") ? x : undefined; }, 300)
+    .catch(async () => s.x.fail(`the edit didn't reach its file: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
+  if (/^level\s*:/m.test(after)) s.x.fail(`its file still names a level after an edit of what it does: ${after.slice(0, 300)}`);
+  await atOurs("the edited one active at the computer's level");
+  const raised = [...await cardIds(s.c)].filter((id) => !before.has(id));
+  if (raised.length > 0) s.x.fail(`${raised.length} card(s) came up for a routine's level`);
+  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions, thread new, no model of its own: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} works at ${here.name}'s ${here.level} with no card, and after an edit in MOSS its file names no level`;
 }
 
 async function memoryRow(s: UnitState): Promise<string> {

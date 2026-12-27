@@ -97,8 +97,8 @@ describe("the default bot", () => {
     const memory = join(botPaths(home, "alpha").memory, "MEMORY.md");
     writeFileSync(memory, "# Memory\n\n- [Sam](sam.md): the person is Sam.\n");
     writeFileSync(join(botPaths(home, "alpha").memory, "sam.md"), "Sam likes short answers.\n");
-    const routine = before.side.tools("b_alpha").find((t) => t.name === "Routine")!;
-    await routine.run({ name: "Morning brief", instructions: "Summarize the overnight issues.", schedule: "0 8 * * *" });
+    const routine = before.side.tools("b_alpha").find((t) => t.name === "CreateRoutine")!;
+    await routine.run({ name: "Morning brief", instructions: "Summarize the overnight issues.", schedule: "0 8 * * *", thread: "new" });
     const routinesBefore = before.side.routines!.list("alpha").map((r) => r.id);
     expect(routinesBefore.length).toBe(1);
     const turnsBefore = before.host.length("b_alpha");

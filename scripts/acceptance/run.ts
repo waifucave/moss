@@ -1646,7 +1646,7 @@ async function outsideTurns(c: MossClient, session: string): Promise<{ status: S
 
     // A side thread: Alpha writes a routine whose run makes the same flagged call; run now, it is refused with no card.
     const made = await run(`ACCEPTANCE-ROUTINE-NETCMD ${url}`);
-    if (!made.calls.includes("Routine")) fail(`Alpha was offered no Routine (calls: ${made.calls.join(", ") || "none"})`);
+    if (!made.calls.includes("CreateRoutine")) fail(`Alpha was offered no CreateRoutine (calls: ${made.calls.join(", ") || "none"})`);
     const routine = (await c.request<{ routines: { id: string; name: string }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === "Outside probe");
     if (routine === undefined) fail(`the routine wasn't created: ${short(made.results)}`);
     const before = await knownCards();
@@ -7669,10 +7669,10 @@ async function scheduledRoutineTurn(c: MossClient, session: string): Promise<{ s
   try {
     const createdAt = Date.now();
     const asked = fake!.requests.length;
-    const made = await turn(c, session, callText("Routine", { name: ROUTINE_NAME, instructions: tag, schedule: ROUTINE_SCHEDULE }), 150_000);
+    const made = await turn(c, session, callText("CreateRoutine", { name: ROUTINE_NAME, instructions: tag, schedule: ROUTINE_SCHEDULE, thread: "fork" }), 150_000);
     const mine = fake!.requests.slice(asked);
     const calls = mine.map((r) => r.toolUse).filter((t): t is string => t !== undefined);
-    if (!calls.some((t) => t === "Routine" || t.endsWith("__Routine"))) fail(`Alpha was offered no Routine (calls: ${calls.join(", ") || "none"}; stop ${stopOf(made.events)})`);
+    if (!calls.some((t) => t === "CreateRoutine" || t.endsWith("__CreateRoutine"))) fail(`Alpha was offered no CreateRoutine (calls: ${calls.join(", ") || "none"}; stop ${stopOf(made.events)})`);
     const result = mine.map((r) => r.toolResult).find((r) => r !== undefined);
     if (result === undefined || result.isError) fail(`Routine ${result === undefined ? "gave no result" : `failed: ${result.text.slice(0, 300)}`}`);
     type Listed = { id: string; name: string; file: string; state: string; triggers: { type: string; summary: string }[]; nextRunAt?: number };
@@ -10414,10 +10414,12 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (c === undefined || lastDaemon === undefined || !alive(lastDaemon.proc)) { if (lastDaemon === undefined || !alive(lastDaemon.proc)) await startDaemonProc(); await connect(); }
       const tag = keptRoutineTag(randomBytes(4).toString("hex"));
       const asked = fake!.requests.length;
-      const made = await turn(c!, botSession, callText("Routine", { name: KEPT_ROUTINE_NAME, instructions: tag, schedule: KEPT_ROUTINE_SCHEDULE }), 150_000);
+      // (A build from before 2026-12-27 has one tool, Routine.)
+      const makes = fake!.requests.some((r) => r.tools.some((t) => t.endsWith("CreateRoutine"))) ? "CreateRoutine" : "Routine";
+      const made = await turn(c!, botSession, callText(makes, { name: KEPT_ROUTINE_NAME, instructions: tag, schedule: KEPT_ROUTINE_SCHEDULE, ...(makes === "Routine" ? {} : { thread: "fork" }) }), 150_000);
       const mine = fake!.requests.slice(asked);
       const calls = mine.map((r) => r.toolUse).filter((t): t is string => t !== undefined);
-      if (!calls.some((t) => t === "Routine" || t.endsWith("__Routine"))) block(`not run: the old build offered the bot no Routine tool (calls: ${calls.join(", ") || "none"}; stop ${stopOf(made.events)})`);
+      if (!calls.some((t) => t === makes || t.endsWith(`__${makes}`))) block(`not run: the old build offered the bot no Routine tool (calls: ${calls.join(", ") || "none"}; stop ${stopOf(made.events)})`);
       const result = mine.map((r) => r.toolResult).find((r) => r !== undefined);
       if (result === undefined || result.isError) fail(`Routine ${result === undefined ? "gave no result" : `failed: ${result.text.slice(0, 300)}`}`);
       const listed = await until("the routine in routine.list", 30_000, async () => (await c!.request<{ routines: ListedRoutine[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === KEPT_ROUTINE_NAME));

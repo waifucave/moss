@@ -1,4 +1,4 @@
-// A routine that runs once, on fake bots and a fake clock in temp homes: at its moment, never twice (a restart, a copy on another environment), late when this
+// A routine that runs once, on fake bots and a fake clock in temp homes: at its moment, never twice (a restart, a copy on another environment), missed when this
 // environment was away, and out of the list when it is done, with its run still readable.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { RoutineRunView } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { SideThreadRun } from "../../bots/service";
-import { RoutineEngine, routineFilePath, type RoutineEngineOptions } from "../engine";
+import { RoutineEngine, routineFilePath } from "../engine";
 import { fixedSchedule, onceAt, parseWhen } from "../once";
 
 const homes: string[] = [];
@@ -19,11 +19,11 @@ function write(home: string, when = "at 2026-12-27T08:00:00Z", more = ""): void 
   mkdirSync(join(file(home), ".."), { recursive: true });
   writeFileSync(file(home), `---\nid: ${ID}\nname: Pizza\nmissed: skip\n${more}triggers:\n  - schedule: "${when}"\n---\nRemind them of the pizza.\n`);
 }
-function engineOn(home: string, clock: FakeClock, o: { refuses?: () => boolean; holds?: boolean; internet?: RoutineEngineOptions["internet"] } = {}) {
+function engineOn(home: string, clock: FakeClock, o: { refuses?: () => boolean; holds?: boolean; } = {}) {
   const runs: SideThreadRun[] = [];
   let end: (() => void) | undefined;
   const engine = new RoutineEngine({
-    home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "Europe/Berlin", ...(o.internet === undefined ? {} : { internet: o.internet }),
+    home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "Europe/Berlin",
     bots: { has: () => true, runSideThread: async (_b: string, run: SideThreadRun): Promise<RoutineRunView> => {
       if (o.refuses?.() === true) throw new Error("the bots are paused");
       runs.push(run);
@@ -64,17 +64,16 @@ describe("a routine that runs once", () => {
     w.engine.stop();
   });
 
-  test("one missed while this environment was off or asleep runs as it is back, late, and is told to say so", async () => {
-    for (const how of ["off", "asleep"] as const) {
+  test("one missed while this environment was off or asleep never runs: it is written down as missed and gone from the list; a coding one runs as it is back, late, and is told to say so", async () => {
+    for (const how of ["off", "asleep"] as const) for (const coding of [false, true]) {
       const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
-      write(home);
+      write(home, undefined, coding ? "agent: moss-code\nfolder: home/Studio/shop\n" : "");
       if (how === "asleep") { await w.engine.start(); clock.stall(4 * HOUR); await w.engine.wake(); } else { clock.stall(4 * HOUR); await w.engine.start(); }
       clock.advance(0); await settle();
-      expect([how, w.runs.length]).toEqual([how, 1]);
-      expect(w.runs[0]!.text).toContain("3 h 0 min late");
-      expect(w.runs[0]!.text).toContain("Say so");
+      expect([how, coding, w.runs.length, w.engine.runs(ID).runs.map((r) => r.outcome), w.engine.list("alpha")]).toEqual([how, coding, coding ? 1 : 0, [coding ? "done" : "missed"], []]);
+      if (coding) for (const words of ["3 h 0 min late", "Say so"]) expect(w.runs[0]!.text).toContain(words);
       clock.advance(HOUR); await settle();
-      expect(w.runs).toHaveLength(1);
+      expect(w.runs).toHaveLength(coding ? 1 : 0);
       w.engine.stop();
     }
   });
@@ -101,31 +100,19 @@ describe("a routine that runs once", () => {
     there.engine.stop();
   });
 
-  test("one that couldn't begin stays due and begins as soon as it can; nothing is written down of the tries", async () => {
-    let paused = true;
-    const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock, { refuses: () => paused });
-    write(home);
-    await w.engine.start();
-    for (let i = 0; i < 70; i++) { clock.advance(MIN); await settle(); }
-    expect([w.engine.runs(ID).runs, w.engine.list("alpha").length]).toEqual([[], 1]);
-    paused = false;
-    clock.advance(MIN); await settle();
-    expect(w.runs).toHaveLength(1);
-    expect(w.runs[0]!.text).toContain("late");
-    w.engine.stop();
-  });
-
-  test("with no internet it waits, also where the person's setting skips a run then", async () => {
-    let none = true, back: (() => void) | undefined;
-    const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock, { internet: { rule: () => "skip", local: () => false, none: async () => none, whenBack: (_b, fn) => { back = fn; } } });
-    write(home);
-    await w.engine.start();
-    clock.advance(HOUR); await settle();
-    expect([w.runs.length, w.engine.list("alpha")[0]!.waitsForInternet]).toEqual([0, true]);
-    none = false; back!(); await settle();
-    clock.advance(5 * MIN); await settle();
-    expect([w.runs.length, w.engine.list("alpha")]).toEqual([1, []]);
-    w.engine.stop();
+  test("one that couldn't begin is tried again for five minutes, and is missed then; a coding one stays due", async () => {
+    for (const [coding, minutes, runs] of [[false, 3, 1], [false, 10, 0], [true, 10, 1]] as const) {
+      let paused = true;
+      const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock, { refuses: () => paused });
+      write(home, undefined, coding ? "agent: moss-code\nfolder: home/Studio/shop\n" : "");
+      await w.engine.start();
+      clock.advance(HOUR); await settle();
+      for (let i = 0; i < 2 * minutes; i++) { clock.advance(MIN / 2); await settle(); }
+      paused = false;
+      clock.advance(MIN); await settle();
+      expect([coding, minutes, w.runs.length, w.engine.runs(ID).runs.map((r) => r.outcome)]).toEqual([coding, minutes, runs, [runs === 1 ? "done" : "missed"]]);
+      w.engine.stop();
+    }
   });
 
   test("another moment for it is kept as the moment itself; one with a webhook too stays for that", async () => {

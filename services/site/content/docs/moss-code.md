@@ -101,7 +101,7 @@ On the desktop, use **Make something new** to start a [Whiteboard or Data page](
 
 **Routines** in the sidebar is for coding work that comes back, such as *“Update the packages, run the tests, and say what broke.”* Choose **New routine**, say what it should do, and pick a folder, an agent and a time: every hour, every day, on weekdays, every week, or a schedule of your own. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile.
 
-The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. A bot's [routines](/docs/routines/) are its own, in MOSS.
+The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. An agent can make, change or delete one when you ask for it; its session's approval level decides whether you see a card first. A bot's [routines](/docs/routines/) are its own, in MOSS.
 
 ## Tabs and windows
 

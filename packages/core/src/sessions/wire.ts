@@ -14,7 +14,7 @@
 // | a task notification                      | `agent_finished`, except in a bot's conversation: none         |
 // | a routine result given as a notification | `routine_notification` (its report for the bot, §7; clients   |
 // |   in a bot's conversation (`notify`)     |   do not draw it: the bot writes it up)                        |
-// | a posted routine result in a bot's       | `routine_result` (its short result, §7: shown as it is when  |
+// | a posted routine result in a bot's       | nothing (only MOSS from before 2026-12-27 wrote one, when    |
 // |   conversation (no `notify`)             |   the bot could not write it up, and results written before)|
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
 // | a plugin's message                       | `plugin_message`, in a bot's conversation only a page's own (`app`) |
@@ -56,7 +56,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
 /** The types the host projects from its own records. A runtime event of one of them is an echo (or a forgery: a
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
+  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_notification",
   "note", "plugin_message", "session_message", "message_delivery", "turn_step", "reply_bubble",
 ]);
 
@@ -417,15 +417,15 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       if (opts.kind === "side-thread" || opts.kind === "coding") {
         return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.said ?? input.text };
       }
-      // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
-      // that doesn't know the type ignores it the same way). A posted result is shown as it is, as before.
+      // The bot's to write up: projected under its own type, which clients do not draw (a client that doesn't know the type ignores it the same way).
       if (input.notify === true) {
         return {
           type: "routine_notification", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread,
           text: input.text, failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }),
         };
       }
-      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.said ?? input.text, failed: input.failed ?? false };
+      // One posted as it was, by MOSS from before 2026-12-27, where its bot couldn't write it up: the bot has it, and nobody is shown it.
+      return undefined;
     case "plugin":
       return {
         type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,

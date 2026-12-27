@@ -114,7 +114,7 @@ function aware(d: { own: SessionDriver; home: string; ctx: BotSessionContext; re
     local: () => (d.local === false ? undefined : LOCAL),
     endpointOf: () => d.endpoint ?? "https://api.example.com/v1",
     meanwhile: (id) => keptMeanwhile(d.home, id),
-    offline, routine: () => "wait",
+    offline, routinesLocally: () => false,
     ...(d.silentMs === undefined ? {} : { silentMs: d.silentMs }),
   };
   return { driver: withLocalModel(deps)(d.ctx), small };

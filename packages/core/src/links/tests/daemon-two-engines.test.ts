@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { verifyAccountToken } from "@waifucave/moss-service-shared/account-token";
 import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
@@ -27,6 +27,7 @@ import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
 import { boundLinkPort } from "../link-port";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { harnessReady, startHandshake, type HandshakeHarness } from "../../../../../services/handshake/test/node/harness";
+import { routineFilePath } from "../../routines/engine";
 import { MemoryRendezvous } from "../pairing";
 
 setDefaultTimeout(120_000);
@@ -952,6 +953,31 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(await states("Alpha", [first, second])).toEqual(["ready Beta", "ready Beta"]);
     await ok(w.engines.get("Alpha")!.app, "library.remove", { files: [first] });
     expect([await states("Alpha", [first, second]), await states("Beta", [first, second]), (await space("Beta")).files]).toEqual([["deleted", "ready Beta"], ["deleted", "ready Beta"], 1]);
+  }, 600_000);
+
+  test("a bot's routines: one on the other environment goes to the main one, stays while that is off, and all follow another main; each is in one place", async () => {
+    const w = await rig("rts", { agents: true });
+    const choose = (n: "Alpha" | "Beta") => w.engines.get(n)!.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
+    const write = async (n: "Alpha" | "Beta", id: string) => {
+      const path = routineFilePath(w.engines.get(n)!.home, "alpha", id);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, `---\nid: ${id}\nname: ${id}\ntriggers:\n  - schedule: every 30d\n---\nLook.\n`);
+      await w.side(n).routines!.rescan();
+    };
+    const at = () => (["Alpha", "Beta"] as const).flatMap((n) => (w.engines.has(n) ? w.side(n).routines!.list("alpha").map((r) => `${r.id} ${n}`) : [])).sort();
+    const lie = (what: string, want: string[]) => w.wait(what, () => { lastSeenText = at().join(", "); return Bun.deepEquals(at(), want) ? true : undefined; }, 120_000);
+
+    await choose("Alpha");
+    await write("Beta", "r_firstone1");
+    await lie("the first on the main one", ["r_firstone1 Alpha"]);
+    await w.stop("Alpha");
+    await write("Beta", "r_secondone");
+    await Bun.sleep(5_000);
+    expect(at()).toEqual(["r_secondone Beta"]);
+    await w.start("Alpha");
+    await lie("both on the main one", ["r_firstone1 Alpha", "r_secondone Alpha"]);
+    await choose("Beta");
+    await lie("both on the new main one", ["r_firstone1 Beta", "r_secondone Beta"]);
   }, 600_000);
 
   test("row 2: the peer is off for longer than one lease: the main's bot still answers, in the middle of a turn too", async () => {

@@ -39,13 +39,11 @@ export interface NotifyPrefs {
   needsYou: boolean;
   /** An agent a bot started has finished. */
   agentDone: boolean;
-  /** A routine that ran on its own failed. */
-  routineFailed: boolean;
   /** The OS plays its notification sound; off, the banners are silent. */
   sounds: boolean;
 }
 
-export const DEFAULT_PREFS: NotifyPrefs = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
+export const DEFAULT_PREFS: NotifyPrefs = { needsYou: true, agentDone: true, sounds: true };
 
 /** Whether the user wants a banner for this update. A message and a plugin's own notification always show. */
 export function wanted(update: NotifierUpdate, prefs: NotifyPrefs): boolean {
@@ -55,8 +53,6 @@ export function wanted(update: NotifierUpdate, prefs: NotifyPrefs): boolean {
       return prefs.needsYou;
     case "agent-finished":
       return prefs.agentDone;
-    case "routine-result":
-      return prefs.routineFailed && update.failed !== false;
     default:
       return true;
   }

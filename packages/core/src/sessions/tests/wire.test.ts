@@ -58,7 +58,7 @@ describe("projecting a session's log", () => {
     // What the person's chat is given of it: not what is said to the bot alone.
     expect(projectRecords(records, { kind: "bot" })).toEqual(events.filter((e) => !["bot_message", "agent_message", "agent_finished", "note"].includes(e.type)));
     expect(events.map((e) => e.type)).toEqual([
-      "user_message", "turn_started", "tool_call", "tool_result", "bot_message", "agent_message", "routine_result",
+      "user_message", "turn_started", "tool_call", "tool_result", "bot_message", "agent_message",
       "plugin_message", "note", "agent_finished", "assistant_message", "turn_completed",
     ]);
     expect(events.every((e) => e.epoch === 7 && e.sessionId === "b_alpha")).toBe(true);
@@ -81,20 +81,17 @@ describe("projecting a session's log", () => {
     expect(projectRecord({ ...record, event: { type: "assistant_message", text: message } }, { kind: "bot" })?.text).toBe(message);
   });
 
-  test("a failure's own words for the person are drawn where there are any: an agent's report, a routine's result", () => {
+  test("a failure's own words for the person are drawn where there are any", () => {
     const at = { type: "input" as const, disposition: "note" as const, seq: 0, sessionId: "b_alpha", ts: 1 };
     const report = { ...at, input: { from: "task-notification", agent: "s_1", backend: "moss-code", stopReason: "error", text: "HTTP 529 — {}", said: "Anthropic is busy.", transcript: "agents/s_1/acp.ndjson" } } as SessionRecord;
     expect(projectRecord(report, { kind: "side-thread" })).toMatchObject({ type: "agent_finished", text: "Anthropic is busy." });
-    const result = { ...at, input: { from: "routine", routine: "r_1", name: "Backup", sideThread: "t_1", text: "The run failed (error): HTTP 529 — {}", said: "The run failed. Anthropic is busy.", failed: true } } as SessionRecord;
-    expect(projectRecord(result, { kind: "bot" })).toMatchObject({ type: "routine_result", text: "The run failed. Anthropic is busy." });
   });
 
   test("a routine's input is the run's instructions in its side thread, and its result in the conversation", () => {
     const record: SessionRecord = { type: "input", disposition: "turn", seq: 0, sessionId: "t_1", ts: 1, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Back up the photos." } };
     expect(projectRecord(record, { kind: "side-thread" })).toEqual({ type: "note", seq: 0, sessionId: "t_1", ts: 1, from: { kind: "core" }, label: "Nightly backup", text: "Back up the photos.", disposition: "turn" });
-    expect(projectRecord(record, { kind: "bot" })).toMatchObject({ type: "routine_result", routine: "r_1", sideThread: "t_1" });
-    // A result given as a notification projects under its own type (clients do not draw it), with when it ended;
-    // a posted one (no `notify`) is the shown result, as before.
+    // One an older MOSS posted as it was is shown to nobody. A report projects under its own type, which clients do not draw, with when it ended.
+    expect(projectRecord(record, { kind: "bot" })).toBeUndefined();
     const notice: SessionRecord = { type: "input", disposition: "turn", seq: 2, sessionId: "b_alpha", ts: 3, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Backed up.", failed: false, notify: true, at: 3 } };
     const projected = projectRecord(notice, { kind: "bot" })!;
     expect(projected).toMatchObject({ type: "routine_notification", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Backed up.", failed: false, at: 3 });
@@ -220,10 +217,9 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       expect(projectRecord(record(input), { kind: "coding" })).toMatchObject({ text: (input as { text: string }).text });
       expect(projectRecord(record(input), { kind: "bot", botsOwn: true })).toMatchObject({ text: (input as { text: string }).text });
     }
-    // The person's own words, a page's they used, a routine's result its bot couldn't write up and the engine's own word to them stay.
+    // The person's own words, a page's they used and the engine's own word to them stay.
     for (const input of [
       { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
-      { from: "routine", routine: "daily", name: "Daily", sideThread: "s1", text: "ok" },
       { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
     // A plugin a bot built that stands still after a crash: the bot is woken by it, reads where the log is, and tells the person.

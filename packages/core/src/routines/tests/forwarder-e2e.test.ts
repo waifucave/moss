@@ -185,11 +185,11 @@ describe.skipIf(!runs)("a webhook through the forwarder Worker to its routine", 
       home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, clock: new FakeClock({ start: Date.now() }),
       routines: { secrets, watchFiles: false, triggers: registry, ingress: { registry, host, poll: false } },
     });
-    const tool = b.side.tools("b_alpha").find((t) => t.name === "Routine")!;
+    const tool = b.side.tools("b_alpha").find((t) => t.name === "CreateRoutine")!;
     const made = async (name: string) => {
-      const r = await tool.run({ name, instructions: `Handle ${name}.`, webhook: true });
+      const r = await tool.run({ name, instructions: `Handle ${name}.`, trigger: { type: "webhook" }, thread: "new" });
       expect(r.isError).toBe(false);
-      return r.text.match(/routine (r_[a-z0-9]+)/)![1]!;
+      return r.text.match(/(r_[a-z0-9]+)/)![1]!;
     };
     const a = await made("Deploys");
     const other = await made("Payments");

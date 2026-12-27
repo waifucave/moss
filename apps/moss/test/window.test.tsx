@@ -1096,13 +1096,6 @@ describe("the composer and dropped things", () => {
     expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
     r.unmount();
   });
-
-  test("a routine that failed shows why in the conversation, marked as a failure", async () => {
-    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "n1", from: "note", text: 'Routine "Brief": The run failed (provider): the model refused the key.', at: Date.now(), routineFailed: true }] });
-    const note = r.container.querySelector("[data-routine-failed]");
-    expect(note?.textContent).toContain("The run failed (provider)");
-    r.unmount();
-  });
 });
 
 describe("the setup guide (2026-11-20)", () => {

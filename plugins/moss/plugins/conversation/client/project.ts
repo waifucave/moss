@@ -5,8 +5,8 @@ import { windowText } from "./window-text";
 //   assistant_message, thinking_delta and thinking_block, tool_call and tool_result, question_asked and
 //   question_resolved, turn_completed, session_titled; and approval_requested and approval_resolved, which only old
 //   sessions from the app MOSS replaces hold (the archive), drawn as notes since no sealed card exists for them;
-// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result
-//   (only when its bot could not write the run up), routine_notification (never drawn: the bot's reply carries it), note,
+// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_notification
+//   (never drawn: the bot's reply carries it), note,
 //   plugin_message;
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
@@ -16,7 +16,7 @@ import { readEdits } from "./edits";
 import { S } from "./strings";
 import { computerUse, doesByWord, knownTool, splitPluginTool } from "./tool-phrases";
 import type { ProposalItem,
-  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
+  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView,
   FinishedTask, ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
@@ -653,17 +653,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The bot's report, not the person's: never drawn. Its run waits for the bot's written reply to carry.
         const thread = str(e.sideThread);
         if (thread) pendingThreads.push(thread);
-        break;
-      }
-      case "routine_result": {
-        const routine = str(e.routine) ?? "routine";
-        mark(add<RoutineResultItem>({
-          id: `o${key}`, kind: "routine-result", at,
-          routine: { id: routine, name: str(e.name) ?? routine, computer: str(e.computer) ?? "" },
-          status: e.failed === true ? "failed" : "succeeded",
-          summary: str(e.text) ?? "",
-          threadId: str(e.sideThread) ?? "",
-        }), seq, e);
         break;
       }
       case "note": {

@@ -123,7 +123,7 @@ export interface SettingsValues {
   account: { name: string; main: string };
   appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };
-  notifications: { needsYou: boolean; agentDone: boolean; routineFailed: boolean; sounds: boolean };
+  notifications: { needsYou: boolean; agentDone: boolean; sounds: boolean };
   plugins: SettingsPlugin[];
   /** The installed themes (spec §5.5: a theme is a plugin). */
   themes: { id: string; name: string }[];
@@ -329,7 +329,6 @@ export const PAGE_VALUES = {
   "appearance.appIcon": "window.appIcon",
   "notifications.needsYou": "plugin:moss/notifications.needsYou",
   "notifications.agentDone": "plugin:moss/notifications.agentDone",
-  "notifications.routineFailed": "plugin:moss/notifications.routineFailed",
   "notifications.sounds": "plugin:moss/notifications.sounds",
 } as const;
 /** What `onChange` takes: those, a plugin's switch, and a switch of the phone's alerts (entries of the settings list by their own ids). */
