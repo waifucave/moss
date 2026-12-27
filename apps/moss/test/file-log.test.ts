@@ -76,6 +76,8 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text: [as logged (with the planted words), what the file gets]. */
 const REDUCED: [string, string][] = [
+  ["render: missing file page heading", "render: (text not kept in the file)"],
+  ["render: file-views-gif first frame true, second frame true", "render: (text not kept in the file)"],
   ["render: PRIVATE dark narrow: only 20 of 300 background samples are dark", "render: (text not kept in the file)"],
   ["render: pair-card-long: nothing to press at PRIVATE", "render: (text not kept in the file)"],
   ["render: pair-card-long script failed: PRIVATE", "render: (text not kept in the file)"],
@@ -159,7 +161,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 14, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 16, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {
