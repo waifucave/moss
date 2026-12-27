@@ -10,9 +10,15 @@ extension EngineFlowTests {
     @MainActor
     func browserOnPhone(_ harness: Harness, client: CoreEngineClient, host: PhoneBrowserHost, session: String) async throws {
         func step(_ name: String) async throws {
-            let passed = try await harness.run("phoneBrowser", ["step": name, "session": session])
-            XCTAssertEqual(passed as? Bool, true)
-            print("IW phone browser \(name) passed")
+            do {
+                let passed = try await harness.run("phoneBrowser", ["step": name, "session": session])
+                XCTAssertEqual(passed as? Bool, true)
+                print("IW phone browser \(name) passed")
+            } catch {
+                // Said here: what XCTest names in the end can be an error of the system's own, from the window going away with the test.
+                XCTFail("phone browser \(name): \(error)")
+                throw error
+            }
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -65,5 +71,19 @@ extension EngineFlowTests {
         await model.giveBack()
         try await step("finish")
         try await eventually("the agent closed the tab") { await host.backend.listTabs().isEmpty }
+
+        // Opened and closed again and again at once, while the person sends each sheet away as soon as it is there.
+        @MainActor final class Sheets { var seen = 0 }
+        let sheets = Sheets()
+        let person = Task { @MainActor in
+            while !Task.isCancelled {
+                if host.presented != nil { sheets.seen += 1; host.presented = nil }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+        defer { person.cancel() }
+        try await step("again")
+        XCTAssertGreaterThan(sheets.seen, 1, "the sheet comes again for a new tab")
+        try await eventually("nothing is left open") { await host.backend.listTabs().isEmpty }
     }
 }

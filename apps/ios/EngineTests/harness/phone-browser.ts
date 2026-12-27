@@ -49,13 +49,13 @@ export class PhoneBrowserHarness {
             request: <T>(method: string, params?: unknown) => Promise<T>) {
     const phones = () => this.parts?.phones?.() ?? [];
     const ready = () => phones().find((p) => p.online && p.browser === true);
-    if (step === "background" || step === "foreground" || step === "open") {
+    if (step === "background" || step === "foreground" || step === "open" || step === "again") {
       const expected = step !== "background";
       for (const end = Date.now() + 15_000; !phones().some((p) => p.online) || !!ready() !== expected; ) {
         if (Date.now() > end) throw new Error("The phone browser did not reach " + step);
         await Bun.sleep(50);
       }
-      if (step !== "open") return true;
+      if (step !== "open" && step !== "again") return true;
       this.parts!.attachments.set(session, ready()!.device);
       const server = Bun.serve({ hostname: "127.0.0.1", port: 8794,
         fetch: (req) => new Response(page(new URL(req.url).pathname === "/next"), { headers: { "content-type": "text/html; charset=utf-8" } }) });
@@ -91,6 +91,7 @@ export class PhoneBrowserHarness {
       }
     }, 50);
     let ok = false;
+    const began = Date.now(), took = () => `${((Date.now() - began) / 1_000).toFixed(1)} s`;
     try {
       // Touch and handback arrive over the phone link, independently of the test socket. Wait for the
       // real tab state in the engine before making a single attempt at the next act.
@@ -106,12 +107,14 @@ export class PhoneBrowserHarness {
         }
       }
       await running.step(step);
-      console.log("OpenSky js on the phone: " + step + " passed");
+      console.log("OpenSky js on the phone: " + step + " passed after " + took());
       ok = true;
       return true;
+    } catch (e) {
+      throw new Error(`${e instanceof Error ? e.message : String(e)} (${step}, after ${took()})`);
     } finally {
       clearInterval(answering);
-      if (step === "finish" || !ok) {
+      if (step === "finish" || step === "again" || !ok) {
         this.running = undefined;
         this.parts!.attachments.drop(session);
         await running.close();

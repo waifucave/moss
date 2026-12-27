@@ -39,6 +39,24 @@ public enum PhoneTabCommand: Sendable, Equatable {
     case scroll(ref: String?, dx: Double, dy: Double)
     /// Waits for a pause, a text on the page or a selector to match, at most `timeoutMs` (15 s at most).
     case wait(ms: Int?, text: String?, selector: String?, timeoutMs: Int?)
+
+    /// What it is, with nothing of what it carries.
+    var name: String {
+        switch self {
+        case .navigate: "navigate"
+        case .back: "back"
+        case .forward: "forward"
+        case .reload: "reload"
+        case .screenshot: "screenshot"
+        case .devtools(let method, _): WebKitBrowserBackend.methods.contains(method) ? method : "a method it doesn't do"
+        case .read: "read"
+        case .click: "click"
+        case .type: "type"
+        case .key: "key"
+        case .scroll: "scroll"
+        case .wait: "wait"
+        }
+    }
 }
 
 /// What a command answered.

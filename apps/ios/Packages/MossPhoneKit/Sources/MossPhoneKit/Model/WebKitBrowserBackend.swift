@@ -1,6 +1,10 @@
 import Foundation
+import os
 import UIKit
 import WebKit
+
+/// How far a tab came, by its id: never an address, a title or anything of the page.
+private let steps = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "browser")
 
 /// The phone's own tabs, each a WKWebView. The computer drives them (`tab.command`); the person watches the tab on the
 /// sheet and taps it, which holds it: the bot's commands wait until they give it back.
@@ -40,11 +44,13 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             loaded = nil
             if let error { k.resume(throwing: error) } else { k.resume() }
         }
-        func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { onChange(self) }
-        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { loader += 1 }
-        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { settle(nil); onChange(self) }
-        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { settle(e); onChange(self) }
-        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { settle(e); onChange(self) }
+        private func step(_ what: String) { steps.notice("\(self.id, privacy: .public): \(what, privacy: .public)") }
+        func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { step("asks for the page"); onChange(self) }
+        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { step("the page came"); loader += 1 }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { step("the page is there"); settle(nil); onChange(self) }
+        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { step("the page broke off (\((e as NSError).code))"); settle(e); onChange(self) }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { step("no page (\((e as NSError).code))"); settle(e); onChange(self) }
+        func webViewWebContentProcessDidTerminate(_ w: WKWebView) { step("its program ended") }
         // Only web pages: a link or a redirect to anything else is not followed.
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url?.absoluteString else { return .cancel }
@@ -97,6 +103,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         tab.onChange = { [weak self] t in self?.emit(.changed(t.view)) }
         tabs[tab.id] = tab
         order.append(tab.id)
+        steps.notice("\(tab.id, privacy: .public): made")
         emit(.changed(tab.view))
         return tab
     }
@@ -165,6 +172,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     public func run(_ command: PhoneTabCommand, in id: String) async throws -> PhoneTabResult {
         guard let tab = tabs[id] else { throw PhoneBrowserError.noTab(id) }
         if tab.held { throw PhoneBrowserError.held }
+        steps.notice("\(id, privacy: .public): asked for \(command.name, privacy: .public)")
+        defer { steps.notice("\(id, privacy: .public): \(command.name, privacy: .public) is done") }
         switch command {
         case .navigate(let url):
             guard PhoneBrowserRules.allowed(url: url), let u = URL(string: url) else { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }

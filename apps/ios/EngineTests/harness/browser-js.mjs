@@ -58,6 +58,19 @@ async function row(step) {
         check(held, "A held tab waits for the person");
       `);
       break;
+    // Opened, read and closed at once, over and over: each in a js call of its own.
+    case "again":
+      for (let n = 0; n < 6; n++) {
+        await js(`
+        {
+          const browser = await cua.browsers.get("builtin");
+          const tab = await browser.tabs.new("http://127.0.0.1:8794/");
+          if (!(await tab.snapshot()).includes("Add stop")) throw new Error("Read the controls");
+          await tab.close();
+        }
+        `);
+      }
+      break;
     case "finish":
       await js(`
         await tab.click({selector:"#save"});
