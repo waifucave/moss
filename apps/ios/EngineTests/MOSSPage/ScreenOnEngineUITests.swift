@@ -16,6 +16,17 @@ final class ScreenOnEngineUITests: XCTestCase {
         if paired, (testRun?.failureCount ?? 0) > 0 { try keep("moss-screen-on-engine-stopped") }
     }
 
+    private struct Stopped: Error, CustomStringConvertible { let description: String }
+    /// It is so, or the test ends here. (By an error: with `continueAfterFailure = false` XCTest ends one by an exception, which never comes out of an `async`
+    /// test: it stood until its ten minutes were over.) A touch that failed by itself ends it at the next of these.
+    private func must(_ so: Bool, _ what: @autoclosure () -> String, file: StaticString = #filePath, line: UInt = #line) throws {
+        if (testRun?.failureCount ?? 0) > 0 { throw Stopped(description: "stopped: the failure before") }
+        guard !so else { return }
+        let words = what()
+        XCTFail(words, file: file, line: line)
+        throw Stopped(description: "stopped: \(words.prefix(200))")
+    }
+
     /// A point of the card, its own from its top left, as a place on the phone's picture.
     private func on(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         picture.coordinate(withNormalizedOffset: CGVector(dx: (card.minX + x) / display.width, dy: (card.minY + y) / display.height))
@@ -23,7 +34,6 @@ final class ScreenOnEngineUITests: XCTestCase {
 
     func testThePhoneWatchesAndDrivesTheRunnersScreen() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_SCREEN"] == "1" else { throw XCTSkip("no screen to share on this machine (MOSS_IW_SCREEN=1)") }
-        continueAfterFailure = false
         let harness = Harness()
         try await harness.open()
         defer { harness.close() }
@@ -36,13 +46,17 @@ final class ScreenOnEngineUITests: XCTestCase {
 
         try openScreen()
         let began = Date()
-        XCTAssertTrue(app.buttons["Keyboard"].firstMatch.waitForExistence(timeout: 90), app.debugDescription)
+        try must(app.buttons["Keyboard"].firstMatch.waitForExistence(timeout: 90), app.debugDescription)
         print("IW screen: the first picture \(String(format: "%.1f", Date().timeIntervalSince(began))) s after the page opened")
 
         // Pictures that move: the card's code is another one each time, and the page counts them.
         let shape = picture.frame
-        XCTAssertEqual(shape.width / shape.height, display.width / display.height, accuracy: 0.02, "the runner's own screen: \(picture.label) \(shape)")
-        try await moves(shape, "the picture stands still")
+        print("IW screen: images on the page: \(app.images.allElementsBoundByIndex.prefix(12).map { "'\($0.identifier)' '\($0.label)' \($0.frame)" }.joined(separator: "; "))")
+        try must(abs(shape.width / shape.height - display.width / display.height) < 0.02, "the runner's own screen: \(picture.label) \(shape)")
+        // What the computer has on its screen at that time, beside what the phone shows of it.
+        let own = try await harness.run("screenNow")
+        print("IW screen: the computer's own screen: \(own)")
+        try await moves(shape, "the picture stands still", harness)
         try keep("moss-screen-on-engine")
         // A touch waits until the app is at rest, which one with a moving picture never is: the card holds still for them.
         _ = try await harness.run("screenStill", ["on": true])
@@ -54,8 +68,8 @@ final class ScreenOnEngineUITests: XCTestCase {
             on(200, 100).press(forDuration: 0.05, thenDragTo: on(600, 100), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         app.buttons["Keyboard"].firstMatch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
-        try await says(harness, "a typed letter", ["key a"]) { app.keys["a"].tap() }
+        try must(app.keyboards.firstMatch.waitForExistence(timeout: 20), "the keyboard")
+        try await says(harness, "typed letters, each once", ["key m", "key o", "key s", "key s"]) { for l in ["m", "o", "s", "s"] { app.keys[l].tap() } }
         try await says(harness, "a key only a computer has", ["key escape"]) { app.buttons["Escape"].firstMatch.tap() }
         app.buttons["Hide keyboard"].firstMatch.tap()
 
@@ -66,16 +80,16 @@ final class ScreenOnEngineUITests: XCTestCase {
         try await says(harness, "two fingers' tap, like a trackpad", ["down right", "up right"]) { picture.twoFingerTap() }
         _ = try await harness.run("screenStill", ["on": false])
         try await Task.sleep(for: .seconds(1))
-        try await moves(shape, "the picture stands still after all that")
+        try await moves(shape, "the picture stands still after all that", harness)
         try keep("moss-screen-on-engine-after")
         _ = try await harness.run("screenStill", ["on": true])
         app.buttons["screen-done"].firstMatch.tap()
-        XCTAssertTrue(picture.waitForNonExistence(timeout: 20))
+        try must(picture.waitForNonExistence(timeout: 20), "the page is left")
         print("IW screen: watched and driven by touch, and left")
     }
 
     /// What it shows is another picture two seconds later. By the phone's own screen, which waits for no rest.
-    private func moves(_ frame: CGRect, _ what: String) async throws {
+    private func moves(_ frame: CGRect, _ what: String, _ harness: Harness) async throws {
         func seen() throws -> Data {
             let whole = XCUIScreen.main.screenshot().image, k = whole.scale
             let part = try XCTUnwrap(whole.cgImage?.cropping(to: CGRect(x: frame.minX * k, y: frame.minY * k, width: frame.width * k, height: frame.height * k)))
@@ -83,19 +97,25 @@ final class ScreenOnEngineUITests: XCTestCase {
         }
         let first = try seen()
         try await Task.sleep(for: .seconds(2))
-        XCTAssertNotEqual(first, try seen(), what)
+        let second = try seen()
+        print("IW screen: what it shows of the computer, two seconds apart: \(first.count) and \(second.count) bytes, \(first == second ? "the same" : "another"), at \(frame)")
+        if first == second {
+            for (n, shot) in [first, second].enumerated() { try shot.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-screen-on-engine-still-\(n + 1).png"), options: .atomic) }
+            _ = try await harness.run("screenNow")
+        }
+        try must(first != second, what)
     }
 
     private func openScreen() throws {
         app.buttons["Open the side panel"].firstMatch.tap()
         let settings = element("rail-settings")
-        XCTAssertTrue(settings.waitForExistence(timeout: 20), app.debugDescription)
+        try must(settings.waitForExistence(timeout: 20), app.debugDescription)
         settings.tap()
         let tab = element("settings-tab-phone")
-        XCTAssertTrue(tab.waitForExistence(timeout: 30), app.debugDescription)
+        try must(tab.waitForExistence(timeout: 30), app.debugDescription)
         tab.tap()
         let row = element("settings-screen-watch")
-        XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+        try must(row.waitForExistence(timeout: 20), app.debugDescription)
         for _ in 0..<5 where !row.isHittable { app.swipeUp() }
         row.tap()
     }
@@ -113,10 +133,10 @@ final class ScreenOnEngineUITests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         came += try await harness.run("screenCame") as! [String]
         print("IW screen: \(what): \(came.joined(separator: "; "))")
-        let kinds = came.map { one in wanted.first { one.hasPrefix($0) } ?? one }.reduce(into: [String]()) { all, one in if all.last != one { all.append(one) } }
-        XCTAssertEqual(kinds, wanted, what)
+        let kinds = came.map { one in wanted.first { one.hasPrefix($0) } ?? one }.reduce(into: [String]()) { all, one in if all.last != one || !one.hasPrefix("drag") { all.append(one) } }
+        try must(kinds == wanted, "\(what): \(kinds)")
         if let near, let place = came.first?.split(separator: " ").last?.split(separator: ",").compactMap({ Double($0) }), place.count == 2 {
-            XCTAssertEqual(place[0], near.x, accuracy: 12, what); XCTAssertEqual(place[1], near.y, accuracy: 12, what)
+            try must(abs(place[0] - near.x) <= 12 && abs(place[1] - near.y) <= 12, "\(what): \(place) isn't near \(near)")
         }
     }
 
@@ -125,25 +145,25 @@ final class ScreenOnEngineUITests: XCTestCase {
         // (Nothing of the screen is said on a failure until the code is off it.)
         app.launch()
         let start = app.buttons["Get started"]
-        XCTAssertTrue(start.waitForExistence(timeout: 90), "the welcome")
+        try must(start.waitForExistence(timeout: 90), "the welcome")
         start.tap()
         let enter = app.buttons["Enter a code"]
-        XCTAssertTrue(enter.waitForExistence(timeout: 20), "the way to type the code")
+        try must(enter.waitForExistence(timeout: 20), "the way to type the code")
         enter.tap()
         let field = app.secureTextFields["pair-entry"]
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "the code's field")
+        try must(field.waitForExistence(timeout: 20), "the code's field")
         // On a busy runner the keyboard comes late, or the touch before the field took any: nothing is typed before it is there.
         for _ in 0..<4 where !app.keyboards.firstMatch.exists { field.tap(); _ = app.keyboards.firstMatch.waitForExistence(timeout: 15) }
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard for the code")
+        try must(app.keyboards.firstMatch.exists, "the keyboard for the code")
         field.typeText(begun["qr"] as! String)
         app.buttons["Join"].firstMatch.tap()
         let words = try await harness.run("words", ["pairingId": pairing]) as! [String]
         let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "The four words: \(words.joined(separator: ", "))")).firstMatch
-        XCTAssertTrue(shown.waitForExistence(timeout: 30), "the engine's own four words")
+        try must(shown.waitForExistence(timeout: 30), "the engine's own four words")
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
         print("IW screen: paired")
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
-        XCTAssertTrue(element("bot-top-name").waitForExistence(timeout: 90), app.debugDescription)
+        try must(element("bot-top-name").waitForExistence(timeout: 90), app.debugDescription)
         if ask.exists { ask.tap() }
     }
 

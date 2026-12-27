@@ -83,11 +83,11 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
-  const m = messageBody(e, id, at, bubbleOf, botName, owner);
+  const m = messageBody(e, id, at, bubbleOf, botName);
   if (m === undefined) return undefined;
   // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
   // (the engine's `disposition`, the protocol's `MessageDisposition`).
@@ -156,7 +156,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
 /** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
 const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
 
-function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
@@ -232,35 +232,13 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "note") {
     // What became of a command the person answered: the card was theirs to answer, and no line in the chat follows it (the owner, 2026-12-27).
-    const answered = approvalNote(e.approval, owner);
-    if (answered !== undefined) return { id, from: "note", forBot: true, text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
+    if (typeof e.approval === "object" && e.approval !== null) return undefined;
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
     return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
-}
-
-/** A "Command approval" note's words for the person, from the engine's structured outcome (`NoteEvent.approval`, written by
- *  the core alone), and the command's first line, shortened; undefined for a note without one, which is shown as it is. */
-export function approvalNote(approval: unknown, owner?: string): { text: string; command?: string } | undefined {
-  if (typeof approval !== "object" || approval === null) return undefined;
-  const a = approval as { outcome?: unknown; exitCode?: unknown; stoppedBy?: unknown; command?: unknown };
-  const who = owner ?? windowText("moss.bots.report.owner");
-  const said = a.outcome === "running" ? windowText("moss.bots.report.running")
-    : a.outcome === "allowed" ? windowText("moss.bots.report.allowed", { who })
-    : a.outcome === "declined" ? windowText("moss.bots.report.declined")
-    : a.outcome === "finished" ? (a.exitCode === 0 ? windowText("moss.bots.report.finished") : windowText("moss.bots.report.exit", { code: typeof a.exitCode === "number" ? String(a.exitCode) : windowText("moss.bots.report.unknown") }))
-    : a.outcome === "stopped" ? (a.stoppedBy === "pause" ? windowText("moss.bots.report.pause") : windowText("moss.bots.report.stopped", { who: who.charAt(0).toUpperCase() + who.slice(1) }))
-    : a.outcome === "timed-out" ? windowText("moss.bots.report.timedOut")
-    : a.outcome === "cut-off" ? windowText("moss.bots.report.cutOff")
-    : a.outcome === "not-run" ? windowText("moss.bots.report.notRun")
-    : a.outcome === "lapsed" ? windowText("moss.bots.report.lapsed")
-    : undefined;
-  if (said === undefined) return undefined;
-  const first = typeof a.command === "string" ? a.command.split("\n")[0]!.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() : "";
-  return { text: said, ...(first !== "" ? { command: first.length > 120 ? `${first.slice(0, 119)}…` : first } : {}) };
 }
 
 /** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers, or a record holding one as `seq`. */
@@ -1336,12 +1314,6 @@ export class MossEngine {
     this.changed();
   }
 
-  /** A bot's name for a sentence about it, shortened. */
-  private ownerName(bot: string): string | undefined {
-    const n = this.records.get(bot)?.name;
-    return n === undefined ? undefined : textOf(n).slice(0, 80);
-  }
-
   private deliveryOf(session: string): DeliveryLog {
     let log = this.deliveries.get(session);
     if (log === undefined) { log = new DeliveryLog(); this.deliveries.set(session, log); }
@@ -1385,7 +1357,7 @@ export class MossEngine {
     const log = this.deliveryOf(e.sessionId as string);
     // A change to how messages already shown stand (a turn took them, they were dropped): each comes again with its id.
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
-    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
+    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
     if (first === undefined) return;
     const came = e.type === "assistant_message" && (e.threadId === undefined || e.threadId === "main") && this.coming.delete(bot);
     const m: Message = { ...log.apply(first), ...(came ? { came } : {}) };
@@ -1468,7 +1440,7 @@ export class MossEngine {
     const nameOf = (id: string): string | undefined => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); };
     return events.flatMap((e) => {
       if (e.type === "question_asked") return this.questions.messageOf(e) ?? [];
-      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf, this.ownerName(bot));
+      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf);
       return m === undefined ? [] : [log.apply(m)];
     }).filter((m) => m.gone !== true);
   }
