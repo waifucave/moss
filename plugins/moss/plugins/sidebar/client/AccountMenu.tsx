@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The account's menu and the plan's ring at the sidebar's foot (the look reference of 2026-12-22): what is left of the plan in use, as the
 // person's own coding apps say it, and the way to where it is told in full.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -22,7 +23,7 @@ export function planName(use: PlanUse | undefined): string | undefined {
 export function planLine(use: PlanUse, now: number): string {
   const pct = `${Math.round(use.usedPercent)}%`;
   if (use.resetsAt === undefined) return pct;
-  const when = new Date(use.resetsAt).toLocaleString(undefined, use.resetsAt - now < 86_400_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short" });
+  const when = new Date(use.resetsAt).toLocaleString(windowLanguage(), use.resetsAt - now < 86_400_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short" });
   return `${pct} · ${S.resets(when)}`;
 }
 

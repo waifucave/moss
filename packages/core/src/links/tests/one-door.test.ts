@@ -4,7 +4,7 @@ import { carried, LIVES, MOSS_METHODS, type Caller } from "@waifucave/moss-proto
 import { ContractError } from "../../contracts/common";
 import { MethodError } from "../../rpc/handler";
 import { OlderPlace } from "../../agents/older-place";
-import { OneDoor } from "../one-door";
+import { OneDoor, pagesWhere } from "../one-door";
 import { startedId } from "../../agents/started-id";
 
 const APP: Caller = { kind: "user", client: "app" };
@@ -63,6 +63,14 @@ describe("the one door", () => {
     expect(await stop("s_there")).toEqual({ ok: true });
     expect(await stop("s_here")).toBe("here");
     expect(failed).toEqual([{ computer: "Laptop", params: { id: "s_there" } }]);
+  });
+
+  test("a page in a bot's conversation is opened where the bot runs, and Stop for a bot goes as it did", async () => {
+    const there = { others: () => ["Laptop"], linked: () => true, acts: () => undefined, settled: async () => {}, botAt: (id: string) => (id === "b_far" ? "Laptop" : undefined), act: async (_c: string, call: { method: string }) => ({ there: call.method }) };
+    const door = new OneDoor({ there: () => there as never, phoneMay: () => true, where: pagesWhere(() => there) });
+    const run = (method: string, params: unknown) => door.through(method, params, PHONE, () => "here");
+    for (const m of ["mcpApp.open", "mcpApp.request"]) expect([await run(m, { session: "b_far", callId: "c" }), await run(m, { session: "b_here", callId: "c" })]).toEqual([{ there: m }, "here"]);
+    expect(await run("session.interrupt", { id: "b_far" })).toBe("here");
   });
 
   test("a refusal there is the answer, also of a read", async () => {

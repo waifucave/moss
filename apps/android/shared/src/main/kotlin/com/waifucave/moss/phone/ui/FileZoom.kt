@@ -175,7 +175,7 @@ private fun ZoomedPage(file: ZoomedFile, from: FileZoom.Place?, gone: () -> Unit
         if (got == null) { val why = file.kept?.refused?.get(file.key); if (why == null) close() else lost = why; return@LaunchedEffect }
         if (file.kind == ZoomKind.Film) film = Film(got) else {
             whole = withContext(Dispatchers.IO) { wholePicture(got) }
-            if (whole == null && file.small == null) lost = "This picture can\u2019t be shown here."
+            if (whole == null && file.small == null) lost = phoneText("This picture can’t be shown here.")
         }
         here = got
     }
@@ -228,7 +228,7 @@ private fun ZoomedPage(file: ZoomedFile, from: FileZoom.Place?, gone: () -> Unit
             scaleX = bigger; scaleY = bigger; translationX = moved.x; translationY = moved.y
             if (from == null) alpha = out.value
             if (out.value < 1f) { this.shape = RoundedCornerShape((from?.radius ?: 0f) * (1f - out.value)); clip = true }
-        }.semantics { contentDescription = (if (file.kind == ZoomKind.Film) "Film: " else "Picture: ") + file.name }) {
+        }.semantics { contentDescription = (if (file.kind == ZoomKind.Film) phoneText("Film: ") else phoneText("Picture: ")) + file.name }) {
             if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (film == null) Box(Modifier.fillMaxSize().background(c.softButton))
             film?.let { FilmPicture(it, Modifier.fillMaxSize()) }
@@ -244,9 +244,9 @@ private fun ZoomedPage(file: ZoomedFile, from: FileZoom.Place?, gone: () -> Unit
 
         if (!alone && !closing) {
             Row(Modifier.fillMaxWidth().graphicsLayer { alpha = out.value }.statusBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Sign(MossIcon.Close, "Close", "zoom-close") { close() }
+                Sign(MossIcon.Close, phoneText("Close"), "zoom-close") { close() }
                 Spacer(Modifier.weight(1f))
-                here?.let { got -> remember(got) { sharing(context, got) }?.let { send -> Sign(MossIcon.Share, "Share", "zoom-share") { runCatching { context.startActivity(send) } } } }
+                here?.let { got -> remember(got) { sharing(context, got) }?.let { send -> Sign(MossIcon.Share, phoneText("Share"), "zoom-share") { runCatching { context.startActivity(send) } } } }
             }
             film?.takeIf { it.ready }?.let { FilmBar(it, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = out.value }) }
         }
@@ -345,11 +345,11 @@ private fun FilmBar(film: Film, modifier: Modifier) {
     LaunchedEffect(film, film.runs) { while (film.runs) { film.read(); delay(50) } }
     Row(modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 6.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { film.press() }.semantics { contentDescription = if (film.runs) "Pause" else "Play" }.testTag("film-play"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { film.press() }.semantics { contentDescription = if (film.runs) phoneText("Pause") else phoneText("Play") }.testTag("film-play"), contentAlignment = Alignment.Center) {
             Icon((if (film.runs) MossIcon.Pause else MossIcon.Play).vector, null, Modifier.size(22.dp), tint = c.text)
         }
         Text(filmClock(film.at), color = c.text, style = MossType.footnote)
-        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = "Place in the film"; stateDescription = "${filmClock(film.at)} of ${filmClock(film.length)}" }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
+        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = phoneText("Place in the film"); stateDescription = phoneText("At {0} of {1}", filmClock(film.at), filmClock(film.length)) }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
             colors = SliderDefaults.colors(thumbColor = c.text, activeTrackColor = c.text, inactiveTrackColor = c.stroke))
         Text("-" + filmClock(film.length - film.at), color = c.text, style = MossType.footnote)
     }

@@ -243,7 +243,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                 "photos" -> Photos(part.rows, message, openFile)
                 "map" -> BasicPlaces(part.rows)
             }
-            if (failed) Text("That didn’t work. Try again.", style = MossType.footnote, color = c.secondary)
+            if (failed) Text(phoneText("That didn’t work. Try again."), style = MossType.footnote, color = c.secondary)
         }
     }
 }
@@ -310,11 +310,11 @@ private fun Photos(items: List<BasicItem>, message: ChatMessage, openFile: ((Cha
                     }.getOrNull()
                 } }
                 val shape = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
-                val name = item.title.ifEmpty { file?.name ?: "Photo" }
+                val name = item.title.ifEmpty { file?.name ?: phoneText("Photo") }
                 Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().then(if (file == null || picture == null) Modifier else Modifier.zoomPlace(ZoomedFile.place(file.n, message.rowId), BUBBLE_RADIUS)).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
                     .clickable(enabled = openFile != null && file != null && picture != null, role = Role.Button) { file?.let { openFile?.invoke(it) } }) {
                     if (picture != null) Image(picture, name, Modifier.fillMaxWidth().height(PHOTO_HIGH), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text("Photo unavailable", style = MossType.line, color = c.quiet) }
+                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet) }
                     if (item.title.isNotEmpty() || item.caption != null) Column(Modifier.padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 10.dp, bottom = BubbleSize.vertical), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (item.title.isNotEmpty()) Text(item.title, style = MossType.chat, color = c.text)
                         item.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }

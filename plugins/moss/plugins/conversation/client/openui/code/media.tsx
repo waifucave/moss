@@ -1,3 +1,4 @@
+import { windowText } from "../../window-text";
 import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useEffect, useRef, useState } from "react";
 import { safeAsset } from "../../links";
@@ -20,15 +21,15 @@ function PictureView({ picture }: { picture: Record<string, unknown> }) {
     {src ? <button className="cl-code-picture" type="button" disabled={live} aria-expanded={large}
       onClick={() => expand(!large)}><img src={src} alt={alt} /></button> :
       <div className={row}>
-        <small>Preview unavailable</small>
-        <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>Choose image</button>
+        <small>{windowText("moss.conversation.ui.previewUnavailable")}</small>
+        <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>{windowText("moss.conversation.ui.chooseImage")}</button>
         <input hidden ref={chooser} data-picture={words(picture.file)} type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={live}
           onChange={e => {
             const picked = e.target.files?.[0];
             if (picked && ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(picked.type)) choose(URL.createObjectURL(picked));
           }} />
       </div>}
-    <span>{alt} {local ? <button type="button" className={button} disabled={live} onClick={() => { choose(""); expand(false); }}>Remove local image</button> : <Source url={picture.source} />}</span>
+    <span>{alt} {local ? <button type="button" className={button} disabled={live} onClick={() => { choose(""); expand(false); }}>{windowText("moss.conversation.ui.removeLocalImage")}</button> : <Source url={picture.source} />}</span>
   </div>;
 }
 
@@ -54,11 +55,11 @@ function Pronounce({ props }: RenderProps) {
   const [status, say] = useState("");
   const phrase = words(props.phrase);
   const language = words(props.language).toLowerCase();
-  const unavailable = "Local voice unavailable";
+  const unavailable = windowText("moss.conversation.dynamic.voiceUnavailable");
   return <div className={group}>
     <strong>{phrase}</strong>
     <div className={row}>
-      <button type="button" className={button} disabled={block.live || status === "Playing"} onClick={e => block.press(e, phrase, () => {
+      <button type="button" className={button} disabled={block.live || status === windowText("moss.conversation.dynamic.playing")} onClick={e => block.press(e, phrase, () => {
         try {
           const synth = window.speechSynthesis;
           const voices = synth.getVoices().filter(v => v.localService);
@@ -70,10 +71,10 @@ function Pronounce({ props }: RenderProps) {
           utterance.lang = voice.lang;
           utterance.onend = () => say("");
           utterance.onerror = () => say(unavailable);
-          say("Playing");
+          say(windowText("moss.conversation.dynamic.playing"));
           synth.speak(utterance);
         } catch { say(unavailable); }
-      })}>Listen</button>
+      })}>{windowText("moss.conversation.ui.listen")}</button>
       {words(props.cue)} <output>{status}</output>
     </div>
   </div>;
@@ -90,7 +91,7 @@ function Video({ props }: RenderProps) {
   return <div className={group}>
     <strong>{words(props.title)}</strong>
     <div className={row}>
-      <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>Choose local video</button><input ref={chooser} hidden type="file" accept="video/*" disabled={live}
+      <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>{windowText("moss.conversation.ui.chooseLocalVideo")}</button><input ref={chooser} hidden type="file" accept="video/*" disabled={live}
         onChange={e => {
           const file = e.target.files?.[0];
           if (!file) return;
@@ -98,14 +99,14 @@ function Video({ props }: RenderProps) {
           fail(false);
           set(URL.createObjectURL(file));
         }} />
-      <Source url={props.source}>Open video</Source>
+      <Source url={props.source}>{windowText("moss.conversation.ui.openVideo")}</Source>
     </div>
     {src && <video ref={player} src={src} controls preload="metadata" onLoadedMetadata={e => durationOf(e.currentTarget.duration)} onError={() => fail(true)} />}
-    {failed && <small>Playback unavailable</small>}
+    {failed && <small>{windowText("moss.conversation.ui.playbackUnavailable")}</small>}
     <div className={row}>{list(props.seconds).map((s, i) => typeof s === "number" && s >= 0 &&
       <button key={i} type="button" className={button} disabled={live || !duration || s > duration || failed}
         onClick={() => { if (player.current) player.current.currentTime = s; }}>{Math.floor(s/60)}:{String(Math.floor(s%60)).padStart(2, "0")}</button>)}</div>
-    {props.transcript && <details><summary>Transcript</summary>{words(props.transcript)}</details>}
+    {props.transcript && <details><summary>{windowText("moss.conversation.ui.transcript")}</summary>{words(props.transcript)}</details>}
   </div>;
 }
 export const mediaTools = { Gallery, Entity, Pronounce, Video, Picture: () => null };

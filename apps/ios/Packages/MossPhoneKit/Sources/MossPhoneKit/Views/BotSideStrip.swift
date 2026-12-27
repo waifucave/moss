@@ -49,16 +49,16 @@ struct BotSideStrip: View {
                     HStack(spacing: 0) {
                         if shownFile != nil {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
-                                .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
+                                .sideRow(phoneText("All files"), id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? phoneText(entry.rawValue)).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
                         }
                         Spacer(minLength: 8)
                         Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }
-                            .sideRow(full ? "Back beside the chat" : "Fill the window", id: "side-full", selected: false)
+                            .sideRow(full ? phoneText("Back beside the chat") : phoneText("Fill the window"), id: "side-full", selected: false)
                     }
                     .frame(height: 44)
                     .padding(.leading, full ? windowControls.width : 0)
@@ -74,14 +74,14 @@ struct BotSideStrip: View {
             VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
                 ForEach(Entry.allCases) { item in
                     Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
-                        label(item.icon, item.rawValue)
+                        label(item.icon, phoneText(item.rawValue))
                             .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                     }
-                    .sideRow(item.rawValue, id: "side-" + item.rawValue, selected: entry == item)
+                    .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
                 }
                 Spacer(minLength: 0)
-                Button(action: onSettings) { label(.controls, "Settings") }
-                    .sideRow("Bot settings", id: "side-settings", selected: false)
+                Button(action: onSettings) { label(.controls, phoneText("Settings")) }
+                    .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
             }
             .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
             .padding(.horizontal, (HostRail.width - 44) / 2)
@@ -176,7 +176,7 @@ private struct SideComputers: View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(model.environments, id: \.computer) { c in
-                    Button { onOpen(c.computer) } label: { SideListRow(name: c.computer, line: c.online ? "Online" : "Offline") { SideMark(icon: .laptop) } }.buttonStyle(.plain).disabled(!c.online)
+                    Button { onOpen(c.computer) } label: { SideListRow(name: c.computer, line: c.online ? phoneText("Online") : phoneText("Offline")) { SideMark(icon: .laptop) } }.buttonStyle(.plain).disabled(!c.online)
                 }
             }
             .padding(.leading, -8)
@@ -247,12 +247,12 @@ private struct SideFile: View {
                 FilePage(url: url, onEscape: onEscape).clipShape(.rect(cornerRadius: 14))
                 ShareLink(item: url) { Text("Share or open in…").padding(.horizontal, 16).frame(height: 36).background(Color(uiColor: .secondarySystemFill), in: .capsule) }
                     .buttonStyle(.plain).accessibilityIdentifier("side-share")
-            } else if failed { SideNone(more: why ?? "It couldn’t be opened. It may have been moved, or your environment can’t be reached.") }
+            } else if failed { SideNone(more: why ?? phoneText("It couldn’t be opened. It may have been moved, or your environment can’t be reached.")) }
             else {
                 VStack(spacing: 10) {
                     if let kept, let coming = kept.coming[file.key] {
                         Button { kept.stop(file.key) } label: { FetchRing(coming: coming).frame(width: 44, height: 44).contentShape(.circle) }
-                            .buttonStyle(.plain).accessibilityLabel("Stop getting \(file.name)")
+                            .buttonStyle(.plain).accessibilityLabel(phoneText("Stop getting {0}", file.name))
                         if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle) }
                     } else { ProgressView() }
                 }
@@ -333,8 +333,8 @@ struct SideAgents: View {
                     .onGeometryChange(for: Int.self, of: { $0.size.width >= 520 ? 2 : 1 }) { columns = $0 }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
                     .padding(.top, 8).padding(.bottom, 24)
-            } else if failed { SideNone(more: "Your environment can’t be reached right now.") }
-            else if groups != nil { SideNone(more: "When a bot hands work to a coding agent, you can follow it here.") }
+            } else if failed { SideNone(more: phoneText("Your environment can’t be reached right now.")) }
+            else if groups != nil { SideNone(more: phoneText("When a bot hands work to a coding agent, you can follow it here.")) }
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -376,7 +376,7 @@ struct SideAgents: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: strip ? 8 : 10) {
                 ForEach(shown) { row in
-                    SessionBlock(session: .init(title: row.title ?? (row.isTask ? "A copy of it" : AgentLook.of(row.backend).name), id: row.id), given: row,
+                    SessionBlock(session: .init(title: row.title ?? (row.isTask ? phoneText("A copy of it") : AgentLook.of(row.backend).name), id: row.id), given: row,
                                  ground: strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.cardGround) { _ in
                         opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts))
                         return true
@@ -385,7 +385,7 @@ struct SideAgents: View {
             }
             if !all {
                 Button { withAnimation(.smooth(duration: 0.3)) { _ = whole.insert(group.id) } } label: {
-                    Text("Show \(group.agents.count - shown.count) more").font(.subheadline).foregroundStyle(Theme.subtle)
+                    Text(phoneText("Show {0} more", group.agents.count - shown.count)).font(.subheadline).foregroundStyle(Theme.subtle)
                         .padding(.horizontal, 4).frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("agents-more")

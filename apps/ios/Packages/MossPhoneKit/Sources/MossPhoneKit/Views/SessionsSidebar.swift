@@ -83,7 +83,7 @@ struct SessionsSidebar: View {
         let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
         return folders.map { location, sessions in
             let name = sessions.first?.project ?? ""
-            return Project(id: location, project: name.isEmpty ? "No folder" : name, sessions: sessions)
+            return Project(id: location, project: name.isEmpty ? phoneText("No folder") : name, sessions: sessions)
         }.sorted {
             let a = $0.sessions.first?.updatedAt ?? 0
             let b = $1.sessions.first?.updatedAt ?? 0
@@ -110,29 +110,29 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Search sessions"))
                 } else { list }
             }
-                .navigationTitle(archived ? "Archived" : "Sessions")
+                .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             if archived { archived = false; query = "" } else { onClose() }
-                        } label: { Label("Back", moss: .chevronLeft, mark: .back) }
+                        } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", menu: .edit, action: onNew)
-                                Button("New project", menu: .peopleAdd, action: onNewProject)
+                                Button(phoneText("New session"), menu: .edit, action: onNew)
+                                Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", menu: .search) { searching = true }
+                            Button(phoneText("Search"), menu: .search) { searching = true }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
-                                Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
+                                Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
@@ -146,16 +146,16 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
-                                Button(archived ? "Sessions" : "Archived", menu: .archive) {
+                                Button(archived ? phoneText("Sessions") : phoneText("Archived"), menu: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", menu: .gear, action: onSettings)
+                                Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+                                Button(phoneText("Settings"), menu: .gear, action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label("Session list actions", moss: .more, mark: .more) }
+                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -203,10 +203,10 @@ struct SessionsSidebar: View {
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
-                if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
+                if !model.loaded { DaybreakConnecting(loading: phoneText("Opening sessions"), compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
-                    else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
+                    else { ContentUnavailableView { Label(phoneText("No sessions"), moss: .terminal, size: 48) } }
                 } else if order != .project {
                     ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
                         sessionButton(n, waiting: waiting.contains(n.id))
@@ -214,7 +214,7 @@ struct SessionsSidebar: View {
                 } else {
                     if query.isEmpty {
                         Button { showLibrary = true } label: {
-                            Label("Library", moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            Label(phoneText("Library"), moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
                         // (The chats' heading is as tall as its button, and brings the room itself.)
@@ -307,7 +307,7 @@ struct SessionsSidebar: View {
             HStack {
                 SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
                                folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
-                if archived { Label("Restore", moss: .restore).font(.callout) }
+                if archived { Label(phoneText("Restore"), moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
@@ -320,6 +320,6 @@ struct SessionsSidebar: View {
     private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
         let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
         return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
-                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } })
+                             first: first, label: phoneText("New session in {0}", group.project), action: begins.map { row in { onProject(row) } })
     }
 }

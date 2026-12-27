@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Replies to a message: each says in a line which one it answers, and a thread is every message that hangs on the same first one.
 import type { Message } from "../../shared/view";
 
@@ -6,7 +7,7 @@ export const isKept = (m: Message): boolean => m.message !== undefined;
 
 /** What a message says in a line, for the reply that stands under it. */
 export function inALine(m: Pick<Message, "text" | "takenBack" | "question"> & { files?: readonly { name: string }[] }): string {
-  if (m.takenBack === true) return "A message that was taken back";
+  if (m.takenBack === true) return windowText("moss.bots.dynamic.takenBack");
   if (m.question !== undefined) return m.question.questions[0]?.question ?? "A question";
   const said = m.text.split("\n").map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^[\s>#-]+|[*_`~]/g, "").trim()).find((l) => l !== "");
   return said ?? m.files?.[0]?.name ?? "A message";

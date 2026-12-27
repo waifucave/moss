@@ -1,0 +1,23 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.archive.title": "アーカイブ",
+    "moss.archive.search": "過去のセッションを検索",
+    "moss.archive.sessions": "過去のセッション",
+    "moss.archive.loading": "読み込み中…",
+    "moss.archive.noneYes": "「{query}」に一致する過去のセッションはありません。",
+    "moss.archive.noneNo": "この環境にはMOSS以前のセッションはありません。",
+    "moss.archive.more": "さらに前を表示",
+    "moss.archive.mode.code": "コード",
+    "moss.archive.mode.chat": "チャット",
+    "moss.archive.mode.dispatch": "ディスパッチ",
+    "moss.archive.messages": {
+      "other": "メッセージ{count}件"
+    },
+    "moss.archive.untitled": "無題のセッション",
+    "moss.archive.back": "アーカイブに戻る",
+    "moss.archive.readOnly": "読み取り専用です。ボットと新しい会話を始めてください。",
+    "moss.archive.entry.archive-app.title": "アーカイブ"
+  }
+}

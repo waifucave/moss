@@ -23,6 +23,23 @@ final class WidePictures: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
     }
 
+    func testProviderWords() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            for scene in ["provider-words", "provider-words-long"] {
+                try open(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", scene], until: "turn-error")
+                let errors = app.staticTexts.matching(identifier: "turn-error")
+                XCTAssertEqual(errors.count, 1)
+                XCTAssertTrue(errors.firstMatch.label.hasPrefix("Error. "))
+                XCTAssertEqual(identified("shorten-chat").exists, scene == "provider-words")
+                XCTAssertFalse(identified("retry-turn").exists)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tool_result'")).firstMatch.exists)
+                try shot(scene)
+            }
+        }
+    }
+
     func testPictures() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }

@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // What the new session page asks of MOSS: where a session can run (this computer, the paired ones), the folders there, the repositories of
 // the person's GitHub account, and the start itself. Everything goes through the part's own door; a folder is a one-use token and a name,
 // never a path, and it is good for five minutes (the page renews the one chosen: `RENEW_MS`).
@@ -184,7 +185,7 @@ export function startSource(call: Call): StartSource {
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),
       });
-      if (got?.session === undefined) throw new Error("The session didn't start.");
+      if (got?.session === undefined) throw new Error(windowText("moss.canvas.dynamic.notStarted"));
       return { session: got.session, ...(got.unsent !== undefined ? { unsent: got.unsent } : {}), ...(got.note !== undefined ? { note: got.note } : {}) };
     },
   };

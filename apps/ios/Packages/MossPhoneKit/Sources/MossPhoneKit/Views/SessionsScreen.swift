@@ -13,7 +13,7 @@ struct SessionListRow: View {
 
     var body: some View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
-        let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? session.untitled)
+        let title = session.isProjectLead && grouped ? phoneText("Main agent") : (session.title ?? phoneText(session.untitled))
         HStack(spacing: 8) {
             Text(title).font(.body).fadesWhenLong(alwaysFade: true)
             if let folds {
@@ -44,7 +44,7 @@ struct SessionListRow: View {
         // 180 px to the title, 156 px between baselines at 3×.
         .padding(.leading, (grouped ? 36 : 0) + CGFloat(min(depth, 4)) * 24).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, state.rawValue, session.computer,
+        .accessibilityLabel([title, phoneText(state.rawValue), session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .modifier(Folding(folds: folds, onFold: onFold))
@@ -54,7 +54,7 @@ struct SessionListRow: View {
         let folds: Bool?
         let onFold: () -> Void
         func body(content: Content) -> some View {
-            if let folds { content.accessibilityAction(named: folds ? "Fold its sessions" : "Show its sessions", onFold) } else { content }
+            if let folds { content.accessibilityAction(named: folds ? phoneText("Fold its sessions") : phoneText("Show its sessions"), onFold) } else { content }
         }
     }
 }
@@ -63,7 +63,7 @@ struct Badge: View {
     let kind: SessionBadge
     init(_ kind: SessionBadge) { self.kind = kind }
     var body: some View {
-        Text(kind.rawValue)
+        Text(phoneText(kind.rawValue))
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 7).padding(.vertical, 2)
             .foregroundStyle(kind == .needsYou ? Color(uiColor: .systemBackground) : Color.primary)

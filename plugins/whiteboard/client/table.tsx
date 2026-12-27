@@ -1,16 +1,21 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { windowLanguage, MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
 import { readFromPage } from "../../creative/client/large";
 import { base, CHANNEL, decode, extension, type PageProps } from "../shared/files";
 import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, type DataPage, type Source } from "../shared/data";
-import { L } from "../locales/en";
+import { L } from "../locales/words";
 import { Open, Preview, usePage, type Props } from "./page";
 
-const format = { ext: "datapage", title: L.data, untitled: L.unnamed, empty: emptyPage, parse: dataPage };
-const digits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
-const number = (v: number | null) => v === null ? "—" : digits.format(v);
+const format = { ext: "datapage", get title() { return L.data; }, get untitled() { return L.unnamed; }, empty: emptyPage, parse: dataPage };
+const digits = new Map<string, Intl.NumberFormat>();
+function number(v: number | null) {
+  if (v === null) return "—";
+  const lang = windowLanguage();
+  if (!digits.has(lang)) digits.set(lang, new Intl.NumberFormat(lang, { maximumFractionDigits: 3 }));
+  return digits.get(lang)!.format(v);
+}
 const PAGE = 50;
 
 export function DataPanel({ props }: { props?: PageProps }) { return <Editor {...props} />; }

@@ -1,0 +1,24 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.archive.title": "Archive",
+    "moss.archive.search": "Search old sessions",
+    "moss.archive.sessions": "Old sessions",
+    "moss.archive.loading": "Loading…",
+    "moss.archive.noneYes": "No old session matches “{query}”.",
+    "moss.archive.noneNo": "There are no sessions from before MOSS on this environment.",
+    "moss.archive.more": "Show older",
+    "moss.archive.mode.code": "Code",
+    "moss.archive.mode.chat": "Chat",
+    "moss.archive.mode.dispatch": "Dispatch",
+    "moss.archive.messages": {
+      "one": "{count} message",
+      "other": "{count} messages"
+    },
+    "moss.archive.untitled": "Untitled session",
+    "moss.archive.back": "Back to the archive",
+    "moss.archive.readOnly": "Read only. Start something new with a bot.",
+    "moss.archive.entry.archive-app.title": "Archive"
+  }
+}

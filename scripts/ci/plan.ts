@@ -29,6 +29,7 @@ export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "
 interface Job {
   name?: string;
   if?: string;
+  needs?: string | string[];
   uses?: string;
   "runs-on"?: string;
   strategy?: { matrix?: Record<string, unknown> };

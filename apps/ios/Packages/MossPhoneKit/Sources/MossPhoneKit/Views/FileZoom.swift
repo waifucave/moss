@@ -126,7 +126,7 @@ private struct ZoomedPage: View {
     @ViewBuilder private var film: some View {
         if let playing {
             FilmPicture(player: playing.player).ignoresSafeArea().contentShape(.rect).onTapGesture { press() }
-                .accessibilityElement().accessibilityLabel("Film: \(file.name)")
+                .accessibilityElement().accessibilityLabel(phoneText("Film: ") + file.name)
         }
         else if let still = file.preview {
             Image(uiImage: still).resizable().scaledToFit().overlay { if lost { gone.padding(12).background(.black.opacity(0.6), in: .capsule).foregroundStyle(.white) } else { waits.tint(.white).padding(14).background(.black.opacity(0.45), in: .circle).foregroundStyle(.white).environment(\.colorScheme, .dark) } }
@@ -134,7 +134,7 @@ private struct ZoomedPage: View {
         } else { waiting }
     }
     @ViewBuilder private var waiting: some View { if lost { gone.foregroundStyle(Theme.subtle) } else { waits } }
-    private var gone: some View { Text(verbatim: file.kept?.refused[file.key] ?? "Your environment can’t be reached right now.").font(.subheadline).multilineTextAlignment(.center) }
+    private var gone: some View { Text(verbatim: file.kept?.refused[file.key] ?? phoneText("Your environment can’t be reached right now.")).font(.subheadline).multilineTextAlignment(.center) }
     /// How far it is, as its card says it.
     @ViewBuilder private var waits: some View { if let coming = file.kept?.coming[file.key], coming.size != nil { FetchRing(coming: coming) } else { ProgressView() } }
 
@@ -248,12 +248,12 @@ private struct FilmBar: View {
     }
     private var slider: some View {
         Slider(value: Binding(get: { min(film.at, film.length) }, set: { film.go(to: $0) }), in: 0...max(film.length, 0.1)) { film.hold($0) }
-            .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue("\(Self.clock(film.at)) of \(Self.clock(film.length))")
+            .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue(phoneText("At {0} of {1}", Self.clock(film.at), Self.clock(film.length)))
     }
     private var line: some View {
         HStack(spacing: 12) {
             Button { film.press() } label: { MossGlyph(film.runs ? .pause : .play, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 40, height: 44).contentShape(.rect) }
-                .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(film.runs ? "Pause" : "Play").accessibilityIdentifier("film-play")
+                .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(phoneText(film.runs ? "Pause" : "Play")).accessibilityIdentifier("film-play")
             Text(Self.clock(film.at))
             if letters.isAccessibilitySize { Spacer(minLength: 0) } else { slider }
             Text("-" + Self.clock(max(0, film.length - film.at)))
@@ -288,7 +288,7 @@ private struct PinchedPicture: UIViewRepresentable {
     func updateUIView(_ page: Page, context: Context) {
         page.onPress = onPress
         page.show(image)
-        page.picture.accessibilityLabel = "Picture: \(name)"
+        page.picture.accessibilityLabel = phoneText("Picture: ") + name
     }
 
     final class Page: UIScrollView, UIScrollViewDelegate {

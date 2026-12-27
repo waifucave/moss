@@ -254,7 +254,7 @@ import { DeviceKey } from "./identity/device-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
-import { OneDoor } from "./links/one-door";
+import { OneDoor, pagesWhere } from "./links/one-door";
 import { SESSIONS_CALLS } from "./agents/bridge/sessions";
 import { ROUTINES_CALLS } from "./agents/bridge/routines";
 import type { SessionTurn } from "./agents/manager";
@@ -306,12 +306,13 @@ import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
-import { McpAppsService } from "./mcp-apps/service";
+import { McpAppsService, type AppSite } from "./mcp-apps/service";
 import { pageResult, type PageResult } from "./mcp-apps/bridge";
 import { KeptPages, secretParts } from "./mcp-apps/kept";
 import type { UiResourceContent } from "./mcp-apps/resource";
 import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
+import { botPageAgain, type PageCall } from "./mcp-apps/again";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
 import { compactionPolicyFor } from "./sessions/compaction";
@@ -2966,8 +2967,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
   // `ui/message` reaches its session as outside content, through the same door another session's message does.
+  const botPagesAgain = new Map<string, (callId: string, call: PageCall) => Promise<AppSite | undefined>>();
+  let connectorName = (_pluginId: string): string | undefined => undefined;
   const mcpApps = new McpAppsService({
-    version: CORE_VERSION,
+    version: CORE_VERSION, name: (id) => connectorName(id),
     deliver: async (sid, m) => {
       const host = daemonParts?.bots?.host;
       if (host === undefined) throw new Error("the sessions aren't running yet");
@@ -2976,15 +2979,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`mcp-apps: ${line}`),
     kept: new KeptPages({
       home: mossHome,
-      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v?.kind === "coding" && v.private !== true; },
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return (v?.kind === "coding" || v?.kind === "bot") && v.private !== true; },
       secrets: async (plugin) => {
         const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
         return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
       },
       log: (line) => console.error(`mcp-apps: ${line}`),
     }),
-    // A page of a coding session's tool, made again after a start of MOSS (a bot's conversation shows its result's text).
+    // A page of a tool of a coding session's or a bot's, made again after a start of MOSS.
     again: async (sid, callId, kept) => {
+      const host = daemonParts?.bots?.host;
+      if (host?.get(sid)?.kind === "bot") {
+        return botPageAgain(host, botPagesAgain, sid, callId, kept as PageCall | undefined);
+      }
       const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
       if (reach === undefined || facts === undefined) return undefined;
       if (kept !== undefined) return agentPageAgain(reach, facts, { ...kept, result: kept.result as PageResult });
@@ -4985,7 +4992,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const movesThere = movedThere(moving);
   // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
   const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id) },
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id), ...pagesWhere(() => daemonParts?.there) },
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
@@ -5625,6 +5632,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(`[plugins] ${line}`),
     });
     wrapperOpen = (id) => wrapperOpensNetwork(opened.registry, id);
+    connectorName = (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : n?.en; };
     workshopFolders = () => [
       ...opened.registry.list().filter((r) => r.provenance.by === "bot" && r.provenance.bot !== undefined).map((r) => r.folder),
       // The folders bots dropped that the registry hasn't recorded yet.
@@ -7105,7 +7113,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         })),
         mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: judgedLevel, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
-        mcpApps,
+        mcpApps, pagesAgain: botPagesAgain,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.
         // The user's secret places (`SECRET_READ_PLACES`) too: never read, and skipped by a search from above.
         fileFence: botFileFence(fence, mossHome, hostOs(), opts.parts?.userHome ?? homedir()),
@@ -7620,7 +7628,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             broker: () => daemonParts?.broker,
             setting: browserSetting,
             levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
-            computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
+            computer: thisComputer,
             scratch: mossHome,
           }),
           browserDrives,

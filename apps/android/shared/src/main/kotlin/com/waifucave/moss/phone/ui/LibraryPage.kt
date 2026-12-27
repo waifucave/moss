@@ -58,7 +58,7 @@ internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind, narrowed:
 internal fun libraryColumns(width: Float, large: Boolean = false): Int = maxOf(3, ((width + 12) / 126).toInt()).let { if (large) maxOf(2, it * 2 / 3) else it }
 /** Where a file leads: to its session, and to the chat of the bot it is of where the app has bots. */
 internal class LibraryWays(val session: suspend (String) -> Boolean, val bot: ((String) -> Unit)? = null)
-private fun LibraryItem.whose() = if (attached) "You" else if (own) "Yours" else of
+private fun LibraryItem.whose() = if (attached) phoneText("You") else if (own) phoneText("Yours") else of
 
 /**
  * The Library, one for both apps: every file of the person's bots, sessions and agents, what they sent and what they made. The newest stand in a
@@ -94,15 +94,15 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
         val session = item.session; val bot = item.bot; val toBot = ways.bot
         if (session != null) {
             val go: () -> Unit = { scope.launch { lost = !ways.session(session) } }
-            return (if (item.chat) "Go to chat" else "Go to session") to go
+            return (if (item.chat) phoneText("Go to chat") else phoneText("Go to session")) to go
         }
         if (bot == null || toBot == null) return null
         val go: () -> Unit = { toBot(bot) }
-        return "Go to chat" to go
+        return phoneText("Go to chat") to go
     }
-    PlacePage("Library", nav, foot = {
+    PlacePage(phoneText("Library"), nav, foot = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FootSearch(model.query, "Search files", Modifier.weight(1f)) { model.query = it }
+            FootSearch(model.query, phoneText("Search files"), Modifier.weight(1f)) { model.query = it }
             LibraryFilter(ask, if (ways.bot == null) emptyList() else bots) { model.ask = it }
         }
     }) { pad ->
@@ -115,17 +115,17 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
             val (tiles, rows) = libraryParts(model.items, kind, narrowed, columns)
             val beside = if (columns > 3 && !large) 2 else 1
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
-                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, it.title, "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { kind = it; model.ask = ask.copy(kinds = it.asked) } }
+                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { kind = it; model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(it, Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
                 if (ask.by != null || ask.bot != null || ask.sort != LibraryAsk.Sort.newest) item("chips") {
                     Row(Modifier.padding(bottom = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ask.by?.let { Chip(it.title) { model.ask = ask.copy(by = null) } }
+                        ask.by?.let { Chip(phoneText(it.title)) { model.ask = ask.copy(by = null) } }
                         bots.firstOrNull { it.id == ask.bot }?.let { Chip(it.name) { model.ask = ask.copy(bot = null) } }
-                        if (ask.sort != LibraryAsk.Sort.newest) Chip(ask.sort.title) { model.ask = ask.copy(sort = LibraryAsk.Sort.newest) }
+                        if (ask.sort != LibraryAsk.Sort.newest) Chip(phoneText(ask.sort.title)) { model.ask = ask.copy(sort = LibraryAsk.Sort.newest) }
                     }
                 }
                 if (model.items.isEmpty()) item("none") {
-                    EmptyLine(if (model.failed) "Your environment can\u2019t be reached right now." else if (narrowed) "Nothing found." else "What your bots and agents make, and what you send them, shows up here.", Modifier.padding(top = 40.dp))
+                    EmptyLine(if (model.failed) phoneText("Your environment can’t be reached right now.") else if (narrowed) phoneText("Nothing found.") else phoneText("What your bots and agents make, and what you send them, shows up here."), Modifier.padding(top = 40.dp))
                 }
                 items(tiles.chunked(columns), key = { it.first().id }) { line ->
                     LaunchedEffect(line.last().id, model.items.size) { model.more(line.last()) }
@@ -134,7 +134,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
                         repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text("Earlier", style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
+                if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text(phoneText("Earlier"), style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
                 items(rows.chunked(beside), key = { it.first().id }) { line ->
                     LaunchedEffect(line.last().id, model.items.size) { model.more(line.last()) }
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -146,13 +146,13 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
             }
         }
     }
-    if (lost) AlertDialog(onDismissRequest = { lost = false }, containerColor = c.card, title = { Text("Couldn\u2019t open it") }, text = { Text("Its session can\u2019t be reached right now.") }, confirmButton = { TextButton(onClick = { lost = false }) { Text("OK", color = c.text) } })
+    if (lost) AlertDialog(onDismissRequest = { lost = false }, containerColor = c.card, title = { Text(phoneText("Couldn’t open it")) }, text = { Text(phoneText("Its session can’t be reached right now.")) }, confirmButton = { TextButton(onClick = { lost = false }) { Text("OK", color = c.text) } })
     AsksBeforeLarge(model.kept)
     model.deleting?.let { item ->
-        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text("Delete ${item.name}?") },
-            text = { Text("It goes from the library on ${model.space?.on ?: item.on}, for all your devices. Its messages can't open it any more.") },
-            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text("Delete", color = c.destructive) } },
-            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text("Keep it", color = c.text) } })
+        AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text(phoneText("Delete {0}?", item.name)) },
+            text = { Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?: item.on)) },
+            confirmButton = { TextButton(onClick = { model.deleting = null; scope.launch { model.delete(item) } }) { Text(phoneText("Delete"), color = c.destructive) } },
+            dismissButton = { TextButton(onClick = { model.deleting = null }) { Text(phoneText("Keep it"), color = c.text) } })
     }
 }
 
@@ -160,7 +160,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
 @Composable
 private fun Chip(name: String, off: () -> Unit) {
     val c = MossTheme.colors
-    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = "$name, remove" }.heightIn(min = 34.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, remove", name) }.heightIn(min = 34.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = MossType.line, color = c.text); Spacer(Modifier.width(6.dp))
         Icon(MossIcon.Close.vector, null, Modifier.size(14.dp), tint = c.quiet)
     }
@@ -179,7 +179,7 @@ internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modi
             if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet, maxLines = if (large) 3 else 1)
             BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag).semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
         }
-        if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, "Clear search", Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
+        if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search"), Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
     }
 }
 
@@ -189,18 +189,18 @@ private fun LibraryFilter(ask: LibraryAsk, bots: List<Bot>, pick: (LibraryAsk) -
     var open by remember { mutableStateOf(false) }
     val on = ask.by != null || ask.bot != null || ask.sort != LibraryAsk.Sort.newest
     Box {
-        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Whose and order" }.testTag("library-filter"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = phoneText("Whose and order") }.testTag("library-filter"), contentAlignment = Alignment.Center) {
             Icon(MossIcon.FilterLines.vector, null, Modifier.size(22.dp), tint = if (on) c.onInverse else c.text)
         }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, modifier = Modifier.testTag("library-choices")) {
-            @Composable fun choice(words: String, chosen: Boolean, to: LibraryAsk) = DropdownMenuItem({ Text(words) }, { open = false; pick(to) }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
-            choice("All files", ask.by == null, ask.copy(by = null))
-            for (by in LibraryAsk.By.entries) if (by != LibraryAsk.By.bots || bots.isNotEmpty()) choice(by.title, ask.by == by, ask.copy(by = by))
+            @Composable fun choice(words: String, chosen: Boolean, to: LibraryAsk) = DropdownMenuItem({ Text(words) }, { open = false; pick(to) }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, phoneText("Chosen"), Modifier.size(18.dp)) }) else null)
+            choice(phoneText("All files"), ask.by == null, ask.copy(by = null))
+            for (by in LibraryAsk.By.entries) if (by != LibraryAsk.By.bots || bots.isNotEmpty()) choice(phoneText(by.title), ask.by == by, ask.copy(by = by))
             HorizontalDivider(color = c.stroke)
-            for (sort in LibraryAsk.Sort.entries) choice(sort.title, ask.sort == sort, ask.copy(sort = sort))
+            for (sort in LibraryAsk.Sort.entries) choice(phoneText(sort.title), ask.sort == sort, ask.copy(sort = sort))
             if (bots.size > 1) {
                 HorizontalDivider(color = c.stroke)
-                choice("All bots", ask.bot == null, ask.copy(bot = null))
+                choice(phoneText("All bots"), ask.bot == null, ask.copy(bot = null))
                 for (bot in bots) choice(bot.name, ask.bot == bot.id, ask.copy(bot = bot.id))
             }
         }
@@ -263,7 +263,7 @@ private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
 internal fun libraryWords(model: LibraryModel, item: LibraryItem): String {
     val key = model.key(item)
     if (key in model.kept.coming || key in model.kept.refused || model.away(item)) return model.line(item)
-    return listOfNotNull(item.whose(), FileKind.word(item.name), item.size?.let(::byteCount), SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(item.at))).joinToString(" · ")
+    return listOfNotNull(item.whose(), FileKind.word(item.name), item.size?.let(::byteCount), SimpleDateFormat(if (PhoneWords.language == "ja") "M月d日" else "d MMM", PhoneWords.locale).format(Date(item.at))).joinToString(" · ")
 }
 
 /** A press opens it; a hold leads back to where it is from, and deletes one that the library keeps. */
@@ -275,14 +275,14 @@ private fun LibraryHold(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     val keeps = item.kept.isNotEmpty()
     val more = keeps || leads != null
     Box(modifier) {
-        Column(Modifier.combinedClickable(enabled = !model.away(item) || more, onLongClickLabel = if (more) "More" else null, onLongClick = { if (more) menu = true }, onClick = press)
+        Column(Modifier.combinedClickable(enabled = !model.away(item) || more, onLongClickLabel = if (more) phoneText("More") else null, onLongClick = { if (more) menu = true }, onClick = press)
             .semantics(mergeDescendants = true) {
-                contentDescription = (if (coming) "Stop getting " else "") + "${item.name}, ${model.line(item)}"
-                customActions = listOfNotNull(leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction("Delete") { model.deleting = item; true } else null)
+                contentDescription = (if (coming) phoneText("Stop getting ") else "") + "${item.name}, ${model.line(item)}"
+                customActions = listOfNotNull(leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true } else null)
             }, content = content)
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
             leads?.let { (words, go) -> DropdownMenuItem({ Text(words) }, { menu = false; go() }) }
-            if (keeps) DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item })
+            if (keeps) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, { menu = false; model.deleting = item })
         }
     }
 }

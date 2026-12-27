@@ -16,12 +16,12 @@ import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.delay
 
 internal fun SessionRow.projectState(hasCard: Boolean) = when {
-    hasCard || (needsYou?.cards ?: 0) > 0 -> "Approval needed"
-    badge == SessionBadge.needsYou -> "Waiting for you"
-    badge == SessionBadge.running -> "Working"
+    hasCard || (needsYou?.cards ?: 0) > 0 -> phoneText("Approval needed")
+    badge == SessionBadge.needsYou -> phoneText("Waiting for you")
+    badge == SessionBadge.running -> phoneText("Working")
     badge != SessionBadge.none -> badge.text
-    status == SessionStatus.idle -> "Done"
-    else -> "Ready"
+    status == SessionStatus.idle -> phoneText("Done")
+    else -> phoneText("Ready")
 }
 
 @Composable
@@ -52,7 +52,7 @@ internal fun ProjectMembers(row: SessionRow, sessions: SessionsListModel, cards:
         compareByDescending<SessionRow> { it.id in pending || it.badge == SessionBadge.needsYou }.thenBy { it.startedAt }.thenBy { it.id })
     if (members.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(height).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
-            FadingText("No sessions yet. Ask for some work and it shows here.", MossType.line, c.secondary, maxLines = 2)
+            FadingText(phoneText("No sessions yet. Ask for some work and it shows here."), MossType.line, c.secondary, maxLines = 2)
         }
     } else {
         LazyRow(Modifier.fillMaxWidth().height(height).testTag("project-members"),

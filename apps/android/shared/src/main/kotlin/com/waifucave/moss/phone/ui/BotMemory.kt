@@ -50,7 +50,7 @@ internal fun BotMemory(bot: String, name: String, client: EngineClient) {
                 all.forEachIndexed { i, file ->
                     if (i > 0) RowLine(18.dp)
                     val on = file.path in open
-                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { press(file) }.semantics(mergeDescendants = true) { stateDescription = if (on) "Open" else "Closed" }
+                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { press(file) }.semantics(mergeDescendants = true) { stateDescription = if (on) phoneText("Open") else phoneText("Closed") }
                         .heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 15.dp).testTag("memory-file")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FadingText(file.name, MossType.chat, c.text, Modifier.weight(1f))
@@ -62,7 +62,7 @@ internal fun BotMemory(bot: String, name: String, client: EngineClient) {
                     }
                 }
             }
-            Text("$name keeps this itself. Tell it in the chat what to forget or change.", style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+            Text(phoneText("{0} keeps this itself. Tell it in the chat what to forget or change.", name), style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
 }

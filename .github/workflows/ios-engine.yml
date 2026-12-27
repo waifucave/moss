@@ -280,6 +280,9 @@ jobs:
       # (Its start takes most of the runner: over before the engine and its app talk to each other.)
       - name: Start the simulator
         run: xcrun simctl bootstatus "$SIM" -b | tail -1
+      - name: Stage the pinned OpenSky js runtime for the phone browser
+        if: matrix.part == 'moss' || matrix.part == 'code'
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
       - name: Start the engine
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link

@@ -1,3 +1,5 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "./window-text";
 // The plugin index browser: a page in the main area (`main` keyed `plugins`). A search over the indexes the user
 // added, each result with where it comes from, and Install, which asks for the plugin's OK on a
 // sealed card; then the indexes themselves. Opened from a placeholder (a panel no plugin fills), it says what it is
@@ -10,11 +12,11 @@ import type { IndexResult, InstallState, PluginIndexProps } from "./types";
 
 function whenText(at: number, now: number, format: PluginIndexProps["format"]): string {
   const minutes = Math.round((now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return windowText("moss.plugin-index.dynamic.justNow");
+  if (minutes < 60) return windowText("moss.plugin-index.dynamic.minutesAgo", { minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Intl.DateTimeFormat(format?.locale ?? "en-US", { month: "short", day: "numeric", ...(format?.timeZone ? { timeZone: format.timeZone } : {}) }).format(at);
+  if (hours < 24) return windowText("moss.plugin-index.dynamic.hoursAgo", { hours });
+  return new Intl.DateTimeFormat(format?.locale ?? windowLanguage(), { month: "short", day: "numeric", ...(format?.timeZone ? { timeZone: format.timeZone } : {}) }).format(at);
 }
 
 function lookingFor(looking: NonNullable<PluginIndexProps["looking"]>): string {

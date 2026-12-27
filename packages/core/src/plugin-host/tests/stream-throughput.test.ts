@@ -219,12 +219,19 @@ function rig() {
   });
   const plugin = { id: "tput", enabled: true, state: "running", granted: [CAPABILITY] };
   host.serveApi(createApiRouter({ registry: { get: (id: string) => (id === "tput" ? (plugin as never) : undefined) }, handlers: [streamsApi({ hub })] }));
+  let apart = 0;
   return {
     host,
     hub,
+    /** How far the host half's clock runs ahead of this one's, in ms: its readings are told in this process's time. */
+    clocksApart(ms: number): void { apart = ms; },
     async read(rest: string, plan: Plan): Promise<{ reading: Reading; produced: Produced }> {
       plans.set(rest, plan);
-      const reading = (await host.invoke({ pluginId: "tput", handler: "run", args: { name: `tput/${rest}` }, caller: USER, timeoutMs: 90_000 })) as Reading;
+      const there = (await host.invoke({ pluginId: "tput", handler: "run", args: { name: `tput/${rest}` }, caller: USER, timeoutMs: 90_000 })) as Reading;
+      const reading: Reading = {
+        ...there, firstAt: there.firstAt - apart, lastAt: there.lastAt - apart,
+        frames: there.frames.map((f) => ({ ...f, arrivedMs: f.arrivedMs - apart, delayMs: f.delayMs - apart })),
+      };
       return { reading, produced: await produced.get(rest)! };
     },
   };
@@ -257,7 +264,7 @@ function delays(r: { reading: Reading; produced: Produced }) {
 
 describe("the hub's load from the engine to an own-process host half", () => {
   test("the hub carries a 220 KB chunk whole and in order and 2 MB/s of 200 KB frames from the engine to an own-process host half", async () => {
-    const { host, read } = rig();
+    const { host, read, clocksApart } = rig();
     const report: string[] = [];
     const checks: (() => void)[] = []; // every expect runs after the numbers are printed
     try {
@@ -266,21 +273,27 @@ describe("the hub's load from the engine to an own-process host half", () => {
       report.push(`the plugin's host half runs in the ${process_} host process (a separate OS process, linked over a pipe)`);
       checks.push(() => expect(process_).toBe("own"));
 
-      // The two processes share one clock: twenty readings taken in the host half each fall within a few ms of the bracket of two taken
-      // here around the call (the call's round trip bounds how far apart the two clocks can be; the few ms are for a loaded Windows runner).
+      // The two processes' clocks run together: twenty readings taken in the host half each fall within a few ms of the bracket of two taken
+      // here around the call (the call's round trip bounds how far apart the two clocks can be; the few ms are for a loaded Windows runner),
+      // once ONE distance is taken off all of them. Each process fixes its time origin by the machine's clock at its own start, so a machine that sets
+      // its clock between the two starts leaves them that far apart for good (118 ms on a GitHub Mac, 2026-12-26).
       const TOLERANCE_MS = 5;
       const trips: number[] = [];
-      let outside = 0; // the most any reading fell outside its bracket
+      let least = Number.NEGATIVE_INFINITY, most = Number.POSITIVE_INFINITY; // every reading allows a distance from inHost - after to inHost - before
       for (let n = 0; n < 20; n++) {
         const before = now();
         const inHost = (await host.invoke({ pluginId: "tput", handler: "clock", args: null, caller: USER })) as number;
         const after = now();
         trips.push(after - before);
-        outside = Math.max(outside, before - inHost, inHost - after);
+        least = Math.max(least, inHost - after);
+        most = Math.min(most, inHost - before);
       }
+      const apart = (least + most) / 2;
+      const outside = Math.max(0, (least - most) / 2); // the most any reading falls outside its bracket with that distance taken off
+      clocksApart(apart);
       const shared = outside <= TOLERANCE_MS;
       const narrowest = Math.min(...trips.slice(1)); // the first call starts the worker: its round trip says nothing about the clocks
-      report.push(`clock: performance.timeOrigin + performance.now() on ${process.platform}/${process.arch}, Bun ${Bun.version}; ${trips.length} readings in the host process, each against the bracket of two taken here around the call: the worst fell ${f2(Math.max(0, outside))} ms outside its bracket (allowed ${TOLERANCE_MS} ms): ${shared}; the narrowest bracket was ${f2(narrowest)} ms wide`);
+      report.push(`clock: performance.timeOrigin + performance.now() on ${process.platform}/${process.arch}, Bun ${Bun.version}; ${trips.length} readings in the host process, each against the bracket of two taken here around the call: the host's clock is ${f2(apart)} ms ahead, and with that taken off the worst fell ${f2(outside)} ms outside its bracket (allowed ${TOLERANCE_MS} ms): ${shared}; the narrowest bracket was ${f2(narrowest)} ms wide`);
       checks.push(() => expect(shared).toBe(true));
       report.push(
         `hub: pieces of ${STREAM_CHUNK_MAX} bytes, ${STREAM_BUFFER_MAX} buffered, ${STREAM_WINDOW_MAX} window; path: hub, daemon-side link (NDJSON, a piece's bytes as { "$bytes": base64 } in one pluginHost.deliver line), pipe, host process main thread (decodes the line, hands it on by structured clone), the plugin's Worker, the SDK's ReadableStream; 1 MB = ${MB} bytes; each frame has a ${HDR}-byte header, and the reader hashes every payload byte (SHA-256), which costs the reader time`,

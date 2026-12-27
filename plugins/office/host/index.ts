@@ -135,7 +135,7 @@ const headlessOf = (a: HostPluginApi): Headless =>
   }));
 
 /** Whose call this is, from the core's own record: a session's copies are its own, so a call without one works on nothing. */
-const callerOf = (a: HostPluginApi): Promise<{ sessionId: string }> => {
+const callerOf = (a: HostPluginApi) => {
   if (a.tools === undefined) throw new Error("Office can't tell whose call this is, so nothing was done");
   return a.tools.currentCaller();
 };
@@ -146,6 +146,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: async () => (await callerOf(a)).sessionId }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
     }),
 };
