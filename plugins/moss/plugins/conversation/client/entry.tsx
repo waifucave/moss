@@ -550,7 +550,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], {
+    name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session,
+    waitingAbove: props.sessionKind === "coding", coding: shownKind === "coding" || archived,
+  }), [events, cardEvents, names, nameOf, props.sessionKind, shownKind, archived]);
   // An open plan or question can predate the first page. Only a press reads further back for it.
   const [seeking, setSeeking] = useState<string>();
   const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");

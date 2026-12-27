@@ -233,8 +233,8 @@ jobs:
             probe=scripts/large-home/run.ts
           elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
             probe=scripts/large-home/new-session.ts
-          elif [ "$FULL_WINDOW_SCENES" = session-permission ]; then
-            export WALK_PART=session-permission
+          elif [ "$FULL_WINDOW_SCENES" = session-permission ] || [ "$FULL_WINDOW_SCENES" = transcript-events ]; then
+            export WALK_PART="$FULL_WINDOW_SCENES"
             probe=apps/desktop/scripts/real-day-probe.ts
           fi
           code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?

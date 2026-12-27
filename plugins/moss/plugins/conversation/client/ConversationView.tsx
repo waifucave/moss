@@ -215,6 +215,7 @@ export function workingText(turn: TurnState | undefined, botName: string, last: 
     case "compacting":
       return S.turnCompacting;
     case "retrying":
+      if (turn.retry?.coding) return S.codeRetry(turn.retry.attempt, turn.retry.maxRetries);
       return turn.retry ? (turn.retry.status === null ? S.turnUnreachable : S.turnRetrying)(turn.retry.attempt, turn.retry.maxRetries) : S.turnWorking(botName);
     case "waiting":
       return S.turnWaiting(botName);
@@ -834,8 +835,9 @@ export function ConversationView(props: ConversationViewProps) {
 
   const lastUnit = units[units.length - 1];
   const status = workingText(turn, bot.name, lastUnit);
+  const retrying = turn?.phase === "retrying" && turn.retry?.coding === true;
   // A step that runs now is its own running line: it carries the dots and the seconds.
-  const stepRuns = lastUnit?.type === "tools" && lastUnit.since !== undefined;
+  const stepRuns = !retrying && lastUnit?.type === "tools" && lastUnit.since !== undefined;
   const plain = turn?.running === true && turn.startedAt !== undefined && (turn.phase === "thinking" || turn.phase === "working" || turn.phase === undefined);
   // Kept over the moments the line isn't there (a step has the clock), so the count goes on where it was.
   const counted = useRef<TokenCount | undefined>(undefined);
@@ -980,7 +982,8 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
-              {plain && tokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
+              {retrying && turn.startedAt !== undefined && <Elapsed key={turn.startedAt} since={turn.startedAt} now={now} />}
+              {plain && tokens !== undefined && !(lastUnit?.type === "message" && lastUnit.item.kind === "note" && lastUnit.item.variant === "compacted") && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
           )}

@@ -139,10 +139,14 @@ async fn pair(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<Stri
 
 /// `again`: by the key the phone has with that environment.
 async fn pair_by(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool, again: bool) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
+    pair_app(engine, core, words, approve, again, PhoneApp::Moss).await
+}
+
+async fn pair_app(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool, again: bool, app: PhoneApp) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
     let begun = engine.ok(json!({ "cmd": "begin" })).await;
     let pairing_id = begun["pairingId"].as_str().unwrap().to_string();
     let (qr, phone) = (begun["qr"].as_str().unwrap().to_string(), core.clone());
-    let begun = if again { phone.pair_again(qr, PhoneApp::Moss).await } else { phone.begin_pairing(qr, PhoneApp::Moss).await };
+    let begun = if again { phone.pair_again(qr, app).await } else { phone.begin_pairing(qr, app).await };
     let pairing = begun.expect("the phone reached the words");
     let shown: Vec<String> = serde_json::from_value(engine.ok(json!({ "cmd": "words", "pairingId": pairing_id })).await).unwrap();
     // Both show the same four words: the phone's are built from the same transcript as the engine's.
@@ -419,6 +423,52 @@ async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
     }
     first.stop().await;
     second.stop().await;
+}
+
+/// The same test also runs with the phone library from before the optional transcript fields were added.
+#[tokio::test(flavor = "multi_thread")]
+async fn code_follows_task_endings_and_compaction() {
+    use moss_phone_core::engine::ItemKind;
+    if !enabled() {
+        return;
+    }
+    let mut engine = Engine::start().await;
+    let core = phone(Arc::new(MemStorage::default()));
+    let (paired, _) = pair_app(&mut engine, &core, None, true, false, PhoneApp::Code).await;
+    let computer = paired.expect("the Code phone paired");
+    assert_eq!(computer.app, PhoneApp::Code);
+    let conn = core.clone().connect(computer.id, ConnectOptions { client_name: "Code phone".into(), areas: vec![], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "up", |e| matches!(e, ConnEvent::Up)).await;
+    let session = engine.ok(json!({ "cmd": "openCoding" })).await["id"].as_str().unwrap().to_string();
+    conn.attach(session.clone(), None).await.unwrap();
+    conn.send_message(session.clone(), "Prepare the packing list".into(), "m-pack".into(), vec![], vec![]).await.unwrap();
+    engine.ok(json!({ "cmd": "packingList", "session": session })).await;
+    let mut live = Vec::new();
+    until_event(&conn, "the end of the packing turn", |event| {
+        let ConnEvent::SessionEvent { item } = event else { return false };
+        if item.session != session {
+            return false;
+        }
+        live.push(item.clone());
+        matches!(&item.kind, ItemKind::TurnEnded { reason } if reason == "end_turn")
+    }).await;
+    // Unknown rows keep their place. There is still an answer after them, and the next request can use this link.
+    let count = |kind: &str| live.iter().filter(|i| matches!(&i.kind, ItemKind::Other { kind: name } if name == kind)).count();
+    assert_eq!(count("continuity_warning"), 3);
+    assert_eq!(count("bg_task_exited"), 2);
+    assert_eq!(count("provider_retry"), 1);
+    assert!(live.iter().any(|i| matches!(&i.kind, ItemKind::Assistant { text, .. } if text == "The packing list is ready.")));
+    conn.detach(session.clone()).await.unwrap();
+    let page = conn.history(session.clone(), None, 50).await.unwrap();
+    live.retain(|i| !matches!(&i.kind, ItemKind::Other { kind } if kind == "provider_retry"));
+    assert_eq!(page.items, live);
+    conn.attach(session.clone(), Some(page.items.last().unwrap().seq)).await.unwrap();
+    conn.send_message(session.clone(), "Save the last basket".into(), "m-save".into(), vec![], vec![]).await.unwrap();
+    let received = engine.ok(json!({ "cmd": "agentGot", "session": session, "turns": 2 })).await;
+    assert_eq!(received[1], "Save the last basket");
+    conn.disconnect();
+    engine.stop().await;
+    println!("Code phone followed the turn, read it back and sent again");
 }
 
 /// The two presses that change what an agent gets: a message that waits taken back, and one sent now.

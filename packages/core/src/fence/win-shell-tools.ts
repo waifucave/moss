@@ -242,7 +242,7 @@ export interface WindowsShellToolsOptions {
    *  Told before the end's notification (`wake`). */
   readonly tasks?: {
     started(id: string, label: string, source: { step?: string; command: string; log: string }): void;
-    ended(id: string, failed: boolean): void;
+    ended(id: string, failed: boolean, stopped?: boolean): void;
   };
   /** The person's Read deny rules for this session (`win-read-rules.ts`), read at each command: held for it on top of the
    *  sandbox's own denies, and never re-opened by a root or grant MOSS gives it. None: the session has no such rules. */
@@ -406,7 +406,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       try { closeSync(fd); } catch { /* closed */ }
       background.delete(id);
       try { backgroundWatch?.ended(o.caller.sessionId, id); } catch { /* a report never stops the command */ }
-      try { o.tasks?.ended(id, status !== "completed"); } catch { /* a report never stops the command */ }
+      try { o.tasks?.ended(id, status !== "completed", status === "stopped"); } catch { /* a report never stops the command */ }
       settle();
       const tail = r.kind === "refused" ? "" : resultText(r).slice(-2_000);
       const text = backgroundEndText(name, id, how, log, tail);

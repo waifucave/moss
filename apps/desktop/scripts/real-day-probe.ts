@@ -68,7 +68,7 @@ export async function run(ctx: Day): Promise<void> {
     if (!path) throw new Error(`Missing acceptance input ${name}`);
     writeFileSync(path, text);
   };
-  if (part !== "session-permission") {
+  if (part !== "session-permission" && part !== "transcript-events") {
     seam("PICK", root + "\n");
     seam("WINDOW_SIZE_FILE", "1512x949");
   }
@@ -175,7 +175,11 @@ export async function run(ctx: Day): Promise<void> {
     try { await act(); passed++; }
     catch (e) { happened = (e instanceof Error ? e.message : "Check failed").slice(0, 170); }
     console.log("DAY " + J({ id, did, expected, happened: happened || expected, ok: !happened, ms: Date.now() - t }));
-    await picture(id).catch(() => console.log(`No picture for ${id}`));
+    if (part === "transcript-events") {
+      if (happened && process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.env.PROBE_REAL_WINDOW === "1" && process.platform === "darwin") {
+        execFileSync("screencapture", ["-x", "-t", "png", "-R0,0,1512,982", join(output, `zz-${id}.png`)]);
+      }
+    } else await picture(id).catch(() => console.log(`No picture for ${id}`));
     return !happened;
   };
   const current = () => page<string | undefined>("document.querySelector('.cl-sidebar__row[aria-current][data-session]')?.dataset.session");
@@ -257,7 +261,8 @@ export async function run(ctx: Day): Promise<void> {
     await rpc.request("plugin.auth.signIn", { id, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     await findWindow();
     if (part === "session-permission") return await sessionPermission();
-    if (part === "folders") await draftFolders();
+    if (part === "transcript-events") await transcriptEvents();
+    else if (part === "folders") await draftFolders();
     else if (part === "labels") await labels();
     else if (part === "turns") await messages();
     else if (part === "workspace") await workspace();
@@ -371,6 +376,127 @@ export async function run(ctx: Day): Promise<void> {
         await press(".cl-conv-tools__summary", title); await clean(".cl-conv-call__name");
       });
     } finally { connector.stop(); }
+  }
+
+  // The host window itself, including its glass and the runner's menu bar at the comparison size.
+  async function transcriptEvents() {
+    if (process.env.PROBE_REAL_WINDOW !== "1" || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.platform !== "darwin") throw new Error("The pictures runner on a Mac only");
+    execFileSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
+      set frontmost to true
+      set position of window 1 to {0, 33}
+      set size of window 1 to {1512, 949}
+    end tell`], { timeout: 30_000 });
+    const sized = "screenX === 0 && screenY === 33 && innerWidth === 1512 && innerHeight === 949 && devicePixelRatio === 2";
+    await until("the native window at scale two", () => page<boolean>(sized));
+    const compact = '[data-kind="compacted"]', network = '[data-kind="connection"]', ended = '[data-kind="finished-tasks"]';
+    const retry = '.cl-conv-working[data-phase="retrying"]', toggle = " .cl-conv-folded__toggle";
+    const both = async (name: string, ready: () => Promise<unknown>) => {
+      for (const scheme of ["dark", "light"]) {
+        await rpc.request("ui.set", { patch: { appearance: scheme } });
+        await until(scheme, () => page<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches === ${scheme === "dark"}`));
+        await ready();
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1200, y: 120 }, await active());
+        await page("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))");
+        const measure = await page<string>(`JSON.stringify([...document.querySelectorAll(".cl-conv-event-line--plain,.cl-conv-event-line .cl-conv-folded__row,.cl-conv-working")].slice(-5).map(e => {
+          const b = e.getBoundingClientRect(), c = getComputedStyle(e);
+          return { x: b.left, y: b.top, w: b.width, h: b.height, size: c.fontSize, colour: c.color, fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight };
+        }))`);
+        console.log("Transcript rows", name, scheme, measure);
+        if (!await page<boolean>(sized)) throw new Error("The window moved");
+        const path = join(output, `${name}-${scheme}.png`);
+        execFileSync("screencapture", ["-x", "-t", "png", "-R0,0,1512,982", path]);
+        const png = readFileSync(path);
+        if (png.readUInt32BE(16) !== 3024 || png.readUInt32BE(20) !== 1964) throw new Error("The picture isn't at scale two");
+        execFileSync("sips", ["--resampleWidth", "2000", path, "--out", path], { stdio: "ignore" });
+      }
+    };
+    const command = (description: string, command: string) => ({ tool: "Bash", input: { command, description, run_in_background: true } });
+    const checks = "Check the orchard packing lists", waiting = "Watch the crates on the scale";
+    turns.push(
+      { phrase: checks, rounds: [{ calls: [command("Check the labels on the spring pear harvest", "sleep 12 && exit 1"), command("Check the weights", "sleep 13 && echo Ready"), command("Count the baskets", "sleep 14 && echo Counted")] }, { text: "The three checks have started." }] },
+      { phrase: waiting, rounds: [{ calls: [command("Watch the scale", "sleep 120 && echo Ready"), command("Time the packing", "sleep 120 && echo Packed")] }, { text: "I’ll keep an eye on both." }] },
+    );
+    const runTasks = async (prompt: string, reply: string) => {
+      await ask(prompt);
+      await until("the background commands and their answer", async () => {
+        if (await shown(".cl-conv-approval[data-state=pending]:not([data-arriving])")) await allow();
+        return await shown(answer, reply);
+      }, 60_000);
+      await done(reply);
+    };
+    const id = await start(first);
+    await open(id); await done(firstReply);
+    await runTasks(checks, "The three checks have started.");
+    model.gone(true);
+    try {
+      await ask(again);
+      await row("connection", "Lose the provider during a turn", "One folded connection line opens to the reason", async () => {
+        await see(network, "Connection problem", 60_000);
+        if (!await shown(network + toggle + '[aria-expanded=false]') || await shown(network + " .cl-conv-note")) throw new Error("The reason was not folded");
+        await press(network + toggle);
+        await see(network + " .cl-conv-note", "didn’t respond");
+        await press(network + toggle); await see(network + toggle + '[aria-expanded=false]');
+      });
+      await row("background-ended", "Let one command fail and two finish", "One line names the failure, counts the successes and opens to all three tasks", async () => {
+        await see(ended + toggle, "Check the labels on the spring pear harvest failed, 2 tasks completed", 60_000);
+        const good = await page<boolean>(`(() => {
+          const e = document.querySelector(".cl-conv-event-line__failed"), title = e?.closest(".cl-conv-folded__title");
+          return e?.textContent === "failed" && getComputedStyle(e).color !== getComputedStyle(title).color && document.querySelectorAll('[data-kind="finished-tasks"]').length === 1;
+        })()`);
+        if (!good) throw new Error("The failed word or the grouping is wrong");
+        await press(ended + toggle); await see(ended + " li", "Check the weights"); await press(ended + toggle);
+        await see(ended + toggle + '[aria-expanded=false]');
+      });
+      await row("retrying", "Wait through repeated requests", "The mark, attempt and elapsed time stay below the two folded rows", async () => {
+        await both("connection", async () => {
+          await see(retry + " .cl-conv-working__text", "Request failed · Retrying (", 60_000);
+          await see(retry + " .cl-conv-dots"); await see(retry + " .cl-conv-elapsed");
+          if (!await page<boolean>(`document.querySelectorAll('[data-kind="connection"]').length === 1`)) throw new Error("The outage was repeated");
+        });
+      });
+    } finally { model.gone(false); }
+    await done("Ready for picking.");
+    const next = await start(second);
+    await open(next); await done(secondReply);
+    // Give the runtime more than its four retained exchanges. Only the local provider's reported usage is scripted.
+    for (const n of [1, 2, 3, 4]) {
+      const phrase = "Weigh crate " + n, text = `Crate ${n} weighs ${8 + n} kg.`;
+      turns.push({ phrase, rounds: [{ text, pace: 0 }] });
+      await ask(phrase); await done(text);
+    }
+    await runTasks(waiting, "I’ll keep an eye on both.");
+    const { compactAt } = await rpc.request<{ compactAt: { auto: { limit: number; room: number } } }>("session.offers", { id: next });
+    const count = compactAt.auto.limit - compactAt.auto.room + 50;
+    // The summary request may reuse the previous request's prefix. Only the first answer fills the window.
+    let filled = false;
+    const fill = "Check how much space the crates need";
+    turns.push({ phrase: fill, rounds: () => {
+      if (filled) return { text: "The four crates have been weighed. The packing checks are running.", pace: 0 };
+      filled = true;
+      return { text: "They fit on two shelves.", inputTokens: count, pace: 0 };
+    } });
+    await ask(fill); await done("They fit on two shelves.");
+    await row("compacted", "Continue after the model reaches its context limit", "One plain compaction line names the previous size above elapsed time and running tasks", async () => {
+      await ask(job);
+      await see(compact, "Compacted session · from ", 60_000);
+      const events = (await rpc.request<{ events: { warning?: string; preTokens?: number }[] }>("session.history", { id: next })).events.filter(e => e.warning === "compacted");
+      const n = events[0]?.preTokens;
+      if (events.length !== 1 || !n || n < count || await shown(compact + " .cl-conv-chevron")) throw new Error("Missing or repeated context size");
+      await both("compaction", async () => {
+        await see(compact, Number((n / 1000).toFixed(1)) + "K tokens");
+        await see(".cl-conv-working .cl-conv-elapsed");
+        await see(".cl-conv-working__beside", "2 tasks running");
+      });
+    });
+    if (await shown(stop)) await press(stop);
+    await row("reopened", "Restart the engine and reopen each conversation", "The records return once and retry timing stays gone", async () => {
+      await restart("engine");
+      await open(id); await see(network); await see(ended);
+      if (!await page<boolean>(`document.querySelectorAll('[data-kind="connection"]').length === 1 && document.querySelectorAll('[data-kind="finished-tasks"]').length === 1`)) throw new Error("Repeated interruption or task ending");
+      if (await shown(retry)) throw new Error("An old retry is still running");
+      await open(next); await see(compact, "Compacted session · from ");
+      if (!await page<boolean>(`document.querySelectorAll('[data-kind="compacted"]').length === 1`)) throw new Error("Repeated compaction");
+    });
   }
 
   // pictures-code's full window on the runner. Ask for a second session the way the model does, leave the question unanswered,

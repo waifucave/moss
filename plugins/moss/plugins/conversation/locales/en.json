@@ -52,6 +52,24 @@
     "moss.conversation.turnWorking": "{bot} is working",
     "moss.conversation.turnWaiting": "{bot} is waiting for you",
     "moss.conversation.turnCompacting": "Compacting the conversation",
+    "moss.conversation.codeRetry": "Request failed · Retrying ({attempt}/{max})",
+    "moss.conversation.connectionProblem": "Connection problem",
+    "moss.conversation.connectionDetail": "The provider didn’t respond. MOSS tried the request again.",
+    "moss.conversation.compacted": "Compacted session",
+    "moss.conversation.compactedFrom": "Compacted session · from {count} tokens",
+    "moss.conversation.tasksCompleted": {
+      "one": "{count} task completed",
+      "other": "{count} tasks completed"
+    },
+    "moss.conversation.tasksStopped": {
+      "one": "{count} task stopped",
+      "other": "{count} tasks stopped"
+    },
+    "moss.conversation.tasksFailed": {
+      "one": "{count} task",
+      "other": "{count} tasks"
+    },
+    "moss.conversation.andTasks": ", {next}",
     "moss.conversation.needsInput": "Needs your input",
     "moss.conversation.dismissInput": "Dismiss reminder",
     "moss.conversation.tokens": "{count} tokens",
