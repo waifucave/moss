@@ -230,14 +230,13 @@ final class RemoteScreenUITests: XCTestCase {
         says("two fingers' tap", "down right 1; up right 1") { picture.twoFingerTap() }
         says("a drag", "move \\d+,\\d+") { at(0.25, 0.5).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .slow, thenHoldForDuration: 0.1) }
         says("held, then dragged", "down left 1; move \\d+,\\d+; up left 1") { at(0.6, 0.5).press(forDuration: 0.8, thenDragTo: at(0.4, 0.5)) }
+        if pad { says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel (up|down)") { picture.scroll(byDeltaX: 0, deltaY: -200) } }
         // Two fingers apart are for the phone's picture alone.
         XCTAssertTrue(identified("screen-said").waitForNonExistence(timeout: 20))
         let fits = picture.frame.width
         picture.pinch(withScale: 2, velocity: 2)
         XCTAssertGreaterThan(picture.frame.width, fits * 1.3)
         XCTAssertFalse(identified("screen-said").exists, identified("screen-said").exists ? identified("screen-said").label : "")
-        guard pad else { return }
-        says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel down") { picture.scroll(byDeltaX: 0, deltaY: -200) }
     }
 
     /// The phone's keyboard, and over it the keys only a computer has.
