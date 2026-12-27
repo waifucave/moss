@@ -157,6 +157,8 @@ export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | unde
       n, name, kind, state,
       ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
       ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(str(r.title)?.trim() ? { title: str(r.title) } : {}),
+      ...(str(r.caption)?.trim() ? { caption: str(r.caption) } : {}),
       ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
       ...((treePath ?? written) ? { path: treePath ?? written } : {}),
       ...(seq !== undefined ? { seq } : {}),

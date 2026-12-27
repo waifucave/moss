@@ -117,8 +117,8 @@ internal fun PhotoRow(files: List<ChatReplyFile>, message: ChatMessage, onOpen: 
                 val said = listOfNotNull(phoneText("{0}, {1} of {2}", name, i + 1, files.size), f.caption, word).joinToString(", ")
                 val worded = f.title != null || f.caption != null || word != null
                 Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, maxOf(140.dp, room * 0.88f)))
-                    // Cards with words are as tall as the tallest of them; a photo alone keeps no room for any.
-                    .then(if (worded) Modifier.fillMaxHeight() else Modifier)
+                    // The cards are of one height; a row without words has none for them.
+                    .fillMaxHeight()
                     .then(if (there) Modifier.zoomPlace(ZoomedFile.place(f, message), BUBBLE_RADIUS) else Modifier).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
                     .clickable(enabled = onOpen != null && there && (!library.shut(f) || coming != null), role = Role.Button) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                     .semantics(mergeDescendants = true) { contentDescription = said }) {

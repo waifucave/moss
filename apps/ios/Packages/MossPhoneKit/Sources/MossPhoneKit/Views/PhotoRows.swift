@@ -135,8 +135,8 @@ struct PhotoRow: View {
                 }
             }
             .containerRelativeFrame(.horizontal, alignment: .leading) { room, _ in Self.width(shape, in: room) }
-            // Cards with words are as tall as the tallest of them; a photo alone keeps no room for any.
-            .frame(maxHeight: f.title != nil || f.caption != nil || word != nil ? .infinity : nil, alignment: .top)
+            // The cards are of one height; a row without words has none for them.
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(Theme.botBubble)
             .clipShape(.rect(cornerRadius: ChatRhythm.radius, style: .continuous))
             .cardRim(ChatRhythm.radius)

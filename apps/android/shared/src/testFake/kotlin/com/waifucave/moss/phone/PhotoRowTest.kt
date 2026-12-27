@@ -185,7 +185,7 @@ class PhotoRowTest {
         chat("rowmixed")
         val bay = compose.onNodeWithContentDescription("The whole bay, 1 of 4, From the lighthouse, on a clear morning").fetchSemanticsNode()
         val tower = compose.onNodeWithContentDescription("Picture: Tower.jpg, 2 of 4").fetchSemanticsNode()
-        assertTrue("a picture without words keeps no room for any", tower.size.height < bay.size.height)
+        assertEquals("the cards are of one height", bay.size.height.toFloat(), tower.size.height.toFloat(), 1f)
         for (label in listOf("Picture: Garden.jpg, 3 of 4", "The steps, 4 of 4")) compose.onNodeWithContentDescription(label).assertExists()
         val plan = compose.onNodeWithContentDescription("File: Trip plan.pdf", substring = true).fetchSemanticsNode()
         assertTrue(plan.positionInRoot.y >= bay.positionInRoot.y + bay.size.height - 1)

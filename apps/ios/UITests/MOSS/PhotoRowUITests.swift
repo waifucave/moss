@@ -83,7 +83,7 @@ final class PhotoRowUITests: XCTestCase {
         for label in ["Picture: Tower.jpg, 2 of 4", "Picture: Garden.jpg, 3 of 4", "The steps, 4 of 4"] { XCTAssertTrue(app.buttons[label].exists, label) }
         let plan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'File: Trip plan.pdf'")).firstMatch
         XCTAssertGreaterThanOrEqual(plan.frame.minY, first.frame.maxY - 1)
-        XCTAssertEqual(app.buttons["Picture: Tower.jpg, 2 of 4"].frame.height, 214, accuracy: 1, "a picture without words keeps no room for any")
+        XCTAssertEqual(app.buttons["Picture: Tower.jpg, 2 of 4"].frame.height, first.frame.height, accuracy: 1, "the cards are of one height")
     }
 
     /// One picture is no row.
