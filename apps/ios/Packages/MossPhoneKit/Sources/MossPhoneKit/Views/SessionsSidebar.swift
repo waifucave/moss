@@ -147,6 +147,7 @@ struct SessionsSidebar: View {
                                     .accessibilityIdentifier("new-project")
                             }
                             Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+                                .accessibilityIdentifier("sessions-search")
                             if !archived {
                                 Button(phoneText("Actions"), menu: .controls) { query = ">"; searching = true }
                                     .keyboardShortcut("k")

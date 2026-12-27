@@ -10,7 +10,12 @@ final class CodePadPictures: XCTestCase {
 
     func testFindProjectFromSearch() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
-        try projectSearchPictures()
+        try projectSearchPictures(look: "light")
+    }
+
+    func testFindProjectFromSearchDark() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try projectSearchPictures(look: "dark")
     }
 
     func testProposedSessions() throws {
