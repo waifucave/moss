@@ -13,6 +13,9 @@ beforeAll(() => {
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
+const { plainParagraph, replyPieces } = await import("../src/window/conversation/replyPieces");
+const { knownSites } = await import("../src/window/conversation/knownSites");
+const { MarkdownText } = await import("../../../plugins/moss/plugins/conversation/client/Markdown");
 const { Finder } = await import("../src/window/list/Finder");
 const { dragOf } = await import("../src/window/drags");
 afterEach(cleanup);
@@ -40,6 +43,46 @@ async function chat() {
   const change = async (bot: BotRow) => { await act(async () => r.rerender(show(bot))); };
   return { api, drafts, r, hear, type, enter, box, change };
 }
+
+test("the next bot asks for its page with no previous bot's words under its name", async () => {
+  const c = await chat();
+  const asking: string[] = [];
+  const wait = Promise.withResolvers<{ bot: string; messages: Message[]; hasMore: false }>();
+  c.api.conversation = async bot => {
+    asking.push(bot + "/" + c.r.container.querySelector(".messages")?.textContent);
+    return wait.promise;
+  };
+  expect(c.r.container.querySelector(".messages")?.textContent).toContain(sent.text);
+  await c.change(fern);
+  expect(asking).toHaveLength(1);
+  expect(asking[0]).toStartWith("fern/");
+  expect(asking[0]).not.toContain(sent.text);
+  await act(async () => { c.hear(fern.id, { ...sent, id: "f:6", seq: 6, text: "On the way" }); });
+  await act(async () => { wait.resolve({ bot: fern.id, messages: [{ ...sent, id: "f:5", text: "Already here" }], hasMore: false }); });
+  const rows = [...c.r.container.querySelectorAll(".bubble--user")].map(e => e.textContent);
+  expect(rows).toEqual(["Already here", "On the way"]);
+});
+
+test("plain replies have exactly the paragraph and bubble of the full renderer", async () => {
+  const c = await chat();
+  const lines = ["The entries agree. Page 42 is next.", "Café  às oito!", "来週は晴れです。", "It’s clear — shall we go?", "مرحبا"];
+  c.api.conversation = async bot => ({
+    bot, hasMore: false, messages: lines.map((text, i) => ({ id: "f:" + i, at: i, seq: i, from: "bot" as const, text })),
+  });
+  await c.change(fern);
+  for (const [i, text] of lines.entries()) {
+    expect(plainParagraph(text)).toBe(true);
+    const ref = render(<MarkdownText text={text} rehypePlugins={[knownSites, replyPieces]} />);
+    const expected = ref.container.firstElementChild!;
+    const actual = c.r.container.querySelector(`[data-message="f:${i}"] .bubble--bot`)!;
+    expect([actual.className, actual.getAttribute("data-bubble"), actual.innerHTML])
+      .toEqual([expected.className, expected.getAttribute("data-bubble"), expected.innerHTML]);
+    ref.unmount();
+  }
+  for (const text of ["A\nsecond line", "A **word**", "1. item", "A &amp; B", "Use `this`", "https://example.org", "Visit WWW.example.org", "mail@example.org", "A $formula$", "A space ", "A [link](https://example.org)"]) {
+    expect(plainParagraph(text)).toBe(false);
+  }
+});
 
 test("a second Enter while the same message is leaving sends only one copy", async () => {
   const c = await chat(), pending = Promise.withResolvers<{ ok: true }>();

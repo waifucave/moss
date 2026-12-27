@@ -66,9 +66,36 @@ export class Window {
     const code = this.name === "code";
     const row = code ? `.cl-sidebar__row[data-session="${id}"]` : `[data-bot-row="${id}"]`;
     if (code) await this.cdp.sessionRowCenter(this.page, id);
+    const trace = !code && !!process.env.MEASURE_PAIR;
+    if (trace) await this.read(`(() => {
+      const marks = {}, once = { capture: true, once: true };
+      for (const name of ["ask", "reply"]) performance.clearMarks("moss-open-" + name);
+      document.addEventListener("pointerdown", e => { marks.down = e.timeStamp; }, once);
+      document.addEventListener("click", e => { marks.click = e.timeStamp; }, once);
+      const observer = new MutationObserver(() => {
+        if (marks.click === undefined || !document.querySelector(".messages")?.textContent.includes(${j(text)})) return;
+        marks.rows = performance.now();
+        observer.disconnect();
+      });
+      observer.observe(document, { subtree: true, childList: true, characterData: true });
+      window.mossReading = () => {
+        observer.disconnect();
+        delete window.mossReading;
+        for (const name of ["ask", "reply"]) {
+          const at = performance.getEntriesByName("moss-open-" + name, "mark").find(m => m.startTime >= marks.down);
+          if (at) marks[name] = at.startTime;
+        }
+        return { opaque: document.documentElement.hasAttribute("data-opaque"),
+          ...Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)])) };
+      };
+    })()`);
     const since = await this.press(row);
-    await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
-    report(this.name + "_" + label + "_ms", millis(since));
+    try {
+      await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
+      report(this.name + "_" + label + "_ms", millis(since));
+    } finally {
+      if (trace) report("moss_" + label + "_phases", await this.read("window.mossReading()"));
+    }
   }
 
   async conversation(long: string, other: string) {

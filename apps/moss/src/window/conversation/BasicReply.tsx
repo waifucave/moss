@@ -9,7 +9,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { deltaX, fitZoom, parseBasicReply, project, type Photo, type Place } from "../../shared/basic-reply";
 import type { Message } from "../../shared/view";
 import { bridge } from "../bridge";
-import { FilePreview } from "../SideStrip";
+import { FilePreview } from "../drags";
 import { SessionBlock } from "./SessionBlock";
 
 function Places({ places }: { places: Place[] }) {
