@@ -50,7 +50,8 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Here is the page.")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
         let page = app.webViews.firstMatch
         func says(_ text: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch }
-        XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 60), app.debugDescription)
+        // (The system's web view starts programs of its own first: up to 74 s on these machines, 2026-12-27. The workflow prints the stages.)
+        XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 180), app.debugDescription)
         XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists, "nobody says whose page it is")
         var told = try await harness.run("pageTold") as? Int
         XCTAssertEqual(told, 0)

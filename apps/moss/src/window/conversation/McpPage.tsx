@@ -2,10 +2,12 @@
 // engine's most. Its document is on an address of its own (main/page-frames.ts) in a sandboxed frame with no origin: nothing of this window is the
 // page's, and it reaches only the hosts its server declared. What it says goes to the engine, which judges it; a link or a message of its counts only
 // after the person's own press in that frame, which main saw. Its height is kept while the window is open, so scrolling back doesn't jump.
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 
 const MIN_HEIGHT = 72;
+/** What a page stands in hears by how much it grew: its height comes a moment after it is drawn, on a slow computer long after the turn that sent it. */
+export const PageGrew = createContext<(place: HTMLElement, by: number) => void>(() => undefined);
 /** How high each page was last, by its call. */
 const heights = new Map<string, number>();
 
@@ -28,6 +30,12 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
   const frame = useRef<HTMLIFrameElement>(null);
   const [doc, setDoc] = useState<{ src: string; maxHeight: number } | "gone">();
   const [height, setHeight] = useState(() => heights.get(callId) ?? MIN_HEIGHT);
+  const place = useRef<HTMLDivElement>(null), was = useRef(height), grew = useContext(PageGrew);
+  useLayoutEffect(() => {
+    const by = height - was.current;
+    was.current = height;
+    if (by !== 0 && place.current !== null) grew(place.current, by);
+  }, [height, grew]);
   const live = useRef(true);
   const ready = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -75,7 +83,7 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
   if (doc === "gone") return <GonePage bot={bot} from={from} message={message} />;
   return (
     <figure className="mcp-page">
-      <div className="mcp-page__place" style={{ height }}>
+      <div className="mcp-page__place" ref={place} style={{ height }}>
         {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={`Page from ${from}`} src={doc.src} />}
       </div>
       <figcaption className="mcp-page__from">{from}</figcaption>

@@ -228,7 +228,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
-          script: gradle --no-daemon --stacktrace --continue $VERIFY_ARGS :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          script: gradle --no-daemon --stacktrace --continue $VERIFY_ARGS :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: The fake app's empty unlock cards on the emulator
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         run: |

@@ -142,6 +142,11 @@ final class KeychainMappingTests: XCTestCase {
 // MARK: The client over a fake link
 
 final class FakeConnection: ConnectionLink, @unchecked Sendable {
+    var libraryRequest: (LibraryAsk, String?)?
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
+        libraryRequest = (ask, cursor)
+        return LibraryPage(items: [], next: "next")
+    }
     var answers: [String: String] = [:]
     var calls: [(String, String)] = []
     var answered: [(ShownCard, String)] = []
@@ -604,6 +609,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.reactions, ["m5-aaaaa 1 👍 Shall I?"])
         let thread = try await c.thread(session: "s1", message: "m5-aaaaa")
         XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
+    }
+
+    func testLibraryAskReachesTheLinkWithItsFiltersAndCursor() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let engine: any EngineClient = c
+        let query = LibraryAsk("notes", kinds: ["document"], by: .bots, bot: "alpha", sort: .oldest)
+        let page = try await engine.library(query, cursor: "here")
+        XCTAssertEqual(conn.libraryRequest?.0, query)
+        XCTAssertEqual(conn.libraryRequest?.1, "here")
+        XCTAssertEqual(page.next, "next")
     }
 
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -40,8 +41,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** How far a page came, for whoever reads why its place stays empty: the stages only, never whose it is or what it says. */
+private fun step(what: String) { Log.i("MossPage", what) }
 
 /**
  * One open page (MCP Apps) in a web view of its own: nothing kept, no camera, microphone or place, no way out, and only the hosts it declared. What it says
@@ -70,12 +75,18 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
         if (begun && state != State.Gone) return
         begun = true
         state = State.Waiting
+        step("begun")
         try {
             val page = read()
-            from = page.from; maxHeight = page.maxHeight
-            web = view(context.applicationContext, page)
-            state = State.Shown
-        } catch (e: CancellationException) { begun = false; throw e } catch (_: Exception) { state = State.Gone }
+            step("read")
+            // A view is made on the main thread alone, wherever the answer came.
+            withContext(Dispatchers.Main.immediate) {
+                from = page.from; maxHeight = page.maxHeight
+                web = view(context.applicationContext, page)
+                state = State.Shown
+            }
+            step("shown, its web view asked to load")
+        } catch (e: CancellationException) { begun = false; step("cancelled"); throw e } catch (e: Exception) { state = State.Gone; step("gone (${e.javaClass.simpleName})") }
     }
 
     /** Its web view goes, and what the system kept for it; its place and height stay. */
@@ -107,14 +118,14 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
             // Not on the main thread: it reads nothing that changes.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url
-                if (url.host == at && url.path == "/" && request.isForMainFrame) return served(PageRules.outer(place), PageRules.outerPolicy(place))
-                if (url.host == at && url.path == "/view" && !request.isForMainFrame) return served(page.html, page.csp)
+                if (url.host == at && url.path == "/" && request.isForMainFrame) { step("the web view asks for our document"); return served(PageRules.outer(place), PageRules.outerPolicy(place)) }
+                if (url.host == at && url.path == "/view" && !request.isForMainFrame) { step("the web view asks for the page"); return served(page.html, page.csp) }
                 if (!request.isForMainFrame && PageRules.mayLoad(url.scheme, url.host, url.port, page.csp)) return null
                 return WebResourceResponse("text/plain", "utf-8", 403, "Not declared", PageRules.headers, ByteArray(0).inputStream())
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.isForMainFrame
             override fun onPageFinished(view: WebView, url: String) { if (Uri.parse(url).host == at) join() }
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { close(); state = State.Gone; return true }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { step("the web view's program ended"); close(); state = State.Gone; return true }
         }
         loadUrl("https://$at/")
     }
@@ -146,7 +157,7 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
                 return@launch
             }
             for (x in r.messages) say(PageRules.placed(x, m.opt("id").takeIf { method == "ui/initialize" }, context()))
-            if (method == "ui/notifications/initialized") ready = true
+            if (method == "ui/notifications/initialized") { ready = true; step("the page has started") }
             r.height?.takeIf { it > 0 }?.coerceIn(48, maxHeight)?.let { if (it != height) { height = it; grew() } }
             if (pressed) r.openLink?.let { open(it) }
         }

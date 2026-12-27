@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -30,7 +31,11 @@ class ConnectorPageOnEngine(private val compose: ComposeTestRule) {
     }
     private fun says(text: String): Rect {
         var found: Rect? = null
-        compose.waitUntil(60_000) { found = at(text); found != null }
+        try { compose.waitUntil(120_000) { found = at(text); found != null } } catch (e: ComposeTimeoutException) {
+            fun words(n: AccessibilityNodeInfo?): List<String> = if (n == null) emptyList() else
+                listOfNotNull((n.text ?: n.contentDescription)?.toString()?.take(60)) + (0 until n.childCount).flatMap { words(n.getChild(it)) }
+            throw AssertionError("nothing says \"$text\"; the screen says ${words(ui.rootInActiveWindow)}", e)
+        }
         return found!!
     }
 

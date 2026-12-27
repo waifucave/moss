@@ -164,12 +164,14 @@ jobs:
         working-directory: apps/ios
         run: |
           Scripts/real-project.sh project-real.yml
-          for s in MOSSEngineTests MOSSCodeEngineTests MOSSPageUITests; do
+          # (The engine tests lie in the app they are hosted in: whatever else builds that app comes before them, or it is left without them.)
+          for s in MOSSPageUITests MOSSEngineTests MOSSCodeEngineTests; do
             xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
             test ${PIPESTATUS[0]} -eq 0
           done
           cd "$RUNNER_TEMP/dd/Build/Products"
           ls -1
+          ls -d Debug-iphonesimulator/MOSS.app/PlugIns/MOSSEngineTests.xctest "Debug-iphonesimulator/MOSS Code.app/PlugIns/MOSSCodeEngineTests.xctest" Debug-iphonesimulator/MOSSPageUITests-Runner.app
           tar -czf "$RUNNER_TEMP/built.tgz" --exclude='*.swiftmodule' --exclude='*.o' --exclude='*.dSYM' ./*.xctestrun Debug-iphonesimulator
           ls -lh "$RUNNER_TEMP/built.tgz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -20,7 +20,7 @@ import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Li
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
 import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
-import { McpPage } from "./McpPage";
+import { McpPage, PageGrew } from "./McpPage";
 import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
@@ -128,6 +128,12 @@ export function Conversation(props: { /** While the window is small: where the m
     }
     if (el) { updateGlass(el); look.current(el); }
   }, []);
+  /** A connector's page got its height: the end is followed, and over somebody who reads further down their place stays. */
+  const pageGrew = useCallback((place: HTMLElement, by: number) => {
+    const el = scroller.current;
+    if (el !== null && !following.current && place.getBoundingClientRect().bottom - by <= el.getBoundingClientRect().top) { el.scrollTop += by; lastTop.current = el.scrollTop; }
+    else followEnd();
+  }, [followEnd]);
   /** The person reads further up: the button that brings them to the end stands over the message box; whether an answer came meanwhile. */
   const [far, setFar] = useState(false);
   const [unseen, setUnseen] = useState(false);
@@ -549,7 +555,7 @@ export function Conversation(props: { /** While the window is small: where the m
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
           {props.localNotHere !== undefined ? <> <span data-setup-local-coming>{props.localNotHere}</span></> : null}
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><Before take={take}>{timeline}</Before></RepeatedSessions.Provider></OpenThread.Provider>
+        <OpenThread.Provider value={inThreads ? openThread : undefined}><RepeatedSessions.Provider value={repeated}><PageGrew.Provider value={pageGrew}><Before take={take}>{timeline}</Before></PageGrew.Provider></RepeatedSessions.Provider></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -710,7 +716,9 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, earlier, l
       }}>
         <div className="messages__block">
           <p className="messages__time">{dividerTime(messages[0]!.at)}</p>
-          {messages.map((m, i) => <ThreadRow key={m.id} message={m} asker={asker} askerName={askerName} accent={accent} after={i === 0 ? earlier : null} />)}
+          <PageGrew.Provider value={() => { if (following.current || held) rest(); }}>
+            {messages.map((m, i) => <ThreadRow key={m.id} message={m} asker={asker} askerName={askerName} accent={accent} after={i === 0 ? earlier : null} />)}
+          </PageGrew.Provider>
           {line}
         </div>
       </div>
