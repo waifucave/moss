@@ -108,7 +108,7 @@ export class AllowanceWait {
     this.#timer ??= setInterval(() => this.look(), this.#d.lookMs ?? 5_000);
     this.#timer.unref?.();
     const text = this.line(model()), all = this.#d.history(session);
-    return (each ? all.slice(all.findLastIndex((r) => r.type === "input" && r.input.from === "user") + 1) : all).some((r) => r.type === "driver" && r.event["warning"] === ALLOWANCE_NOTE && r.event["text"] === text) ? undefined : text;
+    return (each ? all.slice(all.findLastIndex((r) => r.type === "input" && r.input.from === "user" && r.requeues === undefined) + 1) : all).some((r) => r.type === "driver" && r.event["warning"] === ALLOWANCE_NOTE && r.event["text"] === text) ? undefined : text;
   }
 
   line(model: string, run?: "skipped" | "stopped"): string {

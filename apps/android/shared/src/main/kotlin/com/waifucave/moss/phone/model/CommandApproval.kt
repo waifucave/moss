@@ -4,8 +4,8 @@ import com.waifucave.moss.phone.ui.phoneText
 
 /**
  * How a bot's command that waited for the person stands (`CommandApprovalNote`, in a `note` event's `approval`), read in
- * the person's own words. The sentences are the desktop window's, word for word (`approvalNote()` in
- * apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. The same keys serve both phone apps.
+ * the person's own words. The Mac draws none of the sentences; the same keys serve both
+ * phone apps.
  */
 data class CommandApproval(
     val outcome: Outcome,

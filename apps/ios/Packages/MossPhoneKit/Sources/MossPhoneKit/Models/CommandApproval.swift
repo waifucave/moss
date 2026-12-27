@@ -1,8 +1,7 @@
 import Foundation
 
 /// How a bot's command that waited for the person stands (`CommandApprovalNote`, in a `note` event's `approval`), read
-/// in the person's own words. The sentences are the desktop window's, word for word (`approvalNote()` in
-/// apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. The same keys serve both phone apps.
+/// in the person's own words. The Mac draws none of them; the same keys serve both phone apps.
 public struct CommandApproval: Hashable, Sendable {
     public enum Outcome: Hashable, Sendable {
         case allowed, declined, running, finished, stopped, timedOut, cutOff, notRun, lapsed
