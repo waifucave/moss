@@ -202,6 +202,24 @@ describe("the network list", () => {
     }
   });
 
+  // The engine stands still for longer than the idle time (the computer slept): the sweep is due before the limit that says why.
+  test("a client that waits for its head or its host reads why it is closed, also after the engine stood still for longer than the idle time", async () => {
+    const proxy = startPluginProxy({
+      pluginId: "spy", capabilities: () => ["network:slow.test:443"], connect: testConnect, resolve: () => new Promise<string[]>(() => {}),
+      limits: { headMs: 100, connectMs: 100, idleMs: 200 },
+    });
+    try {
+      for (const [sent, status] of [[undefined, "408"], [`CONNECT slow.test:443 HTTP/1.1\r\n${authOf(proxy)}\r\n`, "504"]] as const) {
+        const said = raw(proxy.port, sent);
+        await Bun.sleep(30);
+        Bun.sleepSync(300);
+        expect(await said).toStartWith(`HTTP/1.1 ${status}`);
+      }
+    } finally {
+      proxy.close();
+    }
+  });
+
   // #371's review, 1: an upstream is never left open for a client that's gone.
   test("a client that leaves while its host resolves or connects leaves no upstream connection open", async () => {
     let upstreamOpen = 0;
