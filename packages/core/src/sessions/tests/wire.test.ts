@@ -207,6 +207,9 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "session", session: "s_2", text: "Hello" }, { from: "plugin", pluginId: "weather", text: "Rain" },
       { from: "notice", label: "Not delivered", text: "It ended." }, { from: "task", task: "bash_1", status: "completed", text: "Built." },
       { from: "note", label: "Browser", text: "The person took over the tab.", by: { kind: "core" } },
+      // What became of a command they answered, and that a routine was paused (the owner, 2026-12-27: "just the approval cards").
+      { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
+      { from: "note", label: "Routine paused", text: "Paused the routine \"Daily\".", by: { kind: "core" } },
     ];
     const record = (input: unknown) => ({ type: "input", disposition: "turn", seq: 5, sessionId: "b_alpha", ts: 1, input }) as unknown as SessionRecord;
     for (const input of told) {
@@ -220,7 +223,6 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
       { from: "routine", routine: "daily", name: "Daily", sideThread: "s1", text: "ok" }, { from: "note", label: "Forecast", text: "Rain", by: { kind: "plugin", pluginId: "weather" } },
       { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
-      { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
     // A plugin a bot built that stands still after a crash is a tool of the person's that is gone: they read that, the bot also where its log is.
     const stopped = record({ from: "notice", label: "Plugin stopped", text: crashNoticeText("Weather", "weather", "it crashed 3 times", true) });

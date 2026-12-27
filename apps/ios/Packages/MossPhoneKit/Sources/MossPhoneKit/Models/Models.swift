@@ -356,6 +356,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
+        // What became of a command the person answered: the card was theirs to answer, the bot says what matters of the rest.
+        self.forBot = approval != nil
         self.delivery = delivery
         self.files = files
         self.replyCaption = replyCaption
