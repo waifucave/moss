@@ -32,6 +32,7 @@ import { credentialInventory } from "./runtime-sdk/keychain";
 import { internalDrivableAdapterIds } from "./providers/internal-adapters";
 import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
+import { scriptWorkerAvailable } from "./runtime-sdk/script-worker";
 import { sdkSettingsPath } from "./agent/paths";
 import { McpOAuthSetting, McpVersionNegotiationSetting, mcpOAuthIssue } from "./agent/mcp/project-file";
 import { CONNECTOR_ALL_TOOLS, normalizeConnectorTable, type ConnectorPermission, type ConnectorPermissionTable } from "./agent/mcp/connector-permissions";
@@ -1594,10 +1595,9 @@ export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "nor
   const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
   return value === "script" ? "script" : "normal";
 }
-/** Whether a turn here gets the script tool: the choice, where the runtime has a sandbox for the script. It has none on Windows, and the choice comes
- *  there from the person's other environments: taken as it is, the model got every plugin's tools at once and no script tool. The ONE reader for a turn. */
+/** Keep the person's choice across environments. A turn gets normal tools where the script worker is unavailable. */
 export function scriptToolFrom(s: Settings | null | undefined, bot?: string, platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== "win32" && toolTypeFrom(s, bot) === "script";
+  return toolTypeFrom(s, bot) === "script" && scriptWorkerAvailable(platform);
 }
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place

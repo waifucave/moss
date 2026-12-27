@@ -29,7 +29,7 @@ import { readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Os } from "@waifucave/moss-protocol";
-import { reachesInside, realPathOf } from "../agents/memory";
+import { reachesInside, realPathOf, uncPath } from "../agents/memory";
 import { anchorRule } from "../runtime-sdk/host/run-home/settings";
 import { escapeRulePath } from "../runtime-sdk/host/run-home/types";
 import { diskName } from "./fold";
@@ -127,6 +127,10 @@ function spell(rule: string, spec: string, o: PersonReadInput): { held: string; 
   // Windows: a person writes `~\notes\**` or `C:\Users\pat\notes` as readily as `~/notes/**`; the backslashes are separators here
   // (the pattern grammar's own escape is not a thing a Windows path has), so they are slashes before the rule is read.
   if (osOf(o) === "windows") {
+    if (text.startsWith("\\\\") && uncPath(text, "windows")) {
+      const share = text.replace(/\\/g, "/").replace(/^\/\/[?.]\/UNC\//i, "//");
+      return { held: `Read(//UNC/${share.slice(2)})` };
+    }
     if (/^~\\/.test(text) || /^[A-Za-z]:[\\/]/.test(text)) text = text.replace(/\\/g, "/");
     if (/^[A-Za-z]:\//.test(text)) return { held: `Read(//${text})` };
   }
@@ -216,7 +220,12 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
       if (path === undefined) { say(rule, mapped.unmapped[0]?.why ?? "unresolvable-anchor"); continue; }
       // Windows: the mapping joins the filesystem root ("/") with a path that starts with a drive, and a Windows join gives
       // backslashes: the place as the disk spells it, forward slashes and no stray root before the drive.
-      if (os === "windows") path = path.replace(/\\/g, "/").replace(/^\/+(?=[A-Za-z]:)/, "");
+      if (os === "windows") {
+        path = path.replace(/\\/g, "/").replace(/^\/+(?=[A-Za-z]:)/, "");
+        // The SDK on a Windows machine already returns the share root. When mapping a
+        // Windows rule elsewhere, preserve the two leading slashes of the same share.
+        if (/^Read\(\/\/UNC\//i.test(spelled.held)) path = path.replace(/^\/UNC\//i, "//");
+      }
     }
     seen.add(spelled.held);
     held.push({ rule, held: spelled.held, path, pattern: !plain && splitDenyPathsByGlobShape([path]).regexes.length > 0, ...(plain ? { plain: true } : {}) });

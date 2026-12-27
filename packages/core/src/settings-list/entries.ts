@@ -14,6 +14,7 @@ import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
+import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
@@ -338,6 +339,7 @@ export async function buildOwnSettings(s: SettingsSources, state: SettingsState,
 export function settingsEntries(s: SettingsSetters, state: SettingsState, parts: SettingsParts): OwnSetting[] {
   const { self, main, relay, screen, sandbox } = state;
   const { ui, pluginUi, model, bots } = parts;
+  const normalOnly = self.os === "windows" && !scriptWorkerAvailable("win32");
   const out: OwnSetting[] = [];
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
     out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
@@ -361,7 +363,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
       section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
       help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn."
-        + (self.os === "windows" ? " On Windows the script tool isn't available yet because scripts need their own sandbox, so MOSS uses normal tools at every level." : ""),
+        + (normalOnly ? " This Windows environment can't start the isolated script worker, so MOSS uses normal tools." : ""),
       apps: bot === undefined ? CODE : MOSS, kind: "choice",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
       value: toolType, belongs: bot === undefined ? "person" : { bot }, rule: "open",

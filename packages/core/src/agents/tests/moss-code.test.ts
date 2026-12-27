@@ -109,13 +109,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
         return sdkQuery(args);
       },
     });
+    writeFileSync(join(w.project, "script-check.txt"), "a note from the project");
+    const code = 'text(await tools.read_file({path: "script-check.txt"}));';
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
-      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL functions__exec ${JSON.stringify({ code })}`, model: MODEL,
     });
     const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
     await waitFor(() => ended().length === 1, "first turn");
     expect(opened).toEqual([true]);
+    expect(ended()[0]!.end.text).toContain("a note from the project");
     script = false;
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ended().length === 2, "second turn");
@@ -531,7 +534,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }
 
   // The owner's condition for "Many agents": the level of the session holds for each of them.
-  test.skipIf(process.platform === "win32")("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
+  test("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
     const asks = await writers("ask", ["one.txt", "two.txt"], false);
     await asks.answer("approve");
     await waitFor(() => asks.written() === 1, "the first file");
@@ -544,7 +547,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect([reads.written(), reads.w.approvals.cards()]).toEqual([0, []]);
   });
 
-  test.skipIf(process.platform === "win32")("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
+  test("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
     const files = Array.from({ length: MAX_OPEN_ASKS + 3 }, (_, i) => `${i}.txt`);
     const s = await writers("ask", files, true);
     let most = 0;
