@@ -554,7 +554,14 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
-        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // A sheet is a window of its own: its letters are the activity's, not those handed down to the page under it.
+            if (picture.fontScale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
+            }
+        }
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
