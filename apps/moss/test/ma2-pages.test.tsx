@@ -1503,7 +1503,10 @@ describe("the side panel's routines", () => {
     const row = (id: string) => r.container.querySelector(`[data-routine="${id}"]`)!;
     await until(() => row("fern-notes") !== null);
     expect(row("fern-notes").querySelector(".routine__when")!.textContent).toMatch(/^Weekdays at .+ · New York time$/);
-    expect(row("fern-birthday").querySelector(".routine__when")!.textContent).toBe("Once · Paused · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
+    expect(row("fern-birthday").querySelector(".routine__when")!.textContent).toBe("Once · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
+    // Nobody paused it: it has the clock, as one that is on.
+    const mark = (id: string): string => row(id).querySelector(".agents__mark")!.innerHTML;
+    expect(mark("fern-birthday")).toBe(mark("fern-notes"));
     // Its only time has passed: another time starts it, and nothing is there to resume.
     await click(row("fern-birthday").querySelector("[data-routine-edit]"));
     expect(row("fern-birthday").querySelector("[data-routine-form]")).not.toBeNull();

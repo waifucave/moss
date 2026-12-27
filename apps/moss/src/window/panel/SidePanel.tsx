@@ -242,12 +242,14 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
   get "bot-removed"() { return windowText("moss.bots.state_words.bot-removed"); },
 };
 
+/** One that runs once and whose time passed without a run: nobody paused it, and it has nothing to resume. */
+const didntRun = (r: RoutineRow): boolean => r.once === true && r.pausedWhy !== undefined;
 /** Its schedule in words, and where it runs when that is another environment. */
 const whenWords = (r: RoutineRow): string => [
   r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
   // (Every so often is the same everywhere.)
   r.zone === undefined || r.once === true || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
-  r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
+  r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" || didntRun(r) ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
 ].filter(Boolean).join(" · ");
 
 /** One bot's routines as a card: its face and name, a plus for a new one, and each routine with an edit sign that opens it under its row. A change
@@ -306,7 +308,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
       return <li key={r.id} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
         <div className="agents__row">
           <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: shortTime(r.nextRunAt) }) } : {})} onClick={edit}>
-            <span className="agents__mark"><MossIcon name={r.state === "paused" ? "pause" : "clock"} size={20} /></span>
+            <span className="agents__mark"><MossIcon name={r.state === "paused" && !didntRun(r) ? "pause" : "clock"} size={20} /></span>
             <span className="side__words"><span className="routine__name">{r.name}</span><small className="routine__when">{whenWords(r)}</small>
               {r.lately !== undefined ? <small data-routine-lately>{windowText("moss.bots.named.runsBrought", { brought: r.lately.brought, runs: r.lately.runs })}</small> : null}
               {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
@@ -316,7 +318,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
         {open ? <RoutineForm bot={id} name={name} routine={r} busy={busy === r.id}
           {...(r.state === "active" ? { onRun: () => { shut(); void run(r); } } : {})}
           /* (One whose only time passed without a run has nothing to resume: another time starts it.) */
-          {...(r.once === true && r.pausedWhy !== undefined ? {} : { onPause: (paused: boolean) => { shut(); void pause(r, paused); } })}
+          {...(didntRun(r) ? {} : { onPause: (paused: boolean) => { shut(); void pause(r, paused); } })}
           onGone={() => { setRoutines((all) => Array.isArray(all) ? all.filter((x) => x.id !== r.id) : all); shut(); setReload((n) => n + 1); }}
           onDone={(saved) => {
             // It can be opened again before the list is there: what the engine answered stands in it meanwhile.
