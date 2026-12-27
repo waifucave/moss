@@ -221,28 +221,28 @@ final class RemoteScreenUITests: XCTestCase {
         }
         XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
     }
-    /// How far an ordinary list of the system's moves its content for the same scrolling: down is more than nothing. What the computer's page does is held against it.
+    /// How far a long conversation, an ordinary list of the system's, moves its content for the same scrolling: down is more than nothing. What the computer's
+    /// page does is held against it.
     private func listMoves(_ points: CGFloat) -> CGFloat {
-        XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 60), app.debugDescription)
-        // The largest on the page: beside it stands the list of bots.
-        func area(_ e: XCUIElement) -> CGFloat { e.frame.width * e.frame.height }
-        let all = app.scrollViews.allElementsBoundByIndex + app.collectionViews.allElementsBoundByIndex
-        guard let list = all.max(by: { area($0) < area($1) }) else { return 0 }
-        func places() -> [String: CGFloat] {
-            var all: [String: CGFloat] = [:], twice: Set<String> = []
-            func look(_ e: XCUIElementSnapshot) {
-                if !e.label.isEmpty, e.frame.height > 0, all.updateValue(e.frame.minY, forKey: e.label) != nil { twice.insert(e.label) }
+        let list = app.scrollViews["conversation-transcript"]
+        XCTAssertTrue(list.waitForExistence(timeout: 60), app.debugDescription)
+        // The numbered messages on the page, and where they stand.
+        func places() -> [Int: CGFloat] {
+            guard let page = try? app.snapshot() else { return [:] }
+            var all: [Int: CGFloat] = [:]
+            func look(_ e: any XCUIElementSnapshot) {
+                if page.frame.intersects(e.frame), let r = e.label.range(of: "Message ", options: .backwards), let n = Int(e.label[r.upperBound...].prefix { $0.isNumber }), all[n] == nil { all[n] = e.frame.minY }
                 e.children.forEach(look)
             }
-            if let page = try? list.snapshot() { look(page) }
-            return all.filter { !twice.contains($0.key) }
+            look(page)
+            return all
         }
         let before = places()
         list.scroll(byDeltaX: 0, deltaY: points)
-        Thread.sleep(forTimeInterval: 1.5)
+        Thread.sleep(forTimeInterval: 2)
         let after = places()
-        let moved = before.compactMap { name, y in after[name].map { $0 - y } }.sorted()
-        print("REMOTE a trackpad's \(Int(points)) points over a list: \(before.count) places, \(moved.count) still there, moved \(moved.map { "\(Int($0))" }.joined(separator: " "))")
+        let moved = before.compactMap { n, y in after[n].map { $0 - y } }.sorted()
+        print("REMOTE a trackpad's \(Int(points)) points over a list: messages \(before.keys.sorted()) then \(after.keys.sorted()), moved \(moved.map { "\(Int($0))" }.joined(separator: " "))")
         return moved.isEmpty ? 0 : moved[moved.count / 2]
     }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { picture.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
@@ -263,10 +263,11 @@ final class RemoteScreenUITests: XCTestCase {
         var list: CGFloat = 0
         if pad, !code {
             // A conversation opens at its end: there is something above it.
-            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-stillMotion"]
+            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES"]
             app.launch()
+            Thread.sleep(forTimeInterval: 4)
             list = listMoves(-200)
-            _ = listMoves(200)
+            for _ in 0..<2 { _ = listMoves(-200) }
         }
         open(["-screenSays"], direct: false)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Drag to move the pointer'")).firstMatch.exists)
@@ -278,7 +279,12 @@ final class RemoteScreenUITests: XCTestCase {
             // The computer's page goes the way an ordinary list goes: its content down is the wheel's "up".
             if !code { XCTAssertGreaterThan(list, 0, "the list's own way") }
             says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel up \\d+(; move \\d+,\\d+)?") { picture.scroll(byDeltaX: 0, deltaY: -200) }
-            print("REMOTE a trackpad's -200 points over the picture: \(said()?.words ?? "nothing"); a point of the picture is \(1440 / picture.frame.width) of the computer's; the list moved \(Int(list))")
+            // How far, and whether always as far: read once nothing more comes.
+            for _ in 0..<3 {
+                Thread.sleep(forTimeInterval: 1.5)
+                print("REMOTE a trackpad's -200 points over the picture: \(said()?.words ?? "nothing"); a point of the picture is \(1440 / picture.frame.width) of the computer's")
+                picture.scroll(byDeltaX: 0, deltaY: -200)
+            }
         }
         // Two fingers apart are for the phone's picture alone.
         Thread.sleep(forTimeInterval: 1.5)
