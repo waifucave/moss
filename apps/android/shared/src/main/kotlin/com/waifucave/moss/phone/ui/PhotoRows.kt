@@ -26,6 +26,7 @@ import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.model.KeptFile
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.vm.KeptFiles
+import com.waifucave.moss.phone.vm.LocalKeptFiles
 
 /**
  * The pictures of one message stand in one row, however they came: a message sent with files is an event for its words and one for every ten files
