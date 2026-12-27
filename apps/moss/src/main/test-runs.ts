@@ -1227,6 +1227,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
+  // The pictures of one message in their row (scripts/render.ts).
+  if (only === "photo-row") return ([["five", "maple", 5], ["five-on", "maple", 5], ["two", "onyx", 2], ["one", "kite", 0], ["titled", "fern", 5], ["mixed", "cobalt", 4]] as const).map(([name, bot, cards]) => ({
+    name: `photo-row-${name}`, go: { bot, panel: false, strip: false }, run: `(async () => {
+      const all = (of) => document.querySelectorAll(".messages " + of);
+      for (let i = 0; i < 80 && all(${cards === 0 ? '".reply-files__picture"' : '".basic-photos__open"'}).length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      if (all(".basic-photos__open").length !== ${cards} || all(".basic-photos").length !== ${cards === 0 ? 0 : 1}) throw new Error("Not one row of ${cards}");
+      const track = all(".basic-photos__track")[0];
+      if (track) track.scrollLeft = ${name === "five-on" ? "track.scrollWidth" : "0"};
+      await new Promise((r) => setTimeout(r, 500));
+    })()`,
+  }));
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {
@@ -1431,7 +1442,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
