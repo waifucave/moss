@@ -41,8 +41,9 @@ public enum FakeScreenSamples {
         }
     }
 
-    public static var pieces: [TabPiece] {
-        let size = kind == "hd" ? CGSize(width: 1920, height: 1080) : CGSize(width: 1440, height: 900)
+    /// Two still pictures of a display, each display's in its own shape.
+    public static func pieces(of display: UInt32) -> [TabPiece] {
+        let size = (shared.first { $0.id == display } ?? displays[0]).size
         let still = FakeDesktop.jpeg(size)
         return [.config(codec: .jpeg, width: Int(size.width), height: Int(size.height), codecString: "jpeg"),
                 .frame(key: true, timestamp: 1_000, data: still), .frame(key: true, timestamp: 2_000, data: still)]
@@ -112,29 +113,50 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
             _inputs.append(input)
         }
         if let copies, input == .keyDown(code: 8, flags: [.command]) { say(.copied(.text(copies))) }
-        if FakeScreenSamples.says { say(.notice(told(input), brief: true)) }
+        if FakeScreenSamples.says { tell(told(input)) }
     }
+    /// What came last stands there until something else comes: a slow test must not miss it.
+    private func tell(_ words: String) {
+        let mine = lock.withLock { tells += 1; return tells }
+        say(.notice(words, brief: true))
+        Task.detached { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, self.lock.withLock({ self.tells == mine && !self._stopped }) else { return }
+                self.say(.notice(words, brief: true))
+            }
+        }
+    }
+    private var tells = 0
+    /// Which go it is, said in front of what came: the same touch twice is two of them.
+    private var go = 0
     private var telling: [String] = []
     private var toldAt = 0.0
+    /// How far the run of wheel steps went, in the computer's points.
+    private var rolled = (x: 0.0, y: 0.0)
     /// What came in one go, in few words: a run of moves or wheel steps is one of them.
     private func told(_ input: ScreenInput) -> String {
         lock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
-            if now - toldAt > 1 { telling = [] }
+            if now - toldAt > 1 { telling = []; go += 1 }
+            if telling.last?.hasPrefix("wheel") != true { rolled = (0, 0) }
             toldAt = now
             let one: String
             switch input {
             case .move(let x, let y): one = "move \(Int(x)),\(Int(y))"
             case .down(let b, _, _, let n): one = "down \(b.rawValue) \(n)"
             case .up(let b, _, _, let n): one = "up \(b.rawValue) \(n)"
-            case .wheel(let dx, let dy): one = abs(dy) >= abs(dx) ? (dy > 0 ? "wheel up" : "wheel down") : (dx > 0 ? "wheel left" : "wheel right")
+            case .wheel(let dx, let dy):
+                rolled.x += dx; rolled.y += dy
+                let up = abs(rolled.y) >= abs(rolled.x)
+                one = (up ? (rolled.y > 0 ? "wheel up" : "wheel down") : (rolled.x > 0 ? "wheel left" : "wheel right")) + " \(Int(abs(up ? rolled.y : rolled.x).rounded()))"
             case .keyDown(let code, let flags): one = "key \(code)" + flags.map { " " + $0.rawValue }.joined()
-            case .keyUp: return telling.joined(separator: "; ")
+            case .keyUp: return "\(go): " + telling.joined(separator: "; ")
             case .text(let t): one = "text \(t)"
             }
             let kind = one.prefix { $0 != " " }
             if ["move", "wheel"].contains(kind), telling.last?.hasPrefix(kind) == true { telling[telling.count - 1] = one } else { telling.append(one) }
-            return telling.joined(separator: "; ")
+            return "\(go): " + telling.joined(separator: "; ")
         }
     }
     /// The sound turned on and off, the times copies were asked for, and what was pasted, marked and reported, in order.

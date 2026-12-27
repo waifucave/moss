@@ -278,6 +278,8 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       return screen.show();
     case "screenStill":
       return screen.still(cmd.on === true);
+    case "screenNow":
+      return await screen.now();
     case "screenCame":
       return screen.take();
     case "phoneBrowser":
