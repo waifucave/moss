@@ -32,20 +32,3 @@ data class SessionOutputs(val items: List<Item>, val more: Int, val away: String
     data class Item(val id: String, val name: String, val kind: String)
 }
 data class AnswerPin(val seq: Long, val text: String)
-
-/** A session's last successful task snapshot outlives its visible sheet. Never turn a missing row into a completion. */
-class WorkChanges {
-    private var running = emptyMap<String, Long>()
-    private var awaySince: Long? = null
-    fun leave(at: Long) { if (awaySince == null) awaySince = at }
-    fun update(snapshot: SessionWork): List<WorkRow> {
-        val since = awaySince
-        val ended = snapshot.tasks.filter { row ->
-            row.state in setOf("done", "failed") && (running[row.id] == row.startedAt ||
-                (since != null && row.endedAt != null && row.endedAt > since))
-        }
-        running = snapshot.tasks.filter { it.running }.associate { it.id to it.startedAt }
-        awaySince = null
-        return ended
-    }
-}

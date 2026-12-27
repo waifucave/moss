@@ -66,19 +66,6 @@ class SessionWorkTest {
         assertEquals("Couldn't send the task to the new session", shown(start, result.copy(failed = true, unsent = true)))
         assertEquals("Tried to start a session (1 stopped)", shown(start, result.copy(stopped = true)))
     }
-    @Test fun onlyConfirmedEndingsReappearAfterReturning() {
-        val changes = WorkChanges()
-        fun task(id: String, state: String, end: Long?) = WorkRow(id, "command", id, state, 10, endedAt = end)
-        fun update(vararg tasks: WorkRow) = changes.update(SessionWork(tasks.toList(), 0, 0)).map { it.id }
-        val first = task("first", "running", null)
-        assertTrue(update(first, task("cleared", "running", null)).isEmpty())
-        changes.leave(50)
-        val snapshot = arrayOf(first.copy(state = "done"), task("away", "failed", 70), task("old", "done", 40), task("unknown", "other", 80))
-        assertEquals(listOf("first", "away"), update(*snapshot))
-        assertTrue(update(*snapshot).isEmpty())
-        assertTrue(update().isEmpty())
-    }
-
     @Test fun repositoriesIncludeOtherPullRequestProjectsOnlyOnce() {
         val info = TurnInfo(repository = "garden/main")
         val pr = PullRequest(1, "Fix", "", "open", false, repo = "garden/tools")

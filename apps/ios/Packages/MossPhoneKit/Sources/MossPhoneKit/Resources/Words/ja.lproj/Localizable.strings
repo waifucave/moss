@@ -51,6 +51,9 @@
 ", seen" = "、既読";
 ", side chat" = "、サイドチャット";
 ", unread" = "、未読";
+", {0}" = "、{0}";
+", %@" = "、%1$@";
+", %lld" = "、%1$lld";
 ". If it is yours, pair it again on the environment." = "。ご自分のデバイスなら、環境で再度ペアリングしてください。";
 "1 agent running" = "エージェント1件が実行中";
 "1 background command" = "バックグラウンドコマンド1件";
@@ -61,6 +64,8 @@
 "1 new reply" = "新しい返信1件";
 "1 running task" = "実行中のタスク1件";
 "1 step" = "1ステップ";
+"1 task completed" = "タスク1件が完了";
+"1 task stopped" = "タスク1件が停止";
 "1 thing needs you" = "確認待ちが1件あります";
 "24 hours" = "24時間";
 "30 days" = "30日間";
@@ -543,6 +548,10 @@
 "Commands" = "コマンド";
 "Compact" = "コンパクト";
 "Compact session" = "セッションを圧縮";
+"Compacted session" = "セッションを圧縮しました";
+"Compacted session · from {0} tokens" = "セッションを圧縮しました · 圧縮前は{0}トークン";
+"Compacted session · from %@ tokens" = "セッションを圧縮しました · 圧縮前は%1$@トークン";
+"Compacted session · from %lld tokens" = "セッションを圧縮しました · 圧縮前は%1$lldトークン";
 "Compacting…" = "圧縮中…";
 "Companion" = "連携アプリ";
 "Compare" = "比較";
@@ -567,6 +576,7 @@
 "Connecting voice" = "通話に接続中";
 "Connecting…" = "接続中…";
 "Connection lost" = "接続が切れました";
+"Connection problem" = "接続の問題";
 "Connections" = "接続";
 "Connector" = "コネクタ";
 "Connector address" = "コネクタのアドレス";
@@ -2131,6 +2141,11 @@
 "Replying to %lld. " = "%1$lldに返信中。";
 "Repositories" = "リポジトリ";
 "Repository and folder paths, one per line" = "リポジトリとフォルダのパスを1行ずつ入力";
+"Request failed · Retrying ({0}/{1})" = "リクエストに失敗 · 再試行中（{0}/{1}）";
+"Request failed · Retrying (%@/%@)" = "リクエストに失敗 · 再試行中（%1$@/%2$@）";
+"Request failed · Retrying (%@/%lld)" = "リクエストに失敗 · 再試行中（%1$@/%2$lld）";
+"Request failed · Retrying (%lld/%@)" = "リクエストに失敗 · 再試行中（%1$lld/%2$@）";
+"Request failed · Retrying (%lld/%lld)" = "リクエストに失敗 · 再試行中（%1$lld/%2$lld）";
 "Reserve {0} tokens" = "{0}トークンを確保";
 "Reserve %@ tokens" = "%1$@トークンを確保";
 "Reserve %lld tokens" = "%1$lldトークンを確保";
@@ -2356,6 +2371,7 @@
 "Show all %lld" = "%1$lld件すべて表示";
 "Show answer" = "答えを表示";
 "Show background tasks" = "バックグラウンドタスクを表示";
+"Show details" = "詳細を表示";
 "Show earlier messages" = "以前のメッセージを表示";
 "Show entries" = "項目を表示";
 "Show everything" = "すべて表示";
@@ -2699,6 +2715,7 @@
 "The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider" = "プロバイダー";
+"The provider didn’t respond. MOSS tried the request again." = "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。";
 "The provider kept this reasoning hidden." = "プロバイダーがこの推論を非公開にしました。";
 "The provider still isn't ready. Wait a few minutes before sending another message." = "プロバイダーはまだ利用できません。数分待ってから次のメッセージを送信してください。";
 "The pull request stays open on GitHub." = "プルリクエストはGitHubで開いたままです。";
@@ -3204,6 +3221,7 @@
 "done" = "完了";
 "environment" = "環境";
 "failed" = "失敗";
+"finished" = "完了";
 "for new line" = "で改行";
 "form" = "フォーム";
 "green" = "緑";
@@ -3272,6 +3290,7 @@
 "use %lld%@, whatever it is given" = "渡される内容にかかわらず%1$lld%2$@を使う";
 "use %lld%lld, whatever it is given" = "渡される内容にかかわらず%1$lld%2$lldを使う";
 "waiting" = "待機中";
+"was stopped" = "停止しました";
 "y · {0} to {1}" = "y・{0}～{1}";
 "y · %@ to %@" = "y・%1$@～%2$@";
 "y · %@ to %lld" = "y・%1$@～%2$lld";
@@ -3596,6 +3615,15 @@
 "{0} stopped the command you allowed." = "{0}が許可済みのコマンドを停止しました。";
 "%@ stopped the command you allowed." = "%1$@が許可済みのコマンドを停止しました。";
 "%lld stopped the command you allowed." = "%1$lldが許可済みのコマンドを停止しました。";
+"{0} tasks" = "タスク{0}件が";
+"%@ tasks" = "タスク%1$@件が";
+"%lld tasks" = "タスク%1$lld件が";
+"{0} tasks completed" = "タスク{0}件が完了";
+"%@ tasks completed" = "タスク%1$@件が完了";
+"%lld tasks completed" = "タスク%1$lld件が完了";
+"{0} tasks stopped" = "タスク{0}件が停止";
+"%@ tasks stopped" = "タスク%1$@件が停止";
+"%lld tasks stopped" = "タスク%1$lld件が停止";
 "{0} things need you" = "確認待ちが{0}件あります";
 "%@ things need you" = "確認待ちが%1$@件あります";
 "%lld things need you" = "確認待ちが%1$lld件あります";

@@ -670,7 +670,48 @@ pub enum ItemKind {
     MessageReaction { message: String, of: u64, by_person: bool, piece: String, emoji: Option<String> },
     /// In a page, where a message stood that its sender took back (`message_gone`; `note.message` is its id). Live, it is a `MessageDelivery` with `TakenBack`.
     MessageGone { by_person: bool },
+    /// The model a coding session asks gave no answer (`continuity_warning`, `connection_problem`): one for each time it was out of reach,
+    /// however often it was asked again meanwhile. What the engine writes beside it is left out: the app says it in its own words.
+    ConnectionProblem,
+    /// A task a coding session ran in the background is over (`bg_task_exited`); one with no title is `Other`. The engine's later note about it
+    /// names the same `task` (`SessionItem.report_of`).
+    TaskEnded { task: Option<String>, title: String, end: TaskEnd },
+    /// A coding session was made shorter (`continuity_warning`, `compacted`): how many tokens it had, where the engine measured it.
+    Compacted { tokens: Option<u64> },
+    /// The provider is asked again for the turn that runs (`provider_retry`): the `attempt`th time of `most`, after `wait_ms`. Live only, in no
+    /// page; the provider's own words are left out.
+    Retrying { attempt: u32, most: u32, wait_ms: u64 },
     Other { kind: String },
+}
+
+/// How a background task of a coding session ended.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum TaskEnd {
+    Completed,
+    Failed,
+    /// It was stopped, which is neither.
+    Stopped,
+}
+
+/// The longest title of a background task (the protocol's).
+const TASK_TITLE_MAX: usize = 300;
+
+fn task_ended(v: &Value) -> Option<ItemKind> {
+    // One line, as a turn's step.
+    let title = sealed_escape(&cap_units(raw_str(v, "title")?, TASK_TITLE_MAX).split_whitespace().collect::<Vec<_>>().join(" "), false);
+    let end = if boolean(v, "killed") == Some(true) {
+        TaskEnd::Stopped
+    } else if boolean(v, "failed") == Some(true) || int(v, "exitCode").is_some_and(|code| code != 0) {
+        TaskEnd::Failed
+    } else {
+        TaskEnd::Completed
+    };
+    (!title.is_empty()).then(|| ItemKind::TaskEnded { task: call_id(v, "taskId", 256), title, end })
+}
+
+fn retrying(v: &Value) -> Option<ItemKind> {
+    let count = |k: &str| int(v, k).filter(|n| *n > 0).and_then(|n| u32::try_from(n).ok());
+    Some(ItemKind::Retrying { attempt: count("attempt")?, most: count("maxRetries")?, wait_ms: int(v, "retryDelayMs").unwrap_or(0).max(0) as u64 })
 }
 
 /// What a message of a bot's conversation is besides its words, as it stands when it is read (the protocol's `MessageStamp`).
@@ -1348,6 +1389,9 @@ pub struct SessionItem {
     /// Of the person's and the bot's own messages in a bot's conversation; none from an older engine.
     #[uniffi(default = None)]
     pub note: Option<MessageNote>,
+    /// Of an engine's note (`note`) that tells what became of a background task: that task (`ItemKind::TaskEnded.task`).
+    #[uniffi(default = None)]
+    pub report_of: Option<String>,
 }
 
 const MESSAGE_MAX: usize = 1_000_000;
@@ -1457,6 +1501,16 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
         "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
+        "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
+        "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
+        "bg_task_exited" => match task_ended(v) {
+            Some(k) => k,
+            None => return other_item(v, kind_name, session, seq),
+        },
+        "provider_retry" => match retrying(v) {
+            Some(k) => k,
+            None => return other_item(v, kind_name, session, seq),
+        },
         "agent_error" => ItemKind::TurnError {
             code: text(v, "code", 128),
             text: text(v, "message", 2000).unwrap_or_default(),
@@ -1525,12 +1579,14 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         x => ItemKind::Other { kind: other(x) },
     };
     let note = if matches!(kind, ItemKind::User { .. } | ItemKind::Assistant { .. } | ItemKind::ReplyFiles { .. } | ItemKind::MessageGone { .. }) { message_note(v) } else { None };
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name), note })
+    // (A plugin's note may name anything.)
+    let report_of = if kind_name == "note" && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core") { call_id(v, "taskId", 256) } else { None };
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name), note, report_of })
 }
 
 /// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
 fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, note: None, kind: ItemKind::Other { kind: other(kind_name) } })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, note: None, report_of: None, kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -3251,10 +3307,13 @@ impl SessionItem {
             ItemKind::ReplyBubble { text, reply_to, .. } => text.len() + 1 + reply_size(reply_to),
             ItemKind::MessageChanged { message, text, .. } => message.len() + text.len() + 8,
             ItemKind::MessageReaction { message, piece, emoji, .. } => message.len() + piece.len() + opt(emoji) + 9,
-            ItemKind::MessageGone { .. } => 1,
+            ItemKind::MessageGone { .. } | ItemKind::ConnectionProblem => 1,
+            ItemKind::TaskEnded { task, title, .. } => opt(task) + title.len() + 1,
+            ItemKind::Compacted { .. } => 8,
+            ItemKind::Retrying { .. } => 16,
             ItemKind::Other { kind } => kind.len(),
         };
-        self.id.len() + self.session.len() + 32 + kind
+        self.id.len() + self.session.len() + 32 + kind + opt(&self.report_of)
             + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 3
                 + match &a.work { Some(WorkMark::Started { session }) => session.len(), _ => 0 })
             + self.note.as_ref().map_or(0, |n| n.message.len() + reply_size(&n.reply_to) + n.person.iter().map(|r| r.piece.len() + r.emoji.len() + 2 * FIELD).sum::<usize>() + opt(&n.bot) + 9)

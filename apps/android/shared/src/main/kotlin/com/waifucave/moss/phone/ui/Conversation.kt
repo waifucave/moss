@@ -120,7 +120,6 @@ private sealed class Item {
     data object Status : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
-    data class Completed(val row: WorkRow) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
     data object New : Item()
 }
@@ -132,7 +131,6 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
-    is Item.Completed -> "finished-" + item.row.id
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -302,7 +300,6 @@ fun ConversationScreen(
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
-        work?.finished?.forEach { add(Item.Completed(it)) }
         drawn.cards.forEach { add(Item.CardItem(it)) }
         there?.let { add(Item.There(it)) }
         if (writing) add(Item.Status)
@@ -596,6 +593,7 @@ fun ConversationScreen(
         destination != null
     }
     val connectorPages = rememberConnectorPages(model)
+    model.retry?.let { LaunchedEffect(it) { kotlinx.coroutines.delay(it.holds); model.retryOver(it) } }
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
@@ -676,6 +674,8 @@ fun ConversationScreen(
                                 ProposalLine(work, item.m.proposal, sessions, row?.archived == true, onOpenSession)
                             } else if (item.m.turnError) {
                                 TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
+                            } else if (bot == null && item.m.quiet != null) {
+                                QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -713,7 +713,6 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
-                            is Item.Completed -> if (work != null) TaskLink(work, work, item.row)
                             Item.New -> NewLine()
                             is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
@@ -724,8 +723,10 @@ fun ConversationScreen(
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: phoneText("Thinking"), room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
                                 else {
-                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser)
-                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at)
+                                    val again = model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }
+                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan)
+                                    // While a request is tried again, the working line says how long the turn has run.
+                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null })
                                 }
                             }
                         }

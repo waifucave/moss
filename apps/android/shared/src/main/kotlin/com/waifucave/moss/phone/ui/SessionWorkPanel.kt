@@ -25,11 +25,9 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
-internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope,
-                         val changes: WorkChanges = WorkChanges()) {
+internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
     var jump by mutableStateOf<Long?>(null)
-    var finished by mutableStateOf(emptyList<WorkRow>())
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
     var busy by mutableStateOf(false)
@@ -39,15 +37,7 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     suspend fun refresh() {
         val n = ++reading
         val got = workReply { client.work(id) }
-        if (reading == n) {
-            if (got != null) {
-                val completed = changes.update(got)
-                val present = got.tasks.filter { it.state == "done" || it.state == "failed" }.associateBy { it.id }
-                finished = (finished + completed).distinctBy { it.id to it.startedAt }
-                    .mapNotNull { old -> present[old.id]?.takeIf { old.startedAt == it.startedAt } }
-            }
-            list = got
-        }
+        if (reading == n) list = got
     }
     fun change(action: suspend () -> Unit) {
         if (busy) return
@@ -77,11 +67,8 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
                          openSession: (SessionRow) -> Unit): WorkBoard? {
     if (row == null || sessions == null || row.chat || row.sideOf != null) return null
     val scope = rememberCoroutineScope()
-    val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope, sessions.taskChanges(row.id)) }
+    val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
     val front = inFront() && !reconnecting
-    DisposableEffect(board, front) {
-        onDispose { if (front) board.changes.leave(System.currentTimeMillis()) }
-    }
     val last = if (row.waiting == null) null else actions.lastOrNull { it.action != null }?.id
     LaunchedEffect(board, front, sessions.connection, row.waiting, row.status, last) {
         if (front) {

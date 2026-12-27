@@ -9,9 +9,10 @@ struct TurnFailure: View {
     @State private var details = false
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
     private var done: Bool { model.shortenedAfter == message.id }
-    private var words: String {
-        if done { return phoneText("Chat shortened. Send a message to continue.") }
-        if message.failedTurn && !message.error { return phoneText("The turn ended with an error.") }
+    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : Self.words(message) }
+    static func words(_ message: ChatMessage) -> String {
+        // (The line of a lost connection holds the reason itself.)
+        if message.failedTurn && !message.error && message.quiet == nil { return phoneText("The turn ended with an error.") }
         if message.text.isEmpty { return phoneText("Something went wrong.") }
         return PhoneWords.current.failure(message.failureCode, message.text)
     }
@@ -37,7 +38,7 @@ struct TurnFailure: View {
             Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(done ? words : phoneText("Error. {0}", words)).accessibilityIdentifier("turn-error")
-            if message.shortenChat, !done, model.messages.last?.id == message.id, !model.isRunning, !model.gone {
+            if message.shortenChat, !done, model.newest?.id == message.id, !model.isRunning, !model.gone {
                 Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
                     .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
             }

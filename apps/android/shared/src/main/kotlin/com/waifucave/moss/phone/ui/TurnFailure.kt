@@ -34,7 +34,7 @@ internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: B
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (done) phoneText("Chat shortened. Send a message to continue.") else PhoneWords.failure(message.failureCode, message.text).ifBlank { phoneText("Something went wrong.") }, style = words, color = ink,
                 modifier = Modifier.testTag("turn-error").semantics { liveRegion = LiveRegionMode.Polite })
-            if (message.shortenChat && !done && model.messages.lastOrNull()?.id == message.id && !model.isRunning && !model.gone) {
+            if (message.shortenChat && !done && model.newest?.id == message.id && !model.isRunning && !model.gone) {
                 Text(phoneText("Shorten chat"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("shorten-chat").clickable(enabled = model.canPress, role = Role.Button) { scope.launch { model.shortenChat(message.id) } })
             }

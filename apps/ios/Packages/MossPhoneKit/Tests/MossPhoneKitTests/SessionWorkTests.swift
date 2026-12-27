@@ -362,19 +362,17 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(trail.destination(1, among: rows))
     }
 
-    func testActivityRemembersACompletedTaskWithoutFetchingItsOutput() async throws {
+    /// (That it ended is the conversation's quiet line, `QuietLinesTests`.)
+    func testATaskThatEndsMovesInTheListWithoutFetchingItsOutput() async throws {
         let client = FakeEngineClient(scenario: .work)
         let board = WorkBoard("c3", client)
         await board.refresh()
-        XCTAssertNil(board.finished)
+        XCTAssertEqual(board.list?.ended.contains { $0.id == "tests" }, false)
         _ = try await client.stopTask("c3", task: "tests")
         await board.refresh()
-        XCTAssertEqual(board.finished?.id, "tests")
+        XCTAssertEqual(board.list?.ended.contains { $0.id == "tests" }, true)
         let count = await client.outputReads
         XCTAssertEqual(count, 0)
-        board.finished = nil
-        await board.refresh()
-        XCTAssertNil(board.finished)
     }
 
     func testTurnEditsStayWithAnAnswerAndRequestedFilesStayInTheSession() {

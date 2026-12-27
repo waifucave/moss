@@ -696,6 +696,13 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+  # opened; both again at the largest text.
+  shoot $AP code $CODE quiet-lines -screen session -open c1 -scenario quietLines
+  shoot $AP code $CODE quiet-lines-open -screen session -open c1 -scenario quietLines -quietOpen
+  shoot $AP code $CODE quiet-lines-largest -screen session -open c1 -scenario quietLines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-open-largest -screen session -open c1 -scenario quietLines -quietOpen -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-ja -screen session -open c1 -scenario quietLines -moss.phone.language ja
   code_pictures "$AP" || picture_failure=1
 done
 

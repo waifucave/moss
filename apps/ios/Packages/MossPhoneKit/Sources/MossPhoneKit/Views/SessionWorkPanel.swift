@@ -40,8 +40,6 @@ final class WorkBoard {
     var features: [String] = []
     var voiceReady = false
     var suggestedPage: String?
-    var finished: SessionWork.Row?
-    private var runningIDs = Set<String>()
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
@@ -59,7 +57,7 @@ final class WorkBoard {
 
     func canRetry(_ message: ChatMessage) -> Bool {
         guard message.failedTurn, !message.shortenChat, !features.isEmpty, let conversation, conversation.canPress,
-              !conversation.reconnecting, conversation.messages.last?.id == message.id,
+              !conversation.reconnecting, conversation.newest?.id == message.id,
               let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) else { return false }
         return true
     }
@@ -85,12 +83,6 @@ final class WorkBoard {
         let now = reading
         let reply = try? await client.work(id)
         guard !Task.isCancelled, reading == now else { return }
-        if let reply {
-            if let ended = reply.top.first(where: { runningIDs.contains($0.id) && !$0.running && ["done", "failed"].contains($0.state) }) {
-                finished = ended
-            }
-            runningIDs = Set(reply.top.filter(\.running).map(\.id))
-        }
         if reply != list { list = reply }
     }
     func readPins() async {

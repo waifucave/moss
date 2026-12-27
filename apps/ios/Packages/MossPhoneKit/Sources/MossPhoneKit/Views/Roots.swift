@@ -112,6 +112,7 @@ public struct AppLaunch {
             case "newModels": l.scenario = .newModels
             case "tabBarMany": l.scenario = .tabBarMany
             case "thinking": l.scenario = .thinking
+            case "quietLines": l.scenario = .quietLines
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles

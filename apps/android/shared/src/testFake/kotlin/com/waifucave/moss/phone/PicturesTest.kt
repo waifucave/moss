@@ -467,6 +467,12 @@ val PICTURES = listOf(
     Picture("code-42-thinking-hidden-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1").still(), press = "Thought it through · 3s"),
     code("43-thinking-largest", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1"), fontScale = 2f),
     Picture("code-44-thinking-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), fontScale = 2f, press = "Reading the pairing test and its fixtures · 6s"),
+    // MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+    // opened; both again at the largest text.
+    code("76-quiet-lines", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1")),
+    Picture("code-77-quiet-lines-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), path = listOf("connection-problem", "finished-tasks")),
+    code("78-quiet-lines-largest", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1"), fontScale = 2f),
+    Picture("code-79-quiet-lines-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), fontScale = 2f, path = listOf("connection-problem", "finished-tasks")),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),

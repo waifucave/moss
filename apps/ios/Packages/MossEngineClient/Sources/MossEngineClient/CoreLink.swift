@@ -89,6 +89,10 @@ public enum LinkItem: Sendable, Equatable {
     /// A question closed, and how (`question_resolved`).
     /// `answers`: what the person gave, when the answer went to the bot as their message.
     case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
+    /// The provider is asked again for the running turn (`provider_retry`), live only.
+    case retrying(TurnRetry)
+    /// The answer is being written (`assistant_delta`).
+    case answering
     case other
 }
 

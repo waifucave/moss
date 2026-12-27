@@ -310,7 +310,9 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if !m.stepsTogether.isEmpty, let board {
+                    if !chat, m.quiet != nil {
+                        QuietLineView(message: m, model: model)
+                    } else if !m.stepsTogether.isEmpty, let board {
                         CommandSummary(board: board, steps: m.stepsTogether)
                     } else if let step = m.step, let board {
                         WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id), at: m.at)
