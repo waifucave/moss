@@ -9,7 +9,7 @@ description: MOSS Code runs the coding agents you already use, each in a session
 
 MOSS Code is the app for working with coding agents. A session in it is a conversation with one coding agent, the one you pick, working in one folder. Its window has a sidebar of your sessions, the conversation, the box you type in, and panels beside it: a terminal, the changes the agent made, the session's files, and a browser.
 
-{{picture moss-code-window "MOSS Code's window. On the left, sessions by folder, some of them on another environment. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." "A session with the changes beside it."}}
+{{picture moss-code-window "A session in MOSS Code. Asked why a page is slow, the agent made it faster: it lists the three files it changed and shows the times in a chart. On a wide screen the sessions stand on the left, by folder, and the changed lines on the right." "A session in MOSS Code."}}
 
 Its window is made of plugins, so it can be restyled and rearranged. You talk to your bots in MOSS. In MOSS Code you see only the coding sessions they start.
 
@@ -161,7 +161,7 @@ The folder's menu under the box has **Add folder**, which gives the session one 
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.
 
-{{picture moss-code-canvas "MOSS Code's start page with sample sessions, each a block: two are running and lit, one waits on a background job with a dashed edge, one needs you, and MOSS, a bot, is joined by a line to the session it started." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
+{{picture moss-code-canvas "MOSS Code's start page: every session a block with its title, its model and what it is doing. The running ones are lit, and the bot MOSS is joined by a line to the session it started. On a wide screen one more waits on a background job and one needs an answer." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
 - A block that is running is lit; one that is waiting on its own background work shows that it's waiting.
 - A helper an agent started (a subagent) hangs from its block by a line.

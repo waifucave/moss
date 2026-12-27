@@ -13,6 +13,7 @@ leaves this file out of the site.
 | `moss-setup-*`, `moss-setup-narrow-*`, `moss-setup-model-*`, `moss-setup-model-narrow-*` | the scenes `site-setup-provider` and `site-setup-model`, the setup guide's first two steps |
 | `moss-code-window-*` | the shell's gallery, `screen/readme`: the README's picture of MOSS Code, 1280 by 800 |
 | `moss-code-canvas-*` | the shell's gallery, `screen/site-canvas`: the start page with the same sessions |
+| `moss-code-window-narrow-*`, `moss-code-canvas-narrow-*` | those two, cut to the conversation (from 532,0, 1016 by 1604 pixels) and to four blocks (from 660,130, 1180 by 740) |
 
 `apps/moss/scripts/render.ts` also reads `moss-code-canvas-dark.png`, as the sample screen of another environment.
 

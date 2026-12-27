@@ -189,13 +189,13 @@ function code(): Html {
 <h2 id="code-title">MOSS Code: your coding agents, side by side</h2>
 <p class="lead">MOSS Code is the second app. It runs the coding agents you already use, each in a session of its own, and lays them out on one canvas, so you can see what every one of them is doing and open any of them.</p>
 </div>
-${picture({ name: "moss-code-window", alt: "MOSS Code's window. On the left, sessions by folder, some of them on another environment. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed.", caption: "A session in MOSS Code, with what the agent changed beside it." })}
+${picture({ name: "moss-code-window", alt: "A session in MOSS Code. Asked why a page is slow, the agent made it faster: it lists the three files it changed and shows the times in a chart. On a wide screen the sessions stand on the left, by folder, and the changed lines on the right.", caption: "A session in MOSS Code." })}
 <div class="facts">
 <div class="fact"><h3>The agents you have</h3><p>${AGENTS.join(", ")}, and MOSS's own coding agent. You install an agent the usual way, and MOSS Code finds it on your computer.</p></div>
 <div class="fact"><h3>The same cards</h3><p>Each agent keeps its own sign-in and its own sandbox. When it asks to do something, the request goes through your level and comes to you on the same cards as a bot's.</p></div>
 <div class="fact"><h3>Bots hand over</h3><p>A bot in MOSS can give a coding job to an agent. With both apps installed, that job opens in MOSS Code as a session you can watch and steer.</p></div>
 </div>
-${picture({ name: "moss-code-canvas", alt: "MOSS Code's start page: every session a block with its title, its model and what it is doing. Two are running and lit, one waits on a background job, one needs an answer, and the bot MOSS is joined by a line to the session it started.", caption: "The start page has all your sessions on one canvas. MOSS, a bot, is joined to the session it started." })}
+${picture({ name: "moss-code-canvas", alt: "MOSS Code's start page: every session a block with its title, its model and what it is doing. The running ones are lit, and the bot MOSS is joined by a line to the session it started. On a wide screen one more waits on a background job and one needs an answer.", caption: "The start page has all your sessions on one canvas. MOSS, a bot, is joined to the session it started." })}
 </section>`;
 }
 
